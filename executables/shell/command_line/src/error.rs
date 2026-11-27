@@ -117,6 +117,8 @@ pub enum Error<'a> {
     ManualTime(xila::time::manual::ManualError),
     /// The new password and its confirmation are different.
     PasswordsDoNotMatch,
+    #[cfg(feature = "crash-command")]
+    CrashReports(xila::io_error::Kind),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -339,6 +341,10 @@ impl Display for Error<'_> {
                     "{}",
                     t!("errors.option_does_not_require_a_value")
                 )
+            }
+            #[cfg(feature = "crash-command")]
+            Error::CrashReports(error) => {
+                write!(formatter, "{}", t!("errors.crash_reports", arg0 = error))
             }
             Error::InvalidArgument => {
                 write!(formatter, "{}", t!("errors.invalid_argument"))
