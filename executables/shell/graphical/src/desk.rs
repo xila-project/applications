@@ -14,7 +14,7 @@ use alloc::{
 };
 use xila::graphics::{self, Color, EventKind, Logo, LogoStyle, OwnedWindow, Point, lvgl};
 use xila::log::{self, error, warning};
-use xila::virtual_file_system::{Directory, ignore_already_exists_error};
+use xila::virtual_file_system::{Directory, hierarchy::ignore_already_exists_error};
 use xila::{executable, graphics::theme};
 use xila::{executable::Standard, graphics::Event};
 use xila::{file_system::Kind, graphics::symbol};
