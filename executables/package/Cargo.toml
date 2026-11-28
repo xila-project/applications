@@ -8,6 +8,7 @@ description = "Native, CLI-only Xila package installer (verified once at install
 
 [dependencies]
 xila = { workspace = true, default-features = true }
+xila_http = { workspace = true }
 xila_version = { workspace = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }

@@ -2,8 +2,6 @@ use core::fmt::Display;
 use core::num::{NonZeroU16, NonZeroUsize};
 
 use alloc::fmt;
-#[cfg(feature = "network")]
-use xila::network;
 use xila::{authentication, internationalization::t, lifecycle, task};
 
 pub type Result<T, E = Error<'static>> = core::result::Result<T, E>;
@@ -43,7 +41,7 @@ pub enum Error<'a> {
     FailedToGetMetadata(xila::io_error::Kind),
     FailedToReadDirectoryEntry(xila::io_error::Kind),
     #[cfg(feature = "network")]
-    FailedToResolve(network::ResolveError),
+    FailedToResolve(xila::io_error::ResolveError),
     #[cfg(feature = "network")]
     FailedToCreateSocket(xila::io_error::Kind),
     Format,
