@@ -380,6 +380,7 @@ impl Search<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     use xila::task;
 
     fn complete(line: &str, cursor: usize, names: &[&str]) -> Completion {

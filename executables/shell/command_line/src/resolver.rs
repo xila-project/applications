@@ -49,6 +49,7 @@ mod tests {
     use crate::Error;
     testing::instantiate_global_allocator!();
 
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     use xila::task;
     use xila::{
         file_system::{AccessFlags, CreateFlags, Flags, Path},
