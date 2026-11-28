@@ -43,7 +43,11 @@ pub fn write_replacement(directory: &Path, name: &str, contents: &[u8]) -> io::R
     if !directory.is_dir() {
         fs::create_dir_all(directory)?;
     }
-    let temporary = directory.join(String::from(".") + name + ".new");
+    let mut temporary_name = String::with_capacity(name.len() + 5);
+    temporary_name.push('.');
+    temporary_name.push_str(name);
+    temporary_name.push_str(".new");
+    let temporary = directory.join(temporary_name);
     let result = (|| {
         let mut file = fs::File::create(&temporary)?;
         file.write_all(contents)?;
