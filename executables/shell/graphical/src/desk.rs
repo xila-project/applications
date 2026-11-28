@@ -14,7 +14,7 @@ use alloc::{
 };
 use xila::graphics::{self, Color, EventKind, Logo, LogoStyle, OwnedWindow, Point, lvgl};
 use xila::log::{self, error, warning};
-use xila::virtual_file_system::{Directory, IoErrorKind, ignore_already_exists_error};
+use xila::virtual_file_system::{Directory, ignore_already_exists_error};
 use xila::{executable, graphics::theme};
 use xila::{executable::Standard, graphics::Event};
 use xila::{file_system::Kind, graphics::symbol};
@@ -566,7 +566,7 @@ impl Desk {
                     }
                 }
                 // A fresh image has no bundle directory yet: nothing to scan.
-                Err(IoErrorKind::NotFound) => {}
+                Err(xila::io_error::Kind::NotFound) => {}
                 Err(error) => {
                     warning!(
                         "Failed to open the application bundles directory {}: {error:?}",
@@ -1077,8 +1077,8 @@ impl Desk {
 /// both causes are reported together. A creation failure followed by a
 /// successful opening is not a failure at all: the drawer can still load.
 fn classify_shortcut_directory_scan<T>(
-    creation: core::result::Result<(), IoErrorKind>,
-    opening: core::result::Result<T, IoErrorKind>,
+    creation: core::result::Result<(), xila::io_error::Kind>,
+    opening: core::result::Result<T, xila::io_error::Kind>,
 ) -> core::result::Result<T, ShortcutDirectoryFailure> {
     let creation = ignore_already_exists_error(creation).err();
     match opening {
@@ -1103,7 +1103,6 @@ mod tests {
     use alloc::{string::String, vec, vec::Vec};
 
     use xila::graphics::Color;
-    use xila::virtual_file_system::IoErrorKind;
 
     fn visible_window_identifiers(windows: &[(usize, String, Color)]) -> Vec<usize> {
         windows
@@ -1174,29 +1173,36 @@ mod tests {
         // reported `AlreadyExists` or failed while the directory stayed
         // readable, because the drawer can still load.
         assert!(classify_shortcut_directory_scan(Ok(()), Ok(())).is_ok());
-        assert!(classify_shortcut_directory_scan(Err(IoErrorKind::AlreadyExists), Ok(())).is_ok());
         assert!(
-            classify_shortcut_directory_scan(Err(IoErrorKind::PermissionDenied), Ok(())).is_ok()
+            classify_shortcut_directory_scan(Err(xila::io_error::Kind::AlreadyExists), Ok(()))
+                .is_ok()
+        );
+        assert!(
+            classify_shortcut_directory_scan(Err(xila::io_error::Kind::PermissionDenied), Ok(()))
+                .is_ok()
         );
 
         // The directory cannot be opened: one failure carrying both causes.
         assert_eq!(
             classify_shortcut_directory_scan::<()>(
-                Err(IoErrorKind::PermissionDenied),
-                Err(IoErrorKind::NotFound)
+                Err(xila::io_error::Kind::PermissionDenied),
+                Err(xila::io_error::Kind::NotFound)
             )
             .unwrap_err(),
             ShortcutDirectoryFailure {
-                creation: Some(IoErrorKind::PermissionDenied),
-                opening: IoErrorKind::NotFound,
+                creation: Some(xila::io_error::Kind::PermissionDenied),
+                opening: xila::io_error::Kind::NotFound,
             }
         );
         assert_eq!(
-            classify_shortcut_directory_scan::<()>(Ok(()), Err(IoErrorKind::PermissionDenied))
-                .unwrap_err(),
+            classify_shortcut_directory_scan::<()>(
+                Ok(()),
+                Err(xila::io_error::Kind::PermissionDenied)
+            )
+            .unwrap_err(),
             ShortcutDirectoryFailure {
                 creation: None,
-                opening: IoErrorKind::PermissionDenied,
+                opening: xila::io_error::Kind::PermissionDenied,
             }
         );
     }
@@ -1206,8 +1212,8 @@ mod tests {
         use super::{ShortcutDirectoryFailure, is_new_shortcut_directory_failure};
 
         let failure = ShortcutDirectoryFailure {
-            creation: Some(IoErrorKind::PermissionDenied),
-            opening: IoErrorKind::PermissionDenied,
+            creation: Some(xila::io_error::Kind::PermissionDenied),
+            opening: xila::io_error::Kind::PermissionDenied,
         };
         // The first failure, and a failure after a recovery, are reported.
         assert!(is_new_shortcut_directory_failure(None, failure));
@@ -1216,7 +1222,7 @@ mod tests {
         // A change of cause is reported again.
         let other = ShortcutDirectoryFailure {
             creation: None,
-            opening: IoErrorKind::NotFound,
+            opening: xila::io_error::Kind::NotFound,
         };
         assert!(is_new_shortcut_directory_failure(Some(failure), other));
     }

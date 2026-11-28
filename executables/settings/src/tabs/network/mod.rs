@@ -49,16 +49,15 @@ impl NetworkTab {
             Ok(kind) => {
                 // Unknown payload bytes are invalid, as in the shell commands.
                 let kind = InterfaceKind::try_from(kind)
-                    .map_err(|_| xila::virtual_file_system::IoErrorKind::InvalidArgument)?;
+                    .map_err(|_| xila::io_error::Kind::InvalidArgument)?;
                 let up = file
                     .as_synchronous_file_mut()
                     .control(network::IS_LINK_UP, &())?;
-                let up = bool::try_from(up)
-                    .map_err(|_| xila::virtual_file_system::IoErrorKind::InvalidArgument)?;
+                let up = bool::try_from(up).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
                 Ok(Some((kind, up)))
             }
             // Protocol clients share this directory but are not interfaces.
-            Err(xila::virtual_file_system::IoErrorKind::Unsupported) => Ok(None),
+            Err(xila::io_error::Kind::Unsupported) => Ok(None),
             Err(error) => Err(error),
         };
         file.close(virtual_file_system).await?;

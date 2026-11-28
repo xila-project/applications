@@ -25,7 +25,7 @@ use xila::{
     file_system::{AccessFlags, Kind, Path, PathOwned, Permission, Statistics},
     task::TaskIdentifier,
     users::{GroupIdentifier, UserIdentifier},
-    virtual_file_system::{File, IoErrorKind, VirtualFileSystem},
+    virtual_file_system::{File, VirtualFileSystem},
 };
 
 /// Installed package bundles, one directory per package identifier.
@@ -73,7 +73,7 @@ pub enum IntegrityError {
     /// The executable's SHA-256 differs from the installed manifest.
     DigestMismatch,
     /// Reading the bundle failed.
-    FileSystem(IoErrorKind),
+    FileSystem(xila::io_error::Kind),
 }
 
 impl fmt::Display for IntegrityError {
@@ -190,7 +190,7 @@ async fn link_statistics(
         .await
     {
         Ok(statistics) => Ok(statistics),
-        Err(IoErrorKind::NotFound) => Err(missing),
+        Err(xila::io_error::Kind::NotFound) => Err(missing),
         Err(error) => Err(IntegrityError::FileSystem(error)),
     }
 }
@@ -210,7 +210,7 @@ async fn open_protected<'a>(
     let mut file = match File::open(virtual_file_system, task, path, AccessFlags::Read.into()).await
     {
         Ok(file) => file,
-        Err(IoErrorKind::NotFound) => return Err(missing),
+        Err(xila::io_error::Kind::NotFound) => return Err(missing),
         Err(error) => return Err(IntegrityError::FileSystem(error)),
     };
     let opened = match file.get_statistics().await {

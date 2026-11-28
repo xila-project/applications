@@ -10,7 +10,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use xila::{
     file_system::{Kind, Path},
     task::TaskIdentifier,
-    virtual_file_system::{Directory, File, IoErrorKind, VirtualFileSystem},
+    virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_package_manager::installation::{self, Layout, Recovery, Storage};
 
@@ -53,7 +53,7 @@ impl Storage for VirtualStorage {
             .await
         {
             Ok(_) => Ok(true),
-            Err(IoErrorKind::NotFound) => Ok(false),
+            Err(xila::io_error::Kind::NotFound) => Ok(false),
             Err(e) => Err(error("cannot inspect", path, e)),
         }
     }
@@ -71,7 +71,7 @@ impl Storage for VirtualStorage {
             .get_link_statistics_for_task(self.task, &Path::from_str(path))
             .await
         {
-            Err(IoErrorKind::NotFound) => Ok(()),
+            Err(xila::io_error::Kind::NotFound) => Ok(()),
             Err(e) => Err(error("cannot inspect", path, e)),
             Ok(statistics) if statistics.kind == Kind::Directory => {
                 install::remove_tree(self.vfs, self.task, path).await
@@ -89,7 +89,7 @@ impl Storage for VirtualStorage {
         match File::read_from_path(self.vfs, self.task, Path::from_str(path), &mut buffer).await {
             Ok(()) if buffer.len() <= limit => Ok(Some(buffer)),
             Ok(()) => Err(format!("{path} is larger than {limit} bytes")),
-            Err(IoErrorKind::NotFound) => Ok(None),
+            Err(xila::io_error::Kind::NotFound) => Ok(None),
             Err(e) => Err(error("cannot read", path, e)),
         }
     }

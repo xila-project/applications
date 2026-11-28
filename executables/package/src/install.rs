@@ -50,7 +50,7 @@ async fn ensure_directory(
 ) -> Result<(), String> {
     match Directory::create(vfs, task, Path::from_str(path)).await {
         Ok(()) => Ok(()),
-        Err(xila::virtual_file_system::IoErrorKind::AlreadyExists) => {
+        Err(xila::io_error::Kind::AlreadyExists) => {
             let stat = vfs
                 .get_link_statistics_for_task(task, &Path::from_str(path))
                 .await
@@ -442,7 +442,7 @@ async fn new_staging(
                 }
                 return Ok((name, path));
             }
-            Err(xila::virtual_file_system::IoErrorKind::AlreadyExists) => continue,
+            Err(xila::io_error::Kind::AlreadyExists) => continue,
             Err(e) => return Err(error("cannot create package staging directory", e)),
         }
     }
@@ -670,7 +670,7 @@ pub async fn installed_manifest(
         .await
     {
         Ok(statistics) => statistics.size,
-        Err(xila::virtual_file_system::IoErrorKind::NotFound) => return Ok(None),
+        Err(xila::io_error::Kind::NotFound) => return Ok(None),
         Err(e) => return Err(error(&format!("cannot inspect {path}"), e)),
     };
     if size > MAX_MANIFEST_BYTES as u64 {

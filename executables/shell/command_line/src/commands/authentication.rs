@@ -15,11 +15,10 @@ use xila::{
 /// A device or file that does not implement the control command reports
 /// `Unsupported`; a file that is not a terminal at all reports
 /// `InappropriateIoControl`.
-const fn is_unsupported(error: virtual_file_system::IoErrorKind) -> bool {
+const fn is_unsupported(error: xila::io_error::Kind) -> bool {
     matches!(
         error,
-        virtual_file_system::IoErrorKind::Unsupported
-            | virtual_file_system::IoErrorKind::InappropriateIoControl
+        xila::io_error::Kind::Unsupported | xila::io_error::Kind::InappropriateIoControl
     )
 }
 

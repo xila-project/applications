@@ -1,9 +1,10 @@
 use core::task::{Context as TaskContext, Poll};
 use portable_atomic::Ordering;
+use xila::io_error::{Kind, Result};
 use xila::{
     file_system::{
         BaseOperations, CharacterDevice, Context, ControlCommand, ControlCommandIdentifier,
-        IoErrorKind, MountOperations, Operation, Position, Result, Size, Waiter,
+        MountOperations, Operation, Position, Size, Waiter,
         character_device::{GET_TERMINAL_ATTRIBUTES, IS_A_TERMINAL, SET_TERMINAL_ATTRIBUTES},
     },
     shared::AnyByLayout,
@@ -11,11 +12,11 @@ use xila::{
 
 use crate::terminal::Terminal;
 
-fn map_error(error: crate::Error) -> IoErrorKind {
+fn map_error(error: crate::Error) -> Kind {
     match error {
         // A contended try-lock: the caller can wait and retry.
-        crate::Error::WouldBlock => IoErrorKind::WouldBlock,
-        _ => IoErrorKind::InputOutput,
+        crate::Error::WouldBlock => Kind::WouldBlock,
+        _ => Kind::InputOutput,
     }
 }
 
@@ -33,19 +34,19 @@ impl Terminal {
         mut operation: impl FnMut() -> Result<T>,
     ) -> Poll<Result<T>> {
         let result = operation();
-        if !matches!(result, Err(IoErrorKind::WouldBlock)) {
+        if !matches!(result, Err(Kind::WouldBlock)) {
             return Poll::Ready(result);
         }
         let waiters = context
             .get_private_data_mutable_of_type::<DeviceWaiters>()
-            .ok_or(IoErrorKind::BadDescriptor)?;
+            .ok_or(Kind::BadDescriptor)?;
         self.graphics_waiters
             .register(&mut waiters.graphics, task.waker())?;
         match operation() {
-            Err(IoErrorKind::WouldBlock) if self.input_closed.load(Ordering::Acquire) => {
-                Poll::Ready(Err(IoErrorKind::BrokenPipe))
+            Err(Kind::WouldBlock) if self.input_closed.load(Ordering::Acquire) => {
+                Poll::Ready(Err(Kind::BrokenPipe))
             }
-            Err(IoErrorKind::WouldBlock) => Poll::Pending,
+            Err(Kind::WouldBlock) => Poll::Pending,
             result => Poll::Ready(result),
         }
     }
@@ -59,7 +60,7 @@ impl BaseOperations for Terminal {
     fn clone_context(&self, context: &Context) -> Result<Context> {
         context
             .get_private_data_of_type::<DeviceWaiters>()
-            .ok_or(IoErrorKind::BadDescriptor)?;
+            .ok_or(Kind::BadDescriptor)?;
         Ok(Context::new(Some(DeviceWaiters::default())))
     }
     fn close(&self, context: &mut Context) -> Result<()> {
@@ -90,7 +91,7 @@ impl BaseOperations for Terminal {
     ) -> Poll<Result<usize>> {
         let waiters = context
             .get_private_data_mutable_of_type::<DeviceWaiters>()
-            .ok_or(IoErrorKind::BadDescriptor)?;
+            .ok_or(Kind::BadDescriptor)?;
         if buffer.is_empty() {
             return Poll::Ready(Ok(0));
         }
@@ -144,15 +145,15 @@ impl BaseOperations for Terminal {
             SET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 let attributes = *SET_TERMINAL_ATTRIBUTES::cast_input(input)?;
                 if !attributes.has_only_known_flags() {
-                    return Err(IoErrorKind::InvalidArgument);
+                    return Err(Kind::InvalidArgument);
                 }
                 self.set_terminal_attributes(attributes).map_err(map_error)
             }
-            _ => Err(IoErrorKind::Unsupported),
+            _ => Err(Kind::Unsupported),
         })
     }
     fn set_position(&self, _: &mut Context, _: Size, _: &Position) -> Result<Size> {
-        Err(IoErrorKind::Unsupported)
+        Err(Kind::Unsupported)
     }
 }
 impl MountOperations for Terminal {}

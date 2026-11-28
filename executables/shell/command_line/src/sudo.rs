@@ -37,7 +37,6 @@ use xila::{
     synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     task::EnvironmentVariable,
     users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier},
-    virtual_file_system::IoErrorKind,
 };
 
 /// The only directory that commands run by `sudo` come from. The caller's
@@ -613,7 +612,7 @@ impl Shell {
         }
         let error = match input.control(GET_TERMINAL_ATTRIBUTES, &()).await {
             Ok(current) if !current.is_echo_enabled() => return Ok(saved),
-            Ok(_) => IoErrorKind::Unsupported,
+            Ok(_) => xila::io_error::Kind::Unsupported,
             Err(error) => error,
         };
         if saved.is_echo_enabled() {

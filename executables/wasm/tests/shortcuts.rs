@@ -32,10 +32,11 @@ use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
 };
+use xila::io_error::Kind;
 use xila::{
     file_system::{
         ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
-        IoErrorKind, MountOperations, Path, Size,
+        MountOperations, Path, Size,
     },
     graphics::{Manager, Point, State, lvgl},
     shared::AnyByLayout,
@@ -94,9 +95,9 @@ impl DirectBaseOperations for ScriptedHumanInterface {
         _: &mut Context<'_>,
         _buffer: &mut [u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         // Reports are write-only.
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
 
     fn write(
@@ -104,15 +105,15 @@ impl DirectBaseOperations for ScriptedHumanInterface {
         _: &mut Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         if self.busy_writes.load(Ordering::Relaxed) > 0 {
             self.busy_writes.fetch_sub(1, Ordering::Relaxed);
-            return Poll::Ready(Err(IoErrorKind::WouldBlock));
+            return Poll::Ready(Err(Kind::WouldBlock));
         }
         // A press is a first message with any byte after the kind set.
         let is_press = buffer.len() >= 8 && buffer[1..8].iter().any(|&byte| byte != 0);
         if is_press && self.fail_presses.load(Ordering::Relaxed) {
-            return Poll::Ready(Err(IoErrorKind::NotConnected));
+            return Poll::Ready(Err(Kind::NotConnected));
         }
         let count = if self.short_writes.load(Ordering::Relaxed) {
             buffer.len().min(8)
@@ -133,14 +134,14 @@ impl DirectBaseOperations for ScriptedHumanInterface {
         command: ControlCommandIdentifier,
         input: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> Poll<xila::file_system::Result<()>> {
+    ) -> Poll<xila::io_error::Result<()>> {
         if command == GET_STATUS::IDENTIFIER {
             let request = match GET_STATUS::cast_input(input) {
                 Ok(request) => request,
                 Err(error) => return Poll::Ready(Err(error)),
             };
             if request.version != ABI_VERSION || request.reserved != 0 {
-                return Poll::Ready(Err(IoErrorKind::InvalidArgument));
+                return Poll::Ready(Err(Kind::InvalidArgument));
             }
             let status = match GET_STATUS::cast_output(output) {
                 Ok(status) => status,
@@ -154,7 +155,7 @@ impl DirectBaseOperations for ScriptedHumanInterface {
             };
             return Poll::Ready(Ok(()));
         }
-        Poll::Ready(Err(IoErrorKind::Unsupported))
+        Poll::Ready(Err(Kind::Unsupported))
     }
 }
 

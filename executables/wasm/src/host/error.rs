@@ -10,7 +10,7 @@ pub enum Error {
     Linker(wasmi::errors::LinkerError),
     Runtime(i32),
     Interrupted,
-    FileSystem(virtual_file_system::IoErrorKind),
+    FileSystem(xila::io_error::Kind),
     Task(xila::task::Error),
     InvalidPath,
     NotAWasmFile,
@@ -30,8 +30,8 @@ impl From<wasmi::errors::LinkerError> for Error {
     }
 }
 
-impl From<virtual_file_system::IoErrorKind> for Error {
-    fn from(error: virtual_file_system::IoErrorKind) -> Self {
+impl From<xila::io_error::Kind> for Error {
+    fn from(error: xila::io_error::Kind) -> Self {
         Self::FileSystem(error)
     }
 }

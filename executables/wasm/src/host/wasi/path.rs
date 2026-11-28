@@ -1,9 +1,7 @@
 use alloc::vec::Vec;
 use wasmi::Caller;
 use xila::{
-    file_system::{
-        AccessFlags, CreateFlags, Flags, IoErrorKind, Kind, Path, PathOwned, StateFlags, Time,
-    },
+    file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Time},
     task,
 };
 
@@ -253,7 +251,7 @@ define_wasi_module! {
             let vfs = caller.data().context.virtual_file_system;
             task::block_on(vfs.link_beneath(source.task, &source.relative()?, follow, &destination.relative()?, &source.root, &destination.root)).map_err(|error| match error {
                 // Linking a directory is EPERM, not the EISDIR a read of one reports.
-                IoErrorKind::IsADirectory => Error::Perm,
+                xila::io_error::Kind::IsADirectory => Error::Perm,
                 error => kind_error(error),
             })?;
             Ok(())

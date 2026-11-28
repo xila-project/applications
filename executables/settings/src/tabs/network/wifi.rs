@@ -84,14 +84,14 @@ impl WifiPanel {
         &mut self,
         command: C,
         input: &C::Input,
-    ) -> xila::virtual_file_system::Result<C::Output>
+    ) -> xila::io_error::Result<C::Output>
     where
         C::Output: Default,
     {
         // One probe: a busy operation must never suspend the Settings graphics lock.
         self.file.as_synchronous_file_mut().control(command, input)
     }
-    fn selected(&mut self) -> xila::virtual_file_system::Result<WifiAccessPoint> {
+    fn selected(&mut self) -> xila::io_error::Result<WifiAccessPoint> {
         let index = unsafe { lvgl::lv_dropdown_get_selected(self.networks) };
         self.control(
             GET_WIFI_SCAN_RESULT,
@@ -120,7 +120,7 @@ impl WifiPanel {
             self.message = None;
         }
     }
-    fn refresh_inner(&mut self) -> xila::virtual_file_system::Result<()> {
+    fn refresh_inner(&mut self) -> xila::io_error::Result<()> {
         let radio = self.control(GET_WIFI_RADIO_STATE, &())?;
         let scan = self.control(GET_WIFI_SCAN_STATE, &())?;
         let connection = self.control(GET_WIFI_CONNECTION_STATE, &())?;
@@ -266,8 +266,7 @@ impl WifiPanel {
                 // access, which waiting does not release: a plain failure.
                 if matches!(
                     error,
-                    xila::virtual_file_system::IoErrorKind::WouldBlock
-                        | xila::virtual_file_system::IoErrorKind::AlreadyInProgress
+                    xila::io_error::Kind::WouldBlock | xila::io_error::Kind::AlreadyInProgress
                 ) {
                     t!(c"wifi.busy")
                 } else {
@@ -277,10 +276,10 @@ impl WifiPanel {
         }
         self.refresh();
     }
-    fn connect_selected(&mut self) -> xila::virtual_file_system::Result<()> {
+    fn connect_selected(&mut self) -> xila::io_error::Result<()> {
         let ap = self.selected()?;
         if !self.capabilities.supports(ap.authentication) {
-            return Err(xila::file_system::IoErrorKind::Unsupported);
+            return Err(xila::io_error::Kind::Unsupported);
         }
         // Borrow widget bytes only for construction; the driver receives a bounded owned copy.
         let secret =

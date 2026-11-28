@@ -5,13 +5,14 @@ testing::instantiate_global_allocator!();
 use manifest::{FORMAT_VERSION, MANIFEST_PATH, Manifest, ManifestFile, XilaVersion};
 use verification::Sha256Verifier;
 use wasm::integrity::{self, IntegrityError};
+use xila::io_error::Kind;
 use xila::task;
 use xila::{
     executable::Standard,
     file_system::{Path, Permissions},
     synchronization::Arc,
     task::TaskIdentifier,
-    virtual_file_system::{Directory, File, IoErrorKind, VirtualFileSystem},
+    virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 
 const IDENTIFIER: &str = "example.xila.integrity";
@@ -61,7 +62,7 @@ fn manifest_for(name: &str, path: &str, bytes: &[u8]) -> Vec<u8> {
 
 async fn create_directory(file_system: &VirtualFileSystem, task: TaskIdentifier, path: &str) {
     match Directory::create(file_system, task, Path::new(path)).await {
-        Ok(()) | Err(IoErrorKind::AlreadyExists) => {}
+        Ok(()) | Err(Kind::AlreadyExists) => {}
         Err(error) => panic!("cannot create {path}: {error:?}"),
     }
 }

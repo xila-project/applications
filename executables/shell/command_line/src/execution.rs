@@ -23,9 +23,7 @@ pub(crate) async fn write_all(file: &mut File<'_>, mut bytes: &[u8]) -> Result<(
     while !bytes.is_empty() {
         let count = file.write(bytes).await.map_err(Error::FailedToWriteFile)?;
         if count == 0 {
-            return Err(Error::FailedToWriteFile(
-                xila::virtual_file_system::IoErrorKind::WriteZero,
-            ));
+            return Err(Error::FailedToWriteFile(xila::io_error::Kind::WriteZero));
         }
         bytes = &bytes[count..];
     }

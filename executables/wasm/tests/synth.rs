@@ -18,11 +18,11 @@ use core::{
     time::Duration,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
+use xila::io_error::{Kind, Result};
 use xila::task;
 use xila::{
     file_system::{
-        BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, IoErrorKind,
-        MountOperations, Result, Size,
+        BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, MountOperations, Size,
     },
     graphics::{Manager, lvgl},
 };
@@ -74,7 +74,7 @@ impl BaseOperations for ContendedPlayback {
         position: Size,
     ) -> Poll<Result<usize>> {
         if self.contended(&self.writes) {
-            return Poll::Ready(Err(IoErrorKind::WouldBlock));
+            return Poll::Ready(Err(Kind::WouldBlock));
         }
         self.device.write(context, cx, buffer, position)
     }
@@ -92,7 +92,7 @@ impl BaseOperations for ContendedPlayback {
         output: &mut xila::shared::AnyByLayout,
     ) -> Poll<Result<()>> {
         if self.contended(&self.controls) {
-            return Poll::Ready(Err(IoErrorKind::WouldBlock));
+            return Poll::Ready(Err(Kind::WouldBlock));
         }
         self.device.control(context, cx, command, input, output)
     }

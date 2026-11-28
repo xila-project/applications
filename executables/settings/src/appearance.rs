@@ -148,7 +148,7 @@ pub(crate) mod tests {
             _cx: &mut core::task::Context<'_>,
             _: &mut [u8],
             _: u64,
-        ) -> core::task::Poll<xila::file_system::Result<usize>> {
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
             xila::file_system::ready(|| Ok(0))
         }
         fn write(
@@ -156,7 +156,7 @@ pub(crate) mod tests {
             _cx: &mut core::task::Context<'_>,
             buffer: &[u8],
             _: u64,
-        ) -> core::task::Poll<xila::file_system::Result<usize>> {
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
             xila::file_system::ready(|| Ok(buffer.len()))
         }
         fn control(
@@ -165,7 +165,7 @@ pub(crate) mod tests {
             command: xila::file_system::ControlCommandIdentifier,
             input: &xila::shared::AnyByLayout,
             output: &mut xila::shared::AnyByLayout,
-        ) -> core::task::Poll<xila::file_system::Result<()>> {
+        ) -> core::task::Poll<xila::io_error::Result<()>> {
             xila::file_system::ready(|| {
                 use xila::{
                     file_system::ControlCommand,
@@ -188,7 +188,7 @@ pub(crate) mod tests {
                         });
                         Ok(())
                     }
-                    _ => Err(xila::file_system::IoErrorKind::Unsupported),
+                    _ => Err(xila::io_error::Kind::Unsupported),
                 }
             })
         }

@@ -14,8 +14,8 @@ use xila::{
 /// attempt that made the directory unreadable.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ShortcutDirectoryFailure {
-    pub creation: Option<virtual_file_system::IoErrorKind>,
-    pub opening: virtual_file_system::IoErrorKind,
+    pub creation: Option<xila::io_error::Kind>,
+    pub opening: xila::io_error::Kind,
 }
 
 // Written by hand so that the logged error names the directory.
@@ -44,15 +44,15 @@ pub enum Error {
     FailedToGetCurrentTaskIdentifier(task::Error),
     FailedToReadShortcutDirectory(ShortcutDirectoryFailure),
     FailedToGetShortcutFilePath,
-    FailedToReadShortcutFile(virtual_file_system::IoErrorKind),
+    FailedToReadShortcutFile(xila::io_error::Kind),
     FailedToOpenStandardFile(executable::Error),
     FailedToExecuteShortcut(executable::Error),
     NullCharacterInString(alloc::ffi::NulError),
     MissingArguments,
     InvalidOption,
     InvalidNumberOfArguments,
-    FailedToAddShortcut(virtual_file_system::IoErrorKind),
-    FailedToOpenDirectory(virtual_file_system::IoErrorKind),
+    FailedToAddShortcut(xila::io_error::Kind),
+    FailedToOpenDirectory(xila::io_error::Kind),
 }
 
 impl Error {

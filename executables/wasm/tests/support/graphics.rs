@@ -16,7 +16,7 @@ impl DirectBaseOperations for HeadlessDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| {
             let mut input = graphics::InputData::default();
             buffer.copy_from_slice(input.as_mut());
@@ -28,7 +28,7 @@ impl DirectBaseOperations for HeadlessDevice {
         _cx: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> core::task::Poll<file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| Ok(buffer.len()))
     }
     fn control(
@@ -37,7 +37,7 @@ impl DirectBaseOperations for HeadlessDevice {
         command: ControlCommandIdentifier,
         _: &AnyByLayout,
         output: &mut AnyByLayout,
-    ) -> core::task::Poll<file_system::Result<()>> {
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
         xila::file_system::ready(|| {
             match command {
                 graphics::GET_RESOLUTION::IDENTIFIER => {
@@ -48,7 +48,7 @@ impl DirectBaseOperations for HeadlessDevice {
                     *graphics::WAS_RESIZED::cast_output(output)? = 0
                 }
                 graphics::SET_DRAWING_AREA::IDENTIFIER => (),
-                _ => return Err(file_system::IoErrorKind::Unsupported),
+                _ => return Err(xila::io_error::Kind::Unsupported),
             }
             Ok(())
         })

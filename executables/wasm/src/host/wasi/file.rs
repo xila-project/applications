@@ -338,8 +338,8 @@ mod tests {
             _cx: &mut core::task::Context<'_>,
             _: &mut [u8],
             _: Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
-            xila::file_system::ready(|| Err(file_system::IoErrorKind::Unsupported))
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
+            xila::file_system::ready(|| Err(xila::io_error::Kind::Unsupported))
         }
 
         fn write(
@@ -347,7 +347,7 @@ mod tests {
             _cx: &mut core::task::Context<'_>,
             buffer: &[u8],
             _: Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
             xila::file_system::ready(|| Ok(buffer.len()))
         }
 
@@ -357,18 +357,18 @@ mod tests {
             command: ControlCommandIdentifier,
             input: &AnyByLayout,
             output: &mut AnyByLayout,
-        ) -> core::task::Poll<file_system::Result<()>> {
+        ) -> core::task::Poll<xila::io_error::Result<()>> {
             xila::file_system::ready(|| {
                 CONTROL_CALLS.fetch_add(1, Ordering::SeqCst);
                 if command != CONTROL {
-                    return Err(file_system::IoErrorKind::Unsupported);
+                    return Err(xila::io_error::Kind::Unsupported);
                 }
                 let input = input
                     .cast::<u32>()
-                    .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                    .ok_or(xila::io_error::Kind::InvalidArgument)?;
                 let output = output
                     .cast_mutable::<u32>()
-                    .ok_or(file_system::IoErrorKind::InvalidArgument)?;
+                    .ok_or(xila::io_error::Kind::InvalidArgument)?;
                 *output = input.wrapping_add(1);
                 Ok(())
             })
@@ -609,12 +609,12 @@ mod tests {
             _cx: &mut core::task::Context<'_>,
             buffer: &mut [u8],
             _: Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
             xila::file_system::ready(|| {
                 let mut state = self.0.lock().unwrap();
                 state.read_calls += 1;
                 if state.read_calls == state.fail_read_on_call {
-                    return Err(file_system::IoErrorKind::InputOutput);
+                    return Err(xila::io_error::Kind::InputOutput);
                 }
                 let remaining = state.read_data.len().saturating_sub(state.read_offset);
                 let count = buffer.len().min(state.read_chunk).min(remaining);
@@ -630,12 +630,12 @@ mod tests {
             _cx: &mut core::task::Context<'_>,
             buffer: &[u8],
             _: Size,
-        ) -> core::task::Poll<file_system::Result<usize>> {
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
             xila::file_system::ready(|| {
                 let mut state = self.0.lock().unwrap();
                 state.write_calls += 1;
                 if state.write_calls == state.fail_write_on_call {
-                    return Err(file_system::IoErrorKind::InputOutput);
+                    return Err(xila::io_error::Kind::InputOutput);
                 }
                 let count = buffer.len().min(state.write_chunk);
                 state.written.extend_from_slice(&buffer[..count]);

@@ -11,7 +11,7 @@ pub enum Error {
     Graphics(graphics::Error) = 1,
     FailedToCreateObject,
     Utf8(Utf8Error),
-    FailedToMountDevice(virtual_file_system::IoErrorKind),
+    FailedToMountDevice(xila::io_error::Kind),
     FailedToGetTaskIdentifier(task::Error),
     FailedToExecute(executable::Error),
     /// A non-blocking lock was contended: retry once the terminal is ready.
@@ -36,8 +36,8 @@ impl From<task::Error> for Error {
     }
 }
 
-impl From<virtual_file_system::IoErrorKind> for Error {
-    fn from(error: virtual_file_system::IoErrorKind) -> Self {
+impl From<xila::io_error::Kind> for Error {
+    fn from(error: xila::io_error::Kind) -> Self {
         Self::FailedToMountDevice(error)
     }
 }
