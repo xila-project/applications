@@ -165,7 +165,7 @@ async fn serve_agent(
             Ok(transport) => transport,
             // The transport is opened exclusively: `ResourceBusy` is another
             // opening, not a failure of this one.
-            Err(xila::virtual_file_system::IoErrorKind::ResourceBusy) => {
+            Err(xila::io_error::Kind::ResourceBusy) => {
                 return Ok(TransportEnd::ServedElsewhere);
             }
             Err(error) => return Err(error.to_string()),
@@ -182,7 +182,7 @@ async fn serve_agent(
             Ok(length) => length,
             // `WouldBlock` is the readiness case: the transport has nothing to
             // read yet. `ResourceBusy` (exclusive access) is a real failure.
-            Err(xila::virtual_file_system::IoErrorKind::WouldBlock) => {
+            Err(xila::io_error::Kind::WouldBlock) => {
                 task::sleep(core::time::Duration::from_millis(10)).await;
                 continue;
             }
@@ -483,8 +483,8 @@ mod window_setup_tests {
     use std::sync::OnceLock;
     use xila::{
         file_system::{
-            self, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-            DirectCharacterDevice, MountOperations, Size,
+            ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+            MountOperations, Size,
         },
         graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED},
         memory::{CapabilityFlags, Layout, ManagerTrait},
@@ -540,8 +540,8 @@ mod window_setup_tests {
             _: &mut Context<'_>,
             _: &mut [u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<xila::io_error::Result<usize>> {
+            Poll::Ready(Err(xila::io_error::Kind::Unsupported))
         }
 
         fn write(
@@ -549,7 +549,7 @@ mod window_setup_tests {
             _: &mut Context<'_>,
             bytes: &[u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
+        ) -> Poll<xila::io_error::Result<usize>> {
             Poll::Ready(Ok(bytes.len()))
         }
 
@@ -559,7 +559,7 @@ mod window_setup_tests {
             command: ControlCommandIdentifier,
             _: &AnyByLayout,
             output: &mut AnyByLayout,
-        ) -> Poll<file_system::Result<()>> {
+        ) -> Poll<xila::io_error::Result<()>> {
             Poll::Ready(match command {
                 GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
                     .map(|resolution| *resolution = Point::new(320, 240)),
@@ -567,7 +567,7 @@ mod window_setup_tests {
                     WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
                 }
                 SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-                _ => Err(file_system::IoErrorKind::Unsupported),
+                _ => Err(xila::io_error::Kind::Unsupported),
             })
         }
     }
@@ -590,8 +590,8 @@ mod window_setup_tests {
     impl MountOperations for HeldTransport {}
     impl DirectCharacterDevice for HeldTransport {}
     impl DirectBaseOperations for HeldTransport {
-        fn open(&self) -> file_system::Result<()> {
-            Err(file_system::IoErrorKind::ResourceBusy)
+        fn open(&self) -> xila::io_error::Result<()> {
+            Err(xila::io_error::Kind::ResourceBusy)
         }
 
         fn read(
@@ -599,8 +599,8 @@ mod window_setup_tests {
             _: &mut Context<'_>,
             _: &mut [u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<xila::io_error::Result<usize>> {
+            Poll::Ready(Err(xila::io_error::Kind::Unsupported))
         }
 
         fn write(
@@ -608,8 +608,8 @@ mod window_setup_tests {
             _: &mut Context<'_>,
             _: &[u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<xila::io_error::Result<usize>> {
+            Poll::Ready(Err(xila::io_error::Kind::Unsupported))
         }
     }
 

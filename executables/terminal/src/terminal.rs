@@ -461,8 +461,8 @@ mod setup_failure_tests {
     use std::sync::OnceLock;
     use xila::{
         file_system::{
-            self, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-            DirectCharacterDevice, MountOperations, Size,
+            ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+            MountOperations, Size,
         },
         graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED, lvgl},
         shared::AnyByLayout,
@@ -480,8 +480,8 @@ mod setup_failure_tests {
             _: &mut Context<'_>,
             _: &mut [u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
-            Poll::Ready(Err(file_system::IoErrorKind::Unsupported))
+        ) -> Poll<xila::io_error::Result<usize>> {
+            Poll::Ready(Err(xila::io_error::Kind::Unsupported))
         }
 
         fn write(
@@ -489,7 +489,7 @@ mod setup_failure_tests {
             _: &mut Context<'_>,
             bytes: &[u8],
             _: Size,
-        ) -> Poll<file_system::Result<usize>> {
+        ) -> Poll<xila::io_error::Result<usize>> {
             Poll::Ready(Ok(bytes.len()))
         }
 
@@ -499,7 +499,7 @@ mod setup_failure_tests {
             command: ControlCommandIdentifier,
             _: &AnyByLayout,
             output: &mut AnyByLayout,
-        ) -> Poll<file_system::Result<()>> {
+        ) -> Poll<xila::io_error::Result<()>> {
             Poll::Ready(match command {
                 GET_RESOLUTION::IDENTIFIER => GET_RESOLUTION::cast_output(output)
                     .map(|resolution| *resolution = Point::new(320, 240)),
@@ -507,7 +507,7 @@ mod setup_failure_tests {
                     WAS_RESIZED::cast_output(output).map(|resized| *resized = 0)
                 }
                 SET_DRAWING_AREA::IDENTIFIER => Ok(()),
-                _ => Err(file_system::IoErrorKind::Unsupported),
+                _ => Err(xila::io_error::Kind::Unsupported),
             })
         }
     }

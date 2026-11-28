@@ -94,7 +94,7 @@ impl DirectoryVariant {
         virtual_file_system: &'static VirtualFileSystem,
         task: TaskIdentifier,
         path: impl AsRef<Path>,
-    ) -> xila::file_system::Result<Self> {
+    ) -> xila::io_error::Result<Self> {
         let root = virtual_file_system
             .resolve_directory_root(task, path)
             .await?;

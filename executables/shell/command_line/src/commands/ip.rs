@@ -1,9 +1,10 @@
 use crate::error::{Error, Result};
 use getargs_derive::GetArgs;
+use xila::io_error::Kind;
 use xila::{
     file_system::{AccessFlags, Path},
     network::{GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE},
-    virtual_file_system::{Directory, File, IoErrorKind, VirtualFileSystem},
+    virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 
 use super::{CommandContext, UserCommand};
@@ -55,7 +56,7 @@ async fn show_routes_interface<C: CommandContext>(
     let count = match file.as_synchronous_file_mut().control(GET_ROUTE_COUNT, &()) {
         Ok(count) => count,
         // Not an interface, such as the HTTP client devices.
-        Err(IoErrorKind::Unsupported) => return Ok(()),
+        Err(Kind::Unsupported) => return Ok(()),
         Err(error) => return Err(Error::FailedToOpenFile(error)),
     };
 
@@ -149,19 +150,19 @@ async fn show_address<C: CommandContext>(
         let state = match file.control(GET_STATE, &()).await {
             Ok(state) => state,
             // Not an interface, such as the HTTP client devices.
-            Err(IoErrorKind::Unsupported) => continue,
+            Err(Kind::Unsupported) => continue,
             Err(error) => return Err(Error::FailedToOpenFile(error)),
         };
-        let state = bool::try_from(state)
-            .map_err(|_| Error::FailedToOpenFile(IoErrorKind::InvalidArgument))?;
+        let state =
+            bool::try_from(state).map_err(|_| Error::FailedToOpenFile(Kind::InvalidArgument))?;
         let state = if state { "Enabled" } else { "Disabled" };
 
         let status = file
             .control(xila::network::IS_LINK_UP, &())
             .await
             .map_err(Error::FailedToOpenFile)?;
-        let status = bool::try_from(status)
-            .map_err(|_| Error::FailedToOpenFile(IoErrorKind::InvalidArgument))?;
+        let status =
+            bool::try_from(status).map_err(|_| Error::FailedToOpenFile(Kind::InvalidArgument))?;
         let status: &str = if status { "Up" } else { "Down" };
 
         let hardware_address = file

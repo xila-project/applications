@@ -103,9 +103,7 @@ async fn write_all(file: &mut File<'_>, buffer: &[u8]) -> Result<()> {
             .await
             .map_err(Error::FailedToWriteFile)?;
         if written == 0 {
-            return Err(Error::FailedToWriteFile(
-                xila::virtual_file_system::IoErrorKind::WriteZero,
-            ));
+            return Err(Error::FailedToWriteFile(xila::io_error::Kind::WriteZero));
         }
         offset += written;
     }

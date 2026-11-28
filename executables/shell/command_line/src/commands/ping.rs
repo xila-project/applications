@@ -100,7 +100,7 @@ async fn ping_loop<C: CommandContext>(
                     ))
                     .await?;
             }
-            Err(network::IoErrorKind::TimedOut) => {
+            Err(xila::io_error::Kind::TimedOut) => {
                 context
                     .write_out_fmt(format_args!(
                         "{}\n",

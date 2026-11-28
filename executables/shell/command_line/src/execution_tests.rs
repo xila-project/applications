@@ -779,7 +779,7 @@ impl xila::file_system::DirectBaseOperations for FailingFlush {
         _cx: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| Ok(0))
     }
     fn write(
@@ -787,14 +787,14 @@ impl xila::file_system::DirectBaseOperations for FailingFlush {
         _cx: &mut core::task::Context<'_>,
         bytes: &[u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| Ok(bytes.len()))
     }
     fn flush(
         &self,
         _cx: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<xila::file_system::Result<()>> {
-        xila::file_system::ready(|| Err(xila::file_system::IoErrorKind::InputOutput))
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
+        xila::file_system::ready(|| Err(xila::io_error::Kind::InputOutput))
     }
 }
 impl xila::file_system::MountOperations for FailingFlush {}
@@ -807,26 +807,26 @@ impl xila::file_system::DirectBaseOperations for FailingRead {
         _cx: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
-        xila::file_system::ready(|| Err(xila::file_system::IoErrorKind::InputOutput))
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        xila::file_system::ready(|| Err(xila::io_error::Kind::InputOutput))
     }
     fn write(
         &self,
         _cx: &mut core::task::Context<'_>,
         bytes: &[u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| Ok(bytes.len()))
     }
     fn flush(
         &self,
         _cx: &mut core::task::Context<'_>,
-    ) -> core::task::Poll<xila::file_system::Result<()>> {
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
         xila::file_system::ready(|| Ok(()))
     }
 }
 impl xila::file_system::MountOperations for FailingRead {
-    fn unmount(&self) -> xila::file_system::Result<()> {
+    fn unmount(&self) -> xila::io_error::Result<()> {
         Ok(())
     }
 }
@@ -978,7 +978,7 @@ async fn duplicated_device_keeps_its_mount_busy() {
     drop(original);
     assert_eq!(
         filesystem.unmount(&"/devices/duplicate", false).await,
-        Err(xila::virtual_file_system::IoErrorKind::ResourceBusy)
+        Err(xila::io_error::Kind::ResourceBusy)
     );
     drop(duplicate);
 }
@@ -1323,8 +1323,8 @@ async fn rename_checks_parent_paths_relative_to_the_mounted_filesystem() {
 struct LoginTerminalState {
     input: std::sync::Mutex<(Vec<u8>, Vec<bool>)>,
     attributes: std::sync::Mutex<xila::file_system::character_device::TerminalAttributes>,
-    get_error: Option<xila::file_system::IoErrorKind>,
-    set_errors: std::sync::Mutex<Vec<Option<xila::file_system::IoErrorKind>>>,
+    get_error: Option<xila::io_error::Kind>,
+    set_errors: std::sync::Mutex<Vec<Option<xila::io_error::Kind>>>,
     set_attempts: std::sync::Mutex<usize>,
     /// While set, reads stay pending.
     blocked: std::sync::Mutex<bool>,
@@ -1341,8 +1341,8 @@ impl LoginTerminalState {
 
     fn with_failures(
         input: &[u8],
-        get_error: Option<xila::file_system::IoErrorKind>,
-        set_errors: &[Option<xila::file_system::IoErrorKind>],
+        get_error: Option<xila::io_error::Kind>,
+        set_errors: &[Option<xila::io_error::Kind>],
     ) -> &'static Self {
         Self::build(input, get_error, set_errors, false)
     }
@@ -1354,8 +1354,8 @@ impl LoginTerminalState {
 
     fn build(
         input: &[u8],
-        get_error: Option<xila::file_system::IoErrorKind>,
-        set_errors: &[Option<xila::file_system::IoErrorKind>],
+        get_error: Option<xila::io_error::Kind>,
+        set_errors: &[Option<xila::io_error::Kind>],
         ignores_changes: bool,
     ) -> &'static Self {
         Box::leak(Box::new(Self {
@@ -1402,7 +1402,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         _: &mut core::task::Context<'_>,
         buffer: &mut [u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         if *self.0.blocked.lock().unwrap() {
             return core::task::Poll::Pending;
         }
@@ -1411,7 +1411,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         let mut read_error_after = self.0.read_error_after.lock().unwrap();
         if *read_error_after == Some(echo_per_byte.len()) {
             *read_error_after = None;
-            return core::task::Poll::Ready(Err(xila::file_system::IoErrorKind::InputOutput));
+            return core::task::Poll::Ready(Err(xila::io_error::Kind::InputOutput));
         }
         let Some(byte) = remaining.pop() else {
             return core::task::Poll::Ready(Ok(0));
@@ -1426,7 +1426,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         _: &mut core::task::Context<'_>,
         buffer: &[u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         core::task::Poll::Ready(Ok(buffer.len()))
     }
 
@@ -1436,7 +1436,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         command: xila::file_system::ControlCommandIdentifier,
         input: &xila::shared::AnyByLayout,
         output: &mut xila::shared::AnyByLayout,
-    ) -> core::task::Poll<xila::file_system::Result<()>> {
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
         use xila::file_system::{
             ControlCommand,
             character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES},
@@ -1460,7 +1460,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
                 *self.0.attributes.lock().unwrap() = *SET_TERMINAL_ATTRIBUTES::cast_input(input)?;
                 Ok(())
             }
-            _ => Err(xila::file_system::IoErrorKind::Unsupported),
+            _ => Err(xila::io_error::Kind::Unsupported),
         })
     }
 }
@@ -1578,7 +1578,7 @@ fn echo_on_for_the_whole_login() -> Vec<bool> {
 async fn login_reads_the_password_with_echo_when_getting_attributes_is_unsupported() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
-        Some(xila::file_system::IoErrorKind::Unsupported),
+        Some(xila::io_error::Kind::Unsupported),
         &[],
     );
     let (mut shell, state) =
@@ -1598,7 +1598,7 @@ async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupport
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
         None,
-        &[Some(xila::file_system::IoErrorKind::Unsupported)],
+        &[Some(xila::io_error::Kind::Unsupported)],
     );
     let (mut shell, state) =
         shell_with_scripted_terminal("/devices/no_set_attributes", state).await;
@@ -1615,18 +1615,15 @@ async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupport
 
 #[task::test]
 async fn login_fails_without_reading_the_password_when_getting_attributes_fails() {
-    let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
-        Some(xila::file_system::IoErrorKind::WouldBlock),
-        &[],
-    );
+    let state =
+        LoginTerminalState::with_failures(LOGIN_INPUT, Some(xila::io_error::Kind::WouldBlock), &[]);
     let (mut shell, state) =
         shell_with_scripted_terminal("/devices/busy_get_attributes", state).await;
 
     let error = shell.authenticate().await.unwrap_err();
     assert!(matches!(
         error,
-        crate::Error::FailedToHidePassword(xila::file_system::IoErrorKind::WouldBlock)
+        crate::Error::FailedToHidePassword(xila::io_error::Kind::WouldBlock)
     ));
     assert!(!error.to_string().is_empty());
     // Only the user name line was read: the password stays unread.
@@ -1639,7 +1636,7 @@ async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() 
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
         None,
-        &[Some(xila::file_system::IoErrorKind::InputOutput)],
+        &[Some(xila::io_error::Kind::InputOutput)],
     );
     let (mut shell, state) =
         shell_with_scripted_terminal("/devices/failing_set_attributes", state).await;
@@ -1647,7 +1644,7 @@ async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() 
     assert!(matches!(
         shell.authenticate().await,
         Err(crate::Error::FailedToHidePassword(
-            xila::file_system::IoErrorKind::InputOutput
+            xila::io_error::Kind::InputOutput
         ))
     ));
     assert_eq!(state.echo_per_byte(), vec![true; "administrator\n".len()]);
@@ -1662,13 +1659,13 @@ async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() 
 async fn login_ends_the_session_when_the_password_cannot_be_hidden() {
     let state = LoginTerminalState::with_failures(
         b"administrator\nsecret\n",
-        Some(xila::file_system::IoErrorKind::WouldBlock),
+        Some(xila::io_error::Kind::WouldBlock),
         &[],
     );
     let (mut shell, state) =
         shell_with_scripted_terminal("/devices/busy_login_session", state).await;
 
-    let error = crate::Error::FailedToHidePassword(xila::file_system::IoErrorKind::WouldBlock);
+    let error = crate::Error::FailedToHidePassword(xila::io_error::Kind::WouldBlock);
     let expected_diagnostic = format!("{error}\n");
     let expected_status = NonZeroUsize::from(error);
     assert_eq!(shell.main(vec![]).await, Err(expected_status));
@@ -1692,7 +1689,7 @@ async fn login_retries_a_failed_restore_once() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
         None,
-        &[None, Some(xila::file_system::IoErrorKind::WouldBlock)],
+        &[None, Some(xila::io_error::Kind::WouldBlock)],
     );
     let (mut shell, state) = shell_with_scripted_terminal("/devices/restore_retry", state).await;
 
@@ -1716,8 +1713,8 @@ async fn login_reports_a_restore_that_fails_twice() {
         None,
         &[
             None,
-            Some(xila::file_system::IoErrorKind::WouldBlock),
-            Some(xila::file_system::IoErrorKind::WouldBlock),
+            Some(xila::io_error::Kind::WouldBlock),
+            Some(xila::io_error::Kind::WouldBlock),
         ],
     );
     let (mut shell, state) = shell_with_scripted_terminal("/devices/restore_failure", state).await;
@@ -1731,7 +1728,7 @@ async fn login_reports_a_restore_that_fails_twice() {
     assert!(!state.attributes().is_echo_enabled());
     let expected = format!(
         "{}\n",
-        crate::Error::FailedToRestoreTerminalEcho(xila::file_system::IoErrorKind::WouldBlock)
+        crate::Error::FailedToRestoreTerminalEcho(xila::io_error::Kind::WouldBlock)
     );
     assert_eq!(errors_written(&mut shell).await, expected);
 }
@@ -2286,7 +2283,7 @@ async fn sudo_accepts_an_absolute_path_in_the_secure_path() {
 async fn assert_sudo_refuses_without_hidden_echo(
     name: &str,
     state: &'static LoginTerminalState,
-    expected: xila::file_system::IoErrorKind,
+    expected: xila::io_error::Kind,
 ) {
     let (mut shell, state, _, _) = sudo_shell_with(name, true, state).await;
 
@@ -2314,28 +2311,28 @@ async fn assert_sudo_refuses_without_hidden_echo(
 
 #[task::test]
 async fn sudo_refuses_input_without_terminal_attributes() {
-    use xila::file_system::IoErrorKind;
+    use xila::io_error::Kind;
     assert_sudo_refuses_without_hidden_echo(
         "sudo_no_attributes",
-        LoginTerminalState::with_failures(b"secret\n", Some(IoErrorKind::Unsupported), &[]),
-        IoErrorKind::Unsupported,
+        LoginTerminalState::with_failures(b"secret\n", Some(Kind::Unsupported), &[]),
+        Kind::Unsupported,
     )
     .await;
 }
 
 #[task::test]
 async fn sudo_refuses_input_whose_echo_cannot_be_turned_off() {
-    use xila::file_system::IoErrorKind;
+    use xila::io_error::Kind;
     assert_sudo_refuses_without_hidden_echo(
         "sudo_no_set_attributes",
-        LoginTerminalState::with_failures(b"secret\n", None, &[Some(IoErrorKind::Unsupported)]),
-        IoErrorKind::Unsupported,
+        LoginTerminalState::with_failures(b"secret\n", None, &[Some(Kind::Unsupported)]),
+        Kind::Unsupported,
     )
     .await;
     assert_sudo_refuses_without_hidden_echo(
         "sudo_failing_set_attributes",
-        LoginTerminalState::with_failures(b"secret\n", None, &[Some(IoErrorKind::InputOutput)]),
-        IoErrorKind::InputOutput,
+        LoginTerminalState::with_failures(b"secret\n", None, &[Some(Kind::InputOutput)]),
+        Kind::InputOutput,
     )
     .await;
 }
@@ -2345,7 +2342,7 @@ async fn sudo_refuses_input_whose_echo_stays_on() {
     assert_sudo_refuses_without_hidden_echo(
         "sudo_echo_stays_on",
         LoginTerminalState::ignoring_changes(b"secret\n"),
-        xila::file_system::IoErrorKind::Unsupported,
+        xila::io_error::Kind::Unsupported,
     )
     .await;
 }
@@ -2388,12 +2385,10 @@ async fn sudo_refuses_a_file_as_password_input() {
     assert!(
         errors.starts_with(&format!(
             "{}",
-            crate::Error::SudoEchoNotSuppressed(xila::file_system::IoErrorKind::Unsupported)
+            crate::Error::SudoEchoNotSuppressed(xila::io_error::Kind::Unsupported)
         )) || errors.starts_with(&format!(
             "{}",
-            crate::Error::SudoEchoNotSuppressed(
-                xila::file_system::IoErrorKind::InappropriateIoControl
-            )
+            crate::Error::SudoEchoNotSuppressed(xila::io_error::Kind::InappropriateIoControl)
         )),
         "{errors}"
     );

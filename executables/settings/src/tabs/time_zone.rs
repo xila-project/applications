@@ -25,14 +25,14 @@ use core::fmt::Write;
 use xila::executable::ExecutableContext;
 use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
+use xila::io_error::Kind;
 use xila::local_time::{self, Setting, SettingError, TimeZone};
-use xila::virtual_file_system::IoErrorKind;
 
 /// Why a setting was not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SaveError {
     Invalid(SettingError),
-    Storage(IoErrorKind),
+    Storage(Kind),
 }
 
 /// Check and store a setting for the current task.
@@ -325,7 +325,7 @@ impl TimeZoneSection {
                 t!(c"general.time_zone.errors.too_long")
             }
             SaveError::Invalid(_) => t!(c"general.time_zone.errors.invalid"),
-            SaveError::Storage(IoErrorKind::PermissionDenied) => {
+            SaveError::Storage(Kind::PermissionDenied) => {
                 t!(c"general.time_zone.errors.permission_denied")
             }
             SaveError::Storage(_) => t!(c"general.time_zone.errors.save_failed"),

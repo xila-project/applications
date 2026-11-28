@@ -63,7 +63,7 @@ impl DirectBaseOperations for ScriptedGrafana {
         _: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         let mut pending = self.pending.lock().unwrap();
         let count = buffer.len().min(pending.len());
         buffer[..count].copy_from_slice(&pending[..count]);
@@ -76,7 +76,7 @@ impl DirectBaseOperations for ScriptedGrafana {
         _: &mut Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         self.requests.lock().unwrap().push(buffer.to_vec());
         *self.pending.lock().unwrap() = RESPONSE.as_bytes().to_vec();
         Poll::Ready(Ok(buffer.len()))

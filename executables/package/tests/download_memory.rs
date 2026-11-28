@@ -19,11 +19,10 @@ extern crate alloc;
 mod http;
 
 use http::Sink;
+use xila::io_error::Kind;
 use xila::task;
 use xila::{
-    file_system::{
-        DirectBaseOperations, DirectCharacterDevice, IoErrorKind, MountOperations, Path, Size,
-    },
+    file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Size},
     memory::{CapabilityFlags, Layout, ManagerTrait},
 };
 
@@ -130,7 +129,7 @@ impl DirectBaseOperations for ScriptedHttpsClient {
         _: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         let mut state = self.state.lock().unwrap();
         // The head is published on its own, then the body in buffer-sized reads.
         if let Some(head) = state.head.take() {
@@ -154,10 +153,10 @@ impl DirectBaseOperations for ScriptedHttpsClient {
         _: &mut Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         let mut state = self.state.lock().unwrap();
         let Some((head, body_length)) = state.responses.pop_front() else {
-            return Poll::Ready(Err(IoErrorKind::Unsupported));
+            return Poll::Ready(Err(Kind::Unsupported));
         };
         state.head = Some(head);
         state.body_remaining = body_length;

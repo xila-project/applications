@@ -1,5 +1,6 @@
 use crate::host::wasi;
-use xila::{file_system::IoErrorKind, io_error::PosixErrno};
+use xila::io_error::Kind;
+use xila::io_error::PosixErrno;
 
 /// Preview 1 errno results are always a 32-bit ABI value for both guest pointer widths.
 pub type WasiResult = i32;
@@ -298,7 +299,7 @@ pub fn errno_error(errno: PosixErrno) -> Error {
 
 /// The Preview 1 errno a host function reports for an I/O failure kind.
 ///
-/// Built on [`IoErrorKind::posix_errno`]; the only departures are the WASI
+/// Built on [`Kind::posix_errno`]; the only departures are the WASI
 /// specifics: a path that escapes its preopened root is `ENOTCAPABLE`, not
 /// `EACCES`. `WouldBlock` is `EAGAIN` (retry after readiness) while
 /// `ResourceBusy` is `EBUSY` (administrative: waiting will not help, as for
@@ -310,9 +311,9 @@ pub fn errno_error(errno: PosixErrno) -> Error {
 /// that every process uses, while `ProcessFileLimit` is `EMFILE` and stands
 /// for the descriptor table of one WASI process (the host reports it itself
 /// as [`Error::Mfile`]). `TimedOut` is `ETIMEDOUT` and `SymlinkLoop` is `ELOOP`.
-pub fn kind_error(kind: IoErrorKind) -> Error {
+pub fn kind_error(kind: Kind) -> Error {
     match kind {
-        IoErrorKind::PathEscapesRoot => Error::Notcapable,
+        Kind::PathEscapesRoot => Error::Notcapable,
         kind => errno_error(kind.posix_errno()),
     }
 }
@@ -323,7 +324,7 @@ mod tests {
 
     #[test]
     fn every_kind_has_an_explicit_preview1_errno() {
-        for &kind in IoErrorKind::ALL {
+        for &kind in Kind::ALL {
             let error = kind_error(kind);
             assert!((1..=76).contains(&i32::from(error)), "{kind:?}");
             // `Io` is only the result for an I/O-class kind, never an unmapped errno.
@@ -335,85 +336,79 @@ mod tests {
 
     #[test]
     fn file_creation_and_lookup_semantics_are_preserved() {
-        assert_eq!(kind_error(IoErrorKind::NotFound), Error::Noent);
-        assert_eq!(kind_error(IoErrorKind::MissingPathComponent), Error::Noent);
-        assert_eq!(kind_error(IoErrorKind::MissingFinalEntry), Error::Noent);
-        assert_eq!(kind_error(IoErrorKind::AlreadyExists), Error::Exist);
-        assert_eq!(kind_error(IoErrorKind::PermissionDenied), Error::Access);
-        assert_eq!(kind_error(IoErrorKind::OperationNotPermitted), Error::Perm);
-        assert_eq!(kind_error(IoErrorKind::ReadOnlyFileSystem), Error::Rofs);
-        assert_eq!(kind_error(IoErrorKind::NotADirectory), Error::Notdir);
-        assert_eq!(kind_error(IoErrorKind::IsADirectory), Error::Isdir);
-        assert_eq!(kind_error(IoErrorKind::DirectoryNotEmpty), Error::Notempty);
+        assert_eq!(kind_error(Kind::NotFound), Error::Noent);
+        assert_eq!(kind_error(Kind::MissingPathComponent), Error::Noent);
+        assert_eq!(kind_error(Kind::MissingFinalEntry), Error::Noent);
+        assert_eq!(kind_error(Kind::AlreadyExists), Error::Exist);
+        assert_eq!(kind_error(Kind::PermissionDenied), Error::Access);
+        assert_eq!(kind_error(Kind::OperationNotPermitted), Error::Perm);
+        assert_eq!(kind_error(Kind::ReadOnlyFileSystem), Error::Rofs);
+        assert_eq!(kind_error(Kind::NotADirectory), Error::Notdir);
+        assert_eq!(kind_error(Kind::IsADirectory), Error::Isdir);
+        assert_eq!(kind_error(Kind::DirectoryNotEmpty), Error::Notempty);
     }
 
     #[test]
     fn storage_and_memory_exhaustion_have_distinct_errnos() {
-        assert_eq!(kind_error(IoErrorKind::NoSpace), Error::Nospc);
-        assert_eq!(kind_error(IoErrorKind::OutOfMemory), Error::Nomem);
-        assert_eq!(kind_error(IoErrorKind::FileTooLarge), Error::Fbig);
-        assert_eq!(kind_error(IoErrorKind::NameTooLong), Error::Nametoolong);
-        assert_eq!(kind_error(IoErrorKind::ProcessFileLimit), Error::Mfile);
-        assert_eq!(kind_error(IoErrorKind::SystemFileLimit), Error::Nfile);
+        assert_eq!(kind_error(Kind::NoSpace), Error::Nospc);
+        assert_eq!(kind_error(Kind::OutOfMemory), Error::Nomem);
+        assert_eq!(kind_error(Kind::FileTooLarge), Error::Fbig);
+        assert_eq!(kind_error(Kind::NameTooLong), Error::Nametoolong);
+        assert_eq!(kind_error(Kind::ProcessFileLimit), Error::Mfile);
+        assert_eq!(kind_error(Kind::SystemFileLimit), Error::Nfile);
     }
 
     #[test]
     fn shared_slot_exhaustion_is_enfile_and_the_process_table_is_emfile() {
         // Pipe and poll slots are shared by every process, so running out of
         // them is the system-wide limit; only a process's own table is EMFILE.
-        assert_eq!(kind_error(IoErrorKind::SystemFileLimit), Error::Nfile);
-        assert_eq!(kind_error(IoErrorKind::ProcessFileLimit), Error::Mfile);
+        assert_eq!(kind_error(Kind::SystemFileLimit), Error::Nfile);
+        assert_eq!(kind_error(Kind::ProcessFileLimit), Error::Mfile);
         assert_eq!(i32::from(Error::Nfile), 41);
         assert_eq!(i32::from(Error::Mfile), 33);
     }
 
     #[test]
     fn deadlines_and_link_loops_are_not_input_output_errors() {
-        assert_eq!(kind_error(IoErrorKind::TimedOut), Error::Timedout);
+        assert_eq!(kind_error(Kind::TimedOut), Error::Timedout);
         assert_eq!(i32::from(Error::Timedout), 73);
-        assert_eq!(kind_error(IoErrorKind::SymlinkLoop), Error::Loop);
+        assert_eq!(kind_error(Kind::SymlinkLoop), Error::Loop);
         assert_eq!(i32::from(Error::Loop), 32);
     }
 
     #[test]
     fn stale_handles_are_not_retryable_contention() {
-        assert_eq!(kind_error(IoErrorKind::StaleHandle), Error::Stale);
+        assert_eq!(kind_error(Kind::StaleHandle), Error::Stale);
         assert_eq!(i32::from(Error::Stale), 72);
-        assert_ne!(kind_error(IoErrorKind::StaleHandle), Error::Again);
-        assert_ne!(kind_error(IoErrorKind::ResourceBusy), Error::Again);
+        assert_ne!(kind_error(Kind::StaleHandle), Error::Again);
+        assert_ne!(kind_error(Kind::ResourceBusy), Error::Again);
     }
 
     #[test]
     fn descriptor_link_and_mount_failures_have_distinct_errnos() {
-        assert_eq!(kind_error(IoErrorKind::BadDescriptor), Error::Badf);
-        assert_eq!(kind_error(IoErrorKind::SymlinkLoop), Error::Loop);
-        assert_eq!(kind_error(IoErrorKind::CrossDevice), Error::Xdev);
-        assert_eq!(kind_error(IoErrorKind::InvalidSeek), Error::Spipe);
-        assert_eq!(
-            kind_error(IoErrorKind::InappropriateIoControl),
-            Error::Notty
-        );
-        assert_eq!(kind_error(IoErrorKind::DeviceUnavailable), Error::Nodev);
-        assert_eq!(kind_error(IoErrorKind::CorruptData), Error::Io);
+        assert_eq!(kind_error(Kind::BadDescriptor), Error::Badf);
+        assert_eq!(kind_error(Kind::SymlinkLoop), Error::Loop);
+        assert_eq!(kind_error(Kind::CrossDevice), Error::Xdev);
+        assert_eq!(kind_error(Kind::InvalidSeek), Error::Spipe);
+        assert_eq!(kind_error(Kind::InappropriateIoControl), Error::Notty);
+        assert_eq!(kind_error(Kind::DeviceUnavailable), Error::Nodev);
+        assert_eq!(kind_error(Kind::CorruptData), Error::Io);
     }
 
     #[test]
     fn unsupported_and_unimplemented_operations_have_distinct_errnos() {
-        assert_eq!(kind_error(IoErrorKind::Unsupported), Error::Notsup);
-        assert_eq!(
-            kind_error(IoErrorKind::SocketOperationUnsupported),
-            Error::Notsup
-        );
-        assert_eq!(kind_error(IoErrorKind::NotImplemented), Error::Nosys);
+        assert_eq!(kind_error(Kind::Unsupported), Error::Notsup);
+        assert_eq!(kind_error(Kind::SocketOperationUnsupported), Error::Notsup);
+        assert_eq!(kind_error(Kind::NotImplemented), Error::Nosys);
     }
 
     #[test]
     fn invalid_arguments_are_invalid_for_guests() {
         for kind in [
-            IoErrorKind::InvalidArgument,
-            IoErrorKind::InvalidPath,
-            IoErrorKind::InvalidFlags,
-            IoErrorKind::InvalidState,
+            Kind::InvalidArgument,
+            Kind::InvalidPath,
+            Kind::InvalidFlags,
+            Kind::InvalidState,
         ] {
             assert_eq!(kind_error(kind), Error::Inval, "{kind:?}");
         }
@@ -421,31 +416,25 @@ mod tests {
 
     #[test]
     fn path_escapes_are_not_capable_instead_of_access_denied() {
-        assert_eq!(kind_error(IoErrorKind::PathEscapesRoot), Error::Notcapable);
-        assert_eq!(
-            IoErrorKind::PathEscapesRoot.posix_errno(),
-            PosixErrno::EACCES
-        );
+        assert_eq!(kind_error(Kind::PathEscapesRoot), Error::Notcapable);
+        assert_eq!(Kind::PathEscapesRoot.posix_errno(), PosixErrno::EACCES);
     }
 
     #[test]
     fn readiness_is_retryable_but_administrative_busy_is_not() {
-        assert_eq!(kind_error(IoErrorKind::WouldBlock), Error::Again);
-        assert_eq!(kind_error(IoErrorKind::ResourceBusy), Error::Busy);
-        assert_eq!(kind_error(IoErrorKind::Interrupted), Error::Intr);
-        assert_eq!(kind_error(IoErrorKind::TimedOut), Error::Timedout);
+        assert_eq!(kind_error(Kind::WouldBlock), Error::Again);
+        assert_eq!(kind_error(Kind::ResourceBusy), Error::Busy);
+        assert_eq!(kind_error(Kind::Interrupted), Error::Intr);
+        assert_eq!(kind_error(Kind::TimedOut), Error::Timedout);
     }
 
     #[test]
     fn pipe_and_transport_failures_keep_their_errnos() {
-        assert_eq!(kind_error(IoErrorKind::BrokenPipe), Error::Pipe);
-        assert_eq!(
-            kind_error(IoErrorKind::ConnectionRefused),
-            Error::Connrefused
-        );
-        assert_eq!(kind_error(IoErrorKind::NetworkDown), Error::Netdown);
-        assert_eq!(kind_error(IoErrorKind::HostUnreachable), Error::Hostunreach);
-        assert_eq!(kind_error(IoErrorKind::NotASocket), Error::Notsock);
+        assert_eq!(kind_error(Kind::BrokenPipe), Error::Pipe);
+        assert_eq!(kind_error(Kind::ConnectionRefused), Error::Connrefused);
+        assert_eq!(kind_error(Kind::NetworkDown), Error::Netdown);
+        assert_eq!(kind_error(Kind::HostUnreachable), Error::Hostunreach);
+        assert_eq!(kind_error(Kind::NotASocket), Error::Notsock);
     }
 
     #[test]

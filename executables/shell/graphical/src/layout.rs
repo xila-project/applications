@@ -275,7 +275,7 @@ impl Layout {
         {
             Ok(kind) => kind,
             // HTTP(S) clients are protocol endpoints, not network interfaces.
-            Err(xila::virtual_file_system::IoErrorKind::Unsupported) => return Ok(None),
+            Err(xila::io_error::Kind::Unsupported) => return Ok(None),
             Err(error) => return Err(Error::FailedToOpenDirectory(error)),
         };
         let kind = InterfaceKind::try_from(kind).map_err(Error::FailedToOpenDirectory)?;
@@ -283,9 +283,8 @@ impl Layout {
             .as_synchronous_file_mut()
             .control(network::IS_LINK_UP, &())
             .map_err(Error::FailedToOpenDirectory)?;
-        let is_up = bool::try_from(is_up).map_err(|_| {
-            Error::FailedToOpenDirectory(xila::virtual_file_system::IoErrorKind::InvalidArgument)
-        })?;
+        let is_up = bool::try_from(is_up)
+            .map_err(|_| Error::FailedToOpenDirectory(xila::io_error::Kind::InvalidArgument))?;
         if !is_up {
             return Ok(None);
         }

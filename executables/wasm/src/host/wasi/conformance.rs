@@ -987,7 +987,7 @@ impl Guest {
     }
 }
 
-struct FailingDevice(xila::file_system::IoErrorKind);
+struct FailingDevice(xila::io_error::Kind);
 
 impl xila::file_system::MountOperations for FailingDevice {}
 impl xila::file_system::DirectCharacterDevice for FailingDevice {}
@@ -998,8 +998,8 @@ impl xila::file_system::DirectBaseOperations for FailingDevice {
         _: &mut core::task::Context<'_>,
         _: &mut [u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
-        core::task::Poll::Ready(Err(xila::file_system::IoErrorKind::Unsupported))
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
     }
 
     fn write(
@@ -1007,14 +1007,15 @@ impl xila::file_system::DirectBaseOperations for FailingDevice {
         _: &mut core::task::Context<'_>,
         _: &[u8],
         _: xila::file_system::Size,
-    ) -> core::task::Poll<xila::file_system::Result<usize>> {
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
         core::task::Poll::Ready(Err(self.0))
     }
 }
 
 #[task::test]
 async fn fd_write_preserves_wrapped_filesystem_errnos() {
-    use xila::file_system::{IoErrorKind as Io, Path};
+    use xila::file_system::Path;
+    use xila::io_error::Kind as Io;
 
     let mut guest = Guest::new().await;
     for (index, (source, expected)) in [

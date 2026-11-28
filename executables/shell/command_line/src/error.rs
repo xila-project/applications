@@ -4,7 +4,6 @@ use core::num::{NonZeroU16, NonZeroUsize};
 use alloc::fmt;
 #[cfg(feature = "network")]
 use xila::network;
-use xila::virtual_file_system;
 use xila::{authentication, internationalization::t, lifecycle, task};
 
 pub type Result<T, E = Error<'static>> = core::result::Result<T, E>;
@@ -30,43 +29,43 @@ pub enum Error<'a> {
     FailedToJoinTask,
     InvalidNumberOfArguments,
     FailedToJoinPath,
-    FailedToCreateDirectory(virtual_file_system::IoErrorKind),
-    FailedToRemoveDirectory(virtual_file_system::IoErrorKind),
-    FailedToOpenDirectory(virtual_file_system::IoErrorKind),
-    FailedToOpenFile(virtual_file_system::IoErrorKind),
-    FailedToReadFile(virtual_file_system::IoErrorKind),
+    FailedToCreateDirectory(xila::io_error::Kind),
+    FailedToRemoveDirectory(xila::io_error::Kind),
+    FailedToOpenDirectory(xila::io_error::Kind),
+    FailedToOpenFile(xila::io_error::Kind),
+    FailedToReadFile(xila::io_error::Kind),
     RequiresValue,
     DoesNotRequireValue,
     ArgumentParsing(getargs_derive::Error<'a>),
     InvalidArgument,
     MissingPositionalArgument(&'static str),
     InvalidOption,
-    FailedToGetMetadata(virtual_file_system::IoErrorKind),
-    FailedToReadDirectoryEntry(virtual_file_system::IoErrorKind),
+    FailedToGetMetadata(xila::io_error::Kind),
+    FailedToReadDirectoryEntry(xila::io_error::Kind),
     #[cfg(feature = "network")]
     FailedToResolve(network::ResolveError),
     #[cfg(feature = "network")]
-    FailedToCreateSocket(network::IoErrorKind),
+    FailedToCreateSocket(xila::io_error::Kind),
     Format,
     InvalidSleepDuration,
     /// The value is neither a valid POSIX TZ string nor a zone name of the build.
     InvalidTimeZoneSetting,
-    FailedToSetTimeZone(virtual_file_system::IoErrorKind),
-    FailedToSetPermissions(virtual_file_system::IoErrorKind),
+    FailedToSetTimeZone(xila::io_error::Kind),
+    FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
     Syntax(crate::tokenizer::SyntaxError),
-    FailedToWriteFile(virtual_file_system::IoErrorKind),
+    FailedToWriteFile(xila::io_error::Kind),
     LineTooLong,
-    FailedToRename(virtual_file_system::IoErrorKind),
-    FailedToCreateSymbolicLink(virtual_file_system::IoErrorKind),
-    FailedToReadSymbolicLink(virtual_file_system::IoErrorKind),
+    FailedToRename(xila::io_error::Kind),
+    FailedToCreateSymbolicLink(xila::io_error::Kind),
+    FailedToReadSymbolicLink(xila::io_error::Kind),
     Lifecycle(lifecycle::Error),
     /// Standard input supports terminal attributes but echo could not be
     /// turned off, so the password is not read and the login session ends.
-    FailedToHidePassword(virtual_file_system::IoErrorKind),
+    FailedToHidePassword(xila::io_error::Kind),
     /// Echo stays off after the password was read.
-    FailedToRestoreTerminalEcho(virtual_file_system::IoErrorKind),
+    FailedToRestoreTerminalEcho(xila::io_error::Kind),
     #[cfg(feature = "network")]
     NetworkUnavailable,
     /// `sudo` was given no command, an unknown option or `-u` without a user.
@@ -88,7 +87,7 @@ pub enum Error<'a> {
     SudoBusy,
     /// Standard input cannot turn echo off, or echo stayed on, so the
     /// password is not prompted for.
-    SudoEchoNotSuppressed(virtual_file_system::IoErrorKind),
+    SudoEchoNotSuppressed(xila::io_error::Kind),
     /// The password line is longer than the maximum; it was read to its end.
     SudoPasswordTooLong,
     /// The argument is not an ISO 8601 UTC date and time.
@@ -111,7 +110,7 @@ pub enum Error<'a> {
     InvalidSubcommand(&'static str),
     /// A control command on a device node failed.
     #[cfg(feature = "time-commands")]
-    FailedToControlDevice(virtual_file_system::IoErrorKind),
+    FailedToControlDevice(xila::io_error::Kind),
     /// The time manager could not serve the request.
     #[cfg(feature = "time-commands")]
     Time(xila::time::Error),

@@ -4,9 +4,7 @@ use core::{
     num::{NonZeroU8, NonZeroUsize},
 };
 use embedded_io::WriteFmtError;
-use xila::{
-    authentication, file_system, graphics, internationalization::t, task, virtual_file_system,
-};
+use xila::{authentication, graphics, internationalization::t, task};
 
 pub type Result<T> = core::result::Result<T, Error>;
 
@@ -14,15 +12,15 @@ pub type Result<T> = core::result::Result<T, Error>;
 #[repr(u8)]
 pub enum Error {
     Graphics(graphics::Error) = 1,
-    VirtualFileSystem(virtual_file_system::IoErrorKind),
+    VirtualFileSystem(xila::io_error::Kind),
     FailedToCreateObject,
     FailedToGetChild,
     FailedToSetEnvironmentVariable(task::Error),
     InvalidUtf8(core::str::Utf8Error),
     FailedToSetTaskUser(task::Error),
     FailedToGetCurrentTaskIdentifier(task::Error),
-    FailedToReadDirectory(file_system::IoErrorKind),
-    FailedToOpenStandardFile(file_system::IoErrorKind),
+    FailedToReadDirectory(xila::io_error::Kind),
+    FailedToOpenStandardFile(xila::io_error::Kind),
     NullCharacterInString(alloc::ffi::NulError),
     FailedToCreateUiElement,
     Authentication(authentication::Error),
@@ -47,8 +45,8 @@ impl From<graphics::Error> for Error {
     }
 }
 
-impl From<virtual_file_system::IoErrorKind> for Error {
-    fn from(error: virtual_file_system::IoErrorKind) -> Self {
+impl From<xila::io_error::Kind> for Error {
+    fn from(error: xila::io_error::Kind) -> Self {
         Error::VirtualFileSystem(error)
     }
 }

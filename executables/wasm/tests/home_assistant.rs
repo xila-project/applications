@@ -142,7 +142,7 @@ impl DirectBaseOperations for ScriptedHomeAssistant {
         _: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         let mut pending = self.pending.lock().unwrap();
         if pending.is_empty() {
             let mut queued = self.queued.lock().unwrap();
@@ -169,7 +169,7 @@ impl DirectBaseOperations for ScriptedHomeAssistant {
         _: &mut Context<'_>,
         buffer: &[u8],
         _: Size,
-    ) -> Poll<xila::file_system::Result<usize>> {
+    ) -> Poll<xila::io_error::Result<usize>> {
         self.requests.lock().unwrap().push(buffer.to_vec());
         let mut service_calls = self.service_calls.lock().unwrap();
         let is_service = core::str::from_utf8(buffer)
