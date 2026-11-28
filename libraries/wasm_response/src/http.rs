@@ -9,7 +9,9 @@ use crate::{Error, Result};
 use std::{string::String, vec, vec::Vec};
 
 const HEAD_CAPACITY: usize = 4 * 1024;
-/// Maximum number of decoded body bytes accepted by the reader.
+/// Maximum number of decoded body bytes accepted by the reader. The limit
+/// stops a server that never ends its answer. After the first `TooLarge`
+/// error, every later read of the same body fails again.
 pub const MAXIMUM_BODY_LENGTH: usize = 2 * 1024 * 1024;
 
 /// Reads response bytes; `Ok(0)` is the end of the response.
@@ -297,6 +299,26 @@ mod tests {
         );
         assert!(matches!(
             read_response(canned(&huge, 512)),
+            Err(Error::TooLarge)
+        ));
+    }
+
+    /// A head of `length` bytes, terminator included.
+    fn head_of_length(length: usize) -> std::string::String {
+        let prefix = "HTTP/1.1 200 OK\r\nX: ";
+        let suffix = "\r\n\r\n";
+        std::format!(
+            "{prefix}{}{suffix}",
+            "a".repeat(length - prefix.len() - suffix.len())
+        )
+    }
+
+    #[test]
+    fn head_limit_is_exact() {
+        let (status, _) = read_response(canned(&head_of_length(HEAD_CAPACITY), 512)).unwrap();
+        assert_eq!(status, 200);
+        assert!(matches!(
+            read_response(canned(&head_of_length(HEAD_CAPACITY + 1), 512)),
             Err(Error::TooLarge)
         ));
     }

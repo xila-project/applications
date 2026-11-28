@@ -10,9 +10,9 @@ description = "Shows and controls Home Assistant entities on a Xila device."
 wasm_guest_build = { workspace = true }
 
 [dependencies]
-wasm_response = { workspace = true }
 embedded-i18n = { workspace = true }
 miniserde = { workspace = true }
+wasm_response = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm = { workspace = true, default-features = false, features = [

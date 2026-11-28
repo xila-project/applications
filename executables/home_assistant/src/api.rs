@@ -350,7 +350,19 @@ mod tests {
             render_template(&mut connector, &endpoint(), "t", "x"),
             Err(Error::Forbidden)
         );
-        let huge = format!("HTTP/1.1 200 OK\r\n\r\n{}", "a".repeat(100_000));
+        let largest = format!(
+            "HTTP/1.1 200 OK\r\n\r\n{}",
+            "a".repeat(MAXIMUM_TEMPLATE_ANSWER_LENGTH)
+        );
+        let mut connector = recorder(&[&largest]);
+        assert_ne!(
+            render_template(&mut connector, &endpoint(), "t", "x"),
+            Err(Error::TooLarge)
+        );
+        let huge = format!(
+            "HTTP/1.1 200 OK\r\n\r\n{}",
+            "a".repeat(MAXIMUM_TEMPLATE_ANSWER_LENGTH + 1)
+        );
         let mut connector = recorder(&[&huge]);
         assert_eq!(
             render_template(&mut connector, &endpoint(), "t", "x"),

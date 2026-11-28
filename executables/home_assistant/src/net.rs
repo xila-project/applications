@@ -6,7 +6,7 @@ use std::{format, string::String, vec::Vec};
 #[cfg(target_arch = "wasm32")]
 pub use wasm_response::http::device;
 pub use wasm_response::http::read_body;
-pub use wasm_response::http::{Body, Connector, MAXIMUM_BODY_LENGTH, Transport, read_response};
+pub use wasm_response::http::{Body, Connector, Transport, read_response};
 
 const USER_AGENT: &str = "Xila-Home-Assistant";
 
