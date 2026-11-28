@@ -2254,6 +2254,7 @@ dependencies = [
  "miniserde",
  "xila-wasm",
  "xila-wasm-guest-build",
+ "xila-wasm-response",
 ]
 
 [[package]]
@@ -2448,6 +2449,7 @@ dependencies = [
  "miniserde",
  "xila-wasm",
  "xila-wasm-guest-build",
+ "xila-wasm-response",
 ]
 
 [[package]]
@@ -2897,6 +2899,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "xila-wasm-response"
+version = "0.1.0"
 
 [[package]]
 name = "xila-wasm-wasm-test"

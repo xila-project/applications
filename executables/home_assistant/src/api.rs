@@ -75,7 +75,7 @@ pub fn render_template<C: Connector>(
     if status != 200 {
         return Err(status_error(status));
     }
-    read_body(&mut response, MAXIMUM_TEMPLATE_ANSWER_LENGTH)
+    read_body(&mut response, MAXIMUM_TEMPLATE_ANSWER_LENGTH).map_err(Error::from)
 }
 
 /// Reads every configured entity state, one request each, in order. An
@@ -127,13 +127,13 @@ mod tests {
     impl Connector for Recorder {
         type Transport = Canned;
 
-        fn send(&mut self, device: &str, request: &[u8]) -> Result<Canned> {
+        fn send(&mut self, device: &str, request: &[u8]) -> wasm_response::Result<Canned> {
             self.requests.push((
                 String::from(device),
                 String::from_utf8(request.to_vec()).unwrap(),
             ));
             if self.responses.is_empty() {
-                return Err(Error::Network);
+                return Err(wasm_response::Error::Network);
             }
             Ok(canned(&self.responses.remove(0), 7))
         }
@@ -350,7 +350,19 @@ mod tests {
             render_template(&mut connector, &endpoint(), "t", "x"),
             Err(Error::Forbidden)
         );
-        let huge = format!("HTTP/1.1 200 OK\r\n\r\n{}", "a".repeat(100_000));
+        let largest = format!(
+            "HTTP/1.1 200 OK\r\n\r\n{}",
+            "a".repeat(MAXIMUM_TEMPLATE_ANSWER_LENGTH)
+        );
+        let mut connector = recorder(&[&largest]);
+        assert_ne!(
+            render_template(&mut connector, &endpoint(), "t", "x"),
+            Err(Error::TooLarge)
+        );
+        let huge = format!(
+            "HTTP/1.1 200 OK\r\n\r\n{}",
+            "a".repeat(MAXIMUM_TEMPLATE_ANSWER_LENGTH + 1)
+        );
         let mut connector = recorder(&[&huge]);
         assert_eq!(
             render_template(&mut connector, &endpoint(), "t", "x"),

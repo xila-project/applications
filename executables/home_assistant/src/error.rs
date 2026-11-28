@@ -39,3 +39,14 @@ pub enum Error {
 }
 
 pub type Result<T> = core::result::Result<T, Error>;
+
+impl From<wasm_response::Error> for Error {
+    fn from(error: wasm_response::Error) -> Self {
+        match error {
+            wasm_response::Error::InvalidResponse => Self::InvalidResponse,
+            wasm_response::Error::TooLarge => Self::TooLarge,
+            wasm_response::Error::Network => Self::Network,
+            wasm_response::Error::Timeout => Self::Timeout,
+        }
+    }
+}
