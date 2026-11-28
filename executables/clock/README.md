@@ -43,14 +43,13 @@ From the repository root, in the configured development shell:
 cargo build -p xila-clock --target wasm32-wasip1 --profile release-wasm
 ```
 
-The native example builds, copies, and installs Clock alongside Calculator and
-Weather. Run the native example using the normal graphical development workflow,
-then open **Clock** from the launcher. With `prebuilt-applications`, run
-`mise run build:applications` to prepare all three apps first.
-
-The browser example also bundles Clock and installs its launcher shortcut at
-boot, just like Calculator. Build both guests with `--release` before building
-the browser host; see the [browser instructions](../../examples/wasm/README.md).
+The native and browser seed images include the Clock package and its launcher
+shortcut. In the Platforms repository, run `mise run image:native` or
+`mise run image:browser` to prepare the seed image. Start with a new disk, then
+open **Clock** from the launcher. See the
+[native instructions](https://github.com/xila-project/platforms/blob/main/examples/native/README.md)
+and the
+[browser instructions](https://github.com/xila-project/platforms/blob/main/examples/wasm/README.md).
 
 Other hosts can load `target/wasm32-wasip1/release-wasm/clock.wasm` into the VFS
 at `/applications/executables/clock`, then run these commands in **Xila's shell**:

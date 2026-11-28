@@ -11,7 +11,6 @@ xila = { workspace = true, default-features = true, features = [
   "graphics",
   "time_zone",
 ] }
-const_format = { version = "0.2", features = ["fmt"] }
 embedded-io = { workspace = true }
 embassy-futures = { workspace = true }
 time_zone = { workspace = true }
