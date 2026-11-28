@@ -9,7 +9,7 @@ use xila::{
     },
     internationalization::{self, t},
     memory,
-    shared::{BYTES_SUFFIX, Unit},
+    shared::unit::{BYTES_SUFFIX, Unit},
     virtual_file_system::File,
 };
 

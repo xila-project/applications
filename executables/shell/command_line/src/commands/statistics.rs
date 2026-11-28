@@ -5,7 +5,7 @@ use getargs_derive::GetArgs;
 use xila::{
     file_system::Path,
     internationalization::t,
-    shared::{BYTES_SUFFIX, Unit},
+    shared::unit::{BYTES_SUFFIX, Unit},
 };
 
 use super::{CommandContext, UserCommand};

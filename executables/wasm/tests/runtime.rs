@@ -191,7 +191,7 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
     assert!(!signaled.is_finished() && !tokened.is_finished());
 
     manager
-        .send_signal(signaled_task, xila::task::Signal::Termination)
+        .send_signal(signaled_task, xila::task::signal::Signal::Termination)
         .await
         .unwrap();
     assert!(signaled.join().await, "signaled guest was not interrupted");
