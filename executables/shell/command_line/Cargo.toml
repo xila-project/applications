@@ -11,6 +11,7 @@ embedded-i18n = { workspace = true }
 device = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
 xila = { workspace = true, default-features = false }
+xila_http = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
 
@@ -32,7 +33,7 @@ line-editing = []
 history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
-network = ["xila/network"]
+network = ["xila/network", "dep:xila_http"]
 # The date, uptime and real_time_clock commands. Off on flash-constrained
 # boards such as the Nano 33 BLE, which builds this shell with
 # default-features = false.

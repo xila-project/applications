@@ -2,7 +2,8 @@ use getargs_derive::GetArgs;
 use xila::{
     file_system::Path,
     internationalization::t,
-    network::{self, DnsQueryKind, Duration, IcmpEndpoint, ResolveError},
+    io_error::ResolveError,
+    network::{self, DnsQueryKind, Duration, IcmpEndpoint},
 };
 
 use crate::Error;
@@ -203,7 +204,7 @@ where
 mod tests {
     use super::{PingArguments, PingTarget, ping_target};
     use alloc::string::ToString;
-    use xila::network::ResolveError;
+    use xila::io_error::ResolveError;
 
     #[test]
     fn only_a_missing_address_or_a_negative_answer_is_an_unknown_host() {

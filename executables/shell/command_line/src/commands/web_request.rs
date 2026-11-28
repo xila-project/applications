@@ -3,9 +3,9 @@ use alloc::{vec, vec::Vec};
 use getargs::{Arg, Options};
 use xila::{
     file_system::{AccessFlags, Path},
-    shared::{HttpRequestBuilder, Url},
     virtual_file_system::File,
 };
+use xila_http::{HttpRequestBuilder, Url};
 
 use super::{CommandContext, UserCommand};
 
@@ -212,7 +212,7 @@ where
 mod tests {
     use super::{parse_web_request_parameters, select_client_device_path};
     use getargs::Options;
-    use xila::shared::Url;
+    use xila_http::Url;
 
     #[test]
     fn parse_web_request_parameters_uses_get_and_url_defaults() {

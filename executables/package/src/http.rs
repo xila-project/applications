@@ -12,10 +12,11 @@ use alloc::{
 };
 use xila::{
     file_system::{AccessFlags, Path},
-    shared::{HttpResponseParser, Url},
     task::TaskIdentifier,
     virtual_file_system::{File, VirtualFileSystem},
 };
+
+use xila_http::{HttpResponseParser, Url};
 
 const HTTPS_CLIENT: &str = "/devices/network/https_client";
 const MAX_REDIRECTS: usize = 5;

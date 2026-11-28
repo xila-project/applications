@@ -3,7 +3,12 @@
 embedded_i18n::i18n!("locales");
 
 extern crate alloc;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(
+    target_arch = "wasm32",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+))]
 extern crate std;
 
 pub mod api;

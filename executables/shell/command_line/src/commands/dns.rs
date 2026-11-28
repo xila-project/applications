@@ -6,7 +6,8 @@ use getargs_derive::GetArgs;
 use xila::{
     file_system::Path,
     internationalization::t,
-    network::{self, DnsQueryKind, ResolveError},
+    io_error::ResolveError,
+    network::{self, DnsQueryKind},
 };
 
 use super::{CommandContext, UserCommand};
@@ -220,10 +221,7 @@ where
 mod tests {
     use super::{format_kind, resolution_failure};
     use alloc::string::ToString;
-    use xila::{
-        internationalization::t,
-        network::{DnsQueryKind, ResolveError},
-    };
+    use xila::{internationalization::t, io_error::ResolveError, network::DnsQueryKind};
 
     #[test]
     fn resolution_failure_reports_specific_dns_errors() {

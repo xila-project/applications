@@ -2,15 +2,15 @@
 use alloc::{format, string::String, vec, vec::Vec};
 #[cfg(any(target_arch = "wasm32", test))]
 use core::time::Duration;
-use shared::HttpResponseParser;
-#[cfg(any(target_arch = "wasm32", test))]
-use shared::{HttpRequestBuilder, Url};
 #[cfg(target_arch = "wasm32")]
 use std::fs::OpenOptions;
 #[cfg(target_arch = "wasm32")]
 use std::io::{ErrorKind, Read, Write};
 #[cfg(target_arch = "wasm32")]
 use std::{thread::sleep, time::Instant};
+use xila_http::HttpResponseParser;
+#[cfg(any(target_arch = "wasm32", test))]
+use xila_http::{HttpRequestBuilder, Url};
 
 #[cfg(target_arch = "wasm32")]
 const RESOURCE_BUSY_OS_ERROR: i32 = 277;
@@ -65,7 +65,7 @@ fn read_with_retry(
 }
 
 pub fn split_headers_body(input: &[u8]) -> Option<(&[u8], &[u8])> {
-    let body = shared::get_body(input)?;
+    let body = xila_http::get_body(input)?;
     Some((&input[..input.len() - body.len()], body))
 }
 
@@ -130,7 +130,7 @@ fn read_device_response(
     let mut buffer = vec![0; 2048];
     let mut filled = 0;
     let head_length = loop {
-        if let Some(body) = shared::get_body(&buffer[..filled]) {
+        if let Some(body) = xila_http::get_body(&buffer[..filled]) {
             break filled - body.len();
         }
         if filled == buffer.len() {
