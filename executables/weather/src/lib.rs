@@ -3,6 +3,8 @@
 embedded_i18n::i18n!("locales");
 
 extern crate alloc;
+// `view.rs` calls `f64::round`, which needs `std` in this `no_std` crate. The
+// `shared` dependency used to link `std` for it.
 #[cfg(any(
     target_arch = "wasm32",
     target_os = "linux",
