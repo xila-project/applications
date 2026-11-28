@@ -14,6 +14,7 @@ pub const FONT_MEDIUM: u32 = 1;
 pub const FONT_LARGE: u32 = 2;
 pub const SYMBOL_SETTINGS: &str = "\u{F013}";
 pub const SYMBOL_REFRESH: &str = "\u{F021}";
+/// LVGL icon font glyphs for the media controls.
 pub const SYMBOL_PREVIOUS: &str = "\u{F048}";
 pub const SYMBOL_NEXT: &str = "\u{F051}";
 

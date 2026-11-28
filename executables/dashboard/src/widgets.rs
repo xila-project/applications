@@ -1,3 +1,5 @@
+//! Small helpers over the guest graphics calls.
+
 use std::ffi::CString;
 use wasm::*;
 
