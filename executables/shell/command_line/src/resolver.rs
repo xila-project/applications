@@ -49,6 +49,7 @@ mod tests {
     use crate::Error;
     testing::instantiate_global_allocator!();
 
+    use xila::task;
     use xila::{
         file_system::{AccessFlags, CreateFlags, Flags, Path},
         virtual_file_system::{Directory, File},
@@ -80,7 +81,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_returns_path_from_later_search_directory() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;
@@ -104,7 +105,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_prefers_first_matching_directory() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;
@@ -129,7 +130,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_returns_command_not_found_for_unknown_command() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;
@@ -147,7 +148,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_rejects_command_tokens_that_are_not_plain_names() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;
@@ -162,7 +163,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_skips_a_directory_matching_the_command_in_an_earlier_search_directory() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;
@@ -198,7 +199,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn resolve_skips_empty_and_invalid_segments_and_resolves_a_mounted_executable() {
         let standard = testing::initialize(false, false).await;
         let executable_context = standard.context;

@@ -1,6 +1,9 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use xila::task;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[ignore]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn main() {
     testing::instantiate_global_allocator!();
 
@@ -41,7 +44,7 @@ async fn main() {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn boolean_command_status_and_interactive_continuation() {
     use xila::{
         executable::Standard,

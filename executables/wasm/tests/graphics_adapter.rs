@@ -8,6 +8,7 @@ use wasm::{
     graphics::{Function, GraphicsState, wasmi::add_to_linker},
 };
 use wasmi::{Engine, Linker, Module, Store};
+use xila::task;
 
 async fn store(
     context: &'static xila::executable::ExecutableContext,
@@ -34,7 +35,7 @@ async fn store(
     )
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn wasmi_adapter_uses_context_and_checked_exports() {
     let standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

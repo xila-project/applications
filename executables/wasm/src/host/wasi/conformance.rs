@@ -22,6 +22,7 @@ use crate::host::{
     store::GlobalStore,
     wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext},
 };
+use xila::task;
 
 const WAT: &str = include_str!("all_imports.wat");
 const ROOT: i32 = 3;
@@ -473,7 +474,7 @@ const READ: i64 = 1 << 1;
 const WRITE: i64 = 1 << 6;
 const SEEK: i64 = 1 << 2;
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn the_guest_imports_every_preview_one_function_and_each_one_is_provided() {
     let engine = Engine::default();
     let module = Module::new(&engine, wat::parse_str(WAT).unwrap().as_slice()).unwrap();
@@ -493,7 +494,7 @@ async fn the_guest_imports_every_preview_one_function_and_each_one_is_provided()
     Guest::new().await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_real_guest_creates_resizes_renames_and_removes() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.call("scenario", &[]), 0);
@@ -519,7 +520,7 @@ fn directory_records(bytes: &[u8]) -> Vec<(u64, u64, String, u8)> {
     records
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "list"), 0);
@@ -608,7 +609,7 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     assert!(bytes.is_empty());
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_readdir_truncates_a_name_longer_than_the_buffer() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "long"), 0);
@@ -645,7 +646,7 @@ async fn fd_readdir_truncates_a_name_longer_than_the_buffer() {
     assert_eq!(readdir(&mut guest, 24 + 100, 2), whole);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_advise_validates_and_otherwise_succeeds() {
     let mut guest = Guest::new().await;
     let fd = guest.create("f");
@@ -670,7 +671,7 @@ async fn fd_advise_validates_and_otherwise_succeeds() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_allocate_grows_but_never_shrinks() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"0123456789");
@@ -705,7 +706,7 @@ async fn fd_allocate_grows_but_never_shrinks() {
     assert_eq!(guest.stat("f").await.unwrap().0, 16);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_sync_and_fd_datasync_flush_files_and_accept_directories() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
@@ -717,7 +718,7 @@ async fn fd_sync_and_fd_datasync_flush_files_and_accept_directories() {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn positioned_io_never_touches_the_cursor() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"hello world");
@@ -745,7 +746,7 @@ async fn positioned_io_never_touches_the_cursor() {
     assert_eq!(guest.tell(fd), Ok(10));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn positioned_io_handles_vectors_and_validates_before_moving_bytes() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"abcdefgh");
@@ -775,7 +776,7 @@ async fn positioned_io_handles_vectors_and_validates_before_moving_bytes() {
     assert_eq!(guest.contents("f").await, b"abcdefgh");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn positioned_io_rejects_the_wrong_kind_of_descriptor_and_access() {
     let mut guest = Guest::new().await;
     guest.file_with("f", b"data");
@@ -799,7 +800,7 @@ async fn positioned_io_rejects_the_wrong_kind_of_descriptor_and_access() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_filestat_set_size_resizes_in_both_directions() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"0123456789");
@@ -831,7 +832,7 @@ const MTIM: i32 = 4;
 const MTIM_NOW: i32 = 8;
 const SECOND: i64 = 1_000_000_000;
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_filestat_set_times_applies_exactly_the_requested_fields() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"x");
@@ -873,7 +874,7 @@ async fn fd_filestat_set_times_applies_exactly_the_requested_fields() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
@@ -934,7 +935,7 @@ async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
     check_filestat(&guest, 1300);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn the_now_flags_read_the_realtime_clock() {
     let mut guest = Guest::new().await;
     guest
@@ -1011,7 +1012,7 @@ impl xila::file_system::DirectBaseOperations for FailingDevice {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_write_preserves_wrapped_filesystem_errnos() {
     use xila::file_system::{IoErrorKind as Io, Path};
 
@@ -1052,7 +1053,7 @@ async fn fd_write_preserves_wrapped_filesystem_errnos() {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_operations_on_a_mount_point_or_its_ancestor_report_busy_not_try_again() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "parent"), 0);
@@ -1081,7 +1082,7 @@ async fn path_operations_on_a_mount_point_or_its_ancestor_report_busy_not_try_ag
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_open_reports_invalid_append_access_as_inval() {
     let mut guest = Guest::new().await;
     guest.create("file");
@@ -1105,7 +1106,7 @@ async fn path_open_reports_invalid_append_access_as_inval() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_fdstat_set_flags_changes_append_and_nonblocking() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"abc");
@@ -1130,7 +1131,7 @@ async fn fd_fdstat_set_flags_changes_append_and_nonblocking() {
     assert_eq!(guest.pread(fd, 0, 8).unwrap(), b"YbcZ");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_fdstat_set_flags_rejects_what_it_cannot_honour() {
     let mut guest = Guest::new().await;
     let fd = guest.create("f");
@@ -1159,7 +1160,7 @@ async fn fd_fdstat_set_flags_rejects_what_it_cannot_honour() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn dropped_rights_are_reported_and_enforced_and_cannot_be_regained() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
@@ -1233,7 +1234,7 @@ async fn dropped_rights_are_reported_and_enforced_and_cannot_be_regained() {
     assert_eq!(guest.fdstat(other).unwrap().2, u64::MAX);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_directory_with_reduced_rights_limits_what_it_opens_and_does() {
     let mut guest = Guest::new().await;
     File::write_to_path(guest.vfs, guest.task, "/sandbox/f", b"data")
@@ -1304,7 +1305,7 @@ async fn a_directory_with_reduced_rights_limits_what_it_opens_and_does() {
     assert!(!guest.exists("sub/new").await);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn fd_renumber_replaces_the_target_and_moves_rights() {
     let mut guest = Guest::new().await;
     let first = guest.file_with("a", b"aaa");
@@ -1346,7 +1347,7 @@ async fn fd_renumber_replaces_the_target_and_moves_rights() {
     assert_eq!(guest.pread(second, 0, 3).unwrap(), b"ccc");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_renumbered_preopen_stays_a_confined_preopen() {
     let mut guest = Guest::new().await;
     let file = guest.create("f");
@@ -1388,7 +1389,7 @@ async fn a_renumbered_preopen_stays_a_confined_preopen() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn renumbering_over_a_preopen_closes_it_and_ends_its_preopen_status() {
     let mut guest = Guest::new().await;
     let file = guest.file_with("f", b"data");
@@ -1461,7 +1462,7 @@ impl Guest {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_rename_moves_replaces_and_renames_links_themselves() {
     let mut guest = Guest::with_escape_routes().await;
     guest.seed("a", b"first").await;
@@ -1512,7 +1513,7 @@ async fn path_rename_moves_replaces_and_renames_links_themselves() {
     guest.assert_outside_untouched().await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_rename_cannot_move_the_preopen_or_a_directory_into_itself() {
     let mut guest = Guest::new().await;
     guest.seed("a", b"data").await;
@@ -1536,7 +1537,7 @@ async fn path_rename_cannot_move_the_preopen_or_a_directory_into_itself() {
     assert!(guest.exists("d/c").await);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_rename_cannot_reach_through_links_or_parents() {
     let mut guest = Guest::with_escape_routes().await;
     guest.seed("a", b"data").await;
@@ -1576,7 +1577,7 @@ async fn path_rename_cannot_reach_through_links_or_parents() {
     guest.assert_outside_untouched().await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_remove_directory_removes_only_empty_directories() {
     let mut guest = Guest::with_escape_routes().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "d"), 0);
@@ -1629,7 +1630,7 @@ async fn path_remove_directory_removes_only_empty_directories() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_link_checks_everything_and_reports_that_hard_links_are_unsupported() {
     let mut guest = Guest::with_escape_routes().await;
     guest.seed("a", b"data").await;
@@ -1693,7 +1694,7 @@ async fn path_link_checks_everything_and_reports_that_hard_links_are_unsupported
     guest.assert_outside_untouched().await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_filestat_set_times_follows_links_only_when_asked_and_stays_beneath() {
     let mut guest = Guest::with_escape_routes().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
@@ -1763,7 +1764,7 @@ async fn path_filestat_set_times_follows_links_only_when_asked_and_stays_beneath
     assert_eq!(guest.stat("f").await.unwrap().1, 100);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_filestat_set_times_cannot_reach_outside_the_preopen() {
     let mut guest = Guest::with_escape_routes().await;
     let before = guest
@@ -1845,7 +1846,7 @@ async fn path_filestat_set_times_cannot_reach_outside_the_preopen() {
     assert_eq!(guest.stat("").await.unwrap().1, 21);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn proc_raise_follows_the_default_disposition_of_each_signal() {
     let mut guest = Guest::new().await;
     for signal in [0, 31, 99, -1] {
@@ -1879,7 +1880,7 @@ async fn proc_raise_follows_the_default_disposition_of_each_signal() {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn socket_imports_fail_cleanly_because_no_socket_is_preopened() {
     let mut guest = Guest::new().await;
     let file = guest.create("f");
@@ -1929,7 +1930,7 @@ impl Guest {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_open_follows_a_final_link_only_with_symlink_follow() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
@@ -2009,7 +2010,7 @@ async fn path_open_follows_a_final_link_only_with_symlink_follow() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_open_follows_chained_links_and_stops_at_loops() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
@@ -2127,7 +2128,7 @@ impl Guest {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_readlink_reads_links_and_rejects_everything_else() {
     let mut guest = Guest::new().await;
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
@@ -2154,7 +2155,7 @@ async fn path_readlink_reads_links_and_rejects_everything_else() {
     assert_eq!(guest.readlink("empty", 64), Err(errno(Error::Noent)));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn path_open_cannot_escape_through_a_final_or_chained_link() {
     // `absolute`, `parent` and `chain` lead to `/outside`.
     let mut guest = Guest::with_escape_routes().await;
@@ -2240,7 +2241,7 @@ async fn path_open_cannot_escape_through_a_final_or_chained_link() {
     guest.assert_outside_untouched().await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_preopen_reached_through_a_link_is_resolved_once() {
     let mut guest = Guest::with_preopen(&[("/sandbox", "/alias")], "/alias").await;
     // The preopen names the directory the link led to when it was resolved.

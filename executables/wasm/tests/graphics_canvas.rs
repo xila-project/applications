@@ -8,6 +8,7 @@ use wasm::{
     translation::{GuestMemory, GuestPointer, WasmUsize},
 };
 use xila::graphics::lvgl;
+use xila::task;
 
 fn call(
     state: &mut GraphicsState,
@@ -30,7 +31,7 @@ fn call(
     Ok(memory.read(GuestPointer::new(1)).unwrap_or(0))
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn indexed_canvas_and_text_entry_are_checked_and_reclaimed() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

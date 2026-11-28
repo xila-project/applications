@@ -191,6 +191,7 @@ mod tests {
     use super::*;
     use alloc::string::String;
     use core::fmt::Write;
+    use xila::task;
 
     #[test]
     fn parses_filters_and_depth() {
@@ -227,7 +228,7 @@ mod tests {
         assert!(resolve_path(base, "bad?name").is_err());
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn finds_nested_entries_with_filters_and_depth() {
         let standard = testing::initialize(false, false).await;
         let vfs = standard.context.virtual_file_system;
@@ -299,7 +300,7 @@ mod tests {
         assert!(!depth_output.contains("/find_test/sub/note.txt"));
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn reports_missing_and_inaccessible_roots() {
         let standard = testing::initialize(false, false).await;
         let vfs = standard.context.virtual_file_system;

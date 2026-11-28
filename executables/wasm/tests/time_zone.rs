@@ -10,6 +10,7 @@ extern crate alloc;
 use wasm::WasmExecutable;
 use xila::executable::{self, Standard, build_crate, mount_executables};
 use xila::file_system::Path;
+use xila::task;
 use xila::virtual_file_system::File;
 
 async fn run_guest(standard: Standard<'static>) -> alloc::vec::Vec<u8> {
@@ -45,7 +46,7 @@ async fn run_guest(standard: Standard<'static>) -> alloc::vec::Vec<u8> {
     contents
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn guests_receive_the_system_time_zone() {
     testing::instantiate_global_allocator!();
 

@@ -313,6 +313,7 @@ mod tests {
     use alloc::{boxed::Box, vec};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use wasmi::{Config, Engine, Linker, Module, Store};
+    use xila::task;
     use xila::{
         file_system::{
             self, AccessFlags, ControlDirectionFlags, DirectBaseOperations, DirectCharacterDevice,
@@ -374,7 +375,7 @@ mod tests {
         }
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn fd_control_forwards_opaque_command_and_payloads() {
         testing::instantiate_global_allocator!();
 
@@ -643,7 +644,7 @@ mod tests {
         }
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn fd_read_and_fd_write_vectored_io_semantics() {
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));

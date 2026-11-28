@@ -85,6 +85,7 @@ mod tests {
 mod filesystem_tests {
     use super::*;
     use core::fmt;
+    use xila::task;
     use xila::{
         executable::{ExecutableContext, Standard},
         file_system::{PathOwned, Statistics},
@@ -142,7 +143,7 @@ mod filesystem_tests {
             .unwrap()
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn creates_missing_files_touches_existing_files_and_resolves_relative_paths() {
         let standard = testing::initialize(false, false).await;
         let task = standard
@@ -178,7 +179,7 @@ mod filesystem_tests {
         assert!(after.modification >= before.modification);
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn rejects_missing_arguments_invalid_paths_and_directories() {
         let standard = testing::initialize(false, false).await;
         let task = standard

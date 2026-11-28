@@ -1,5 +1,8 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[xila::task::test(task_path = xila::task)]
+use xila::task;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
 #[ignore = "This test is meant to be run interactively"]
 async fn main() {
     testing::instantiate_global_allocator!();

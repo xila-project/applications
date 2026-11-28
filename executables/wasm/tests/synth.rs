@@ -18,6 +18,7 @@ use core::{
     time::Duration,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
+use xila::task;
 use xila::{
     file_system::{
         BaseOperations, CharacterDevice, Context, ControlCommandIdentifier, IoErrorKind,
@@ -199,7 +200,7 @@ async fn event(manager: &Manager, text: &str, code: u32) {
     }
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_synth_guest_recovers_from_silent_mode_plays_releases_and_closes() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

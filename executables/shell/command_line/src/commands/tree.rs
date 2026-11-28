@@ -145,6 +145,7 @@ mod tests {
     use super::*;
     use alloc::string::String;
     use core::fmt::Write;
+    use xila::task;
 
     #[test]
     fn parses_default_explicit_and_invalid_depth() {
@@ -169,7 +170,7 @@ mod tests {
         assert!(resolve_path(base, "bad?name").is_err());
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn walks_nested_directories_and_limits_depth() {
         let standard = testing::initialize(false, false).await;
         let vfs = standard.context.virtual_file_system;

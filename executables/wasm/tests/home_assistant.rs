@@ -42,6 +42,7 @@ use core::{
     time::Duration,
 };
 use std::{ffi::CString, sync::Mutex};
+use xila::task;
 use xila::{
     file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Size},
     graphics::{Manager, lvgl},
@@ -565,7 +566,7 @@ async fn close_and_join(manager: &Manager, handle: xila::task::JoinHandle<isize>
     wait_join(manager, handle).await;
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_home_assistant_guest_shows_and_controls_the_configured_entities() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

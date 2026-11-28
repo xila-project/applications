@@ -1,8 +1,11 @@
 extern crate alloc;
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use xila::task;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[ignore]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn main() {
     testing::instantiate_global_allocator!();
 

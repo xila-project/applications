@@ -1,6 +1,7 @@
 #![cfg(feature = "host")]
 testing::instantiate_global_allocator!();
 
+use xila::task;
 use xila::{
     executable::{self, Standard},
     virtual_file_system::File,
@@ -20,7 +21,7 @@ async fn execute(standard: &Standard<'static>, arguments: Vec<String>) -> isize 
     .await
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
@@ -64,7 +65,7 @@ async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
 /// A guest whose entry point changes state, then calls a function far larger
 /// than one execution slice. With lazy translation that callee is translated
 /// mid-run; this must never end the run, whatever the slice size.
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn lazy_translation_of_a_large_callee_survives_small_slices() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

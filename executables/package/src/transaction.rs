@@ -184,6 +184,7 @@ pub fn describe(recovery: &Recovery) -> Option<String> {
 mod tests {
     use super::*;
     use crate::privilege;
+    use xila::task;
     use xila::{file_system::Permissions, users::UserIdentifier};
     use xila_package_manager::installation::{Activated, Mode, Outcome};
     use xila_package_manifest::{
@@ -255,7 +256,7 @@ mod tests {
         Some(String::from_utf8(bytes).unwrap())
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn package_operations_on_the_virtual_file_system() {
         let standard = testing::initialize(false, false).await;
         let context = standard.context;

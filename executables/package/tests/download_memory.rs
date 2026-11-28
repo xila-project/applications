@@ -19,6 +19,7 @@ extern crate alloc;
 mod http;
 
 use http::Sink;
+use xila::task;
 use xila::{
     file_system::{
         DirectBaseOperations, DirectCharacterDevice, IoErrorKind, MountOperations, Path, Size,
@@ -191,7 +192,7 @@ const SUCCESS_HEAD_LENGTH: usize = 1024;
 /// GitHub release redirects need about 5.5 KB of head.
 const REDIRECT_HEAD_LENGTH: usize = 5632;
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_download_and_a_redirect_chain_hold_a_bounded_head_and_body_buffer() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
