@@ -7,6 +7,16 @@ actionlint_version = "1.7.7"
 shellcheck_version = "0.11.0"
 binaryen_version = "133"
 
+[settings]
+# Mise requires this setting for a task include from a git source.
+experimental = true
+
+[task_config]
+# Tasks shared by the Xila repositories. Move the commit with the workspace.
+includes = [
+  "git::https://github.com/xila-project/workspace.git//mise/shared_tasks.toml?ref=eebda4562ddd22b6ad04e9d570d8e8b19d0a8b1d",
+]
+
 [tasks."check:guest"]
 description = "Check all WASI guest applications"
 run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts"

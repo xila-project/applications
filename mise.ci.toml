@@ -19,10 +19,6 @@ tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal", compone
 ] }
 run = "cargo fmt --all -- --check"
 
-[tasks."ci:format-toml"]
-tools.taplo = "{{ vars.taplo_version }}"
-run = "taplo format --check"
-
 [tasks."check:guest"]
 extends = "ci:rust-wasi"
 
@@ -53,16 +49,6 @@ extends = "ci:rust-wasi"
 
 [tasks."docs:host"]
 extends = "ci:rust-wasi"
-
-[tasks."ci:toolchain"]
-tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
-run = '''
-set -eu
-rustc --version
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "version={{ vars.rust_version }}" >> "$GITHUB_OUTPUT"
-fi
-'''
 
 [tasks."ci:clippy-guest"]
 extends = "ci:rust-wasi"
@@ -123,11 +109,6 @@ run = "bash .ci-core-fonts/tools/localization/fetch-japanese-font.sh"
 
 [tasks."localization:lint"]
 tools.node = "{{ vars.node_version }}"
-
-[tasks."ci:lint-workflows"]
-tools."aqua:rhysd/actionlint" = "{{ vars.actionlint_version }}"
-tools."aqua:koalaman/shellcheck" = "{{ vars.shellcheck_version }}"
-run = "actionlint"
 
 # Native libraries are installed on demand through mise bootstrap.
 [bootstrap.packages]
