@@ -19,8 +19,8 @@ use xila_package_manager::installation::{self, Mode, Storage};
 use xila_package_manager::trust::{self, TrustedRoot};
 use xila_package_manifest::{
     INDEX_PATH, Index, MAX_MANIFEST_BYTES, ORIGIN_SCHEMA_URL, Origin, REPOSITORY_FORMAT_VERSION,
-    ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, decode_repository, encode_repository,
-    index_packages, index_versions,
+    ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, decode_repository, decode_sha256,
+    encode_public_key, encode_repository, index_packages, index_versions,
 };
 use xila_package_verification::{ContentVerifier, PublicKey};
 
@@ -221,24 +221,6 @@ impl Pending {
     }
 }
 
-fn base64(bytes: &[u8; 32]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut output = String::with_capacity(44);
-    for chunk in bytes.chunks(3) {
-        let mut block = [0u8; 3];
-        block[..chunk.len()].copy_from_slice(chunk);
-        let value = u32::from_be_bytes([0, block[0], block[1], block[2]]);
-        for index in 0..4 {
-            output.push(if index <= chunk.len() {
-                TABLE[(value >> (18 - 6 * index) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    output
-}
-
 /// Fetch a new repository's root and check it, without saving anything.
 pub async fn prepare(
     vfs: &'static VirtualFileSystem,
@@ -277,7 +259,7 @@ pub async fn prepare(
             (key, false)
         }
     };
-    repository.root_key = base64(&key);
+    repository.root_key = encode_public_key(&key, &mut [0; 44]).into();
     Ok(Pending {
         fingerprint: trust::fingerprint(&key),
         pinned,
@@ -392,23 +374,6 @@ async fn publisher(
     trust::publisher_key(&found.entry, &key).map_err(|e| rejected(name, &path, e))
 }
 
-fn digest(hex: &str) -> Option<[u8; 32]> {
-    let value = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    };
-    let bytes = hex.as_bytes();
-    if bytes.len() != 64 {
-        return None;
-    }
-    let mut output = [0u8; 32];
-    for (out, pair) in output.iter_mut().zip(bytes.chunks(2)) {
-        *out = (value(pair[0])? << 4) | value(pair[1])?;
-    }
-    Some(output)
-}
-
 /// Streams the archive to a file while checking its exact size and SHA-256.
 struct Download {
     file: File<'static>,
@@ -444,7 +409,7 @@ async fn download(
     entry: &RegistryEntry,
     path: &str,
 ) -> Result<(), String> {
-    let expected = digest(&entry.archive.sha256).ok_or("invalid archive digest")?;
+    let expected = decode_sha256(&entry.archive.sha256).map_err(|_| "invalid archive digest")?;
     let verifier = ContentVerifier::new(entry.archive.size, expected)
         .map_err(|_| "invalid archive size".to_string())?;
     let file = File::open(
@@ -798,17 +763,24 @@ mod tests {
     #[test]
     fn decodes_lowercase_hex_digests_only() {
         let hex = "6976f8d118066b7294ac051160505b2c410fa9213cffa6a7c889946cf6fdbfcd";
-        assert_eq!(digest(hex).unwrap()[..2], [0x69, 0x76]);
-        assert!(digest(&hex.to_uppercase()).is_none());
-        assert!(digest("00").is_none());
+        assert_eq!(decode_sha256(hex).unwrap()[..2], [0x69, 0x76]);
+        assert!(decode_sha256(&hex.to_uppercase()).is_err());
+        assert!(decode_sha256("00").is_err());
     }
 
     #[test]
     fn encodes_keys_like_the_registry() {
         let key = [0u8; 32];
-        assert_eq!(base64(&key), "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        let repository =
-            Repository::new("xila", "https://registry.xila.dev", &base64(&[7u8; 32])).unwrap();
+        assert_eq!(
+            encode_public_key(&key, &mut [0; 44]),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        );
+        let repository = Repository::new(
+            "xila",
+            "https://registry.xila.dev",
+            &encode_public_key(&[7; 32], &mut [0; 44]),
+        )
+        .unwrap();
         assert_eq!(repository.root_key_bytes().unwrap(), [7u8; 32]);
     }
 
