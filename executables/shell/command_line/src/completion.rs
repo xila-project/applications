@@ -380,6 +380,8 @@ impl Search<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    use xila::task;
 
     fn complete(line: &str, cursor: usize, names: &[&str]) -> Completion {
         let word = Word::at(line, cursor).unwrap();
@@ -448,7 +450,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn finds_executables_in_search_paths_and_file_arguments_in_the_current_directory() {
         use xila::{
             executable::mount_executables,

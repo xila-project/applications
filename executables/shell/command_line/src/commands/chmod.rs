@@ -92,6 +92,7 @@ mod tests {
 mod filesystem_tests {
     use super::*;
     use alloc::borrow::ToOwned;
+    use xila::task;
     use xila::{
         executable::{ExecutableContext, Standard},
         file_system::{AccessFlags, CreateFlags, Flags, PathOwned},
@@ -149,7 +150,7 @@ mod filesystem_tests {
             .await
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn changes_file_and_directory_modes_and_enforces_ownership() {
         let standard = testing::initialize(false, false).await;
         let services = standard.context;

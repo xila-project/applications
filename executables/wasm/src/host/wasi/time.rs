@@ -117,6 +117,7 @@ mod tests {
     use alloc::{boxed::Box, vec};
     use core::time::Duration;
     use wasmi::{Config, Engine, Linker, Module, Store};
+    use xila::task;
 
     struct FixedClock;
     impl xila::time::MonotonicClock for FixedClock {
@@ -125,7 +126,7 @@ mod tests {
         }
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn clock_imports_return_errno_and_keep_output_on_invalid_utc() {
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));

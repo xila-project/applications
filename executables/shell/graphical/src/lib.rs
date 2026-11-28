@@ -239,6 +239,7 @@ mod tests {
             login::Login,
             main_with,
         };
+        use xila::task;
 
         struct HeadlessScreen;
         impl MountOperations for HeadlessScreen {}
@@ -319,7 +320,7 @@ mod tests {
             }
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
             static HOME_DELETE: &str = "home";
@@ -493,7 +494,7 @@ mod tests {
                 .unwrap();
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn restarted_shell_adopts_the_windows_left_on_the_screen() {
             let standard = testing::initialize(false, false).await;
             let context = standard.context;
@@ -625,7 +626,7 @@ mod tests {
             pump(manager).await;
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         #[allow(clippy::await_holding_lock)]
         async fn bottom_edge_swipe_opens_the_desk_without_the_application_seeing_a_click() {
             let _input = POINTER_INPUT
@@ -951,7 +952,7 @@ mod tests {
                 .unwrap()
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         #[allow(clippy::await_holding_lock)]
         async fn dropping_home_mid_gesture_removes_its_callbacks_and_timer() {
             let _input = POINTER_INPUT
@@ -1000,7 +1001,7 @@ mod tests {
             pump(manager).await;
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         #[allow(clippy::await_holding_lock)]
         async fn claimed_swipe_winds_up_a_scroll_the_application_had_started() {
             let _input = POINTER_INPUT
@@ -1065,7 +1066,7 @@ mod tests {
             result
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         #[allow(clippy::await_holding_lock)]
         async fn desk_logo_stays_above_the_dock_on_a_compact_display() {
             let _input = POINTER_INPUT
@@ -1100,7 +1101,7 @@ mod tests {
             drop(shell);
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         #[allow(clippy::await_holding_lock)]
         async fn desk_hidden_state_is_read_under_the_graphics_lock() {
             use core::{future::Future, pin::pin, task::Waker};
@@ -1131,7 +1132,7 @@ mod tests {
             drop(shell);
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn desk_setup_failure_deletes_window_without_deadlocking() {
             static DESK_FAIL_DELETE: &str = "desk_fail_delete";
 
@@ -1229,7 +1230,7 @@ mod tests {
                 .unwrap()
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn shell_startup_failure_cleans_up_login_and_layout() {
             static LOGIN_FAIL_DELETE: &str = "login_fail_delete";
 
@@ -1288,7 +1289,7 @@ mod tests {
             assert_eq!(screen_style(manager, screen), baseline_style);
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn layout_setup_failure_cleans_up_partial_objects_and_restores_screen() {
             static HEADER_DELETE: &str = "layout_header_delete";
             static BODY_DELETE: &str = "layout_body_delete";
@@ -1444,7 +1445,7 @@ mod tests {
             assert_eq!(screen_style(manager, screen), baseline_style);
         }
 
-        #[xila::task::test(task_path = xila::task)]
+        #[task::test]
         async fn main_returns_exit_status_two_on_layout_object_creation_failure() {
             let standard = testing::initialize(false, false).await;
             let manager = headless_graphics_manager().await;

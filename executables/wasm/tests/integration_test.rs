@@ -1,6 +1,10 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[cfg(feature = "host")]
-#[xila::task::test(task_path = xila::task)]
+use xila::task;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(feature = "host")]
+#[task::test]
 #[ignore = "The guest's stdin test requires interactive input"]
 async fn main() {
     testing::instantiate_global_allocator!();

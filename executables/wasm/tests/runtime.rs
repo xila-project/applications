@@ -8,8 +8,9 @@ use std::{
 use wasm::{GlobalStore, WasiContext, add_wasi_to_linker, execution::run};
 use wasmi::{Config, Engine, Linker, Module, Store};
 use xila::synchronization::Arc;
+use xila::task;
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
@@ -161,7 +162,7 @@ fn looping_guest(
     (store, start)
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn termination_signal_or_control_token_stops_only_that_guest() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

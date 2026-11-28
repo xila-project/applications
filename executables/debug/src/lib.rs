@@ -495,6 +495,7 @@ mod window_setup_tests {
     use super::{TRANSPORT_PATH, TransportEnd, code, create_debug_window_with, serve_agent};
     use portable_atomic::AtomicBool;
     use xila::synchronization::Arc;
+    use xila::task;
 
     struct TestMemoryManager;
 
@@ -612,7 +613,7 @@ mod window_setup_tests {
         }
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn a_transport_served_by_another_instance_is_not_an_error() {
         let standard = testing::initialize(false, false).await;
         let context = standard.context;

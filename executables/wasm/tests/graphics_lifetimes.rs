@@ -8,6 +8,7 @@ use wasm::{
     translation::{GuestMemory, GuestPointer, GuestValue, WasmUsize},
 };
 use xila::graphics::lvgl;
+use xila::task;
 
 fn call(
     state: &mut GraphicsState,
@@ -31,7 +32,7 @@ fn call(
     memory.read(GuestPointer::new(1)).unwrap_or(0)
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn deleted_maps_are_reclaimed_with_generational_handles() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

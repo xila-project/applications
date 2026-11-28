@@ -5,6 +5,7 @@
 mod heap;
 
 use heap::TRACKING_MEMORY_MANAGER;
+use xila::task;
 use xila::{synchronization::Arc, virtual_file_system::File};
 
 fn encode_unsigned_leb128(mut value: usize, output: &mut Vec<u8>) {
@@ -90,7 +91,7 @@ fn build_yielding_guest_with_uncalled_code(functions: usize, operations: usize) 
     wat::parse_str(text).unwrap()
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn launcher_releases_webassembly_source_bytes_after_compilation() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

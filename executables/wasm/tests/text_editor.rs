@@ -13,6 +13,7 @@ mod localization;
 mod support;
 
 use core::time::Duration;
+use xila::task;
 use xila::{
     file_system::{AccessFlags, CreateFlags, Flags},
     graphics::{Manager, Window, lvgl},
@@ -128,7 +129,7 @@ async fn confirm_picker(manager: &Manager) {
     panic!("Text Editor did not open the system picker");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn guest_opens_pages_edits_and_saves_large_file() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

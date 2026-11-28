@@ -469,6 +469,7 @@ mod setup_failure_tests {
     };
 
     use super::{Error, Terminal};
+    use xila::task;
 
     struct HeadlessScreen;
     impl MountOperations for HeadlessScreen {}
@@ -526,7 +527,7 @@ mod setup_failure_tests {
         MANAGER.get_or_init(|| manager)
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn terminal_setup_failure_deletes_window_without_deadlocking() {
         let manager = headless_graphics_manager().await;
         let baseline_windows = manager
@@ -570,7 +571,7 @@ mod setup_failure_tests {
         );
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn raw_terminal_forwards_keys_and_displays_the_shell_cursor() {
         use xila::{file_system::character_device::TerminalAttributes, graphics::Key};
 
@@ -614,7 +615,7 @@ mod setup_failure_tests {
             .unwrap();
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn key_events_queue_full_unicode_code_points_as_utf8() {
         use xila::file_system::character_device::TerminalAttributes;
 
@@ -646,7 +647,7 @@ mod setup_failure_tests {
         assert_eq!(&keys[..size], "é界".as_bytes());
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn printing_shows_the_last_line_without_animating_the_scroll() {
         let manager = headless_graphics_manager().await;
         let terminal = Terminal::new(manager).await.unwrap();

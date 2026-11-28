@@ -426,6 +426,7 @@ mod tests {
     extern crate std;
     use super::{Error, check_guest_symlink_target, resolve_guest_path};
     use xila::file_system::PathOwned;
+    use xila::task;
 
     #[test]
     fn make_filestat_reports_the_status_change_time_and_a_zero_dev() {
@@ -501,7 +502,7 @@ mod tests {
             "/sandbox/outside"
         );
     }
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn guests_cannot_follow_or_create_escaping_links() {
         use super::*;
         use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
@@ -631,7 +632,7 @@ mod tests {
         );
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn path_open_honors_symlink_follow() {
         use super::*;
         use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};

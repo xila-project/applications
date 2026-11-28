@@ -7,6 +7,7 @@ use wasm::{
     graphics::{Function, GraphicsCall, GraphicsError, GraphicsState, dispatch},
     translation::{GuestMemory, GuestPointer, WasmUsize},
 };
+use xila::task;
 
 fn call(
     state: &mut GraphicsState,
@@ -29,7 +30,7 @@ fn call(
     Ok(memory.read(GuestPointer::new(4)).unwrap())
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn handles_check_vm_isolation_generation_class_and_slot() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -118,7 +119,7 @@ async fn handles_check_vm_isolation_generation_class_and_slot() {
     assert_eq!(GraphicsState::registered_state_count(manager), 0);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn multiple_vms_exceed_legacy_cap_and_teardown_releases_registry() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -171,7 +172,7 @@ async fn multiple_vms_exceed_legacy_cap_and_teardown_releases_registry() {
     assert_eq!(GraphicsState::registered_state_count(manager), 0);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn cascade_delete_and_teardown_release_all_retained_resources() {
     use wasm::translation::GuestValue;
     use xila::graphics::lvgl;

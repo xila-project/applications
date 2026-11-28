@@ -15,6 +15,7 @@ use core::{
     task::Poll,
     time::Duration,
 };
+use xila::task;
 use xila::{
     graphics::{Manager, Window, lvgl},
     task::JoinHandle,
@@ -172,12 +173,12 @@ async fn wait_for_display_text(manager: &Manager, expected: &str, exact: bool) {
     panic!("Calculator did not show {expected:?}");
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_calculator_guest_evaluates_buttons_and_closes_on_wasmi() {
     run_calculator(&[]).await;
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
     run_calculator(&["--instruction-limit", "20000"]).await;
 }
@@ -186,7 +187,7 @@ async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
 /// calls (the parser allows 32 levels), in degrees, which converts the angle
 /// at every level. This is the deepest call chain of the bundled guests and
 /// needs between 16 and 20 KiB of the guest's 32 KiB stack.
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_calculator_guest_evaluates_the_deepest_nested_calls() {
     const DEPTH: usize = 31;
     let (manager, handle) = start_calculator(&[]).await;

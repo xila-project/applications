@@ -2,6 +2,7 @@ use super::*;
 use alloc::{boxed::Box, format, vec};
 use core::num::NonZeroUsize;
 use xila::executable::{ExecutableTrait, MainFuture, mount_executables};
+use xila::task;
 
 async fn shell() -> Shell {
     let mut standard = testing::initialize(false, false).await;
@@ -67,7 +68,7 @@ async fn write_file(shell: &Shell, path: &str, bytes: &[u8]) {
     file.close(shell.context.virtual_file_system).await.unwrap();
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn launched_scripts_inherit_the_callers_directory() {
     let mut shell = shell().await;
     mount_executables!(
@@ -103,7 +104,7 @@ async fn launched_scripts_inherit_the_callers_directory() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sequential_shell_invocations_do_not_accumulate_nesting_depth() {
     let mut shell = shell().await;
     for _ in 0..6 {
@@ -119,7 +120,7 @@ async fn sequential_shell_invocations_do_not_accumulate_nesting_depth() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn shell_invocations_restore_inherited_depth_after_errors() {
     let mut shell = shell().await;
     shell
@@ -146,7 +147,7 @@ async fn shell_invocations_restore_inherited_depth_after_errors() {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_streams_commands_and_keeps_shell_state_without_consuming_stdin() {
     let mut shell = shell().await;
     write_file(
@@ -174,7 +175,7 @@ async fn script_mode_streams_commands_and_keeps_shell_state_without_consuming_st
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_handles_crlf_final_line_and_hash_quoting() {
     let mut shell = shell().await;
     write_file(
@@ -194,7 +195,7 @@ async fn script_mode_handles_crlf_final_line_and_hash_quoting() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_continues_after_command_failure_and_returns_last_status() {
     let mut shell = shell().await;
     write_file(&shell, "/script", b"false\necho continued\nfalse").await;
@@ -210,7 +211,7 @@ async fn script_mode_continues_after_command_failure_and_returns_last_status() {
     assert_eq!(contents(&shell, "/shell-output").await, "continued\n");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_reports_line_errors_stops_and_closes_the_file() {
     let mut shell = shell().await;
     write_file(
@@ -237,7 +238,7 @@ async fn script_mode_reports_line_errors_stops_and_closes_the_file() {
     assert_eq!(shell.execute_line("mv /script /renamed").await.unwrap(), 0);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_reports_missing_and_oversized_files_with_nonzero_status() {
     let mut shell = shell().await;
     assert_eq!(
@@ -323,7 +324,7 @@ async fn script_mode_reports_missing_and_oversized_files_with_nonzero_status() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn quoting_expansion_and_short_circuit_keep_shell_state() {
     let mut shell = shell().await;
     assert_eq!(shell.execute_line("export NAME='hello world'; echo \"$NAME\" '$NAME' \\$NAME; false && echo wrong || echo fallback; true || echo wrong; echo $?").await.unwrap(), 0);
@@ -347,7 +348,7 @@ async fn quoting_expansion_and_short_circuit_keep_shell_state() {
     assert_eq!(shell.execute_line("missing-command").await.unwrap(), 127);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn redirection_appends_truncates_and_reads_without_extra_newlines() {
     let mut shell = shell().await;
     assert_eq!(
@@ -379,7 +380,7 @@ async fn redirection_appends_truncates_and_reads_without_extra_newlines() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn grep_streams_matching_lines_and_reports_status_and_line_errors() {
     let mut shell = shell().await;
     File::write_to_path(
@@ -457,7 +458,7 @@ impl ExecutableTrait for Fail {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn bounded_pipelines_stream_large_output_and_close_early_consumers() {
     let mut shell = shell().await;
     let context = shell.context;
@@ -535,7 +536,7 @@ impl ExecutableTrait for Package {
     }
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
     let mut shell = shell().await;
     let context = shell.context;
@@ -585,7 +586,7 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
     assert_ne!(shell.execute_line("which /applications").await.unwrap(), 0);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn malformed_source_does_not_execute_a_valid_prefix() {
     let mut shell = shell().await;
     assert!(
@@ -619,7 +620,7 @@ impl ExecutableTrait for Delayed {
         })
     }
 }
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn background_jobs_release_the_prompt_and_have_independent_input() {
     let mut shell = shell().await;
     let context = shell.context;
@@ -650,7 +651,7 @@ async fn background_jobs_release_the_prompt_and_have_independent_input() {
     assert_eq!(contents(&shell, "/background").await, "background\n");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn literal_arguments_are_not_reparsed_and_command_mode_returns_failure() {
     let mut shell = shell().await;
     assert_eq!(
@@ -674,7 +675,7 @@ async fn literal_arguments_are_not_reparsed_and_command_mode_returns_failure() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn redirection_checks_existing_file_permissions_before_truncating() {
     let mut shell = shell().await;
     assert_eq!(
@@ -732,7 +733,7 @@ async fn redirection_checks_existing_file_permissions_before_truncating() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn duplicated_pipe_writers_must_all_close_before_eof() {
     let shell = shell().await;
     let (reader, writer) = File::create_unnamed_pipe(
@@ -759,7 +760,7 @@ async fn duplicated_pipe_writers_must_all_close_before_eof() {
         .unwrap();
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn duplicated_regular_streams_share_their_position() {
     let mut shell = shell().await;
     let mut duplicate = shell.standard.out().duplicate().await.unwrap();
@@ -831,7 +832,7 @@ impl xila::file_system::MountOperations for FailingRead {
 }
 impl xila::file_system::CharacterDevice for FailingRead {}
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_reports_read_errors_and_closes_the_script_file() {
     let mut shell = shell().await;
     shell
@@ -862,7 +863,7 @@ async fn script_mode_reports_read_errors_and_closes_the_script_file() {
         .unwrap();
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_rejects_shell_nesting_beyond_the_limit() {
     let mut shell = shell().await;
     shell
@@ -891,7 +892,7 @@ async fn script_mode_rejects_shell_nesting_beyond_the_limit() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn script_mode_exit_stops_execution_and_closes_the_file() {
     let mut shell = shell().await;
     write_file(&shell, "/script", b"exit\necho wrong\n").await;
@@ -909,7 +910,7 @@ async fn script_mode_exit_stops_execution_and_closes_the_file() {
         .unwrap();
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn pipeline_flush_failures_control_conditional_execution() {
     let mut shell = shell().await;
     shell
@@ -928,7 +929,7 @@ async fn pipeline_flush_failures_control_conditional_execution() {
     assert_eq!(contents(&shell, "/shell-output").await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn expansion_is_bounded_and_does_not_reinterpret_variable_contents() {
     let mut shell = shell().await;
     shell
@@ -957,7 +958,7 @@ async fn expansion_is_bounded_and_does_not_reinterpret_variable_contents() {
     assert_eq!(shell.execute_line("echo $VALUE").await.unwrap(), 1);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn duplicated_device_keeps_its_mount_busy() {
     let shell = shell().await;
     let filesystem = shell.context.virtual_file_system;
@@ -982,7 +983,7 @@ async fn duplicated_device_keeps_its_mount_busy() {
     drop(duplicate);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn interactive_eof_executes_the_final_line_once() {
     let mut shell = shell().await;
     shell
@@ -1015,7 +1016,7 @@ async fn interactive_eof_executes_the_final_line_once() {
     assert_eq!(output.matches("final\n").count(), 1);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn utility_commands_compose_with_streaming_and_redirection() {
     let mut shell = shell().await;
     assert_eq!(
@@ -1061,7 +1062,7 @@ async fn utility_commands_compose_with_streaming_and_redirection() {
     assert_eq!(contents(&shell, "/false-errors").await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn realpath_resolves_relative_and_multiple_existing_operands() {
     let mut shell = shell().await;
     assert_eq!(
@@ -1083,14 +1084,14 @@ async fn realpath_resolves_relative_and_multiple_existing_operands() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn realpath_rejects_missing_operands() {
     let mut shell = shell().await;
     assert_eq!(shell.execute_line("realpath /missing").await.unwrap(), 1);
     assert_eq!(contents(&shell, "/shell-output").await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn mv_renames_a_file_to_a_new_path() {
     let mut shell = shell().await;
     assert_eq!(
@@ -1111,7 +1112,7 @@ async fn mv_renames_a_file_to_a_new_path() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn mv_rejects_invalid_operands_and_reports_rename_errors() {
     let mut shell = shell().await;
     assert_eq!(shell.execute_line("mv").await.unwrap(), 1);
@@ -1155,7 +1156,7 @@ async fn mv_rejects_invalid_operands_and_reports_rename_errors() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn mv_checks_write_permission_on_both_parent_directories() {
     use xila::users::{GroupIdentifier, UserIdentifier};
 
@@ -1266,7 +1267,7 @@ async fn mv_checks_write_permission_on_both_parent_directories() {
     assert!(vfs.get_statistics(&"/mv-protected/source").await.is_err());
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn rename_checks_parent_paths_relative_to_the_mounted_filesystem() {
     let shell = shell().await;
     let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
@@ -1492,7 +1493,7 @@ async fn shell_with_scripted_terminal(
     (shell, state)
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_hides_the_password_and_restores_echo() {
     let (mut shell, state) =
         shell_with_login_terminal("/devices/login_terminal", b"administrator\n\n").await;
@@ -1513,7 +1514,7 @@ async fn login_hides_the_password_and_restores_echo() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_restores_echo_when_reading_the_password_fails() {
     let mut input = b"administrator\n".to_vec();
     input.extend(core::iter::repeat_n(b'x', 300));
@@ -1536,7 +1537,7 @@ async fn errors_written(shell: &mut Shell) -> String {
     contents(shell, "/shell-errors").await
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_without_terminal_attributes_reads_the_password_as_before() {
     let mut shell = shell().await;
     let mut input = File::open(
@@ -1573,7 +1574,7 @@ fn echo_on_for_the_whole_login() -> Vec<bool> {
     vec![true; LOGIN_INPUT.len()]
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_reads_the_password_with_echo_when_getting_attributes_is_unsupported() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1592,7 +1593,7 @@ async fn login_reads_the_password_with_echo_when_getting_attributes_is_unsupport
     assert_eq!(errors_written(&mut shell).await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupported() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1612,7 +1613,7 @@ async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupport
     assert_eq!(errors_written(&mut shell).await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_fails_without_reading_the_password_when_getting_attributes_fails() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1633,7 +1634,7 @@ async fn login_fails_without_reading_the_password_when_getting_attributes_fails(
     assert_eq!(state.set_attempts(), 0);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1657,7 +1658,7 @@ async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() 
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_ends_the_session_when_the_password_cannot_be_hidden() {
     let state = LoginTerminalState::with_failures(
         b"administrator\nsecret\n",
@@ -1686,7 +1687,7 @@ async fn login_ends_the_session_when_the_password_cannot_be_hidden() {
     assert_eq!(output.matches(user_name_prompt.as_str()).count(), 1);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_retries_a_failed_restore_once() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1708,7 +1709,7 @@ async fn login_retries_a_failed_restore_once() {
     assert_eq!(errors_written(&mut shell).await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn login_reports_a_restore_that_fails_twice() {
     let state = LoginTerminalState::with_failures(
         LOGIN_INPUT,
@@ -1947,7 +1948,7 @@ async fn sudo_output(shell: &mut Shell) -> String {
     contents(shell, "/shell-output").await
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_success", true, b"secret\n").await;
 
@@ -2005,7 +2006,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
     assert_eq!(sudo_errors(&mut shell).await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_runs_the_command_as_another_user_in_its_home() {
     let (mut shell, _, user, group) = sudo_shell("sudo_other", true, b"secret\n").await;
     let manager = shell.context.task_manager;
@@ -2058,7 +2059,7 @@ async fn sudo_runs_the_command_as_another_user_in_its_home() {
     assert_eq!(shell_identity(&shell).await, (user, group));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_wrong", true, b"wrong\n").await;
 
@@ -2080,7 +2081,7 @@ async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
     assert_eq!(sudo_errors(&mut shell).await, expected);
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_a_caller_outside_the_administrator_group_without_prompting() {
     let (mut shell, state, user, group) = sudo_shell("sudo_outsider", false, b"secret\n").await;
 
@@ -2103,7 +2104,7 @@ async fn sudo_refuses_a_caller_outside_the_administrator_group_without_prompting
     assert_eq!(sudo_output(&mut shell).await, "");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_aborts_when_input_ends_during_the_prompt() {
     let (mut shell, state, user, group) = sudo_shell("sudo_end", true, b"").await;
 
@@ -2125,7 +2126,7 @@ async fn sudo_aborts_when_input_ends_during_the_prompt() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_locks_the_caller_out_after_three_failures() {
     let (mut shell, state, _, _) =
         sudo_shell("sudo_lockout", true, b"one\ntwo\nthree\nsecret\n").await;
@@ -2160,7 +2161,7 @@ async fn sudo_locks_the_caller_out_after_three_failures() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_admits_one_attempt_per_user_across_shells() {
     use embassy_futures::join::join;
 
@@ -2222,7 +2223,7 @@ async fn sudo_admits_one_attempt_per_user_across_shells() {
     assert!(errors.contains(&format!("{}", crate::Error::SudoBusy)));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
     let (mut shell, state, _, _) = sudo_shell("sudo_paths", true, b"secret\n").await;
 
@@ -2264,7 +2265,7 @@ async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_accepts_an_absolute_path_in_the_secure_path() {
     let (mut shell, _, _, _) = sudo_shell("sudo_explicit", true, b"secret\n").await;
 
@@ -2311,7 +2312,7 @@ async fn assert_sudo_refuses_without_hidden_echo(
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_input_without_terminal_attributes() {
     use xila::file_system::IoErrorKind;
     assert_sudo_refuses_without_hidden_echo(
@@ -2322,7 +2323,7 @@ async fn sudo_refuses_input_without_terminal_attributes() {
     .await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_input_whose_echo_cannot_be_turned_off() {
     use xila::file_system::IoErrorKind;
     assert_sudo_refuses_without_hidden_echo(
@@ -2339,7 +2340,7 @@ async fn sudo_refuses_input_whose_echo_cannot_be_turned_off() {
     .await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_input_whose_echo_stays_on() {
     assert_sudo_refuses_without_hidden_echo(
         "sudo_echo_stays_on",
@@ -2349,7 +2350,7 @@ async fn sudo_refuses_input_whose_echo_stays_on() {
     .await;
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_refuses_a_file_as_password_input() {
     let (mut shell, _, _, _) = sudo_shell("sudo_file_input", true, b"").await;
     become_root(&shell).await;
@@ -2398,7 +2399,7 @@ async fn sudo_refuses_a_file_as_password_input() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_reads_an_overlong_password_to_the_end_of_its_line_and_refuses_it() {
     let mut input = vec![b'x'; crate::sudo::MAXIMUM_PASSWORD_BYTES + 50];
     input.extend_from_slice(b"\necho next\n");
@@ -2424,7 +2425,7 @@ async fn sudo_reads_an_overlong_password_to_the_end_of_its_line_and_refuses_it()
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_stops_the_shell_when_hidden_input_cannot_be_drained() {
     let mut input = b"sudo identify sudo_read_error\n".to_vec();
     input.extend(core::iter::repeat_n(b'x', 257));
@@ -2442,7 +2443,7 @@ async fn sudo_stops_the_shell_when_hidden_input_cannot_be_drained() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn sudo_accepts_a_password_of_the_maximum_length() {
     let password = "p".repeat(crate::sudo::MAXIMUM_PASSWORD_BYTES);
     let mut input = password.clone().into_bytes();
@@ -2477,7 +2478,7 @@ async fn sudo_accepts_a_password_of_the_maximum_length() {
 
 /// Command failures belong on the command's standard error, not in the log, so
 /// they can be redirected and are seen whatever the console log level is.
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn command_failures_are_written_to_standard_error() {
     let mut shell = shell().await;
 
@@ -2490,7 +2491,7 @@ async fn command_failures_are_written_to_standard_error() {
     assert_eq!(errors.lines().count(), 2, "{errors}");
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn redirected_standard_error_receives_command_failures() {
     let mut shell = shell().await;
 
@@ -2507,7 +2508,7 @@ async fn redirected_standard_error_receives_command_failures() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn date_shows_utc_and_the_synchronization_source() {
     let mut shell = shell().await;
 
@@ -2519,7 +2520,7 @@ async fn date_shows_utc_and_the_synchronization_source() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn date_set_is_root_only_and_records_a_manual_source() {
     use xila::users::{GroupIdentifier, UserIdentifier};
 
@@ -2603,7 +2604,7 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn date_shows_local_time_when_tz_is_set() {
     use xila::users::UserIdentifier;
 
@@ -2663,7 +2664,7 @@ async fn date_shows_local_time_when_tz_is_set() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn date_set_rejects_times_before_the_build_date() {
     use xila::users::UserIdentifier;
 
@@ -2697,7 +2698,7 @@ async fn date_set_rejects_times_before_the_build_date() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn uptime_shows_the_time_since_boot() {
     let mut shell = shell().await;
 
@@ -2711,7 +2712,7 @@ async fn uptime_shows_the_time_since_boot() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn real_time_clock_command_shows_and_sets_the_clock() {
     use xila::users::{GroupIdentifier, UserIdentifier};
 
@@ -2848,7 +2849,7 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn real_time_clock_without_a_valid_time_reports_it() {
     use xila::users::UserIdentifier;
 
@@ -2888,7 +2889,7 @@ async fn real_time_clock_without_a_valid_time_reports_it() {
 }
 
 #[cfg(feature = "time-commands")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn the_new_commands_are_listed_in_help() {
     let mut shell = shell().await;
 

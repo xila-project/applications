@@ -8,6 +8,7 @@ use wasm::{
     translation::{GuestMemory, GuestPointer, GuestSlice, GuestValue, WasmUsize},
 };
 use xila::graphics::lvgl;
+use xila::task;
 
 fn call(
     state: &mut GraphicsState,
@@ -33,7 +34,7 @@ fn handle(memory: &GuestMemory<'_>) -> WasmUsize {
     memory.read(GuestPointer::new(1)).unwrap()
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn object_position_calls_round_trip_through_the_guest_memory_abi() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -157,7 +158,7 @@ async fn object_position_calls_round_trip_through_the_guest_memory_abi() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn led_handles_expose_bounded_brightness_and_toggle_operations() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -201,7 +202,7 @@ async fn led_handles_expose_bounded_brightness_and_toggle_operations() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn calendar_copies_highlights_and_validates_dates() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -343,7 +344,7 @@ async fn calendar_copies_highlights_and_validates_dates() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn spinbox_checks_range_and_digit_format() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -461,7 +462,7 @@ async fn spinbox_checks_range_and_digit_format() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn chart_uses_host_series_tokens_and_bounds_values() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -595,7 +596,7 @@ async fn chart_uses_host_series_tokens_and_bounds_values() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn line_copies_bounded_points_and_releases_on_delete() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -739,7 +740,7 @@ async fn line_copies_bounded_points_and_releases_on_delete() {
     .unwrap();
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn list_items_are_bounded_and_return_child_handles() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -876,7 +877,7 @@ async fn list_items_are_bounded_and_return_child_handles() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn tileview_navigation_rejects_foreign_tiles() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1030,7 +1031,7 @@ async fn tileview_navigation_rejects_foreign_tiles() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn theme_selectors_reject_unknown_ids() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1116,7 +1117,7 @@ async fn theme_selectors_reject_unknown_ids() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn badge_card_and_input_use_shared_theme_roles() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1207,7 +1208,7 @@ async fn badge_card_and_input_use_shared_theme_roles() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn grid_layout_copies_bounded_track_arrays_from_guest_memory() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1361,7 +1362,7 @@ async fn grid_layout_copies_bounded_track_arrays_from_guest_memory() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn style_and_font_calls_use_validated_host_tokens() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1426,7 +1427,7 @@ async fn style_and_font_calls_use_validated_host_tokens() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn range_controls_expose_checked_values_modes_and_orientation() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1609,7 +1610,7 @@ async fn range_controls_expose_checked_values_modes_and_orientation() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn dropdown_and_roller_copy_bounded_options_and_report_selected_text() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -1796,7 +1797,7 @@ async fn dropdown_and_roller_copy_bounded_options_and_report_selected_text() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn checked_graphics_core_owns_objects_maps_and_events() {
     let _standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

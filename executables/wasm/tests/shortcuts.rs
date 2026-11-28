@@ -42,6 +42,7 @@ use xila::{
 };
 
 use device::human_interface::{ABI_VERSION, GET_STATUS, INDICATOR_CAPS_LOCK, StatusAbi};
+use xila::task;
 
 fn text(key: &str) -> String {
     localization::text("shortcuts", key)
@@ -544,7 +545,7 @@ async fn launch(
     .unwrap()
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_shortcuts_guest_sends_media_and_profile_messages() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
@@ -655,7 +656,7 @@ async fn real_shortcuts_guest_sends_media_and_profile_messages() {
     close_and_join(manager, handle).await;
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_shortcuts_guest_without_device_shows_the_message_and_disables() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

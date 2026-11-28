@@ -14,6 +14,7 @@ mod support;
 
 use core::{ffi::CStr, future::poll_fn, task::Poll, time::Duration};
 use xila::graphics::{Manager, lvgl};
+use xila::task;
 
 fn text(key: &str) -> String {
     localization::text("clock", key)
@@ -153,7 +154,7 @@ async fn click(manager: &Manager, tab: Option<i32>, text: &str) {
     }
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

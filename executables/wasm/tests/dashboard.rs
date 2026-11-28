@@ -28,6 +28,7 @@ use core::{
     time::Duration,
 };
 use std::{ffi::CString, sync::Mutex};
+use xila::task;
 use xila::{
     file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Size},
     graphics::{Manager, lvgl},
@@ -378,7 +379,7 @@ async fn close_and_join(manager: &Manager, handle: xila::task::JoinHandle<isize>
     panic!("Dashboard did not exit on close request");
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

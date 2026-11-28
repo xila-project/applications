@@ -17,6 +17,7 @@ use core::{
     task::Poll,
     time::Duration,
 };
+use xila::task;
 use xila::{
     graphics::{Manager, lvgl},
     virtual_file_system::File,
@@ -140,7 +141,7 @@ async fn action(manager: &Manager, button: u32) {
     .await;
 }
 
-#[xila::task::test(task_path=xila::task)]
+#[task::test]
 async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;

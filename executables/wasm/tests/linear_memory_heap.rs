@@ -5,9 +5,10 @@
 mod heap;
 
 use heap::TRACKING_MEMORY_MANAGER;
+use xila::task;
 use xila::virtual_file_system::File;
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn guest_growth_does_not_increase_peak_heap() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

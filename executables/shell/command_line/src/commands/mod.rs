@@ -473,6 +473,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::{UserCommandKind, resolve_user_command};
+    use xila::task;
 
     #[derive(Default)]
     struct HelpContext {
@@ -582,7 +583,7 @@ mod tests {
         feature = "network",
         any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn network_commands_report_a_missing_network_manager() {
         use alloc::string::ToString;
 
@@ -615,7 +616,7 @@ mod tests {
         feature = "network",
         any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn dns_reports_no_available_network_interface() {
         let standard = testing::initialize(false, true).await;
         let mut context = HelpContext {
@@ -644,7 +645,7 @@ mod tests {
         feature = "network",
         any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn ping_reports_no_available_network_interface() {
         let standard = testing::initialize(false, true).await;
         let mut context = HelpContext {
@@ -669,7 +670,7 @@ mod tests {
         );
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn sleep_yields_then_completes_without_accessing_os_services() {
         use core::{
             future::{Future, poll_fn},
@@ -697,7 +698,7 @@ mod tests {
         assert!(start.elapsed() >= core::time::Duration::from_millis(4));
     }
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn sleep_zero_completes_without_output() {
         let mut context = HelpContext {
             output: alloc::string::String::new(),
@@ -826,7 +827,7 @@ mod tests {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn help_discovers_mounted_executables_and_ignores_nonexecutable_entries() {
         use xila::{
             executable::mount_executables,

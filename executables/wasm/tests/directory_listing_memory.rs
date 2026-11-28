@@ -11,6 +11,7 @@ use core::{
 };
 use std::alloc::System;
 
+use xila::task;
 use xila::{
     memory::{CapabilityFlags, Layout, ManagerTrait},
     synchronization::Arc,
@@ -117,7 +118,7 @@ fn directory_guest(cookie: u64) -> Vec<u8> {
     .unwrap()
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn directory_listing_uses_space_bounded_by_the_guest_buffer() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

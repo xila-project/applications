@@ -5,6 +5,7 @@ testing::instantiate_global_allocator!();
 use manifest::{FORMAT_VERSION, MANIFEST_PATH, Manifest, ManifestFile, XilaVersion};
 use verification::Sha256Verifier;
 use wasm::integrity::{self, IntegrityError};
+use xila::task;
 use xila::{
     executable::Standard,
     file_system::{Path, Permissions},
@@ -140,7 +141,7 @@ async fn read(
     integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE).await
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn valid_package_executable_is_verified_and_runs() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;
@@ -164,7 +165,7 @@ async fn valid_package_executable_is_verified_and_runs() {
     assert_eq!(run(&standard, &["--developer-mode", PATH]).await, Ok(()));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn tampered_truncated_or_overlong_executables_are_refused() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;
@@ -217,7 +218,7 @@ async fn tampered_truncated_or_overlong_executables_are_refused() {
     assert_eq!(run(&standard, &[PATH]).await, Ok(()));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn missing_invalid_or_mismatched_manifests_are_refused() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;
@@ -274,7 +275,7 @@ async fn missing_invalid_or_mismatched_manifests_are_refused() {
     assert_eq!(run(&standard, &[PATH]).await, Err(1));
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn unmanaged_executables_require_developer_mode() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;

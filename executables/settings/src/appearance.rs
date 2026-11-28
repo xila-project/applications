@@ -2,9 +2,10 @@
 pub(crate) mod tests {
     use xila::graphics::appearance::Appearance;
     use xila::graphics::appearance::restore_appearance;
+    use xila::task;
     use xila::{file_system::Permissions, virtual_file_system::File};
 
-    #[xila::task::test(task_path = xila::task)]
+    #[task::test]
     async fn preferences_survive_reopening_and_invalid_files_are_rejected() {
         let standard = testing::initialize(false, false).await;
         let context = standard.context;

@@ -8,6 +8,7 @@
 ))]
 testing::instantiate_global_allocator!();
 
+use xila::task;
 use xila::{
     executable::{self, ExecutableTrait, Launch, MainFuture, Standard},
     task::EnvironmentVariable,
@@ -113,7 +114,7 @@ fn as_sudo() -> Launch {
         .with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT)
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn guests_run_without_a_granted_identity() {
     let standard = setup().await;
     assert_eq!(
@@ -122,7 +123,7 @@ async fn guests_run_without_a_granted_identity() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn the_sudo_variable_alone_does_not_refuse_a_guest() {
     // The check does not read the environment, which any task can change.
     let standard = setup().await;
@@ -136,7 +137,7 @@ async fn the_sudo_variable_alone_does_not_refuse_a_guest() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn the_runner_given_to_sudo_refuses_to_start_a_guest() {
     let standard = setup().await;
     assert_eq!(
@@ -145,7 +146,7 @@ async fn the_runner_given_to_sudo_refuses_to_start_a_guest() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_native_program_run_by_sudo_cannot_start_a_guest() {
     let standard = setup().await;
     // The wrapper drops `Sudo_user` from the runner's environment, and the
@@ -156,7 +157,7 @@ async fn a_native_program_run_by_sudo_cannot_start_a_guest() {
     );
 }
 
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn a_granted_identity_of_another_user_also_refuses_a_guest() {
     // `sudo -u USER` grants an identity too.
     let standard = setup().await;
