@@ -25,7 +25,6 @@ use crate::widgets::*;
 
 const ERROR_COLOR: u32 = 0xEF4444;
 const SUCCESS_COLOR: u32 = 0x22C55E;
-const MUTED_COLOR: u32 = 0x71717A;
 
 pub struct Context<'a> {
     pub storage: Option<&'a Storage>,
@@ -100,55 +99,6 @@ pub struct Settings {
     editor: Option<Editor>,
 }
 
-/// Caption above a field.
-unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
-    unsafe {
-        let caption = paragraph(parent, text, FONT_SMALL)?;
-        object_set_text_color(caption, MUTED_COLOR, 0)?;
-        Ok(caption)
-    }
-}
-
-unsafe fn section(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
-    unsafe { paragraph(parent, text, FONT_MEDIUM) }
-}
-
-/// A page filling the window: a bar, a message line, then a scrolling body.
-struct Page {
-    root: *mut Object,
-    bar: *mut Object,
-    message: *mut Object,
-    body: *mut Object,
-}
-
-unsafe fn page(window: *mut Object, title: &str) -> wasm::Result<Page> {
-    unsafe {
-        let root = container(window)?;
-        object_set_width(root, percentage(100)?)?;
-        object_set_flex_grow(root, 1)?;
-        object_set_flex_flow(root, FlexFlow::Column)?;
-        let bar = flex(root, FlexFlow::Row)?;
-        let heading = label(bar, title, FONT_LARGE)?;
-        object_set_width(heading, 0)?;
-        object_set_flex_grow(heading, 1)?;
-        let message = paragraph(root, "", FONT_SMALL)?;
-        set_hidden(message, true)?;
-        let body = container(root)?;
-        object_set_width(body, percentage(100)?)?;
-        object_set_flex_grow(body, 1)?;
-        object_set_flex_flow(body, FlexFlow::Column)?;
-        object_set_flex_align(body, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
-        object_set_padding(body, 4)?;
-        object_add_flag(body, ObjectFlag::Scrollable)?;
-        Ok(Page {
-            root,
-            bar,
-            message,
-            body,
-        })
-    }
-}
-
 impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
     /// fields when there is none.
@@ -163,33 +113,33 @@ impl Settings {
             ..Configuration::default()
         });
         unsafe {
-            let Page {
+            let ScrollPage {
                 root,
                 bar,
                 message,
                 body,
-            } = page(window, t!("settings.title"))?;
+            } = scroll_page(window, t!("settings.title"))?;
             let mut actions = Vec::new();
             actions.push((button(bar, t!("settings.cancel"), OUTLINE)?, Action::Cancel));
             actions.push((button(bar, t!("settings.save"), PRIMARY)?, Action::Save));
             let root_page = root;
             let root = body;
 
-            section(root, t!("settings.connection"))?;
-            caption(root, t!("settings.url"))?;
+            section_heading(root, t!("settings.connection"))?;
+            field_caption(root, t!("settings.url"))?;
             let url = field(root, &draft.url, 256)?;
-            caption(root, t!("settings.data_source"))?;
+            field_caption(root, t!("settings.data_source"))?;
             let data_source = field(root, &draft.data_source, 64)?;
-            caption(root, t!("settings.refresh"))?;
+            field_caption(root, t!("settings.refresh"))?;
             let refresh = field(root, &draft.refresh_seconds.to_string(), 6)?;
-            caption(root, t!("settings.dashboard"))?;
+            field_caption(root, t!("settings.dashboard"))?;
             let dashboard = field(root, draft.dashboard.as_deref().unwrap_or(""), 64)?;
             actions.push((button(root, t!("settings.test"), OUTLINE)?, Action::Test));
 
-            section(root, t!("settings.token"))?;
+            section_heading(root, t!("settings.token"))?;
             let token_section = flex(root, FlexFlow::Row)?;
             let token_content = container(token_section)?;
-            section(root, t!("settings.panels"))?;
+            section_heading(root, t!("settings.panels"))?;
             let panels_section = flex(root, FlexFlow::Column)?;
             let panels_content = container(panels_section)?;
 
@@ -422,12 +372,7 @@ impl Settings {
     }
 
     unsafe fn show_message(&self, text: &str, color: u32) -> wasm::Result<()> {
-        unsafe {
-            set_text(self.message, text)?;
-            object_set_text_color(self.message, color, 0)?;
-            set_hidden(self.message, text.is_empty())?;
-        }
-        Ok(())
+        unsafe { set_message(self.message, text, color) }
     }
 
     /// Reads the connection fields into the draft.
@@ -568,12 +513,12 @@ impl Settings {
             } else {
                 t!("editor.new")
             };
-            let Page {
+            let ScrollPage {
                 root: page_root,
                 bar,
                 message,
                 body: root,
-            } = page(self.window, heading)?;
+            } = scroll_page(self.window, heading)?;
             self.actions.push((
                 button(bar, t!("settings.cancel"), OUTLINE)?,
                 Action::EditorCancel,
@@ -581,14 +526,14 @@ impl Settings {
             self.actions
                 .push((button(bar, t!("editor.done"), PRIMARY)?, Action::EditorDone));
             object_set_text_color(message, ERROR_COLOR, 0)?;
-            caption(root, t!("editor.title"))?;
+            field_caption(root, t!("editor.title"))?;
             let title = field(root, &panel.title, MAXIMUM_TITLE_LENGTH as u32)?;
-            caption(root, t!("editor.expression"))?;
+            field_caption(root, t!("editor.expression"))?;
             let expression = field(root, &panel.expression, MAXIMUM_EXPRESSION_LENGTH as u32)?;
-            caption(root, t!("editor.unit"))?;
+            field_caption(root, t!("editor.unit"))?;
             let units: Vec<&str> = Unit::ALL.iter().map(|unit| unit_name(*unit)).collect();
             let unit = dropdown(root, &units, panel.unit().index())?;
-            caption(root, t!("editor.decimals"))?;
+            field_caption(root, t!("editor.decimals"))?;
             let decimals = field(
                 root,
                 &panel
@@ -597,15 +542,15 @@ impl Settings {
                     .unwrap_or_default(),
                 1,
             )?;
-            caption(root, t!("editor.warning"))?;
+            field_caption(root, t!("editor.warning"))?;
             let warning = field(root, &number_text(panel.warning), 24)?;
-            caption(root, t!("editor.critical"))?;
+            field_caption(root, t!("editor.critical"))?;
             let critical = field(root, &number_text(panel.critical), 24)?;
-            caption(root, t!("editor.kind"))?;
+            field_caption(root, t!("editor.kind"))?;
             let kinds = [kind_name(Kind::Value), kind_name(Kind::Chart)];
             let kind = dropdown(root, &kinds, usize::from(panel.kind() == Kind::Chart))?;
             let range_row = flex(root, FlexFlow::Column)?;
-            caption(range_row, t!("editor.range"))?;
+            field_caption(range_row, t!("editor.range"))?;
             let names: Vec<String> = RANGES.iter().map(|seconds| range_name(*seconds)).collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let selected = RANGES

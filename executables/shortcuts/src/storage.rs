@@ -10,9 +10,12 @@ use crate::layout::Layout;
 use crate::profile::Profiles;
 use alloc::string::String;
 use alloc::vec::Vec;
+use application_support::storage::{
+    ConfigurationReadError, check_configuration_size, configuration_directory, write_replacement,
+};
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -34,7 +37,7 @@ impl Storage {
 
     /// The directory given by the runner.
     pub fn from_environment() -> Option<Self> {
-        std::env::var_os("XILA_APPLICATION_CONFIGURATION").map(Self::new)
+        configuration_directory().map(Self::new)
     }
 
     pub fn directory(&self) -> &Path {
@@ -69,11 +72,11 @@ impl Storage {
     /// Reads one file, `None` when it does not exist.
     fn read(&self, name: &str) -> Result<Option<String>> {
         let path = self.directory.join(name);
-        match fs::metadata(&path) {
-            Ok(metadata) if metadata.len() > MAXIMUM_FILE_SIZE => return Err(Error::TooLarge),
-            Ok(_) => (),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(Error::Storage),
+        if !check_configuration_size(&path, MAXIMUM_FILE_SIZE).map_err(|error| match error {
+            ConfigurationReadError::TooLarge => Error::TooLarge,
+            ConfigurationReadError::Storage => Error::Storage,
+        })? {
+            return Ok(None);
         }
         let mut bytes = Vec::new();
         fs::File::open(&path)
@@ -87,27 +90,11 @@ impl Storage {
             .map_err(|_| Error::Storage)
     }
 
-    /// Writes a temporary file, then renames it over `name`, so a failed
-    /// write leaves the previous file in place.
     fn write(&self, name: &str, contents: &[u8]) -> Result<()> {
         if contents.len() as u64 > MAXIMUM_FILE_SIZE {
             return Err(Error::TooLarge);
         }
-        if !self.directory.is_dir() {
-            fs::create_dir_all(&self.directory).map_err(|_| Error::Storage)?;
-        }
-        let temporary = self.directory.join(String::from(".") + name + ".new");
-        let result = (|| {
-            let mut file = fs::File::create(&temporary)?;
-            file.write_all(contents)?;
-            file.flush()?;
-            drop(file);
-            fs::rename(&temporary, self.directory.join(name))
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result.map_err(|_| Error::Storage)
+        write_replacement(&self.directory, name, contents).map_err(|_| Error::Storage)
     }
 }
 

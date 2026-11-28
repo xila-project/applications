@@ -2096,6 +2096,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-application-support"
+version = "0.1.0"
+dependencies = [
+ "xila-wasm",
+]
+
+[[package]]
 name = "xila-audio"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#9192cac410ba01b8bcf9ca5d71ddf2c5a7cd6be1"
@@ -2206,6 +2213,7 @@ version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "miniserde",
+ "xila-application-support",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
@@ -2404,6 +2412,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-i18n",
  "miniserde",
+ "xila-application-support",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
@@ -2637,6 +2646,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-i18n",
  "miniserde",
+ "xila-application-support",
  "xila-device",
  "xila-file-system",
  "xila-wasm",

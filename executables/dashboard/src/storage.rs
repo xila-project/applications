@@ -6,28 +6,18 @@
 
 use crate::configuration::Configuration;
 use crate::error::{Error, Result};
-use std::{
-    fs,
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
-    string::String,
-    vec::Vec,
+use application_support::storage::{
+    ConfigurationReadError, TokenReadError, configuration_directory, is_valid_token,
+    read_configuration, read_token, write_replacement,
 };
+use std::path::{Path, PathBuf};
+
+pub use application_support::storage::MAXIMUM_TOKEN_LENGTH;
 
 pub const CONFIGURATION_FILE: &str = "configuration.json";
 pub const TOKEN_FILE: &str = "token";
 /// Largest configuration file read; a full dashboard cache fits easily.
 const MAXIMUM_CONFIGURATION_SIZE: u64 = 128 * 1024;
-/// Largest token accepted.
-pub const MAXIMUM_TOKEN_LENGTH: usize = 512;
-
-/// A token is sent in a header: printable ASCII only, so that no character
-/// can end the header line or start another one.
-fn is_valid_token(token: &str) -> bool {
-    !token.is_empty()
-        && token.len() <= MAXIMUM_TOKEN_LENGTH
-        && token.bytes().all(|byte| byte.is_ascii_graphic())
-}
 
 pub struct Storage {
     directory: PathBuf,
@@ -42,7 +32,7 @@ impl Storage {
 
     /// The directory given by the runner.
     pub fn from_environment() -> Option<Self> {
-        std::env::var_os("XILA_APPLICATION_CONFIGURATION").map(Self::new)
+        configuration_directory().map(Self::new)
     }
 
     pub fn directory(&self) -> &Path {
@@ -51,17 +41,15 @@ impl Storage {
 
     /// The configuration, or `None` when there is none yet.
     pub fn load(&self) -> Result<Option<Configuration>> {
-        let path = self.directory.join(CONFIGURATION_FILE);
-        match fs::metadata(&path) {
-            Ok(metadata) if metadata.len() > MAXIMUM_CONFIGURATION_SIZE => {
-                return Err(Error::TooLarge);
-            }
-            Ok(_) => (),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(Error::Storage),
-        }
-        let text = fs::read_to_string(path).map_err(|_| Error::Storage)?;
-        Configuration::parse(&text).map(Some)
+        let text = read_configuration(
+            &self.directory.join(CONFIGURATION_FILE),
+            MAXIMUM_CONFIGURATION_SIZE,
+        )
+        .map_err(|error| match error {
+            ConfigurationReadError::TooLarge => Error::TooLarge,
+            ConfigurationReadError::Storage => Error::Storage,
+        })?;
+        text.as_deref().map(Configuration::parse).transpose()
     }
 
     /// Writes the configuration, unless it is larger than [`Storage::load`]
@@ -79,29 +67,11 @@ impl Storage {
     /// anything but one printable token (several lines, spaces, control
     /// characters) is [`Error::MissingToken`], so it is never sent.
     pub fn token(&self) -> Result<Option<String>> {
-        let file = match fs::File::open(self.directory.join(TOKEN_FILE)) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(Error::Storage),
-        };
-        // One byte more than the longest token and its line end, so that a
-        // larger file is noticed without being read whole.
-        let mut bytes = Vec::new();
-        file.take(MAXIMUM_TOKEN_LENGTH as u64 + 2)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::Storage)?;
-        let text = String::from_utf8(bytes).map_err(|_| Error::MissingToken)?;
-        let token = text.trim();
-        if token.is_empty() {
-            return Ok(None);
-        }
-        if token.len() > MAXIMUM_TOKEN_LENGTH {
-            return Err(Error::TooLarge);
-        }
-        if !is_valid_token(token) {
-            return Err(Error::MissingToken);
-        }
-        Ok(Some(String::from(token)))
+        read_token(&self.directory.join(TOKEN_FILE)).map_err(|error| match error {
+            TokenReadError::InvalidToken => Error::MissingToken,
+            TokenReadError::TooLarge => Error::TooLarge,
+            TokenReadError::Storage => Error::Storage,
+        })
     }
 
     pub fn save_token(&self, token: &str) -> Result<()> {
@@ -112,24 +82,8 @@ impl Storage {
         self.write(TOKEN_FILE, token.as_bytes())
     }
 
-    /// Writes a temporary file, then renames it over `name`, so a failed
-    /// write leaves the previous file in place.
     fn write(&self, name: &str, contents: &[u8]) -> Result<()> {
-        if !self.directory.is_dir() {
-            fs::create_dir_all(&self.directory).map_err(|_| Error::Storage)?;
-        }
-        let temporary = self.directory.join(std::format!(".{name}.new"));
-        let result = (|| {
-            let mut file = fs::File::create(&temporary)?;
-            file.write_all(contents)?;
-            file.flush()?;
-            drop(file);
-            fs::rename(&temporary, self.directory.join(name))
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result.map_err(|_| Error::Storage)
+        write_replacement(&self.directory, name, contents).map_err(|_| Error::Storage)
     }
 }
 
@@ -137,6 +91,7 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::configuration::Panel;
+    use std::fs;
 
     fn directory(name: &str) -> PathBuf {
         let path =

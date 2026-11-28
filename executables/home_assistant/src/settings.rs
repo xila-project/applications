@@ -23,7 +23,6 @@ use crate::widgets::*;
 
 const ERROR_COLOR: u32 = 0xEF4444;
 const SUCCESS_COLOR: u32 = 0x22C55E;
-const MUTED_COLOR: u32 = 0x71717A;
 
 /// Default path of the import file: the SD card mount of the boards that have
 /// one, such as the WT32-SC01 Plus.
@@ -98,55 +97,6 @@ pub struct Settings {
     actions: Vec<(*mut Object, Action)>,
 }
 
-/// Caption above a field.
-unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
-    unsafe {
-        let caption = paragraph(parent, text, FONT_SMALL)?;
-        object_set_text_color(caption, MUTED_COLOR, 0)?;
-        Ok(caption)
-    }
-}
-
-unsafe fn section(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
-    unsafe { paragraph(parent, text, FONT_MEDIUM) }
-}
-
-/// A page filling the window: a bar, a message line, then a scrolling body.
-struct Page {
-    root: *mut Object,
-    bar: *mut Object,
-    message: *mut Object,
-    body: *mut Object,
-}
-
-unsafe fn page(window: *mut Object, title: &str) -> wasm::Result<Page> {
-    unsafe {
-        let root = container(window)?;
-        object_set_width(root, percentage(100)?)?;
-        object_set_flex_grow(root, 1)?;
-        object_set_flex_flow(root, FlexFlow::Column)?;
-        let bar = flex(root, FlexFlow::Row)?;
-        let heading = label(bar, title, FONT_LARGE)?;
-        object_set_width(heading, 0)?;
-        object_set_flex_grow(heading, 1)?;
-        let message = paragraph(root, "", FONT_SMALL)?;
-        set_hidden(message, true)?;
-        let body = container(root)?;
-        object_set_width(body, percentage(100)?)?;
-        object_set_flex_grow(body, 1)?;
-        object_set_flex_flow(body, FlexFlow::Column)?;
-        object_set_flex_align(body, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
-        object_set_padding(body, 4)?;
-        object_add_flag(body, ObjectFlag::Scrollable)?;
-        Ok(Page {
-            root,
-            bar,
-            message,
-            body,
-        })
-    }
-}
-
 impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
     /// fields when there is none, and the saved `token` in the token field.
@@ -161,12 +111,12 @@ impl Settings {
             entities: Vec::new(),
         });
         unsafe {
-            let Page {
+            let ScrollPage {
                 root,
                 bar,
                 message,
                 body,
-            } = page(window, t!("settings.title"))?;
+            } = scroll_page(window, t!("settings.title"))?;
             let actions = vec![
                 (button(bar, t!("settings.cancel"), OUTLINE)?, Action::Cancel),
                 (button(bar, t!("settings.save"), PRIMARY)?, Action::Save),
@@ -174,31 +124,31 @@ impl Settings {
             let root_page = root;
             let root = body;
 
-            section(root, t!("settings.connection"))?;
-            caption(root, t!("settings.url"))?;
+            section_heading(root, t!("settings.connection"))?;
+            field_caption(root, t!("settings.url"))?;
             let url = field(root, &draft.url, 256)?;
-            caption(root, t!("settings.refresh"))?;
+            field_caption(root, t!("settings.refresh"))?;
             let refresh = field(root, &draft.refresh_seconds.to_string(), 6)?;
 
-            section(root, t!("settings.advanced"))?;
-            caption(root, t!("settings.token"))?;
+            section_heading(root, t!("settings.advanced"))?;
+            field_caption(root, t!("settings.token"))?;
             let token_row = flex(root, FlexFlow::Row)?;
             let token_field = field(token_row, "", MAXIMUM_TOKEN_LENGTH as u32)?;
             object_set_width(token_field, 0)?;
             object_set_flex_grow(token_field, 1)?;
             let (token_toggle, token_toggle_label) =
                 labelled_button(token_row, t!("settings.show"), OUTLINE)?;
-            let token_hint = caption(root, t!("settings.token_hint"))?;
-            caption(root, t!("settings.import_path"))?;
+            let token_hint = field_caption(root, t!("settings.token_hint"))?;
+            field_caption(root, t!("settings.import_path"))?;
             let import_field = field(root, DEFAULT_IMPORT_PATH, 256)?;
             let import_row = flex(root, FlexFlow::Row)?;
             paragraph(root, t!("settings.token_help_create"), FONT_SMALL)?;
             paragraph(root, t!("settings.token_help_terminal"), FONT_SMALL)?;
 
-            section(root, t!("settings.entities"))?;
+            section_heading(root, t!("settings.entities"))?;
             let entities_section = flex(root, FlexFlow::Column)?;
             let entities_content = container(entities_section)?;
-            caption(root, t!("settings.entity_id"))?;
+            field_caption(root, t!("settings.entity_id"))?;
             let manual_field = field(root, "", 64)?;
 
             let token = token.unwrap_or("");
@@ -310,12 +260,7 @@ impl Settings {
             Some(picker) => picker.message,
             None => self.message,
         };
-        unsafe {
-            set_text(message, text)?;
-            object_set_text_color(message, color, 0)?;
-            set_hidden(message, text.is_empty())?;
-        }
-        Ok(())
+        unsafe { set_message(message, text, color) }
     }
 
     /// Reads the connection fields into the draft.
@@ -440,12 +385,12 @@ impl Settings {
         unsafe {
             set_hidden(self.root, true)?;
             sleep(Duration::from_millis(30));
-            let Page {
+            let ScrollPage {
                 root: picker_root,
                 bar,
                 message: picker_message,
                 body: parent,
-            } = page(self.window, t!("settings.picker_title"))?;
+            } = scroll_page(self.window, t!("settings.picker_title"))?;
             self.actions.push((
                 button(bar, t!("settings.back"), OUTLINE)?,
                 Action::PickerBack,
