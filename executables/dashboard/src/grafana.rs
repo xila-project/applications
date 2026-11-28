@@ -102,13 +102,13 @@ mod tests {
     impl Connector for Recorder {
         type Transport = Canned;
 
-        fn send(&mut self, device: &str, request: &[u8]) -> Result<Canned> {
+        fn send(&mut self, device: &str, request: &[u8]) -> wasm_response::Result<Canned> {
             self.requests.push((
                 String::from(device),
                 String::from_utf8(request.to_vec()).unwrap(),
             ));
             if self.responses.is_empty() {
-                return Err(Error::Network);
+                return Err(wasm_response::Error::Network);
             }
             Ok(canned(&self.responses.remove(0), 7))
         }
