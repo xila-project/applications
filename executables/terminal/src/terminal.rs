@@ -251,7 +251,7 @@ impl Terminal {
         let mut inner = self.inner.try_write().map_err(|_| Error::WouldBlock)?;
         let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
 
-        for text in xila::shared::utf8_chunks(bytes) {
+        for text in xila::shared::utf8::utf8_chunks(bytes) {
             Self::print_internal(&mut inner, text)?;
         }
         Ok(())

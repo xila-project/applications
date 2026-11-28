@@ -36,7 +36,7 @@ use xila::{
     internationalization::t,
     synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     task::EnvironmentVariable,
-    users::{ADMINISTRATOR_GROUP_NAME, GroupIdentifier, UserIdentifier},
+    users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME},
 };
 
 /// The only directory that commands run by `sudo` come from. The caller's

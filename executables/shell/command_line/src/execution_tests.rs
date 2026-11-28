@@ -1831,7 +1831,7 @@ async fn sudo_shell_with(
     xila::users::UserIdentifier,
     xila::users::GroupIdentifier,
 ) {
-    use xila::{file_system::Permissions, users::ADMINISTRATOR_GROUP_NAME};
+    use xila::{file_system::Permissions, users::names::ADMINISTRATOR_GROUP_NAME};
 
     let (mut shell, state) = shell_with_scripted_terminal(&format!("/devices/{name}"), state).await;
     let context = shell.context;
