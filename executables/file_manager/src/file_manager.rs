@@ -746,7 +746,7 @@ mod tests {
         use std::sync::OnceLock;
         use xila::{
             file_system::{
-                self, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
+                ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
                 DirectCharacterDevice, MountOperations, PathOwned, Size,
             },
             graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED},

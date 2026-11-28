@@ -2,7 +2,7 @@ use core::{
     fmt::Display,
     num::{NonZeroU8, NonZeroUsize},
 };
-use xila::{graphics, task, virtual_file_system};
+use xila::{graphics, task};
 
 pub type Result<T> = core::result::Result<T, Error>;
 

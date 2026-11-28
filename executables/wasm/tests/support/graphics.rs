@@ -1,7 +1,7 @@
 use xila::{
     file_system::{
-        self, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-        DirectCharacterDevice, MountOperations, Size,
+        ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+        MountOperations, Size,
     },
     graphics,
     shared::AnyByLayout,

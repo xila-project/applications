@@ -5,9 +5,7 @@ use core::{
 
 pub type Result<T> = core::result::Result<T, Error>;
 
-use xila::{
-    authentication, executable, graphics, internationalization::t, task, virtual_file_system,
-};
+use xila::{authentication, executable, graphics, internationalization::t, task};
 
 /// Why the desk could not read its shortcut directory: the error of the
 /// creation attempt, when it failed, together with the error of the opening

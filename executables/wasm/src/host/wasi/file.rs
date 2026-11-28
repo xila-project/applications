@@ -316,8 +316,8 @@ mod tests {
     use xila::task;
     use xila::{
         file_system::{
-            self, AccessFlags, ControlDirectionFlags, DirectBaseOperations, DirectCharacterDevice,
-            Flags, MountOperations, Path, PathOwned, Size,
+            AccessFlags, ControlDirectionFlags, DirectBaseOperations, DirectCharacterDevice, Flags,
+            MountOperations, Path, PathOwned, Size,
         },
         shared::AnyByLayout,
         virtual_file_system::{SynchronousDirectory, SynchronousFile},

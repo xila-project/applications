@@ -4,7 +4,6 @@ use core::num::{NonZeroU16, NonZeroUsize};
 use alloc::fmt;
 #[cfg(feature = "network")]
 use xila::network;
-use xila::virtual_file_system;
 use xila::{authentication, internationalization::t, lifecycle, task};
 
 pub type Result<T, E = Error<'static>> = core::result::Result<T, E>;

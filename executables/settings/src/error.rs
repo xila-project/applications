@@ -4,9 +4,7 @@ use core::{
     num::{NonZeroU8, NonZeroUsize},
 };
 use embedded_io::WriteFmtError;
-use xila::{
-    authentication, file_system, graphics, internationalization::t, task, virtual_file_system,
-};
+use xila::{authentication, graphics, internationalization::t, task};
 
 pub type Result<T> = core::result::Result<T, Error>;
 

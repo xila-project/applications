@@ -219,7 +219,7 @@ mod tests {
         use std::sync::{Mutex, OnceLock};
         use xila::{
             file_system::{
-                self, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
+                ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
                 DirectCharacterDevice, MountOperations, Size,
             },
             graphics::{

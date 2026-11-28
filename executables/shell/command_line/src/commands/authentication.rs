@@ -7,7 +7,6 @@ use xila::{
         GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes,
     },
     internationalization::t,
-    virtual_file_system,
 };
 
 /// Whether `error` means that standard input has no terminal attributes.
