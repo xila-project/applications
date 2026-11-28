@@ -132,6 +132,7 @@ run = "actionlint"
 # Native libraries are installed on demand through mise bootstrap.
 [bootstrap.packages]
 "apt:clang" = { env = "ci" }
+"apt:mold" = { env = "ci" }
 "apt:libclang-dev" = { env = "ci" }
 "apt:pkg-config" = { env = "host" }
 "apt:libasound2-dev" = { env = "host" }
