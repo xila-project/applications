@@ -778,7 +778,7 @@ mod tests {
         let repository = Repository::new(
             "xila",
             "https://registry.xila.dev",
-            &encode_public_key(&[7; 32], &mut [0; 44]),
+            encode_public_key(&[7; 32], &mut [0; 44]),
         )
         .unwrap();
         assert_eq!(repository.root_key_bytes().unwrap(), [7u8; 32]);
