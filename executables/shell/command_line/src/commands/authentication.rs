@@ -21,6 +21,29 @@ const fn is_unsupported(error: xila::io_error::Kind) -> bool {
     )
 }
 
+/// Longest login line in bytes: [`Shell::read_login_line`] stops above 256
+/// bytes, and its last character takes at most two bytes.
+const LOGIN_LINE_CAPACITY: usize = 258;
+
+/// A password line, overwritten when it is dropped.
+///
+/// Its buffer is allocated once for [`LOGIN_LINE_CAPACITY`] bytes, so the
+/// line never grows and no copy is left behind by a reallocation.
+struct SecretLine(String);
+
+impl SecretLine {
+    fn new() -> Self {
+        Self(String::with_capacity(LOGIN_LINE_CAPACITY))
+    }
+}
+
+impl Drop for SecretLine {
+    fn drop(&mut self) {
+        // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
+        crate::sudo::wipe(unsafe { self.0.as_mut_vec() });
+    }
+}
+
 impl Shell {
     // Unlike Standard::read_line, a login prompt must stop at EOF rather than
     // repeatedly retrying an already closed stdin (e.g. docker run without -i).
@@ -110,14 +133,18 @@ impl Shell {
     ///
     /// Returns `None` at the end of standard input. An empty password or a
     /// confirmation that is different is an error, and no password is set.
-    async fn read_new_password(&mut self) -> Result<Option<String>> {
-        let mut new_password = String::with_capacity(32);
-        let mut confirmation = String::with_capacity(32);
+    /// Both lines are overwritten when they are dropped.
+    async fn read_new_password(&mut self) -> Result<Option<SecretLine>> {
+        let mut new_password = SecretLine::new();
+        let mut confirmation = SecretLine::new();
         for (prompt, buffer) in [
-            (t!("authentication.prompts.new_password"), &mut new_password),
+            (
+                t!("authentication.prompts.new_password"),
+                &mut new_password.0,
+            ),
             (
                 t!("authentication.prompts.confirm_password"),
-                &mut confirmation,
+                &mut confirmation.0,
             ),
         ] {
             write!(self.standard.out(), "{prompt}")?;
@@ -126,12 +153,12 @@ impl Shell {
                 return Ok(None);
             }
         }
-        if new_password.is_empty() {
+        if new_password.0.is_empty() {
             return Err(Error::AuthenticationFailed(
                 authentication::Error::EmptyPassword,
             ));
         }
-        if new_password != confirmation {
+        if new_password.0 != confirmation.0 {
             return Err(Error::PasswordsDoNotMatch);
         }
         Ok(Some(new_password))
@@ -157,8 +184,9 @@ impl Shell {
         )?;
         let _ = self.standard.out().flush().await;
 
-        let mut password = String::with_capacity(32);
-        if !self.read_password_line(&mut password).await? {
+        // Overwritten when the login ends, whatever its outcome.
+        let mut password = SecretLine::new();
+        if !self.read_password_line(&mut password.0).await? {
             return Ok(None);
         }
 
@@ -174,7 +202,7 @@ impl Shell {
         let user_identifier = match authentication::user::authenticate_user(
             &authentication_context,
             &user_name,
-            &password,
+            &password.0,
         )
         .await
         {
@@ -189,8 +217,8 @@ impl Shell {
                 authentication::user::set_first_password(
                     &authentication_context,
                     &user_name,
-                    &password,
-                    &new_password,
+                    &password.0,
+                    &new_password.0,
                 )
                 .await
                 .map_err(Error::AuthenticationFailed)?

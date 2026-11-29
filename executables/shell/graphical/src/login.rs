@@ -10,6 +10,19 @@ use xila::users::UserIdentifier;
 
 use crate::error::{Error, Result};
 
+/// Overwrite every byte of the allocation of `text` with zeros and empty it.
+fn wipe(text: &mut String) {
+    // SAFETY: the buffer is emptied below, and an empty buffer is valid UTF-8.
+    let bytes = unsafe { text.as_mut_vec() };
+    let pointer = bytes.as_mut_ptr();
+    for offset in 0..bytes.capacity() {
+        // SAFETY: `offset` is within the allocation. Volatile writes are not
+        // optimized away.
+        unsafe { core::ptr::write_volatile(pointer.add(offset), 0) };
+    }
+    bytes.clear();
+}
+
 pub(crate) struct LoginWidgets {
     user_name_text_area: *mut lvgl::lv_obj_t,
     password_text_area: *mut lvgl::lv_obj_t,
@@ -37,6 +50,12 @@ pub struct Login {
     /// asked for a first password. `set_first_password` needs it.
     typed_password: String,
     user: Option<UserIdentifier>,
+}
+
+impl Drop for Login {
+    fn drop(&mut self) {
+        wipe(&mut self.typed_password);
+    }
 }
 
 impl Login {
@@ -329,7 +348,7 @@ impl Login {
     /// Go back to the normal login, for example when the user name changes.
     fn stop_first_password(&mut self) {
         self.setting_first_password = false;
-        self.typed_password.clear();
+        wipe(&mut self.typed_password);
         unsafe {
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
@@ -382,14 +401,26 @@ impl Login {
             if password != confirmation {
                 return Err(Error::PasswordsDoNotMatch);
             }
-            authentication::user::set_first_password(
+            let result = authentication::user::set_first_password(
                 &authentication_context,
                 user_name,
                 &self.typed_password,
                 password,
             )
-            .await
-            .map_err(Error::AuthenticationFailed)?
+            .await;
+            // A retry passes the wiped, empty value. That is the value that a
+            // record with an empty password needs, and a record with an empty
+            // hash does not use it.
+            wipe(&mut self.typed_password);
+            match result {
+                Ok(user_identifier) => user_identifier,
+                // Another login set a password first: log in normally.
+                Err(error @ authentication::Error::PasswordAlreadySet) => {
+                    self.stop_first_password();
+                    return Err(Error::AuthenticationFailed(error));
+                }
+                Err(error) => return Err(Error::AuthenticationFailed(error)),
+            }
         } else {
             match authentication::user::authenticate_user(
                 &authentication_context,
@@ -401,7 +432,8 @@ impl Login {
                 Ok(user_identifier) => user_identifier,
                 // No session starts until the account has a password.
                 Err(authentication::Error::PasswordNotSet) => {
-                    self.typed_password = password.to_string();
+                    wipe(&mut self.typed_password);
+                    self.typed_password.push_str(password);
                     self.start_first_password();
                     return Ok(());
                 }

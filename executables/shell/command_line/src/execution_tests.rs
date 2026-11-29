@@ -1765,9 +1765,11 @@ async fn remove_administrator_password(shell: &Shell) {
 
 #[task::test]
 async fn login_of_an_account_without_a_password_sets_one_first() {
+    // A generated password, set again as the first password.
+    let chosen = testing::administrator_password();
     let (mut shell, state) = shell_with_login_terminal(
         "/devices/first_password",
-        b"administrator\n\nchosen\nchosen\n",
+        format!("administrator\n\n{chosen}\n{chosen}\n").as_bytes(),
     )
     .await;
     remove_administrator_password(&shell).await;
@@ -1779,7 +1781,7 @@ async fn login_of_an_account_without_a_password_sets_one_first() {
     // The password, the new password and its confirmation are read with
     // echo off.
     let mut expected = vec![true; "administrator\n".len()];
-    expected.extend(vec![false; "\nchosen\nchosen\n".len()]);
+    expected.extend(vec![false; 3 + 2 * chosen.len()]);
     assert_eq!(state.echo_per_byte(), expected);
     let manager = shell.context.task_manager;
     let administrator = shell
@@ -1804,7 +1806,7 @@ async fn login_of_an_account_without_a_password_sets_one_first() {
         xila::authentication::user::authenticate_user(
             &authentication_context,
             "administrator",
-            "chosen"
+            chosen
         )
         .await
         .is_ok()
@@ -1829,12 +1831,12 @@ async fn assert_first_password_refused(input: &[u8], expected: crate::Error<'sta
         users_manager: shell.context.users_manager,
         task: shell.task,
     };
-    for password in ["", "chosen"] {
+    for password in [String::new(), testing::administrator_password().to_string()] {
         assert!(matches!(
             xila::authentication::user::authenticate_user(
                 &authentication_context,
                 "administrator",
-                password
+                &password
             )
             .await,
             Err(xila::authentication::Error::PasswordNotSet)
@@ -1853,8 +1855,9 @@ async fn login_refuses_an_empty_first_password() {
 
 #[task::test]
 async fn login_refuses_an_unconfirmed_first_password() {
+    let chosen = testing::administrator_password();
     assert_first_password_refused(
-        b"administrator\nanything\nchosen\nother\n",
+        format!("administrator\nanything\n{chosen}\n{chosen}0\n").as_bytes(),
         crate::Error::PasswordsDoNotMatch,
     )
     .await;
