@@ -1,0 +1,38 @@
+# 0005. Release each Wasm application separately with release-plz and a signed bundle
+
+- Status: Accepted
+- Date: 2026-11-02
+- Source: Recorded (https://github.com/xila-project/applications/pull/41, https://github.com/xila-project/applications/pull/204)
+
+## Context
+
+Platforms seeds devices with released `.xpk` bundles instead of rebuilding applications from source, so every application needs its own versioned, signed release.
+
+## Decision
+
+Each application has its own semantic version in `executables/<app>/Cargo.toml`, and release-plz creates the tag `xila.<app>-v<version>` and one GitHub release per application (`release-plz.toml`, git-only, nothing published to crates.io). On pushes to `main`, the `release` job runs `release-plz release` and attaches the already signed `.xpk`, its `.sha256` sidecar and the `.pub` key built earlier in the same run. Releases are signed with the development Ed25519 key held in the `XILA_DEV_SIGNING_SEED_B64` Actions secret (package_manager record 0010 of that repository). The editable developer manifests live in `packaging/<app>.json`; they hold identity, entrypoint, `xila_version`, capabilities and the catalog metadata (`summary`, `license`, `source`, optional `homepage`), but no generated hashes. `tools/validate_manifests.py` keeps the manifest version in sync with the crate version and checks that the catalog `license` equals the crate license.
+
+## Impact on the design priorities
+
+- RAM: no runtime impact; this is a release-flow decision.
+- Flash memory: no impact.
+- CPU time: no impact.
+- Security and stability: only the two release jobs get `contents: write`, only on pushes to `main`; pull-request artifacts stay unsigned. The checksum establishes content integrity; publisher identity comes from the signature and, at install time, from the registry.
+- Maintainability: one release flow for all applications; the version-bump pull request syncs `packaging/<app>.json` through `validate_manifests.py --sync`.
+
+## Alternatives that were rejected
+
+- One release for the whole repository: rejected because applications must update independently of each other.
+- Signing through OpenBao in a tag workflow: removed because OpenBao is unavailable (package_manager#43); signing happens on `main` with the secret-backed key instead.
+
+## Consequences
+
+The registry generates one entry per released bundle from the signed archive (package_manager record 0009 of that repository). `xila_version` follows the Xila release compatibility rule (package_manager record 0013 of that repository).
+
+## References
+
+- https://github.com/xila-project/applications/pull/41
+- https://github.com/xila-project/applications/pull/204
+- `release-plz.toml`
+- `packaging/`
+- `tools/validate_manifests.py`

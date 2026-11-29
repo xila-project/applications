@@ -1,0 +1,39 @@
+# 0007. Provide all WASI Preview 1 imports, confined to preopened directories
+
+- Status: Accepted
+- Date: 2026-11-13
+- Source: Recorded (https://github.com/xila-project/applications/pull/87, https://github.com/xila-project/applications/pull/92, https://github.com/xila-project/applications/pull/165)
+
+## Context
+
+Guests are untrusted code. A Wasm guest could reach files outside its preopened directories through symbolic links: links already inside a preopen were followed from the real root, and links the guest created with absolute targets were accepted by the host check but resolved from the real root later.
+
+## Decision
+
+The host provides all 46 `wasi_snapshot_preview1` functions plus the Xila-specific `fd_control`, so any guest that links against the Preview 1 libc loads. Every path operation resolves beneath its preopened directory through Core's confined `*_beneath` virtual file system operations: `..`, absolute link targets and chained links that leave the preopen return `ENOTCAPABLE`. A guest-created link with an absolute target is refused immediately. A directory the guest opens keeps its original preopen as its confinement root, so replacing it with a link later cannot widen access. Preopens are resolved once at startup, and `path_open` looks up the final component atomically, so a rename between check and open cannot change the outcome. Descriptors carry rights that only shrink.
+
+## Impact on the design priorities
+
+- RAM: one stored root path per opened directory; file reads and writes stay allocation-free (`fd_read`/`fd_write` copy directly between guest memory and the file).
+- Flash memory: host code grew by 3.3 percent on x86_64 release for the 21 added imports (measured in pull request #92).
+- CPU time: one extra root path clone per path operation; not measured on hardware.
+- Security and stability: confinement fails closed with `ENOTCAPABLE`; the host test runs a real guest through link escapes, forged links and retargeted preopens.
+- Maintainability: the host ABI keeps a single `memory` export and the Preview 1 surface, which the bundled Rust and C toolchains emit.
+
+## Alternatives that were rejected
+
+- WASI Preview 2 components: not adopted; Wasmi has no near-term component-model support upstream (issue #28), and all bundled guests are Preview 1 modules.
+- Rejecting only `..` in the path text: rejected because the virtual file system then followed links from the real root.
+
+## Consequences
+
+Guests get a POSIX-like file interface without access outside their preopen. Sockets stay unopened (`sock_*` returns errors) until a runner parameter preopens them. WASI-NN is not provided; the neural-network loader is used through the native device interface instead.
+
+## References
+
+- https://github.com/xila-project/applications/pull/87
+- https://github.com/xila-project/applications/pull/92
+- https://github.com/xila-project/applications/pull/165
+- https://github.com/xila-project/applications/issues/28
+- `executables/wasm/README.md` (WASI Preview 1 section)
+- `executables/wasm/src/host/wasi/`

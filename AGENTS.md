@@ -28,3 +28,7 @@ bundles for each Xila 0.x minor release. The Wasm guest SDK follows the Xila
 version.
 
 See [the Xila release policy](https://github.com/xila-project/core/issues/276).
+
+## Design decisions
+
+Read `documentation/decisions/` before you change a design that a record covers, and add or supersede a record when you make a design choice.

@@ -1,0 +1,40 @@
+# 0014. Shrink release guests with a size profile and wasm-opt
+
+- Status: Accepted
+- Date: 2026-11-24
+- Source: Recorded (https://github.com/xila-project/applications/pull/190, https://github.com/xila-project/applications/issues/14)
+
+## Context
+
+Guest binaries ship inside `.xpk` archives on small LittleFS partitions, and download size matters on slow links. Issue #14 asked for a measured comparison of size-optimized and speed-optimized release profiles.
+
+## Decision
+
+The `release-wasm` Cargo profile keeps `opt-level = "s"`, fat LTO, `strip = true`, and adds `codegen-units = 1` and `panic = "abort"`. `mise run build:applications` then runs the pinned `wasm-opt -Oz --strip-debug --strip-dwarf --strip-producers` with only the WebAssembly proposals that `src/host/engine.rs` enables (record 0008). Guests avoid `core::fmt::float`: `f64`/`f32` formatting is replaced with integer or fixed-point formatting, which drops about 11 KiB of float-formatting code per application.
+
+## Impact on the design priorities
+
+- RAM: no change.
+- Flash memory: measured across the seven guests of that date, the total `.wasm` size drops from 845,999 B to 689,548 B (18.5 percent); the uncompressed `.xpk` total is 727,040 B.
+- CPU time: `opt-level = "s"` keeps runtime speed; guests run under Wasmi, so instruction count still affects fuel use, and no speed regression was measured.
+- Security and stability: `wasm-opt` runs with exactly the enabled proposals, and every output is validated with `wasm-tools validate`.
+- Maintainability: one profile and one optimizer invocation in one mise task.
+
+## Alternatives that were rejected
+
+- `opt-level = "z"`: larger than `"s"` for five of seven guests before `wasm-opt`, and slower at runtime.
+- `opt-level = 3`: 813,461 B total after `wasm-opt`, larger than the chosen profile.
+- `wasm-opt --converge`: only 740 B more across all guests for extra build time.
+- A custom `#[global_allocator]`: `wasi-libc` still links `dlmalloc` for startup preopens and standard I/O, so it saved only 2,933 B and would duplicate heap management.
+- Nightly `panic_immediate_abort` or `-Z build-std`: not allowed under the pinned Rust 1.97.0 toolchain.
+
+## Consequences
+
+`release-wasm` is the size-oriented profile for constrained deployments. The measurement method (baseline versus branch, before and after `wasm-opt`) is documented in issue #14 for future profile changes.
+
+## References
+
+- https://github.com/xila-project/applications/pull/190
+- https://github.com/xila-project/applications/issues/14
+- `Cargo.toml` (`[profile.release-wasm]`)
+- `mise.toml` (`build:applications`)
