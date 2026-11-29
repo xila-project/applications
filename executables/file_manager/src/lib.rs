@@ -15,8 +15,8 @@ xila::internationalization::i18n!("locales");
 mod error;
 mod file_manager;
 
-use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::{boxed::Box, vec::Vec};
 use core::num::NonZeroUsize;
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
