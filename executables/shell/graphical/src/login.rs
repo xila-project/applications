@@ -1,4 +1,7 @@
-use alloc::{ffi::CString, string::ToString};
+use alloc::{
+    ffi::CString,
+    string::{String, ToString},
+};
 pub(crate) use core::ffi::CStr;
 use xila::authentication;
 use xila::graphics::{self, EventKind, OwnedWindow, color::Color, fonts, logo::Logo, lvgl, theme};
@@ -30,6 +33,9 @@ pub struct Login {
     /// The account in the user name field has no password: the password
     /// field takes the new password, and no session starts until it is set.
     setting_first_password: bool,
+    /// The password that the login gave to `authenticate_user` before it
+    /// asked for a first password. `set_first_password` needs it.
+    typed_password: String,
     user: Option<UserIdentifier>,
 }
 
@@ -78,6 +84,7 @@ impl Login {
             button_label: widgets.button_label,
             error_label: widgets.error_label,
             setting_first_password: false,
+            typed_password: String::new(),
             user: None,
         })
     }
@@ -322,6 +329,7 @@ impl Login {
     /// Go back to the normal login, for example when the user name changes.
     fn stop_first_password(&mut self) {
         self.setting_first_password = false;
+        self.typed_password.clear();
         unsafe {
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
@@ -374,9 +382,14 @@ impl Login {
             if password != confirmation {
                 return Err(Error::PasswordsDoNotMatch);
             }
-            authentication::user::set_first_password(&authentication_context, user_name, password)
-                .await
-                .map_err(Error::AuthenticationFailed)?
+            authentication::user::set_first_password(
+                &authentication_context,
+                user_name,
+                &self.typed_password,
+                password,
+            )
+            .await
+            .map_err(Error::AuthenticationFailed)?
         } else {
             match authentication::user::authenticate_user(
                 &authentication_context,
@@ -388,6 +401,7 @@ impl Login {
                 Ok(user_identifier) => user_identifier,
                 // No session starts until the account has a password.
                 Err(authentication::Error::PasswordNotSet) => {
+                    self.typed_password = password.to_string();
                     self.start_first_password();
                     return Ok(());
                 }

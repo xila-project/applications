@@ -1506,7 +1506,7 @@ async fn login_hides_the_password_and_restores_echo() {
     // The user name and its line feed are read with echo on, the password
     // line with echo off.
     let mut expected = vec![true; "administrator\n".len()];
-    expected.extend(vec![false; testing::ADMINISTRATOR_PASSWORD.len() + 1]);
+    expected.extend(vec![false; testing::administrator_password().len() + 1]);
     assert_eq!(state.echo_per_byte(), expected);
     assert_eq!(
         state.attributes(),
@@ -1569,7 +1569,7 @@ async fn login_without_terminal_attributes_reads_the_password_as_before() {
 
 /// User name and password lines of the test `administrator` account.
 fn login_input() -> Vec<u8> {
-    format!("administrator\n{}\n", testing::ADMINISTRATOR_PASSWORD).into_bytes()
+    format!("administrator\n{}\n", testing::administrator_password()).into_bytes()
 }
 
 /// Echo state of every byte of [`login_input`] read with echo on throughout.

@@ -1516,20 +1516,27 @@ mod tests {
             .unwrap();
             let initial_user = context.task_manager.get_user(task).await.unwrap();
 
+            // Generated passwords: the new one, and a different confirmation.
+            let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            let other =
+                alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
+                    .unwrap();
+            let empty = alloc::ffi::CString::default();
+
             let mut login = Login::new(context).await.unwrap();
             let guard = manager.lock().await;
 
-            login.set_fields(c"administrator", c"", c"");
+            login.set_fields(c"administrator", &empty, &empty);
             login.authenticate().await.unwrap();
             assert!(login.is_setting_first_password());
             assert_eq!(login.get_logged_user(), None);
 
-            login.set_fields(c"administrator", c"chosen", c"other");
+            login.set_fields(c"administrator", &chosen, &other);
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::PasswordsDoNotMatch)
             ));
-            login.set_fields(c"administrator", c"", c"");
+            login.set_fields(c"administrator", &empty, &empty);
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1542,7 +1549,7 @@ mod tests {
                 initial_user
             );
 
-            login.set_fields(c"administrator", c"chosen", c"chosen");
+            login.set_fields(c"administrator", &chosen, &chosen);
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(administrator));
             assert_eq!(
@@ -1568,7 +1575,7 @@ mod tests {
                 xila::authentication::user::authenticate_user(
                     &authentication_context,
                     "administrator",
-                    "chosen"
+                    chosen.to_str().unwrap()
                 )
                 .await
                 .is_ok()
