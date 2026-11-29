@@ -401,7 +401,7 @@ mod tests {
             .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
-        xila::virtual_file_system::create_default_hierarchy(vfs, task)
+        xila::virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
             .await
             .unwrap();
         let context = Box::leak(Box::new(xila::executable::ExecutableContext {
@@ -667,7 +667,7 @@ mod tests {
             .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
-        xila::virtual_file_system::create_default_hierarchy(vfs, task)
+        xila::virtual_file_system::hierarchy::create_default_hierarchy(vfs, task)
             .await
             .unwrap();
         let context = Box::leak(Box::new(xila::executable::ExecutableContext {
