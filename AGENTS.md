@@ -4,6 +4,18 @@ Preserve the xila-wasm host runtime, guest API, ABI translation tests, and guest
 
 - **Rust version.** Pin Rust 1.97.0 for development and CI and declare 1.97 as the MSRV (`rust-version`), following the esp-rs Xtensa toolchain base. Use only language features and `std` or `core` APIs available in Rust 1.97. Raise the version only when esp-rs publishes a new base, and update every Xila repository together. Rust native executables that use `build-std` use a separate nightly toolchain (xila-project/core#687).
 
+## Design priorities
+
+Treat Xila as an optimization problem. The goal is to give the most features. Every change must respect these constraints, in this order of importance:
+
+1. RAM. Xila must run on devices with as little as 256 KB of RAM.
+2. Flash memory, a little less important than RAM.
+3. CPU time, a little less important than flash memory.
+4. Security and stability, a little less important than CPU time.
+5. Maintainability: a small code base, a consistent style and a clear structure.
+
+When two constraints conflict, the higher one wins. A refactor that removes code but adds RAM or flash memory needs a measured reason before merge. Do not remove a security or stability check to save lines. Measure RAM and flash memory on a 32-bit target when a change adds shared, generic or async code.
+
 ## Releases
 
 Applications version independently and release signed `.xpk` bundles under
