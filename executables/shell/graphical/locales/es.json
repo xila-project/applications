@@ -31,5 +31,9 @@
       "password": "Contraseña",
       "username": "Nombre de usuario"
     }
+  },
+  "overview": {
+    "desk": "Escritorio",
+    "application": "Aplicación"
   }
 }

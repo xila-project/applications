@@ -32,7 +32,10 @@ impl Settings {
         let mut guard = graphics_manager.lock().await;
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
 
-        guard.with_lvgl(|lvgl| window.set_icon(lvgl, "Se", WINDOW_ICON_COLOR))?;
+        guard.with_lvgl(|lvgl| {
+            window.set_application_name(lvgl, "Settings");
+            window.set_icon(lvgl, "Se", WINDOW_ICON_COLOR)
+        })?;
 
         // Flatten window chrome so the tabview fills the window edge-to-edge
         unsafe {

@@ -191,6 +191,7 @@ impl Interface {
             let toolbar = row(window, 32)?;
             let title = label_create(toolbar)?;
             label_set_text(title, c"".as_ptr())?;
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), title);
             object_set_width(title, 0)?;
             object_set_height(title, 18)?;
             object_set_flex_grow(title, 1)?;

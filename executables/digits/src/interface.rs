@@ -99,6 +99,7 @@ impl Interface {
         unsafe {
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_set_padding(window, 4)?;
             let title = label_create(window)?;

@@ -67,7 +67,10 @@ fn build_debug_window(
     guard: &mut graphics::GraphicsGuard<'_>,
 ) -> Result<(), NonZeroUsize> {
     guard
-        .with_lvgl(|lvgl| window.set_icon(lvgl, "Db", WINDOW_ICON_COLOR))
+        .with_lvgl(|lvgl| {
+            window.set_application_name(lvgl, "Debug");
+            window.set_icon(lvgl, "Db", WINDOW_ICON_COLOR)
+        })
         .map_err(|_| code(1))?;
     let label = unsafe { graphics::lvgl::lv_label_create(window.as_object()) };
     if label.is_null() {

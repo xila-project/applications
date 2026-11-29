@@ -259,6 +259,7 @@ impl Interface {
             object_set_padding(window, 6)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
             let mut ui = Self {
                 window,
                 tabs: null_mut(),

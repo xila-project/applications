@@ -125,6 +125,7 @@ impl Interface {
         unsafe {
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
             object_update_layout(window)?;
             let compact = object_get_width(window)? < 560 || object_get_height(window)? < 360;
             object_set_flex_flow(window, FlexFlow::Column)?;

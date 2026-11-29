@@ -74,8 +74,8 @@ Start/stop/restart the demo; allocator usage should rise while running and
 return near its previous value after Stop or the 10-second limit. Registered
 task count remains unchanged because the work runs inside the app task. Close
 while running and confirm the dashboard task disappears while the shell remains
-responsive. Use the bottom home gesture, then long-press the app dock icon and
-choose Close. Pointer/key commands are documented in the native example README.
+responsive. Swipe up from the bottom edge and hold to open the overview.
+Swipe the application card up to request closure. Pointer/key commands are documented in the native example README.
 
 Automated workload/configuration and registry tests:
 `cargo test -p xila-activity --lib` and

@@ -1,57 +1,133 @@
-extern crate alloc;
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-use xila::task;
+testing_support::instantiate_global_allocator!();
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[ignore]
+use core::{ptr::null_mut, time::Duration};
+use device::screen::Point;
+use graphical_shell::ShellExecutable;
+use xila::{
+    executable::{self, ExecutableTrait, Standard, mount_executables},
+    graphics::{
+        self, EventKind,
+        input::{Key, State},
+        lvgl,
+    },
+    task,
+    virtual_file_system::File,
+};
+
+type Object = *mut lvgl::lv_obj_t;
+
+static METER_OPENED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+struct Meter;
+
+impl ExecutableTrait for Meter {
+    fn main(_: Standard<'static>, _: Vec<String>) -> executable::MainFuture {
+        Box::pin(async {
+            *METER_OPENED.lock().unwrap() = true;
+            Ok(())
+        })
+    }
+}
+
+async fn swipe(manager: &graphics::Manager, from: Point, to: Point) {
+    manager.inject_pointer_move(from).await.unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager.inject_pointer_move(to).await.unwrap();
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    settle().await;
+}
+
+async fn settle() {
+    task::sleep(Duration::from_millis(100)).await;
+}
+
+unsafe fn visible(object: Object) -> bool {
+    // SAFETY: the caller passes a live object under the graphics lock.
+    unsafe { !lvgl::lv_obj_has_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) }
+}
+
+async fn wait_for_windows(
+    manager: &graphics::Manager,
+    first: Object,
+    second: Object,
+    first_visible: bool,
+) {
+    for _ in 0..40 {
+        let started = manager
+            .lock_function_sync(|| {
+                // SAFETY: the caller keeps both windows live while it waits.
+                Ok(unsafe { visible(first) == first_visible && visible(second) })
+            })
+            .unwrap();
+        if started {
+            return;
+        }
+        task::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("The two windows did not reach the expected visibility");
+}
+
 #[task::test]
-async fn main() {
-    testing_support::instantiate_global_allocator!();
-
-    use graphical_shell::ShellExecutable;
-    use xila::executable;
-    use xila::executable::mount_executables;
-    use xila::virtual_file_system::File;
-
-    let standard = testing::initialize(true, true).await;
+async fn desktop_pages_open_windows_and_close_requests() {
+    let standard = testing::initialize(true, false).await;
     let context = standard.context;
-    let task = context.task_manager.get_current_task_identifier().await;
-
-    let virtual_file_system = &context.virtual_file_system;
-
+    let current_task = context.task_manager.get_current_task_identifier().await;
+    let file_system = context.virtual_file_system;
     mount_executables!(
         context,
-        virtual_file_system,
-        task,
-        &[(
-            &"/applications/executables/graphical_shell",
-            ShellExecutable
-        ),]
+        file_system,
+        current_task,
+        &[
+            (
+                &"/applications/executables/graphical_shell",
+                ShellExecutable
+            ),
+            (&"/applications/executables/meter", Meter),
+        ]
     )
     .await
     .unwrap();
 
-    virtual_file_system
-        .create_directory(task, &"/configuration/shared/applications/shortcuts")
-        .await
-        .unwrap();
-
-    // Add fake shortcuts.
-    for i in 0..20 {
-        use alloc::format;
-
+    for directory in [
+        "/configuration/shared",
+        "/configuration/shared/applications",
+        "/configuration/shared/applications/shortcuts",
+    ] {
+        match file_system.create_directory(current_task, &directory).await {
+            Ok(()) | Err(xila::io_error::Kind::AlreadyExists) => {}
+            Err(error) => panic!("Could not create shortcut directory: {error:?}"),
+        }
+    }
+    for index in 0..20 {
+        let path = format!("/configuration/shared/applications/shortcuts/meter{index}.json");
+        let shortcut = format!(
+            r#"{{"name":"Meter {index}","command":"/applications/executables/meter","arguments":[],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
+        );
         File::write_to_path(
-            virtual_file_system,
-            task,
-            format!("/configuration/shared/applications/shortcuts/test{i}.json").as_str(),
-            get_shortcut_string(i).as_bytes(),
+            file_system,
+            current_task,
+            path.as_str(),
+            shortcut.as_bytes(),
         )
         .await
         .unwrap();
     }
 
-    let result = executable::execute(
+    let manager = graphics::ffi_manager();
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager owns the display and the lock covers resize.
+            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 320, 240) };
+            Ok(())
+        })
+        .unwrap();
+    let shell = executable::execute(
         context,
         "/applications/executables/graphical_shell",
         vec![],
@@ -59,22 +135,284 @@ async fn main() {
         None,
     )
     .await
-    .unwrap()
-    .join()
-    .await;
+    .unwrap();
+    settle().await;
+    let (body, login_button) = manager
+        .lock_function_sync(|| {
+            // SAFETY: the shell has built the login tree under this lock.
+            unsafe {
+                let body = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), 1);
+                let login = lvgl::lv_obj_get_child(body, 0);
+                let card = lvgl::lv_obj_get_child(login, 0);
+                let username =
+                    lvgl::lv_obj_get_child_by_type(card, 0, &raw const lvgl::lv_textarea_class);
+                let password =
+                    lvgl::lv_obj_get_child_by_type(card, 1, &raw const lvgl::lv_textarea_class);
+                let button =
+                    lvgl::lv_obj_get_child_by_type(card, 0, &raw const lvgl::lv_button_class);
+                assert!(!username.is_null() && !password.is_null() && !button.is_null());
+                let administrator_password =
+                    std::ffi::CString::new(testing::administrator_password()).unwrap();
+                lvgl::lv_textarea_set_text(username, c"administrator".as_ptr());
+                lvgl::lv_textarea_set_text(password, administrator_password.as_ptr());
+                lvgl::lv_obj_update_layout(button);
+                let mut area = lvgl::lv_area_t::default();
+                lvgl::lv_obj_get_coords(button, &mut area);
+                Ok((
+                    body,
+                    Point::new(
+                        ((area.x1 + area.x2) / 2) as i16,
+                        ((area.y1 + area.y2) / 2) as i16,
+                    ),
+                ))
+            }
+        })
+        .unwrap();
+    manager.inject_pointer_click(login_button).await.unwrap();
+    task::sleep(Duration::from_millis(450)).await;
+    if shell.is_finished() {
+        panic!("Graphical login exited with status {}", shell.join().await);
+    }
+    let desk = manager
+        .lock_function_sync(|| {
+            // SAFETY: the shell owns the desktop and its page carousel.
+            unsafe {
+                let current = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), 1);
+                assert_eq!(current, body, "body changed during login");
+                let desk = lvgl::lv_obj_get_child(body, 0);
+                assert!(
+                    !desk.is_null(),
+                    "body {body:p} has {} children",
+                    lvgl::lv_obj_get_child_count(body)
+                );
+                assert!(
+                    graphics::Window::from_raw(desk).is_none(),
+                    "login window remains visible"
+                );
+                let pages = lvgl::lv_obj_get_child(desk, 0);
+                assert!(!pages.is_null(), "the desk has no carousel");
+                assert!(visible(pages));
+                assert_eq!(lvgl::lv_obj_get_child_count(pages), 2);
+                Ok(desk)
+            }
+        })
+        .unwrap();
 
-    assert!(result == 0);
-}
+    swipe(manager, Point::new(290, 100), Point::new(36, 100)).await;
+    task::sleep(Duration::from_millis(350)).await;
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: these widgets still belong to the desktop.
+            unsafe {
+                let pages = lvgl::lv_obj_get_child(desk, 0);
+                assert_eq!(
+                    lvgl::lv_obj_get_scroll_x(pages),
+                    lvgl::lv_obj_get_width(pages)
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
 
-fn get_shortcut_string(index: usize) -> alloc::string::String {
-    alloc::format!(
-        r#"{{
-    "name": "Test{index}",
-    "command": "/applications/executables/?",
-    "arguments": ["test"],
-    "terminal": false,
-    "icon_string": "T!",
-    "icon_color": [255, 0, 0]
-}}"#
+    manager.inject_key_press(Key::Right).await.unwrap();
+    settle().await;
+    manager.inject_key_press(Key::Enter).await.unwrap();
+    settle().await;
+    assert!(*METER_OPENED.lock().unwrap());
+
+    let mut first = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    let second = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    let mut third = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    let windows = [first.as_object(), second.as_object(), third.as_object()];
+    let active = |window, phase| {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the test owns the live windows and holds the lock.
+                unsafe {
+                    lvgl::lv_obj_update_layout(body);
+                    for object in windows {
+                        assert_eq!(
+                            visible(object),
+                            object == window,
+                            "{phase}: window {object:p}, expected {window:p}"
+                        );
+                        assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
+                        assert_eq!(
+                            lvgl::lv_obj_get_height(object),
+                            lvgl::lv_obj_get_height(body)
+                        );
+                    }
+                }
+                Ok(())
+            })
+            .unwrap()
+    };
+
+    active(third.as_object(), "initial window");
+    let input = manager
+        .lock_function_sync(|| {
+            // SAFETY: third owns the text area and the graphics lock covers focus.
+            unsafe {
+                let input = lvgl::lv_textarea_create(third.as_object());
+                lvgl::lv_textarea_set_one_line(input, true);
+                lvgl::lv_textarea_set_text(input, c"word".as_ptr());
+                lvgl::lv_textarea_set_cursor_pos(input, 4);
+                lvgl::lv_group_focus_obj(input);
+                Ok(input)
+            }
+        })
+        .unwrap();
+    manager.inject_key_press(Key::Home).await.unwrap();
+    settle().await;
+    active(third.as_object(), "preserved text focus");
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: third still owns the live text area.
+            unsafe {
+                assert_eq!(lvgl::lv_textarea_get_cursor_pos(input), 0);
+                lvgl::lv_obj_delete(input);
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    swipe(manager, Point::new(200, 237), Point::new(90, 237)).await;
+    task::sleep(Duration::from_millis(200)).await;
+    active(second.as_object(), "first switch");
+    manager.inject_key_press(Key::Next).await.unwrap();
+    task::sleep(Duration::from_millis(280)).await;
+    active(third.as_object(), "older window");
+    manager.inject_key_press(Key::Previous).await.unwrap();
+    task::sleep(Duration::from_millis(280)).await;
+    active(first.as_object(), "newer window");
+
+    manager.inject_key_press(Key::Home).await.unwrap();
+    settle().await;
+    active(null_mut(), "home to desk");
+    manager.inject_key_press(Key::Delete).await.unwrap();
+    settle().await;
+    assert!(
+        !manager
+            .with_lvgl(|lvgl| {
+                while let Some(event) = first.pop_event(lvgl) {
+                    if event.code == EventKind::CloseRequested {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await
+            .unwrap()
+    );
+    manager.inject_key_press(Key::Next).await.unwrap();
+    settle().await;
+    active(first.as_object(), "resume from desk");
+
+    swipe(manager, Point::new(150, 237), Point::new(150, 130)).await;
+    active(null_mut(), "overview");
+    let card_position = |index: i32, window_identifier: usize| {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the overview owns the carousel and its card objects.
+                unsafe {
+                    let cards = lvgl::lv_obj_get_child(desk, 1);
+                    assert!(visible(cards));
+                    assert_eq!(lvgl::lv_obj_get_child_count(cards), 4);
+                    let card = lvgl::lv_obj_get_child(cards, index);
+                    assert_eq!(lvgl::lv_obj_get_user_data(card) as usize, window_identifier);
+                    let mut area = lvgl::lv_area_t::default();
+                    lvgl::lv_obj_get_coords(card, &mut area);
+                    Ok(Point::new(
+                        ((area.x1 + area.x2) / 2) as i16,
+                        ((area.y1 + area.y2) / 2) as i16,
+                    ))
+                }
+            })
+            .unwrap()
+    };
+    let third_card = card_position(2, third.get_identifier());
+    swipe(
+        manager,
+        third_card,
+        Point::new(third_card.get_x(), third_card.get_y() - 60),
     )
+    .await;
+    assert!(
+        manager
+            .with_lvgl(|lvgl| {
+                while let Some(event) = third.pop_event(lvgl) {
+                    if event.code == EventKind::CloseRequested {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await
+            .unwrap()
+    );
+
+    let selected = card_position(1, first.get_identifier());
+    manager.inject_pointer_click(selected).await.unwrap();
+    settle().await;
+    active(first.as_object(), "open overview card");
+
+    manager.inject_key_press(Key::End).await.unwrap();
+    settle().await;
+    manager.inject_key_press(Key::Backspace).await.unwrap();
+    settle().await;
+    assert!(
+        manager
+            .with_lvgl(|lvgl| {
+                while let Some(event) = first.pop_event(lvgl) {
+                    if event.code == EventKind::CloseRequested {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await
+            .unwrap()
+    );
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    settle().await;
+    active(first.as_object(), "escape overview");
+
+    let fourth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    manager.inject_key_press(Key::Next).await.unwrap();
+    wait_for_windows(manager, fourth.as_object(), first.as_object(), true).await;
+    drop(fourth);
+    settle().await;
+    active(first.as_object(), "close during slide");
+
+    manager.inject_key_press(Key::Next).await.unwrap();
+    wait_for_windows(manager, first.as_object(), third.as_object(), true).await;
+    manager
+        .inject_pointer_move(Point::new(100, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    wait_for_windows(manager, first.as_object(), third.as_object(), false).await;
+    active(third.as_object(), "slide ends during press");
+    manager
+        .inject_pointer_move(Point::new(35, 237))
+        .await
+        .unwrap();
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(280)).await;
+    active(first.as_object(), "gesture started during slide");
 }

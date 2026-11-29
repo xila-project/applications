@@ -31,5 +31,9 @@
       "password": "Password",
       "username": "Nome utente"
     }
+  },
+  "overview": {
+    "desk": "Scrivania",
+    "application": "Applicazione"
   }
 }

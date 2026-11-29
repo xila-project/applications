@@ -49,7 +49,7 @@ cargo test -p xila-wasm --features graphics,xila/graphics_rendering_xrgb8888 --t
 mise run run:cargo -- -p xila-native-example
 ```
 
-Smoke test: launch Pixel Painter from the application drawer, draw a fast diagonal,
+Smoke test: launch Pixel Painter from the desk, draw a fast diagonal,
 switch colors and brush sizes, undo a stroke, Clear and Undo, Save, reopen, and
 resize the window. Enter an invalid or read-only path and confirm the drawing
 remains available. Reopen a saved picture after restarting the demo, and test

@@ -1,680 +1,679 @@
-//! Home gesture: swiping up from the bottom edge of the screen shows the desk.
-//!
-//! The gesture is recognised by where a press starts, not by what is under the
-//! finger, so it works over any application. A press that begins in a band
-//! along the bottom edge is a candidate. Once the finger has moved up past a
-//! small slop the shell claims it: the application's press is cancelled (it
-//! receives no click, scroll or long-press) and the pill follows the finger.
-//! A tap or a sideways move in the band is left to the application.
-//!
-//! The pill and the gesture only belong to application windows: while the desk
-//! is the visible window in front, the pill is hidden and band presses are left
-//! to the desk (its tileview swipes up to the drawer). The pill follows the
-//! window stack through the windows parent's `CHILD_CHANGED` events, which
-//! cover a window being opened, closed or brought to the front.
-//!
-//! LVGL sends only `PRESSED`, `RELEASED` and `INDEV_RESET` to input device
-//! callbacks, so a timer that runs only while a band press is active follows
-//! the finger between them. A fast flick (press, one move, release) is judged
-//! from the release point and never depends on that timer.
+use alloc::boxed::Box;
+use core::ptr::null_mut;
 
-use core::{ffi::c_void, ptr::null_mut};
+use xila::graphics::{self, input::Key, lvgl};
 
-use xila::graphics::{self, lvgl};
+use crate::{
+    desk::Direction,
+    error::{Error, Result},
+};
 
-use crate::{desk::Desk, error::Result};
-
-/// Opacity of the pill (70 %), a little above the previous 50 % so it reads as
-/// a cue on any application.
-const PILL_OPACITY: u8 = 178;
-
-/// Sampling period of the timer that follows the finger, in milliseconds.
 const FOLLOW_PERIOD: u32 = 16;
+const HOLD_TIME: u32 = 300;
+const SIDEWAYS_BAND: i32 = 12;
 
-/// Gesture sizes in pixels, derived from the display density so they keep the
-/// same physical size on a small panel and in a large desktop window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Metrics {
-    /// Height of the touch band along the bottom edge, full screen width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Desk,
+    Overview,
+    Switch(Direction),
+    Open(usize),
+    Launch(usize),
+    Close,
+    CloseWindow(usize),
+    Back,
+    Move(Key),
+    Activate,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Metrics {
     band: i32,
-    /// Upward movement after which the shell claims the press.
     slop: i32,
-    /// Upward displacement from the press to the release that opens the desk.
     travel: i32,
-    /// Distance between the pill and the bottom edge when idle.
-    rest: i32,
-    /// Largest upward offset of the pill while following the finger.
-    lift: i32,
-    /// Height of the pill.
-    pill: i32,
+    sideways: i32,
 }
 
 impl Metrics {
-    fn new(dpx: impl Fn(i32) -> i32) -> Self {
+    fn new(scale: impl Fn(i32) -> i32) -> Self {
         Self {
-            band: dpx(24),
-            slop: dpx(12),
-            travel: dpx(20),
-            rest: dpx(5),
-            lift: dpx(48),
-            pill: dpx(7),
+            band: scale(24),
+            slop: scale(8),
+            travel: scale(22),
+            sideways: scale(SIDEWAYS_BAND),
         }
     }
 
-    fn current() -> Self {
-        // SAFETY: called with the graphics lock held, with a default display.
-        Self::new(|n| unsafe { lvgl::lv_dpx(n) })
+    pub(crate) fn pixels(value: i32) -> i32 {
+        // SAFETY: the caller holds the graphics lock with a default display.
+        unsafe { lvgl::lv_dpx(value) }.max(1)
+    }
+
+    pub(crate) fn edge_space() -> i32 {
+        Self::pixels(SIDEWAYS_BAND)
     }
 }
 
-/// How far a movement from the press point has progressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Swipe {
-    /// Not an upward swipe (yet).
-    None,
-    /// Upward past the slop, short of the release distance.
-    Started,
-    /// Upward far enough to open the desk when released here.
-    Complete,
+enum GestureTarget {
+    Edge,
+    Card(usize),
 }
 
-fn classify(dx: i32, dy: i32, metrics: &Metrics) -> Swipe {
-    let up = -dy;
-    // Mostly vertical, so a diagonal or sideways drag in the band stays with
-    // the application.
-    if up < metrics.slop || up < dx.abs() {
-        Swipe::None
-    } else if up >= metrics.travel {
-        Swipe::Complete
-    } else {
-        Swipe::Started
-    }
-}
-
-fn in_band(y: i32, height: i32, metrics: &Metrics) -> bool {
-    y >= height - metrics.band
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Phase {
-    #[default]
-    Idle,
-    /// Press started in the band; the application still owns it.
-    Tracking,
-    /// The shell took the press away from the application.
-    Claimed,
-}
-
-/// What a release means for the press that just ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Release {
-    /// Not a home swipe: the application handles the release normally.
-    Pass,
-    /// A home swipe that stopped short, or was dragged back: swallow the press.
-    Cancel,
-    Home,
+enum Axis {
+    Up,
+    Across,
 }
 
-/// Pill offset requested by a claimed gesture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Claim {
-    /// True on the call that claimed the press: cancel the application's press.
-    first: bool,
-    /// Distance the pill follows the finger up, within `Metrics::lift`.
-    lift: i32,
-}
-
-#[derive(Debug, Default)]
 struct Gesture {
-    phase: Phase,
+    target: GestureTarget,
     start: (i32, i32),
+    still: (i32, i32),
+    still_since: u32,
+    axis: Option<Axis>,
+    sent: bool,
+    sideways_start: i32,
+    overview_distance: i32,
     metrics: Metrics,
 }
 
 impl Gesture {
-    fn is_idle(&self) -> bool {
-        self.phase == Phase::Idle
-    }
-
-    fn is_tracking(&self) -> bool {
-        self.phase == Phase::Tracking
-    }
-
-    /// Starts tracking when the press is inside the band.
-    fn press(&mut self, x: i32, y: i32, height: i32, metrics: Metrics) -> bool {
-        self.phase = Phase::Idle;
-        if !in_band(y, height, &metrics) {
-            return false;
-        }
-        self.phase = Phase::Tracking;
-        self.start = (x, y);
-        self.metrics = metrics;
-        true
-    }
-
-    fn motion(&mut self, x: i32, y: i32) -> Option<Claim> {
-        let (dx, dy) = (x - self.start.0, y - self.start.1);
-        let first = match self.phase {
-            Phase::Idle => return None,
-            Phase::Tracking if classify(dx, dy, &self.metrics) == Swipe::None => return None,
-            Phase::Tracking => true,
-            Phase::Claimed => false,
-        };
-        self.phase = Phase::Claimed;
-        Some(Claim {
-            first,
-            lift: (-dy).clamp(0, self.metrics.lift),
+    fn edge(point: (i32, i32), height: i32, now: u32, metrics: Metrics) -> Option<Self> {
+        (point.1 >= height - metrics.band && point.1 < height).then(|| {
+            let mut gesture = Self::new(GestureTarget::Edge, point, now, metrics);
+            gesture.sideways_start = height - metrics.sideways;
+            gesture.overview_distance = (height / 3).max(2 * metrics.travel);
+            gesture
         })
     }
 
-    fn release(&mut self, x: i32, y: i32) -> Release {
-        let phase = core::mem::take(&mut self.phase);
-        let swipe = classify(x - self.start.0, y - self.start.1, &self.metrics);
-        match (phase, swipe) {
-            (Phase::Idle, _) | (Phase::Tracking, Swipe::None) => Release::Pass,
-            (_, Swipe::Complete) => Release::Home,
-            _ => Release::Cancel,
+    fn new(target: GestureTarget, point: (i32, i32), now: u32, metrics: Metrics) -> Self {
+        Self {
+            target,
+            start: point,
+            still: point,
+            still_since: now,
+            axis: None,
+            sent: false,
+            sideways_start: i32::MAX,
+            overview_distance: 0,
+            metrics,
         }
     }
 
-    fn cancel(&mut self) {
-        self.phase = Phase::Idle;
+    fn displacement(&self, point: (i32, i32)) -> (i32, i32) {
+        (point.0 - self.start.0, self.start.1 - point.1)
+    }
+
+    fn axis_at(&self, point: (i32, i32)) -> Option<Axis> {
+        let (across, up) = self.displacement(point);
+        if up >= self.metrics.slop && up >= across.abs() {
+            Some(Axis::Up)
+        } else if self.start.1 >= self.sideways_start
+            && point.1 >= self.sideways_start
+            && across.abs() >= self.metrics.slop
+            && across.abs() > up.abs()
+        {
+            Some(Axis::Across)
+        } else {
+            None
+        }
+    }
+
+    fn update(&mut self, point: (i32, i32), now: u32) -> bool {
+        if (point.0 - self.still.0)
+            .abs()
+            .max((point.1 - self.still.1).abs())
+            >= (self.metrics.slop / 2).max(1)
+        {
+            self.still = point;
+            self.still_since = now;
+        }
+        if self.axis.is_none() {
+            self.axis = self.axis_at(point);
+            return self.axis.is_some();
+        }
+        false
+    }
+
+    fn action(&mut self, point: (i32, i32), now: u32, released: bool) -> Option<Action> {
+        if self.sent {
+            return None;
+        }
+        let axis = self.axis?;
+        let (across, up) = self.displacement(point);
+        let action = match (self.target, axis) {
+            (GestureTarget::Edge, Axis::Up) if up >= across.abs() && up >= self.metrics.travel => {
+                if up >= self.overview_distance || now.wrapping_sub(self.still_since) >= HOLD_TIME {
+                    Action::Overview
+                } else if released {
+                    Action::Desk
+                } else {
+                    return None;
+                }
+            }
+            (GestureTarget::Edge, Axis::Across)
+                if released
+                    && across.abs() >= self.metrics.travel
+                    && point.1 >= self.sideways_start =>
+            {
+                Action::Switch(if across < 0 {
+                    Direction::Older
+                } else {
+                    Direction::Newer
+                })
+            }
+            (GestureTarget::Card(window), Axis::Up)
+                if released && up >= self.metrics.travel && up >= across.abs() =>
+            {
+                Action::CloseWindow(window)
+            }
+            _ => return None,
+        };
+        self.sent = true;
+        Some(action)
     }
 }
 
-/// Gesture state shared with the LVGL callbacks. Only accessed with the
-/// graphics lock held, from callbacks and from `Home`.
-///
-/// LVGL calls made while handling a gesture can re-enter `handle_indev` (a
-/// reset sends `INDEV_RESET` to it), so the methods take a raw pointer and
-/// never keep a reference to the state across such a call.
 struct State {
-    desk: *mut lvgl::lv_obj_t,
-    /// The windows parent, which holds the desk and the application windows.
-    parent: *mut lvgl::lv_obj_t,
+    root: *mut lvgl::lv_obj_t,
+    cards: *mut lvgl::lv_obj_t,
+    pages: *mut lvgl::lv_obj_t,
     pill: *mut lvgl::lv_obj_t,
     timer: *mut lvgl::lv_timer_t,
-    /// Input device that owns the gesture in progress.
-    indev: *mut lvgl::lv_indev_t,
-    /// The shell is ending the application's press: the next `INDEV_RESET`
-    /// carries the pressed object, which then gets `PRESS_LOST`.
+    device: *mut lvgl::lv_indev_t,
     ending: bool,
-    gesture: Gesture,
+    gesture: Option<Gesture>,
+    action: Option<Action>,
 }
 
 impl State {
-    unsafe fn point(indev: *mut lvgl::lv_indev_t) -> (i32, i32) {
+    unsafe fn point(device: *mut lvgl::lv_indev_t) -> (i32, i32) {
         let mut point = lvgl::lv_point_t::default();
-        unsafe { lvgl::lv_indev_get_point(indev, &mut point) };
+        // SAFETY: the input callback or the active gesture owns this live device.
+        unsafe { lvgl::lv_indev_get_point(device, &mut point) };
         (point.x, point.y)
     }
 
-    /// Whether the desk is the visible window in front. Its tileview then
-    /// owns the swipe up from the bottom edge (to the drawer).
-    unsafe fn desk_in_front(desk: *mut lvgl::lv_obj_t) -> bool {
+    unsafe fn end_press(this: *mut Self, device: *mut lvgl::lv_indev_t) {
+        // SAFETY: the lock is held and the callback retains a live device.
+        // The reset callback can re-enter this state, so use raw field accesses.
         unsafe {
-            let parent = lvgl::lv_obj_get_parent(desk);
-            let mut index = lvgl::lv_obj_get_child_count(parent) as i32;
-            while index > 0 {
-                index -= 1;
-                let child = lvgl::lv_obj_get_child(parent, index);
-                if !lvgl::lv_obj_has_flag(child, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) {
-                    return child == desk;
+            let scroll = lvgl::lv_indev_get_scroll_obj(device);
+            (*this).ending = true;
+            lvgl::lv_indev_reset(device, null_mut());
+            (*this).ending = false;
+            if !scroll.is_null() {
+                lvgl::lv_obj_readjust_scroll(scroll, true);
+            }
+        }
+    }
+
+    unsafe fn start(this: *mut Self, device: *mut lvgl::lv_indev_t, object: *mut lvgl::lv_obj_t) {
+        // SAFETY: the input callback supplies live objects under the graphics lock.
+        unsafe {
+            if (*this).gesture.is_some() {
+                return;
+            }
+            let point = Self::point(device);
+            let metrics = Metrics::new(Metrics::pixels);
+            let now = lvgl::lv_tick_get();
+            let height =
+                lvgl::lv_display_get_vertical_resolution(lvgl::lv_indev_get_display(device));
+            let cards = (*this).cards;
+            let card =
+                (!object.is_null() && !cards.is_null() && lvgl::lv_obj_get_parent(object) == cards)
+                    .then(|| lvgl::lv_obj_get_user_data(object) as usize)
+                    .filter(|identifier| *identifier != 0);
+            let application =
+                lvgl::lv_obj_has_flag((*this).root, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+            let gesture = if let Some(identifier) = card {
+                Some(Gesture::new(
+                    GestureTarget::Card(identifier),
+                    point,
+                    now,
+                    metrics,
+                ))
+            } else if application || point.1 >= height - Metrics::edge_space() {
+                // Leave horizontal scrolling in shell content to its carousel.
+                Gesture::edge(point, height, now, metrics)
+            } else {
+                None
+            };
+            if let Some(gesture) = gesture {
+                (*this).gesture = Some(gesture);
+                (*this).device = device;
+                lvgl::lv_timer_reset((*this).timer);
+                lvgl::lv_timer_resume((*this).timer);
+            }
+        }
+    }
+
+    unsafe fn sample(this: *mut Self, released: bool) {
+        // SAFETY: the lock protects the gesture and the device stays live until
+        // release or its delete event. End the borrow before calling LVGL again.
+        unsafe {
+            let device = (*this).device;
+            let point = Self::point(device);
+            let now = lvgl::lv_tick_get();
+            let Some(gesture) = &mut (*this).gesture else {
+                return;
+            };
+            let claimed = gesture.update(point, now);
+            let action = gesture.action(point, now, released);
+            if let Some(action) = action {
+                (*this).action = Some(action);
+            }
+            if claimed {
+                Self::end_press(this, device);
+                if !released {
+                    lvgl::lv_indev_wait_release(device);
                 }
+            }
+            if released {
+                (*this).gesture = None;
+                lvgl::lv_timer_pause((*this).timer);
+            }
+        }
+    }
+
+    unsafe fn application_owns_focus(
+        root: *mut lvgl::lv_obj_t,
+        device: *mut lvgl::lv_indev_t,
+    ) -> bool {
+        // SAFETY: the caller holds the graphics lock. The input and group own
+        // the live focus object, and the layout owns the desktop parent.
+        unsafe {
+            let group = lvgl::lv_indev_get_group(device);
+            if group.is_null() {
+                return false;
+            }
+            let mut widget = lvgl::lv_group_get_focused(group);
+            if !widget.is_null()
+                && lvgl::lv_obj_check_type(widget, &raw const lvgl::lv_textarea_class)
+                && lvgl::lv_obj_is_visible(widget)
+            {
+                return true;
+            }
+            let windows = lvgl::lv_obj_get_parent(root);
+            while !widget.is_null()
+                && !lvgl::lv_obj_has_flag(widget, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+            {
+                let parent = lvgl::lv_obj_get_parent(widget);
+                if parent == windows {
+                    return graphics::Window::from_raw(widget).is_some();
+                }
+                widget = parent;
             }
             false
         }
     }
 
-    /// Shows the pill over application windows and hides it over the desk.
-    unsafe fn sync_pill(this: *mut Self) {
+    unsafe extern "C" fn input(event: *mut lvgl::lv_event_t) {
+        // SAFETY: registration attaches this state to live devices under the
+        // graphics lock. Drop removes the callbacks before freeing the state.
         unsafe {
-            let flag = lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN;
-            if Self::desk_in_front((*this).desk) {
-                lvgl::lv_obj_add_flag((*this).pill, flag);
-            } else {
-                lvgl::lv_obj_remove_flag((*this).pill, flag);
-            }
-        }
-    }
-
-    /// Puts the pill back and stops following the finger.
-    unsafe fn settle(this: *mut Self) {
-        unsafe {
-            lvgl::lv_timer_pause((*this).timer);
-            lvgl::lv_obj_set_y((*this).pill, -(*this).gesture.metrics.rest);
-        }
-    }
-
-    /// Ends the application's press: its pressed object gets `PRESS_LOST`
-    /// (through the `INDEV_RESET` this sends to `handle_indev`), so a held
-    /// note or stroke stops, and a scroll it had started is wound up.
-    unsafe fn end_press(this: *mut Self, indev: *mut lvgl::lv_indev_t) {
-        unsafe {
-            let scrolled = lvgl::lv_indev_get_scroll_obj(indev);
-            (*this).ending = true;
-            lvgl::lv_indev_reset(indev, null_mut());
-            (*this).ending = false;
-            if !scrolled.is_null() {
-                lvgl::lv_obj_readjust_scroll(scrolled, true /* LV_ANIM_ON */);
-            }
-        }
-    }
-
-    unsafe fn open_desk(this: *mut Self) {
-        unsafe {
-            let desk = (*this).desk;
-            lvgl::lv_obj_remove_flag(desk, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-            lvgl::lv_obj_move_foreground(desk);
-            lvgl::lv_obj_send_event(desk, Desk::HOME_EVENT.into_lvgl_code(), null_mut());
-            // The desk may already have been the last child: no child event.
-            Self::sync_pill(this);
-        }
-    }
-
-    unsafe fn pressed(this: *mut Self, indev: *mut lvgl::lv_indev_t) {
-        unsafe {
-            if !(*this).gesture.is_idle() && indev != (*this).indev {
-                return;
-            }
-            let was_active = !(*this).gesture.is_idle();
-            let (x, y) = Self::point(indev);
-            let height =
-                lvgl::lv_display_get_vertical_resolution(lvgl::lv_indev_get_display(indev));
-            if !Self::desk_in_front((*this).desk)
-                && (*this).gesture.press(x, y, height, Metrics::current())
-            {
-                (*this).indev = indev;
-                lvgl::lv_timer_resume((*this).timer);
-            } else if was_active {
-                (*this).gesture.cancel();
-                Self::settle(this);
-            }
-        }
-    }
-
-    /// The finger lifted while the application still owned the press.
-    unsafe fn released(this: *mut Self, indev: *mut lvgl::lv_indev_t) {
-        unsafe {
-            if (*this).gesture.is_idle() || indev != (*this).indev {
-                return;
-            }
-            let (x, y) = Self::point(indev);
-            let release = (*this).gesture.release(x, y);
-            if release != Release::Pass {
-                // Drops the application's click along with its press.
-                Self::end_press(this, indev);
-            }
-            if release == Release::Home {
-                Self::open_desk(this);
-            }
-            Self::settle(this);
-        }
-    }
-
-    /// Someone else reset the input device: forget an unclaimed candidate. When
-    /// the shell itself ended the press, tell the pressed object.
-    unsafe fn reset(this: *mut Self, indev: *mut lvgl::lv_indev_t, object: *mut c_void) {
-        unsafe {
-            if (*this).ending {
-                (*this).ending = false;
-                if !object.is_null() {
-                    lvgl::lv_obj_send_event(
-                        object.cast(),
-                        lvgl::lv_event_code_t_LV_EVENT_PRESS_LOST,
-                        indev.cast(),
+            let this = lvgl::lv_event_get_user_data(event).cast::<Self>();
+            let device = lvgl::lv_event_get_target(event).cast::<lvgl::lv_indev_t>();
+            let object = lvgl::lv_event_get_param(event).cast::<lvgl::lv_obj_t>();
+            match lvgl::lv_event_get_code(event) {
+                lvgl::lv_event_code_t_LV_EVENT_PRESSED => Self::start(this, device, object),
+                lvgl::lv_event_code_t_LV_EVENT_RELEASED
+                    if device == (*this).device && (*this).gesture.is_some() =>
+                {
+                    Self::sample(this, true);
+                }
+                lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET if device == (*this).device => {
+                    if (*this).ending && !object.is_null() {
+                        (*this).ending = false;
+                        lvgl::lv_obj_send_event(
+                            object,
+                            lvgl::lv_event_code_t_LV_EVENT_PRESS_LOST,
+                            device.cast(),
+                        );
+                    // An edge swipe follows the device across a slide. A
+                    // card swipe also needs its pressed card to remain live.
+                    } else if (*this).gesture.as_ref().is_some_and(|gesture| {
+                        gesture.axis.is_none() && matches!(gesture.target, GestureTarget::Card(_))
+                    }) {
+                        (*this).gesture = None;
+                        lvgl::lv_timer_pause((*this).timer);
+                    }
+                }
+                lvgl::lv_event_code_t_LV_EVENT_DELETE if device == (*this).device => {
+                    (*this).gesture = None;
+                    (*this).device = null_mut();
+                    lvgl::lv_timer_pause((*this).timer);
+                }
+                lvgl::lv_event_code_t_LV_EVENT_KEY
+                    if lvgl::lv_indev_get_state(device)
+                        == lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED =>
+                {
+                    let shell = !lvgl::lv_obj_has_flag(
+                        (*this).root,
+                        lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
                     );
+                    let key = Key::from(lvgl::lv_indev_get_key(device));
+                    if !shell
+                        && matches!(key, Key::Home | Key::End | Key::Next | Key::Previous)
+                        && Self::application_owns_focus((*this).root, device)
+                    {
+                        return;
+                    }
+                    let action = match key {
+                        Key::Home => Action::Desk,
+                        Key::End => Action::Overview,
+                        Key::Next => Action::Switch(Direction::Older),
+                        Key::Previous => Action::Switch(Direction::Newer),
+                        Key::Delete | Key::Backspace
+                            if shell
+                                && !lvgl::lv_obj_has_flag(
+                                    (*this).cards,
+                                    lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+                                ) =>
+                        {
+                            Action::Close
+                        }
+                        Key::Escape if shell => Action::Back,
+                        key @ (Key::Up | Key::Down | Key::Left | Key::Right) if shell => {
+                            Action::Move(key)
+                        }
+                        Key::Enter if shell => Action::Activate,
+                        _ => return,
+                    };
+                    (*this).action = Some(action);
+                    lvgl::lv_indev_set_group(device, null_mut());
+                    lvgl::lv_indev_wait_release(device);
                 }
-            } else if (*this).gesture.is_tracking() && indev == (*this).indev {
-                (*this).gesture.cancel();
-                Self::settle(this);
+                _ => {}
             }
         }
     }
 
-    unsafe fn follow(this: *mut Self) {
+    unsafe extern "C" fn follow(timer: *mut lvgl::lv_timer_t) {
+        // SAFETY: the live timer owns the state for the duration of this callback.
         unsafe {
-            if (*this).gesture.is_idle() {
-                lvgl::lv_timer_pause((*this).timer);
+            let this = lvgl::lv_timer_get_user_data(timer).cast::<Self>();
+            let released = lvgl::lv_indev_get_state((*this).device)
+                == lvgl::lv_indev_state_t_LV_INDEV_STATE_RELEASED;
+            Self::sample(this, released);
+        }
+    }
+
+    unsafe extern "C" fn clicked(event: *mut lvgl::lv_event_t) {
+        // SAFETY: the registration keeps this state and the views live.
+        unsafe {
+            let this = lvgl::lv_event_get_user_data(event).cast::<Self>();
+            let target = lvgl::lv_event_get_target(event).cast();
+            let parent = lvgl::lv_obj_get_parent(target);
+            let cards = (*this).cards;
+            let action = if parent == cards {
+                crate::views::button_action(crate::views::identifier(target), true)
+            } else if !parent.is_null() && lvgl::lv_obj_get_parent(parent) == (*this).pages {
+                Action::Launch(crate::views::identifier(target))
+            } else if target == cards {
+                Action::Desk
+            } else {
                 return;
-            }
-            let indev = (*this).indev;
-            let (x, y) = Self::point(indev);
-            if lvgl::lv_indev_get_state(indev) == lvgl::lv_indev_state_t_LV_INDEV_STATE_RELEASED {
-                // A claimed press never reaches the `RELEASED` callback.
-                if (*this).gesture.release(x, y) == Release::Home {
-                    Self::open_desk(this);
-                }
-                Self::settle(this);
-            } else if let Some(claim) = (*this).gesture.motion(x, y) {
-                if claim.first {
-                    Self::end_press(this, indev);
-                    lvgl::lv_indev_wait_release(indev);
-                }
-                lvgl::lv_obj_set_y((*this).pill, -((*this).gesture.metrics.rest + claim.lift));
-            }
+            };
+            (*this).action = Some(action);
+        }
+    }
+
+    unsafe extern "C" fn enqueue(event: *mut lvgl::lv_event_t) {
+        // SAFETY: the root owns the callback registration under the graphics lock.
+        unsafe {
+            let this = lvgl::lv_event_get_user_data(event).cast::<Self>();
+            (*this).action = Some(Action::Overview);
         }
     }
 }
 
-pub struct Home {
-    graphics_manager: &'static graphics::Manager,
-    pill: *mut lvgl::lv_obj_t,
+pub(crate) struct Home {
+    manager: &'static graphics::Manager,
     state: *mut State,
+    overview_button: *mut lvgl::lv_obj_t,
+}
+
+impl Home {
+    pub(crate) async fn new(
+        manager: &'static graphics::Manager,
+        root: *mut lvgl::lv_obj_t,
+        cards: *mut lvgl::lv_obj_t,
+        pages: *mut lvgl::lv_obj_t,
+        overview_button: *mut lvgl::lv_obj_t,
+    ) -> Result<Self> {
+        graphics::lock!(manager, {
+            // SAFETY: the graphics lock covers setup. The shell drops Home
+            // before the desk and layout that own its callback targets.
+            unsafe {
+                let pill = lvgl::lv_obj_create(lvgl::lv_layer_top());
+                if pill.is_null() {
+                    return Err(Error::FailedToCreateObject);
+                }
+                lvgl::lv_obj_remove_flag(
+                    pill,
+                    lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE
+                        | lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE,
+                );
+                lvgl::lv_obj_set_size(pill, lvgl::lv_pct(25), Metrics::pixels(5));
+                lvgl::lv_obj_set_style_radius(
+                    pill,
+                    lvgl::LV_RADIUS_CIRCLE as i32,
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                lvgl::lv_obj_set_style_border_width(pill, 0, lvgl::LV_STATE_DEFAULT);
+                if let Some(color) = graphics::theme::get_palette_color(
+                    pill,
+                    graphics::theme::PaletteColor::Foreground,
+                ) {
+                    lvgl::lv_obj_set_style_bg_color(
+                        pill,
+                        color.into_lvgl_color(),
+                        lvgl::LV_STATE_DEFAULT,
+                    );
+                }
+                lvgl::lv_obj_set_style_bg_opa(pill, 145, lvgl::LV_STATE_DEFAULT);
+                lvgl::lv_obj_align(
+                    pill,
+                    lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID,
+                    0,
+                    -Metrics::pixels(4),
+                );
+
+                let timer = lvgl::lv_timer_create(Some(State::follow), FOLLOW_PERIOD, null_mut());
+                if timer.is_null() {
+                    lvgl::lv_obj_delete(pill);
+                    return Err(Error::FailedToCreateObject);
+                }
+                lvgl::lv_timer_pause(timer);
+                let state = Box::into_raw(Box::new(State {
+                    root,
+                    cards,
+                    pages,
+                    pill,
+                    timer,
+                    device: null_mut(),
+                    ending: false,
+                    gesture: None,
+                    action: None,
+                }));
+                lvgl::lv_timer_set_user_data(timer, state.cast());
+                lvgl::lv_obj_add_event_cb(
+                    root,
+                    Some(State::clicked),
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    state.cast(),
+                );
+                if !overview_button.is_null() {
+                    crate::views::show(overview_button, true);
+                    lvgl::lv_obj_add_event_cb(
+                        overview_button,
+                        Some(State::enqueue),
+                        lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                        state.cast(),
+                    );
+                }
+                for_each_device(|device| {
+                    let codes: &[_] = match lvgl::lv_indev_get_type(device) {
+                        lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER => &[
+                            lvgl::lv_event_code_t_LV_EVENT_PRESSED,
+                            lvgl::lv_event_code_t_LV_EVENT_RELEASED,
+                            lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET,
+                            lvgl::lv_event_code_t_LV_EVENT_DELETE,
+                        ],
+                        lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD => {
+                            &[lvgl::lv_event_code_t_LV_EVENT_KEY]
+                        }
+                        _ => &[],
+                    };
+                    for &code in codes {
+                        lvgl::lv_indev_add_event_cb(device, Some(State::input), code, state.cast());
+                    }
+                });
+
+                Ok(Self {
+                    manager,
+                    state,
+                    overview_button,
+                })
+            }
+        })
+    }
+
+    pub(crate) fn take_action(&mut self, _: &mut graphics::GraphicsGuard<'_>) -> Option<Action> {
+        // SAFETY: the guard excludes every callback that can write to the state.
+        unsafe { (*self.state).action.take() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pill_object(&self) -> *mut lvgl::lv_obj_t {
+        // SAFETY: the field is immutable for the lifetime of Home.
+        unsafe { (*self.state).pill }
+    }
 }
 
 impl Drop for Home {
     fn drop(&mut self) {
-        let (pill, state) = (self.pill, self.state);
-        let _ = self.graphics_manager.lock_function_sync(|| {
-            // SAFETY: the graphics lock is held, `Home` owns `pill` on
-            // `lv_layer_top()`, the timer and `state`. Removing the callbacks
-            // and deleting the timer and pill synchronously guarantees none of
-            // them can fire after `Desk` drops or after `state` is freed.
+        let _ = self.manager.lock_function_sync(|| {
+            // SAFETY: the lock excludes the callbacks. Their targets are live
+            // until after Home drops. Remove the callbacks before freeing state.
             unsafe {
-                for_each_indev(|indev| {
+                for_each_device(|device| {
                     lvgl::lv_indev_remove_event_cb_with_user_data(
-                        indev,
-                        Some(handle_indev),
-                        state.cast(),
+                        device,
+                        Some(State::input),
+                        self.state.cast(),
                     );
                 });
+                if !self.overview_button.is_null() {
+                    crate::views::show(self.overview_button, false);
+                    lvgl::lv_obj_remove_event_cb_with_user_data(
+                        self.overview_button,
+                        Some(State::enqueue),
+                        self.state.cast(),
+                    );
+                }
+                let state = Box::from_raw(self.state);
                 lvgl::lv_obj_remove_event_cb_with_user_data(
-                    (*state).parent,
-                    Some(handle_windows),
-                    state.cast(),
+                    state.root,
+                    Some(State::clicked),
+                    self.state.cast(),
                 );
-                lvgl::lv_timer_delete((*state).timer);
-                lvgl::lv_obj_delete(pill);
-                drop(alloc::boxed::Box::from_raw(state));
+                lvgl::lv_timer_delete(state.timer);
+                lvgl::lv_obj_delete(state.pill);
             }
             Ok(())
         });
     }
 }
 
-unsafe fn for_each_indev(mut function: impl FnMut(*mut lvgl::lv_indev_t)) {
+unsafe fn for_each_device(mut visit: impl FnMut(*mut lvgl::lv_indev_t)) {
+    // SAFETY: the caller holds the graphics lock and visit keeps each device alive.
     unsafe {
-        let mut indev = lvgl::lv_indev_get_next(null_mut());
-        while !indev.is_null() {
-            function(indev);
-            indev = lvgl::lv_indev_get_next(indev);
+        let mut device = lvgl::lv_indev_get_next(null_mut());
+        while !device.is_null() {
+            visit(device);
+            device = lvgl::lv_indev_get_next(device);
         }
     }
-}
-
-impl Home {
-    #[cfg(test)]
-    pub(crate) fn pill_object(&self) -> *mut lvgl::lv_obj_t {
-        self.pill
-    }
-
-    pub async fn new(
-        graphics_manager: &'static graphics::Manager,
-        desk: *mut lvgl::lv_obj_t,
-    ) -> Result<Self> {
-        let (pill, state) = graphics::lock!(graphics_manager, {
-            unsafe {
-                let metrics = Metrics::current();
-                let pill = lvgl::lv_obj_create(lvgl::lv_layer_top());
-
-                if pill.is_null() {
-                    return Err(crate::error::Error::FailedToCreateObject);
-                }
-
-                // Only a visual cue: the gesture is recognised from the input
-                // device, so the pill never takes a press from the application.
-                lvgl::lv_obj_remove_flag(
-                    pill,
-                    lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE
-                        | lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE,
-                );
-                lvgl::lv_obj_set_size(pill, lvgl::lv_pct(28), metrics.pill);
-                lvgl::lv_theme_shadcn_set_variant(
-                    pill,
-                    lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_DEFAULT,
-                );
-                lvgl::lv_obj_set_style_bg_opa(pill, PILL_OPACITY, lvgl::LV_STATE_DEFAULT);
-                lvgl::lv_obj_set_align(pill, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID);
-                lvgl::lv_obj_set_y(pill, -metrics.rest);
-
-                let timer = lvgl::lv_timer_create(Some(handle_timer), FOLLOW_PERIOD, null_mut());
-                if timer.is_null() {
-                    lvgl::lv_obj_delete(pill);
-                    return Err(crate::error::Error::FailedToCreateObject);
-                }
-                lvgl::lv_timer_pause(timer);
-
-                let state = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(State {
-                    desk,
-                    parent: lvgl::lv_obj_get_parent(desk),
-                    pill,
-                    timer,
-                    indev: null_mut(),
-                    ending: false,
-                    gesture: Gesture::default(),
-                }));
-                lvgl::lv_timer_set_user_data(timer, state.cast());
-                lvgl::lv_obj_add_event_cb(
-                    (*state).parent,
-                    Some(handle_windows),
-                    lvgl::lv_event_code_t_LV_EVENT_CHILD_CHANGED,
-                    state.cast(),
-                );
-                State::sync_pill(state);
-
-                for_each_indev(|indev| {
-                    if lvgl::lv_indev_get_type(indev) != lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER
-                    {
-                        return;
-                    }
-                    for code in [
-                        lvgl::lv_event_code_t_LV_EVENT_PRESSED,
-                        lvgl::lv_event_code_t_LV_EVENT_RELEASED,
-                        lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET,
-                    ] {
-                        lvgl::lv_indev_add_event_cb(indev, Some(handle_indev), code, state.cast());
-                    }
-                });
-
-                (pill, state)
-            }
-        });
-
-        Ok(Self {
-            graphics_manager,
-            pill,
-            state,
-        })
-    }
-}
-
-unsafe extern "C" fn handle_indev(event: *mut lvgl::lv_event_t) {
-    unsafe {
-        let state = lvgl::lv_event_get_user_data(event) as *mut State;
-        let indev = lvgl::lv_event_get_target(event) as *mut lvgl::lv_indev_t;
-
-        match lvgl::lv_event_get_code(event) {
-            lvgl::lv_event_code_t_LV_EVENT_PRESSED => State::pressed(state, indev),
-            lvgl::lv_event_code_t_LV_EVENT_RELEASED => State::released(state, indev),
-            lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET => {
-                State::reset(state, indev, lvgl::lv_event_get_param(event))
-            }
-            _ => {}
-        }
-    }
-}
-
-unsafe extern "C" fn handle_windows(event: *mut lvgl::lv_event_t) {
-    unsafe {
-        // Only the windows parent's own children, not events bubbling up from
-        // inside a window.
-        if lvgl::lv_event_get_target(event) == lvgl::lv_event_get_current_target(event) {
-            State::sync_pill(lvgl::lv_event_get_user_data(event) as *mut State);
-        }
-    }
-}
-
-unsafe extern "C" fn handle_timer(timer: *mut lvgl::lv_timer_t) {
-    unsafe { State::follow(lvgl::lv_timer_get_user_data(timer) as *mut State) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 130 dpi, LVGL's default density.
-    fn dpx(n: i32) -> i32 {
-        (130 * n + 80) / 160
-    }
-
-    fn metrics() -> Metrics {
-        Metrics::new(dpx)
-    }
-
-    const HEIGHT: i32 = 480;
-
-    fn pressed(x: i32, y: i32) -> Gesture {
-        let mut gesture = Gesture::default();
-        assert!(gesture.press(x, y, HEIGHT, metrics()));
-        gesture
-    }
-
     #[test]
-    fn metrics_scale_with_density() {
-        assert_eq!(metrics().band, 20);
-        assert_eq!(metrics().slop, 10);
-        assert_eq!(metrics().travel, 16);
-        let dense = Metrics::new(|n| n * 2);
-        assert_eq!(dense.band, 48);
-        assert_eq!(dense.travel, 40);
-    }
-
-    #[test]
-    fn band_covers_the_full_width_at_the_bottom_edge() {
-        let metrics = metrics();
-        assert!(in_band(HEIGHT - 1, HEIGHT, &metrics));
-        assert!(in_band(HEIGHT - metrics.band, HEIGHT, &metrics));
-        assert!(!in_band(HEIGHT - metrics.band - 1, HEIGHT, &metrics));
-        assert!(!in_band(0, HEIGHT, &metrics));
-        let mut gesture = Gesture::default();
-        for x in [0, 160, 319] {
-            assert!(gesture.press(x, HEIGHT - 1, HEIGHT, metrics));
+    fn edge_gestures_scale_and_pass_taps_and_outside_presses() {
+        for scale in [1, 2, 3] {
+            let metrics = Metrics::new(|value| value * scale);
+            let height = 120 * scale;
+            for x in [0, 80 * scale, 159 * scale] {
+                assert!(
+                    Gesture::edge((x, height - metrics.band - 1), height, 0, metrics).is_none()
+                );
+                let start = (x, height - metrics.band);
+                let mut tap = Gesture::edge(start, height, 0, metrics).unwrap();
+                assert!(!tap.update(start, 350));
+                assert_eq!(tap.action(start, 350, true), None);
+                let mut downward = Gesture::edge(start, height, 0, metrics).unwrap();
+                assert!(!downward.update((x, start.1 + 20 * scale), 10));
+            }
+            for (dx, dy, action) in [
+                (0, -22, Action::Desk),
+                (0, -55, Action::Overview),
+                (-22, 0, Action::Switch(Direction::Older)),
+                (22, 0, Action::Switch(Direction::Newer)),
+            ] {
+                let start = (80 * scale, height - 1);
+                let point = (start.0 + dx * scale, start.1 + dy * scale);
+                let mut gesture = Gesture::edge(start, height, 0, metrics).unwrap();
+                assert!(gesture.update(point, 10));
+                assert_eq!(gesture.action(point, 10, true), Some(action));
+            }
         }
     }
 
     #[test]
-    fn press_above_the_band_is_never_a_candidate() {
-        let mut gesture = Gesture::default();
-        assert!(!gesture.press(160, HEIGHT - 100, HEIGHT, metrics()));
-        assert!(gesture.is_idle());
-        assert_eq!(gesture.motion(160, 0), None);
-        assert_eq!(gesture.release(160, 0), Release::Pass);
+    fn sideways_strokes_above_the_inner_strip_stay_with_the_application() {
+        let metrics = Metrics::new(|value| value);
+        let mut gesture = Gesture::edge((70, 103), 120, 0, metrics).unwrap();
+        assert!(!gesture.update((30, 103), 10));
+        assert_eq!(gesture.action((30, 103), 10, true), None);
     }
 
     #[test]
-    fn classify_needs_a_mostly_vertical_upward_move() {
-        let metrics = metrics();
-        assert_eq!(classify(0, 0, &metrics), Swipe::None);
-        assert_eq!(classify(0, -(metrics.slop - 1), &metrics), Swipe::None);
-        assert_eq!(classify(0, -metrics.slop, &metrics), Swipe::Started);
-        assert_eq!(classify(0, -(metrics.travel - 1), &metrics), Swipe::Started);
-        assert_eq!(classify(0, -metrics.travel, &metrics), Swipe::Complete);
-        assert_eq!(classify(0, 60, &metrics), Swipe::None);
-        assert_eq!(classify(80, 0, &metrics), Swipe::None);
-        assert_eq!(classify(-80, -20, &metrics), Swipe::None);
-        assert_eq!(classify(10, -30, &metrics), Swipe::Complete);
+    fn a_normal_swipe_on_a_tall_display_opens_the_desk() {
+        let metrics = Metrics::new(|value| value);
+        let mut gesture = Gesture::edge((50, 479), 480, 0, metrics).unwrap();
+        assert!(gesture.update((50, 411), 20));
+        assert_eq!(gesture.action((50, 411), 20, true), Some(Action::Desk));
     }
 
     #[test]
-    fn tap_in_the_band_is_left_to_the_application() {
-        let mut gesture = pressed(100, HEIGHT - 5);
-        assert_eq!(gesture.motion(101, HEIGHT - 6), None);
-        assert!(gesture.is_tracking());
-        assert_eq!(gesture.release(101, HEIGHT - 6), Release::Pass);
-        assert!(gesture.is_idle());
+    fn overview_requires_the_finger_to_stop_after_swiping() {
+        let metrics = Metrics::new(|value| value);
+        let mut gesture = Gesture::edge((50, 119), 120, 0, metrics).unwrap();
+        assert!(gesture.update((50, 96), 100));
+        assert_eq!(gesture.action((50, 96), 399, false), None);
+        assert!(!gesture.update((50, 91), 399));
+        assert_eq!(gesture.action((50, 91), 698, false), None);
+        assert_eq!(gesture.action((50, 91), 699, false), Some(Action::Overview));
+        assert_eq!(gesture.action((50, 91), 701, true), None);
     }
 
     #[test]
-    fn sideways_move_in_the_band_is_left_to_the_application() {
-        let mut gesture = pressed(20, HEIGHT - 5);
-        assert_eq!(gesture.motion(150, HEIGHT - 8), None);
-        assert_eq!(gesture.release(250, HEIGHT - 8), Release::Pass);
-    }
-
-    #[test]
-    fn a_fast_flick_is_judged_from_the_release_point() {
-        // Press, one move of 30 px, release: no timer tick in between.
-        let mut gesture = pressed(160, HEIGHT - 8);
-        assert_eq!(gesture.release(160, HEIGHT - 38), Release::Home);
-        assert!(gesture.is_idle());
-    }
-
-    #[test]
-    fn slow_swipe_claims_then_opens_the_desk() {
-        let metrics = metrics();
-        let mut gesture = pressed(0, HEIGHT - 1);
-        assert_eq!(gesture.motion(0, HEIGHT - 4), None);
+    fn card_swipe_closes_only_after_an_upward_release() {
+        let metrics = Metrics::new(|value| value);
+        let mut card = Gesture::new(GestureTarget::Card(42), (50, 50), 0, metrics);
+        assert!(!card.update((20, 46), 10));
+        assert_eq!(card.action((20, 46), 10, true), None);
+        assert!(card.update((50, 28), 20));
+        assert_eq!(card.action((50, 28), 500, false), None);
         assert_eq!(
-            gesture.motion(0, HEIGHT - 1 - metrics.slop),
-            Some(Claim {
-                first: true,
-                lift: metrics.slop
-            })
+            card.action((50, 28), 500, true),
+            Some(Action::CloseWindow(42))
         );
-        assert_eq!(
-            gesture.motion(0, HEIGHT - 1 - metrics.slop - 3),
-            Some(Claim {
-                first: false,
-                lift: metrics.slop + 3
-            })
-        );
-        assert_eq!(gesture.release(0, HEIGHT - 1 - 40), Release::Home);
-    }
-
-    #[test]
-    fn claimed_pill_is_clamped() {
-        let metrics = metrics();
-        let mut gesture = pressed(160, HEIGHT - 1);
-        let claim = gesture.motion(160, HEIGHT - 1 - 400).unwrap();
-        assert_eq!(claim.lift, metrics.lift);
-    }
-
-    #[test]
-    fn short_or_dragged_back_swipe_cancels_without_opening() {
-        let metrics = metrics();
-        let mut gesture = pressed(160, HEIGHT - 1);
-        assert!(gesture.motion(160, HEIGHT - 1 - metrics.slop).is_some());
-        assert_eq!(
-            gesture.release(160, HEIGHT - 1 - metrics.slop),
-            Release::Cancel
-        );
-
-        let mut gesture = pressed(160, HEIGHT - 1);
-        assert!(gesture.motion(160, HEIGHT - 1 - 40).is_some());
-        // Dragged back down: the application already lost the press.
-        assert_eq!(gesture.release(160, HEIGHT - 1), Release::Cancel);
-    }
-
-    #[test]
-    fn short_move_released_before_a_tick_is_swallowed_not_opened() {
-        let metrics = metrics();
-        let mut gesture = pressed(160, HEIGHT - 1);
-        assert_eq!(
-            gesture.release(160, HEIGHT - 1 - metrics.slop),
-            Release::Cancel
-        );
-    }
-
-    #[test]
-    fn a_new_press_starts_over() {
-        let mut gesture = pressed(160, HEIGHT - 1);
-        assert!(gesture.motion(160, HEIGHT - 60).is_some());
-        assert!(!gesture.press(160, 100, HEIGHT, metrics()));
-        assert!(gesture.is_idle());
-        assert!(gesture.press(10, HEIGHT - 2, HEIGHT, metrics()));
-        assert!(gesture.is_tracking());
-        gesture.cancel();
-        assert!(gesture.is_idle());
     }
 }

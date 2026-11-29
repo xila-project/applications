@@ -55,7 +55,10 @@ impl View {
             .with_lvgl(|lvgl| graphics.create_window(lvgl).map_err(|_| crate::code(1)))
             .map_err(|_| crate::code(1))??;
         guard
-            .with_lvgl(|lvgl| window.set_icon(lvgl, "Ac", WINDOW_ICON_COLOR))
+            .with_lvgl(|lvgl| {
+                window.set_application_name(lvgl, "Activity");
+                window.set_icon(lvgl, "Ac", WINDOW_ICON_COLOR)
+            })
             .map_err(|_| crate::code(1))?;
         let root = window.as_object();
         unsafe {

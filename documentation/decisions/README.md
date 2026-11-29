@@ -22,3 +22,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0016   | Share the JSON and HTTP response readers of the guests                                              | Accepted | 2026-11-28 |
 | 0017   | The package front end also provides the read-only info and search commands                          | Accepted | 2026-11-22 |
 | 0018   | Apache-2.0 licence with the crate manifest as single source                                         | Accepted | 2026-11-24 |
+| [0019](0019-full-screen-shell-with-edge-gestures.md) | Use full-screen applications with edge navigation | Accepted | 2026-11-29 |
