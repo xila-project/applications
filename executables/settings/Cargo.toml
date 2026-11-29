@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 embedded-i18n = { workspace = true }
+device = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics",
   "time_zone",
@@ -23,7 +24,6 @@ testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-device = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 
 [features]

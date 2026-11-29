@@ -2,18 +2,18 @@
 use crate::{Error, Result};
 use alloc::{ffi::CString, string::String};
 use core::{ffi::CStr, fmt::Write, ptr::null_mut};
+use device::wifi::{
+    CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_WIFI_CONNECTION_INFO,
+    GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR, GET_WIFI_RADIO_STATE,
+    GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE, SET_WIFI_RADIO_STATE,
+    START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication, WifiCapabilities,
+    WifiClientConfiguration, WifiConnectionErrorKind, WifiConnectionState, WifiRadioState,
+    WifiScanConfiguration, WifiScanPhase, WifiScanResultRequest, WifiSsid,
+};
 use xila::{
     file_system::ControlCommand,
     graphics::{Event, EventKind, lvgl},
     internationalization::t,
-    network::wifi::{
-        CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_WIFI_CONNECTION_INFO,
-        GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR, GET_WIFI_RADIO_STATE,
-        GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE,
-        SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication,
-        WifiCapabilities, WifiClientConfiguration, WifiConnectionErrorKind, WifiConnectionState,
-        WifiRadioState, WifiScanConfiguration, WifiScanPhase, WifiScanResultRequest, WifiSsid,
-    },
     virtual_file_system::File,
 };
 
@@ -503,7 +503,7 @@ pub(crate) mod tests {
 
     #[test]
     fn ssid_labels_cannot_inject_dropdown_rows_or_nul() {
-        let name = xila::network::wifi::WifiSsid::new(b"cafe\n\0\xff").unwrap();
+        let name = device::wifi::WifiSsid::new(b"cafe\n\0\xff").unwrap();
         let text = ssid_label(&name);
         assert!(!text.contains('\n'));
         assert!(!text.contains('\0'));
