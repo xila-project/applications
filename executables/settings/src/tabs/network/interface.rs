@@ -381,7 +381,7 @@ impl InterfacePanel {
             {
                 match file
                     .as_synchronous_file_mut()
-                    .control(xila::network::wifi::GET_WIFI_CAPABILITIES, &())
+                    .control(device::wifi::GET_WIFI_CAPABILITIES, &())
                 {
                     Ok(capabilities) if capabilities.station != 0 => Some(Box::new(
                         WifiPanel::new(config_tabview, file, capabilities)?,
