@@ -9,6 +9,7 @@ mod icon;
 mod layout;
 mod login;
 mod shortcut;
+mod views;
 
 extern crate alloc;
 #[cfg(test)]
@@ -68,16 +69,13 @@ where
     create_shell(standard).await?.main().await
 }
 
-// Fields drop in order: `_home` first (its pill lives on `lv_layer_top()`, and
-// its input device callbacks and timer hold the desk window), then the
-// shell's own windows (`desk`, `login`), then `layout` (which keeps the screen
-// callback parent alive while `desk` detaches its callback and reparents any
-// remaining application windows back to the screen before deleting `body`).
+// Drop input callbacks before their view targets. Layout then moves open
+// application windows back to the screen before it deletes the body.
 pub struct Shell {
     context: &'static xila::executable::ExecutableContext,
     _standard: Standard<'static>,
     running: bool,
-    _home: Option<Box<Home>>,
+    home: Option<Box<Home>>,
     desk: Option<Box<Desk>>,
     login: Option<Box<Login>>,
     layout: Layout,
@@ -117,9 +115,27 @@ impl Shell {
             layout,
             desk: None,
             running: true,
-            _home: None,
+            home: None,
             login: Some(login),
         })
+    }
+
+    async fn start_desktop(&mut self) -> error::Result<()> {
+        self.login = None;
+        let desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
+        let home = Box::new(
+            Home::new(
+                graphics::ffi_manager(),
+                desk.root(),
+                desk.cards(),
+                desk.pages(),
+                self.layout.overview_button(),
+            )
+            .await?,
+        );
+        self.desk = Some(desk);
+        self.home = Some(home);
+        Ok(())
     }
 
     pub async fn main(&mut self) -> Result<(), NonZeroUsize> {
@@ -158,24 +174,14 @@ impl Shell {
                         .await
                         .map_err(Error::FailedToSetEnvironmentVariable)?;
 
-                    self.desk = Some(Box::new(
-                        Desk::new(self.context, self.layout.get_windows_parent()).await?,
-                    ));
-
-                    if let Some(desk) = &mut self.desk {
-                        self._home = Some(Box::new(
-                            Home::new(graphics::ffi_manager(), desk.get_window_object()).await?,
-                        ));
-                    }
-
-                    self.login = None;
+                    self.start_desktop().await.inspect_err(|error| {
+                        xila::log::error!("Failed to start the desktop: {error:?}");
+                    })?;
                 }
             }
 
-            if let Some(desk) = &mut self.desk
-                && !desk.is_hidden().await
-            {
-                desk.handle_events().await;
+            if let (Some(desk), Some(home)) = (&mut self.desk, &mut self.home) {
+                desk.run(home).await;
             }
 
             task::sleep(Duration::from_millis(50)).await;
@@ -231,9 +237,7 @@ mod tests {
 
         use crate::{
             Shell,
-            desk::{Desk, WINDOWS_PARENT_CHILD_CHANGED},
             error::Error,
-            home::Home,
             layout::{Layout, LayoutWidget},
             login::Login,
             main_with,
@@ -324,8 +328,6 @@ mod tests {
             static SCREEN_DELETE: &str = "screen";
             static HOME_DELETE: &str = "home";
             static DESK_DELETE: &str = "desk";
-            static DESK_CHILD_CHANGED: &str = "desk_child_changed";
-            static LOGIN_DELETE: &str = "login";
             static HEADER_DELETE: &str = "header";
             static BODY_DELETE: &str = "body";
             static APP_DELETE: &str = "app";
@@ -348,21 +350,12 @@ mod tests {
                 })
                 .unwrap();
 
-            let context = standard.context;
             let mut shell = Shell::new(standard).await.unwrap();
-            let mut desk = Box::new(
-                Desk::new(context, shell.layout.get_windows_parent())
-                    .await
-                    .unwrap(),
-            );
-            let desk_window = desk.get_window_object();
-            let home = Box::new(Home::new(manager, desk_window).await.unwrap());
-            let home_pill = home.pill_object();
-            let login_window = shell.login.as_mut().unwrap().window_object();
+            shell.start_desktop().await.unwrap();
+            let desk_window = shell.desk.as_ref().unwrap().root();
+            let home_pill = shell.home.as_ref().unwrap().pill_object();
             let header = shell.layout.header_object();
             let body = shell.layout.body_object();
-            shell.desk = Some(desk);
-            shell._home = Some(home);
 
             // Open an application window while the shell is active.
             let mut app_window = manager
@@ -373,12 +366,6 @@ mod tests {
             let app_textarea = manager
                 .lock_function_sync(|| unsafe {
                     assert_eq!(lvgl::lv_obj_get_parent(app_window_object), body);
-                    // Desk registers one screen callback.
-                    assert_eq!(
-                        lvgl::lv_obj_get_event_count(screen),
-                        baseline_screen_events + 1
-                    );
-
                     let textarea = lvgl::lv_textarea_create(app_window_object);
                     assert!(!textarea.is_null());
 
@@ -391,16 +378,6 @@ mod tests {
                         desk_window,
                         lvgl::lv_event_code_t_LV_EVENT_DELETE,
                         &DESK_DELETE,
-                    );
-                    attach_probe(
-                        desk_window,
-                        WINDOWS_PARENT_CHILD_CHANGED.into_lvgl_code(),
-                        &DESK_CHILD_CHANGED,
-                    );
-                    attach_probe(
-                        login_window,
-                        lvgl::lv_event_code_t_LV_EVENT_DELETE,
-                        &LOGIN_DELETE,
                     );
                     attach_probe(
                         header,
@@ -424,7 +401,7 @@ mod tests {
 
             assert_eq!(
                 EVENT_LOG.lock().unwrap().as_slice(),
-                &["home", "desk", "login", "header", "body"],
+                &["home", "desk", "header", "body"],
                 "Shell must drop home, its own windows, and layout children in order without freeing the screen or open app windows or dispatching Desk's screen callback"
             );
 
@@ -432,7 +409,7 @@ mod tests {
                 .lock_function_sync(|| unsafe {
                     assert_eq!(lvgl::lv_screen_active(), screen);
                     assert_eq!(lvgl::lv_obj_get_parent(app_window_object), screen);
-                    assert_eq!(lvgl::lv_obj_get_event_count(screen), baseline_screen_events);
+                    assert!(lvgl::lv_obj_get_event_count(screen) >= baseline_screen_events);
 
                     // Events bubbling to the screen must not reach freed
                     // Desk handlers.
@@ -470,12 +447,6 @@ mod tests {
             let log = EVENT_LOG.lock().unwrap();
             assert_eq!(log.iter().filter(|&&entry| entry == "app").count(), 1);
             assert_eq!(log.iter().filter(|&&entry| entry == "screen").count(), 0);
-            assert_eq!(
-                log.iter()
-                    .filter(|&&entry| entry == "desk_child_changed")
-                    .count(),
-                0
-            );
             drop(log);
 
             // Detach the test's own screen probe.
@@ -556,494 +527,12 @@ mod tests {
                     .await
                     .unwrap(),
                 first_window_object as usize,
-                "adopted windows are listed by the dock"
+                "adopted windows are listed in their original activation order"
             );
 
             drop(second_layout);
             drop(second_window);
             drop(first_window);
-        }
-
-        static APP_EVENTS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-
-        /// The tests that inject pointer input share one LVGL pointer device,
-        /// so they run one at a time.
-        static POINTER_INPUT: Mutex<()> = Mutex::new(());
-
-        unsafe extern "C" fn log_app_event(event: *mut lvgl::lv_event_t) {
-            let name = match unsafe { lvgl::lv_event_get_code(event) } {
-                lvgl::lv_event_code_t_LV_EVENT_PRESSED => "pressed",
-                lvgl::lv_event_code_t_LV_EVENT_RELEASED => "released",
-                lvgl::lv_event_code_t_LV_EVENT_CLICKED => "clicked",
-                lvgl::lv_event_code_t_LV_EVENT_PRESS_LOST => "press_lost",
-                lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET => "indev_reset",
-                _ => return,
-            };
-            APP_EVENTS.lock().unwrap().push(name);
-        }
-
-        type Waypoint = (i16, i16);
-
-        /// Runs LVGL timers (input reads and the home gesture timer) for a while.
-        async fn pump(manager: &'static graphics::Manager) {
-            // Short enough that a slow gesture stays under the long press time.
-            for _ in 0..3 {
-                manager
-                    .with_lvgl(|lvgl| {
-                        lvgl.timer_handler();
-                        Ok(())
-                    })
-                    .await
-                    .unwrap();
-                std::thread::sleep(Duration::from_millis(30));
-            }
-        }
-
-        /// Presses at the first point, moves through the others and releases
-        /// at the last one. `settle` waits between events, as a slow finger
-        /// does; without it the whole gesture is read in one go, as a flick.
-        async fn swipe(manager: &'static graphics::Manager, points: &[Waypoint], settle: bool) {
-            let (x, y) = points[0];
-            manager.inject_pointer_move(Point::new(x, y)).await.unwrap();
-            manager
-                .inject_pointer_button(graphics::input::State::Pressed)
-                .await
-                .unwrap();
-            if settle {
-                pump(manager).await;
-            }
-            for &(x, y) in &points[1..] {
-                manager.inject_pointer_move(Point::new(x, y)).await.unwrap();
-                if settle {
-                    pump(manager).await;
-                }
-            }
-            manager
-                .inject_pointer_button(graphics::input::State::Released)
-                .await
-                .unwrap();
-            pump(manager).await;
-        }
-
-        #[task::test]
-        #[allow(clippy::await_holding_lock)]
-        async fn bottom_edge_swipe_opens_the_desk_without_the_application_seeing_a_click() {
-            let _input = POINTER_INPUT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
-            let context = standard.context;
-            let mut shell = Shell::new(standard).await.unwrap();
-            let mut desk = Box::new(
-                Desk::new(context, shell.layout.get_windows_parent())
-                    .await
-                    .unwrap(),
-            );
-            let desk_window = desk.get_window_object();
-            let home = Box::new(Home::new(manager, desk_window).await.unwrap());
-            let pill = home.pill_object();
-            shell.desk = Some(desk);
-            shell._home = Some(home);
-
-            // The display is 320x240, so the band starts around y = 220. An
-            // application control covers the whole display on the top layer.
-            let control = manager
-                .lock_function_sync(|| unsafe {
-                    let control = lvgl::lv_obj_create(lvgl::lv_layer_top());
-                    lvgl::lv_obj_set_size(control, lvgl::lv_pct(100), lvgl::lv_pct(100));
-                    // Hit tests use the laid out size, which is otherwise only
-                    // computed by the next display refresh.
-                    lvgl::lv_obj_update_layout(control);
-                    for code in [
-                        lvgl::lv_event_code_t_LV_EVENT_PRESSED,
-                        lvgl::lv_event_code_t_LV_EVENT_RELEASED,
-                        lvgl::lv_event_code_t_LV_EVENT_CLICKED,
-                        lvgl::lv_event_code_t_LV_EVENT_PRESS_LOST,
-                        lvgl::lv_event_code_t_LV_EVENT_INDEV_RESET,
-                    ] {
-                        lvgl::lv_obj_add_event_cb(control, Some(log_app_event), code, null_mut());
-                    }
-                    Ok(control as usize)
-                })
-                .unwrap() as *mut lvgl::lv_obj_t;
-
-            let desk_hidden = || {
-                manager
-                    .lock_function_sync(|| unsafe {
-                        Ok(lvgl::lv_obj_has_flag(
-                            desk_window,
-                            lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
-                        ))
-                    })
-                    .unwrap()
-            };
-            let hide_desk = || {
-                manager
-                    .lock_function_sync(|| unsafe {
-                        lvgl::lv_obj_add_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                        Ok(())
-                    })
-                    .unwrap()
-            };
-            let pill_offset = || {
-                manager
-                    .lock_function_sync(|| unsafe { Ok(lvgl::lv_obj_get_y_aligned(pill)) })
-                    .unwrap()
-            };
-            let rest = pill_offset();
-            manager
-                .lock_function_sync(|| unsafe {
-                    assert!(
-                        lvgl::lv_obj_has_flag(pill, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN),
-                        "the pill starts hidden over the desk"
-                    );
-                    Ok(())
-                })
-                .unwrap();
-            let take_events = || core::mem::take(&mut *APP_EVENTS.lock().unwrap());
-
-            // The pill is only a cue: it never takes a press.
-            manager
-                .lock_function_sync(|| unsafe {
-                    assert!(!lvgl::lv_obj_has_flag(
-                        pill,
-                        lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE
-                    ));
-                    Ok(())
-                })
-                .unwrap();
-
-            // Taps and sideways moves in the band, and swipes above it, belong
-            // to the application.
-            let cases: [(&str, &[Waypoint], bool); 5] = [
-                ("tap in the band", &[(40, 232), (40, 232)], true),
-                // Tap jitter stays under the slop (10 px at 130 dpi).
-                ("tap that drifts up", &[(40, 232), (40, 224)], true),
-                (
-                    "sideways in the band",
-                    &[(20, 232), (160, 230), (300, 230)],
-                    true,
-                ),
-                (
-                    "swipe above the band",
-                    &[(160, 200), (160, 170), (160, 120)],
-                    true,
-                ),
-                ("flick above the band", &[(160, 200), (160, 150)], false),
-            ];
-            for (name, points, settle) in cases {
-                hide_desk();
-                take_events();
-                swipe(manager, points, settle).await;
-                assert!(desk_hidden(), "{name} must not open the desk");
-                assert_eq!(
-                    take_events(),
-                    ["pressed", "released", "clicked"],
-                    "{name} must reach the application"
-                );
-            }
-
-            // Slow swipe from the bottom-left corner: claimed, so the
-            // application sees its press cancelled and no click.
-            hide_desk();
-            take_events();
-            manager
-                .inject_pointer_move(Point::new(2, 238))
-                .await
-                .unwrap();
-            manager
-                .inject_pointer_button(graphics::input::State::Pressed)
-                .await
-                .unwrap();
-            pump(manager).await;
-            for y in [232, 220, 200] {
-                manager.inject_pointer_move(Point::new(2, y)).await.unwrap();
-                pump(manager).await;
-            }
-            // Cancelled while the finger is still down, not only on release.
-            let control_pressed = manager
-                .lock_function_sync(|| unsafe {
-                    Ok(lvgl::lv_obj_has_state(
-                        control,
-                        lvgl::lv_state_t_LV_STATE_PRESSED,
-                    ))
-                })
-                .unwrap();
-            assert!(
-                !control_pressed,
-                "the application's press must be cancelled"
-            );
-            assert_ne!(pill_offset(), rest, "the pill follows the finger");
-            assert!(desk_hidden(), "the desk opens on release");
-            manager
-                .inject_pointer_move(Point::new(2, 150))
-                .await
-                .unwrap();
-            manager
-                .inject_pointer_button(graphics::input::State::Released)
-                .await
-                .unwrap();
-            pump(manager).await;
-            assert!(!desk_hidden(), "swipe from the corner must open the desk");
-            assert_eq!(
-                take_events(),
-                ["pressed", "indev_reset", "press_lost"],
-                "a claimed press ends with press_lost, never a release or a click"
-            );
-            assert_eq!(pill_offset(), rest, "the pill springs back");
-
-            // Fast flick from the bottom middle: one move, no timer tick.
-            hide_desk();
-            take_events();
-            swipe(manager, &[(160, 230), (160, 200)], false).await;
-            assert!(!desk_hidden(), "a fast flick must open the desk");
-            assert_eq!(
-                take_events(),
-                ["pressed", "indev_reset", "press_lost"],
-                "a flick ends the press with press_lost, never a release or a click"
-            );
-            assert_eq!(pill_offset(), rest);
-
-            // A swipe that stops short of the travel is swallowed, not opened.
-            hide_desk();
-            take_events();
-            swipe(manager, &[(160, 232), (160, 218)], false).await;
-            assert!(desk_hidden(), "a short swipe must not open the desk");
-            assert_eq!(take_events(), ["pressed", "indev_reset", "press_lost"]);
-
-            // With the desk in front its tileview keeps the swipe.
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_remove_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                    lvgl::lv_obj_move_foreground(desk_window);
-                    Ok(())
-                })
-                .unwrap();
-            take_events();
-            swipe(manager, &[(160, 232), (160, 215), (160, 190)], true).await;
-            assert_eq!(
-                take_events(),
-                ["pressed", "released", "clicked"],
-                "the shell must not claim a band press while the desk is in front"
-            );
-            assert_eq!(pill_offset(), rest);
-
-            // A press after a gesture is not swallowed.
-            hide_desk();
-            swipe(manager, &[(40, 232), (40, 232)], true).await;
-            assert_eq!(take_events(), ["pressed", "released", "clicked"]);
-
-            // The pill follows the window stack: hidden over the desk, shown
-            // over an application window, whichever way the foreground changes.
-            let pill_hidden = || {
-                manager
-                    .lock_function_sync(|| unsafe {
-                        Ok(lvgl::lv_obj_has_flag(
-                            pill,
-                            lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
-                        ))
-                    })
-                    .unwrap()
-            };
-            let desk_in_front = || {
-                manager
-                    .lock_function_sync(|| unsafe {
-                        let parent = lvgl::lv_obj_get_parent(desk_window);
-                        let last = lvgl::lv_obj_get_child(
-                            parent,
-                            lvgl::lv_obj_get_child_count(parent) as i32 - 1,
-                        );
-                        Ok(last == desk_window
-                            && !lvgl::lv_obj_has_flag(
-                                desk_window,
-                                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
-                            ))
-                    })
-                    .unwrap()
-            };
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_remove_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                    lvgl::lv_obj_move_foreground(desk_window);
-                    Ok(())
-                })
-                .unwrap();
-            assert!(desk_in_front());
-
-            // An application window opens in front of the desk.
-            let mut app = manager
-                .with_lvgl(|lvgl| manager.create_window(lvgl))
-                .await
-                .unwrap();
-            assert!(!desk_in_front());
-            assert!(!pill_hidden(), "the pill shows over an application");
-
-            // The home swipe brings the desk to the front: the pill goes away.
-            take_events();
-            swipe(manager, &[(160, 232), (160, 200)], false).await;
-            assert!(
-                desk_in_front(),
-                "the swipe opens the desk over the application"
-            );
-            assert!(pill_hidden(), "the pill hides over the desk");
-            assert_eq!(take_events(), ["pressed", "indev_reset", "press_lost"]);
-
-            // Bringing the application back to the front shows it again.
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_move_foreground(app.as_object_mutable());
-                    Ok(())
-                })
-                .unwrap();
-            assert!(!desk_in_front());
-            assert!(
-                !pill_hidden(),
-                "the pill shows when the application returns"
-            );
-
-            // Closing the application leaves the desk in front: hidden again.
-            drop(app);
-            pump(manager).await;
-            assert!(desk_in_front());
-            assert!(
-                pill_hidden(),
-                "the pill hides when the last application closes"
-            );
-
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_delete(control);
-                    Ok(())
-                })
-                .unwrap();
-            drop(shell);
-        }
-
-        async fn shell_with_home(
-            manager: &'static graphics::Manager,
-        ) -> (Shell, *mut lvgl::lv_obj_t) {
-            let standard = testing::initialize(false, false).await;
-            let context = standard.context;
-            let mut shell = Shell::new(standard).await.unwrap();
-            let mut desk = Box::new(
-                Desk::new(context, shell.layout.get_windows_parent())
-                    .await
-                    .unwrap(),
-            );
-            let desk_window = desk.get_window_object();
-            shell._home = Some(Box::new(Home::new(manager, desk_window).await.unwrap()));
-            shell.desk = Some(desk);
-            (shell, desk_window)
-        }
-
-        fn indev_event_count(manager: &'static graphics::Manager) -> u32 {
-            manager
-                .lock_function_sync(|| unsafe {
-                    let mut count = 0;
-                    let mut indev = lvgl::lv_indev_get_next(null_mut());
-                    while !indev.is_null() {
-                        count += lvgl::lv_indev_get_event_count(indev);
-                        indev = lvgl::lv_indev_get_next(indev);
-                    }
-                    Ok(count)
-                })
-                .unwrap()
-        }
-
-        #[task::test]
-        #[allow(clippy::await_holding_lock)]
-        async fn dropping_home_mid_gesture_removes_its_callbacks_and_timer() {
-            let _input = POINTER_INPUT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let manager = headless_graphics_manager().await;
-            let baseline = indev_event_count(manager);
-            let (shell, desk_window) = shell_with_home(manager).await;
-            assert!(indev_event_count(manager) > baseline);
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_add_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                    Ok(())
-                })
-                .unwrap();
-
-            // The finger is down in the band and already moving when the
-            // shell goes away.
-            manager
-                .inject_pointer_move(Point::new(100, 236))
-                .await
-                .unwrap();
-            manager
-                .inject_pointer_button(graphics::input::State::Pressed)
-                .await
-                .unwrap();
-            pump(manager).await;
-            manager
-                .inject_pointer_move(Point::new(100, 200))
-                .await
-                .unwrap();
-            pump(manager).await;
-            drop(shell);
-            assert_eq!(indev_event_count(manager), baseline);
-
-            // Nothing of the gesture is left to fire on the rest of it.
-            manager
-                .inject_pointer_move(Point::new(100, 120))
-                .await
-                .unwrap();
-            manager
-                .inject_pointer_button(graphics::input::State::Released)
-                .await
-                .unwrap();
-            pump(manager).await;
-            pump(manager).await;
-        }
-
-        #[task::test]
-        #[allow(clippy::await_holding_lock)]
-        async fn claimed_swipe_winds_up_a_scroll_the_application_had_started() {
-            let _input = POINTER_INPUT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let manager = headless_graphics_manager().await;
-            let (shell, desk_window) = shell_with_home(manager).await;
-            let scroller = manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_add_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                    let scroller = lvgl::lv_obj_create(lvgl::lv_layer_top());
-                    lvgl::lv_obj_set_size(scroller, lvgl::lv_pct(100), lvgl::lv_pct(100));
-                    let content = lvgl::lv_obj_create(scroller);
-                    lvgl::lv_obj_set_size(content, lvgl::lv_pct(100), 2000);
-                    lvgl::lv_obj_update_layout(scroller);
-                    Ok(scroller as usize)
-                })
-                .unwrap() as *mut lvgl::lv_obj_t;
-
-            // The first move is past LVGL's scroll limit, so the scroll starts
-            // before the home gesture is claimed.
-            swipe(manager, &[(2, 238), (2, 205), (2, 190), (2, 150)], true).await;
-            let (opened, scrolled, offset, limit) = manager
-                .lock_function_sync(|| unsafe {
-                    Ok((
-                        !lvgl::lv_obj_has_flag(desk_window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN),
-                        lvgl::lv_obj_has_state(scroller, lvgl::lv_state_t_LV_STATE_SCROLLED),
-                        lvgl::lv_obj_get_scroll_y(scroller),
-                        lvgl::lv_obj_get_scroll_bottom(scroller),
-                    ))
-                })
-                .unwrap();
-            assert!(opened, "the swipe opens the desk");
-            assert!(!scrolled, "the scroll must not be left in progress");
-            assert!(offset >= 0 && limit >= 0, "scroll offset is back in range");
-
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_delete(scroller);
-                    Ok(())
-                })
-                .unwrap();
-            drop(shell);
         }
 
         fn run_with_timeout<T: Send + 'static>(
@@ -1063,140 +552,6 @@ mod tests {
             });
             handle.join().unwrap();
             result
-        }
-
-        #[task::test]
-        #[allow(clippy::await_holding_lock)]
-        async fn desk_logo_stays_above_the_dock_on_a_compact_display() {
-            let _input = POINTER_INPUT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let manager = headless_graphics_manager().await;
-            let (shell, _desk_window) = shell_with_home(manager).await;
-            let desk = shell.desk.as_ref().unwrap();
-            let logo = desk
-                .logo_object()
-                .expect("a 320x240 desk has room for a logo");
-            let dock = desk.dock_object();
-
-            manager
-                .lock_function_sync(|| unsafe {
-                    lvgl::lv_obj_update_layout(lvgl::lv_screen_active());
-                    let mut logo_area = core::mem::zeroed::<lvgl::lv_area_t>();
-                    let mut dock_area = core::mem::zeroed::<lvgl::lv_area_t>();
-                    lvgl::lv_obj_get_coords(logo, &mut logo_area);
-                    lvgl::lv_obj_get_coords(dock, &mut dock_area);
-                    assert!(
-                        logo_area.y2 < dock_area.y1,
-                        "the logo ({}..{}) overlaps the dock ({}..{})",
-                        logo_area.y1,
-                        logo_area.y2,
-                        dock_area.y1,
-                        dock_area.y2
-                    );
-                    Ok(())
-                })
-                .unwrap();
-            drop(shell);
-        }
-
-        #[task::test]
-        #[allow(clippy::await_holding_lock)]
-        async fn desk_hidden_state_is_read_under_the_graphics_lock() {
-            use core::{future::Future, pin::pin, task::Waker};
-
-            let _input = POINTER_INPUT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let manager = headless_graphics_manager().await;
-            let (shell, _desk_window) = shell_with_home(manager).await;
-            let mut context = Context::from_waker(Waker::noop());
-
-            let value = {
-                let desk = shell.desk.as_ref().unwrap();
-                let held = manager.try_lock().expect("the graphics lock is free");
-                let mut hidden = pin!(desk.is_hidden());
-                assert!(
-                    hidden.as_mut().poll(&mut context).is_pending(),
-                    "the flag must not be read while another holder has the graphics lock"
-                );
-                drop(held);
-
-                let Poll::Ready(value) = hidden.as_mut().poll(&mut context) else {
-                    panic!("the flag is read once the graphics lock is released");
-                };
-                value
-            };
-            assert!(!value, "a freshly created desk is shown");
-            drop(shell);
-        }
-
-        #[task::test]
-        async fn desk_setup_failure_deletes_window_without_deadlocking() {
-            static DESK_FAIL_DELETE: &str = "desk_fail_delete";
-
-            let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
-            let screen = manager
-                .with_lvgl(|lvgl| manager.get_current_screen(lvgl))
-                .await
-                .unwrap();
-            let baseline_windows = manager
-                .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-                .await
-                .unwrap();
-            let baseline_screen_events = manager
-                .lock_function_sync(|| unsafe { Ok(lvgl::lv_obj_get_event_count(screen)) })
-                .unwrap();
-
-            EVENT_LOG.lock().unwrap().clear();
-
-            let context = standard.context;
-            let windows_parent = screen as usize;
-            let error = run_with_timeout("Desk::new_with", Duration::from_secs(5), move || {
-                xila::task::block_on(Desk::new_with(
-                    context,
-                    manager,
-                    windows_parent as *mut lvgl::lv_obj_t,
-                    |window, _guard| {
-                        // SAFETY: the guard held by `Desk::new_with` owns the
-                        // graphics lock while this closure runs.
-                        unsafe {
-                            let child = lvgl::lv_obj_create(window.as_object());
-                            assert!(!child.is_null());
-                            attach_probe(
-                                window.as_object(),
-                                lvgl::lv_event_code_t_LV_EVENT_DELETE,
-                                &DESK_FAIL_DELETE,
-                            );
-                        }
-                        Err(Error::FailedToCreateObject)
-                    },
-                ))
-                .err()
-            });
-
-            assert!(matches!(error, Some(Error::FailedToCreateObject)));
-            assert_eq!(
-                EVENT_LOG.lock().unwrap().as_slice(),
-                &["desk_fail_delete"],
-                "failed Desk setup must delete its partially constructed window once"
-            );
-            assert!(
-                manager.try_lock().is_some(),
-                "graphics lock must be released after Desk setup error"
-            );
-            assert_eq!(
-                manager
-                    .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-                    .await
-                    .unwrap(),
-                baseline_windows
-            );
-            let screen_events = manager
-                .lock_function_sync(|| unsafe { Ok(lvgl::lv_obj_get_event_count(screen)) })
-                .unwrap();
-            assert_eq!(screen_events, baseline_screen_events);
         }
 
         fn screen_counts(

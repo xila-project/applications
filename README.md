@@ -55,7 +55,7 @@ The shared package builder stages that JSON as `shortcut.json` at the bundle
 root, alongside `bin/<app>.wasm`. The generated runtime manifest authenticates
 **both files** with SHA-256. Once the native `package install` command publishes
 the bundle to `/applications/bundles/<package-id>/`, the graphical Shell
-discovers its `shortcut.json` automatically on the next drawer scan, without
+discovers its `shortcut.json` automatically when it next opens the desk, without
 a duplicate shortcut in `/configuration/shared/applications/shortcuts`.
 
 Shortcuts invoke `/applications/executables/wasm` with an argument such as

@@ -32,12 +32,23 @@ SHA-256 must then appear in the **separate signed package manifest**.
 The Shell does not read the manifest, nor does it interpret a self-declared
 signature or privilege.
 
-The drawer discovers bundle shortcuts lazily when opened, minimizing startup
-I/O and making newly available bundles visible on refresh. Legacy
-`/configuration/shared/applications/shortcuts/*.json` shortcuts remain readable
-during migration, chiefly for native/system apps. They are *data files* seeded
-by Platforms, never produced by running guest code. The Dock continues
-showing open windows, not every installed shortcut.
+The desk scans for shortcuts when it opens. The next scan includes newly
+installed bundles. Platforms supplies native application shortcuts in
+`/configuration/shared/applications/shortcuts/`.
+
+## Navigation
+
+Swipe up from the bottom edge to open the desk. Swipe farther or pause for
+300 milliseconds to open the overview. Swipe along the edge to switch
+applications. In the overview, tap a card to open it or swipe it up to
+request that its application close.
+
+Press Home for the desk and End for the overview. Page Down selects an older
+application. Page Up selects a newer application. Use the arrow keys or an
+encoder to select a shortcut or card. Press Enter to open it. Delete requests
+that the selected application close. Escape returns to the previous view.
+
+See [0019. Use full-screen applications with edge navigation](../documentation/decisions/0019-full-screen-shell-with-edge-gestures.md).
 
 **Scope:** The initial scanner supports one active directory directly beneath
 `/applications/bundles/<id>/`. Version selection / atomic activation / rollback

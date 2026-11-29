@@ -60,7 +60,10 @@ impl FileManager {
         let manager = {
             let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
 
-            guard.with_lvgl(|lvgl| window.set_icon(lvgl, "Fm", WINDOW_ICON_COLOR))?;
+            guard.with_lvgl(|lvgl| {
+                window.set_application_name(lvgl, "File Manager");
+                window.set_icon(lvgl, "Fm", WINDOW_ICON_COLOR)
+            })?;
 
             let mut manager = Self {
                 context,

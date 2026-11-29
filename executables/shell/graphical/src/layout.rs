@@ -67,23 +67,44 @@ impl SavedLocalStyle {
 }
 
 #[derive(Clone, Copy)]
-struct ScreenStyleSnapshot([SavedLocalStyle; 4]);
+struct ScreenStyleSnapshot {
+    styles: [SavedLocalStyle; 9],
+    scrollable: bool,
+}
 
 impl ScreenStyleSnapshot {
-    const PROPERTIES: [lvgl::lv_style_prop_t; 4] = [
+    const PROPERTIES: [lvgl::lv_style_prop_t; 9] = [
         lvgl::_lv_style_id_t_LV_STYLE_WIDTH as lvgl::lv_style_prop_t,
         lvgl::_lv_style_id_t_LV_STYLE_HEIGHT as lvgl::lv_style_prop_t,
         lvgl::_lv_style_id_t_LV_STYLE_FLEX_FLOW as lvgl::lv_style_prop_t,
         lvgl::_lv_style_id_t_LV_STYLE_LAYOUT as lvgl::lv_style_prop_t,
+        lvgl::_lv_style_id_t_LV_STYLE_PAD_TOP as lvgl::lv_style_prop_t,
+        lvgl::_lv_style_id_t_LV_STYLE_PAD_BOTTOM as lvgl::lv_style_prop_t,
+        lvgl::_lv_style_id_t_LV_STYLE_PAD_LEFT as lvgl::lv_style_prop_t,
+        lvgl::_lv_style_id_t_LV_STYLE_PAD_RIGHT as lvgl::lv_style_prop_t,
+        lvgl::_lv_style_id_t_LV_STYLE_PAD_ROW as lvgl::lv_style_prop_t,
     ];
 
     unsafe fn capture(screen: *mut lvgl::lv_obj_t) -> Self {
-        Self(Self::PROPERTIES.map(|prop| unsafe { SavedLocalStyle::capture(screen, prop) }))
+        // SAFETY: the layout holds the graphics lock and the screen is live.
+        unsafe {
+            Self {
+                styles: Self::PROPERTIES.map(|prop| SavedLocalStyle::capture(screen, prop)),
+                scrollable: lvgl::lv_obj_has_flag(
+                    screen,
+                    lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE,
+                ),
+            }
+        }
     }
 
     unsafe fn restore(&self, screen: *mut lvgl::lv_obj_t) {
-        for saved in &self.0 {
+        for saved in &self.styles {
             unsafe { saved.restore(screen) };
+        }
+        if self.scrollable {
+            // SAFETY: the layout holds the graphics lock and the screen is live.
+            unsafe { lvgl::lv_obj_add_flag(screen, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE) };
         }
     }
 }
@@ -169,6 +190,7 @@ pub struct Layout {
     window: *mut lvgl::lv_obj_t,
     saved_screen_style: ScreenStyleSnapshot,
     header: *mut lvgl::lv_obj_t,
+    overview_button: *mut lvgl::lv_obj_t,
     body: *mut lvgl::lv_obj_t,
     clock: *mut lvgl::lv_obj_t,
     clock_string: String,
@@ -389,8 +411,12 @@ impl Layout {
         self.body
     }
 
+    pub fn overview_button(&self) -> *mut lvgl::lv_obj_t {
+        self.overview_button
+    }
+
     pub fn get_windows_parent(&self) -> *mut lvgl::lv_obj_t {
-        self.window
+        self.body
     }
 
     pub async fn new(context: &'static xila::executable::ExecutableContext) -> Result<Self> {
@@ -454,6 +480,9 @@ impl Layout {
         let mut partial = unsafe { PartialLayout::new(window) };
 
         unsafe {
+            lvgl::lv_obj_set_style_pad_all(window, 0, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_set_style_pad_row(window, 0, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_remove_flag(window, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
             lvgl::lv_obj_set_size(window, lvgl::lv_pct(100), lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_flow(window, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
         }
@@ -465,7 +494,9 @@ impl Layout {
         }
         partial.header = Some(header);
         unsafe {
-            lvgl::lv_obj_set_size(header, lvgl::lv_pct(100), lvgl::LV_SIZE_CONTENT);
+            let height = graphics::fonts::get_font_medium().line_height
+                + 2 * crate::home::Metrics::pixels(4);
+            lvgl::lv_obj_set_size(header, lvgl::lv_pct(100), height);
             // Flat status-bar chrome: keep the theme surface but drop the
             // card padding, border and radius so the height stays slim.
             lvgl::lv_obj_set_style_pad_ver(header, 4, lvgl::LV_STATE_DEFAULT);
@@ -474,6 +505,9 @@ impl Layout {
             lvgl::lv_obj_set_style_radius(header, 0, lvgl::LV_STATE_DEFAULT);
             theme::set_surface(header, theme::Surface::Muted);
         }
+
+        // SAFETY: the graphics lock is held and the header is live.
+        let overview_button = unsafe { create_overview_button(header)? };
 
         // - - Create a label for the clock
         let clock = create_widget(LayoutWidget::Clock, header);
@@ -527,6 +561,7 @@ impl Layout {
             lvgl::lv_obj_add_flag(body, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
             lvgl::lv_obj_set_width(body, lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_grow(body, 1);
+            lvgl::lv_obj_remove_flag(body, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
             // Edge-to-edge window area: the theme container would inset every
             // child window with card padding, border and radius.
             lvgl::lv_obj_set_style_pad_all(body, 0, lvgl::LV_STATE_DEFAULT);
@@ -541,6 +576,7 @@ impl Layout {
             window,
             saved_screen_style,
             header,
+            overview_button,
             body,
             clock,
             clock_string: String::with_capacity(6),
@@ -548,6 +584,45 @@ impl Layout {
             network,
             last_update: None,
         })
+    }
+}
+
+unsafe fn create_overview_button(header: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    if !cfg!(any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows",
+        target_arch = "wasm32"
+    )) {
+        return Ok(core::ptr::null_mut());
+    }
+    // SAFETY: the caller holds the graphics lock and keeps the header live.
+    unsafe {
+        let button = lvgl::lv_button_create(header);
+        if button.is_null() {
+            return Err(Error::FailedToCreateObject);
+        }
+        lvgl::lv_group_remove_obj(button);
+        lvgl::lv_obj_set_size(
+            button,
+            crate::home::Metrics::pixels(32),
+            graphics::fonts::get_font_medium().line_height,
+        );
+        lvgl::lv_obj_set_style_min_height(button, 0, lvgl::LV_STATE_DEFAULT);
+        lvgl::lv_obj_set_align(button, lvgl::lv_align_t_LV_ALIGN_LEFT_MID);
+        lvgl::lv_obj_set_style_pad_all(button, 0, lvgl::LV_STATE_DEFAULT);
+        lvgl::lv_theme_shadcn_set_variant(
+            button,
+            lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
+        );
+        let label = lvgl::lv_label_create(button);
+        if label.is_null() {
+            return Err(Error::FailedToCreateObject);
+        }
+        lvgl::lv_label_set_text_static(label, symbol::LIST.as_ptr());
+        lvgl::lv_obj_center(label);
+        lvgl::lv_obj_add_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+        Ok(button)
     }
 }
 

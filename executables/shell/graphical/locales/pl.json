@@ -31,5 +31,9 @@
       "password": "Hasło",
       "username": "Nazwa użytkownika"
     }
+  },
+  "overview": {
+    "desk": "Pulpit",
+    "application": "Aplikacja"
   }
 }

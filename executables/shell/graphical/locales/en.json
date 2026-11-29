@@ -31,5 +31,9 @@
       "password": "Password",
       "username": "User name"
     }
+  },
+  "overview": {
+    "desk": "Desk",
+    "application": "Application"
   }
 }

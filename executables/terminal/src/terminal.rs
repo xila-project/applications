@@ -104,7 +104,10 @@ impl Terminal {
         guard: &mut graphics::GraphicsGuard<'_>,
     ) -> Result<TerminalWidgets> {
         guard
-            .with_lvgl(|lvgl| window.set_icon(lvgl, ">_", Color::BLACK))
+            .with_lvgl(|lvgl| {
+                window.set_application_name(lvgl, "Terminal");
+                window.set_icon(lvgl, ">_", Color::BLACK)
+            })
             .map_err(|_| Error::FailedToCreateObject)?;
         unsafe {
             lvgl::lv_obj_set_flex_flow(

@@ -31,5 +31,9 @@
       "password": "密码",
       "username": "用户名"
     }
+  },
+  "overview": {
+    "desk": "桌面",
+    "application": "应用程序"
   }
 }
