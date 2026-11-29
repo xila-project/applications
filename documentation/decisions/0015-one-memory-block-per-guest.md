@@ -12,7 +12,7 @@ Wasmi allocates guest linear memory with its own allocator semantics. On boards 
 
 ## Decision
 
-The runner reserves one Wasmi static linear memory block per guest. If the module declares a maximum (record 0013 declares one for every bundled guest), the block has that size. Otherwise the block holds the initial memory plus a growth allowance (64 KiB by default, configurable with `WasmExecutable::with_memory_growth_allowance`). After validating the original module, the host moves the defined memory into a host import in the source buffer. So Wasmi uses the fixed block with the same memory index, exports and data segments. The block comes from the platform allocator, which prefers PSRAM for large allocations when the board registers it. `memory.grow` returns -1 beyond the block. It keeps existing data at the same address. The runner releases the block when the guest exits.
+The runner reserves one Wasmi static linear memory block per guest. If the module declares a maximum (record 0013 declares one for every bundled guest), the block has that size. Otherwise the block holds the initial memory plus a growth allowance (64 KiB by default, configurable with `WasmExecutable::with_memory_growth_allowance`). The decision of 2026-11-27 in issue applications#193 sets the allowance per board in the board configuration instead of rejecting modules without a maximum, because common toolchains omit the maximum and existing guests would stop loading. After validating the original module, the host moves the defined memory into a host import in the source buffer. So Wasmi uses the fixed block with the same memory index, exports and data segments. The block comes from the platform allocator, which prefers PSRAM for large allocations when the board registers it. `memory.grow` returns -1 beyond the block. It keeps existing data at the same address. The runner releases the block when the guest exits.
 
 ## Impact on the design priorities
 
@@ -26,6 +26,7 @@ The runner reserves one Wasmi static linear memory block per guest. If the modul
 
 - Letting Wasmi grow memory with its own allocation: rejected. The host could not bound the guest or place the block in PSRAM deliberately.
 - A per-guest fixed pool: rejected. One block per running guest from the platform allocator uses memory only while the guest runs.
+- Non-contiguous (segmented) linear memory: not pursued (issue #193). It needs a Wasmi fork, slows every access and breaks the host's direct byte-slice access. Multi-memory does not help Rust or C guests. Remapping through the ESP32 MMU has no spare address window on the classic ESP32.
 
 ## Consequences
 

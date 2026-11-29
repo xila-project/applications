@@ -8,7 +8,7 @@
 
 ## Context
 
-A device may want packages from more than one registry, for example the official `xila` repository and a community one. A single trusted developer key cannot express that. The transport (HTTPS to a static host) does not authenticate the server by itself.
+A device may want packages from more than one registry, for example the official `xila` repository and a community one. A single trusted developer key cannot express that. The transport (HTTPS to a static host) does not authenticate the server by itself. The repositories are static hosts such as `registry.xila.dev` (696-byte response heads) because GitHub release URLs do not work for archive downloads on devices: their redirect response head is 5.5 KB and the device HTTP client keeps 2 KB heads (pull request #49, platforms#49).
 
 ## Decision
 
@@ -35,5 +35,6 @@ Already installed packages are refused until upgrades arrive (record 0012). Plat
 
 - [applications#49](https://github.com/xila-project/applications/pull/49)
 - [applications#166](https://github.com/xila-project/applications/pull/166)
+- [platforms#49](https://github.com/xila-project/platforms/pull/49)
 - `executables/package/README.md`
 - `executables/package/src/repository.rs`

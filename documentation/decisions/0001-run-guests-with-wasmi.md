@@ -25,7 +25,7 @@ The `wasm` executable runs guests with Wasmi 2, an interpreter written in Rust. 
 ## Alternatives that were rejected
 
 - WAMR: rejected in favor of a pure-Rust engine. It builds with the Xila toolchain and fits `no_std` hosts.
-- Wasmtime or Wasmer: not adopted. They carry more host code and were not evaluated in a recorded comparison. This record does not claim a measurement against them.
+- Wasmtime or Wasmer: not adopted. They carry more host code and were not evaluated in a recorded comparison. This record does not claim a measurement against them. The investigation of issue #26 (2026-10-21) also records that Wasmtime's epoch interruption cannot simply be enabled in Wasmi 2, and that the small `no_std` interpreter must not be replaced merely to get it.
 
 ## Consequences
 

@@ -12,7 +12,7 @@ Small displays have little space for window controls. Devices with 256 KiB of RA
 
 ## Decision
 
-Give the active application all the space below the status bar. Put installed shortcuts on a paged desk. Use bottom edge gestures and keys to reach the desk, open the overview and switch applications.
+Give the active application all the space below the status bar. Put installed shortcuts on a paged desk. Use bottom edge gestures and keys to reach the desk, open the overview and switch applications. A sideways gesture starts and ends in the bottom 12 density-independent pixels. A vertical swipe opens the overview after a hold or after a travel of about one third of the display height (pull request #267).
 
 Show each open window as a card with its icon, application name and title when available. An application can register its existing title label. Opening a card activates its window. Closing a card sends the normal close request.
 
