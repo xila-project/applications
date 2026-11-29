@@ -1,6 +1,8 @@
 {
   "authentication": {
     "prompts": {
+      "confirm_password": "Conferma la nuova password: ",
+      "new_password": "Nuova password: ",
       "password": "Password: ",
       "username": "Nome utente: "
     }
@@ -82,6 +84,7 @@
     "not_root": "Questo comando è riservato all’utente root.",
     "option_does_not_require_a_value": "L'opzione non richiede un valore",
     "option_requires_a_value": "L'opzione richiede un valore",
+    "passwords_do_not_match": "Le password non corrispondono",
     "real_time_clock_not_valid": "L’orologio in tempo reale non contiene un orario valido.",
     "syntax_error_at_byte": "Errore di sintassi al byte {arg0}: {arg1}",
     "too_many_background_jobs": "Troppe attività in background",

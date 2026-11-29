@@ -51,6 +51,8 @@ pub enum Error {
     InvalidNumberOfArguments,
     FailedToAddShortcut(xila::io_error::Kind),
     FailedToOpenDirectory(xila::io_error::Kind),
+    /// The new password and its confirmation are different.
+    PasswordsDoNotMatch,
 }
 
 impl Error {
@@ -188,6 +190,9 @@ impl Display for Error {
                     "{}",
                     t!("errors.failed_to_open_directory", arg0 = error)
                 )
+            }
+            Self::PasswordsDoNotMatch => {
+                write!(formatter, "{}", t!("errors.passwords_do_not_match"))
             }
         }
     }

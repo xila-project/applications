@@ -17,13 +17,17 @@
     "graphics_error": "グラフィックスエラー: {arg0}",
     "invalid_utf_8": "無効な UTF-8: {arg0}",
     "missing_arguments": "引数が不足しています",
-    "null_character_in_string": "文字列にヌル文字があります: {arg0}"
+    "null_character_in_string": "文字列にヌル文字があります: {arg0}",
+    "passwords_do_not_match": "パスワードが一致しません"
   },
   "login": {
     "actions": {
+      "set_password": "パスワードを設定",
       "submit": "ログイン"
     },
     "fields": {
+      "confirm_password": "新しいパスワードの確認",
+      "new_password": "新しいパスワード",
       "password": "パスワード",
       "username": "ユーザー名"
     }

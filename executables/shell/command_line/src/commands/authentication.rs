@@ -106,6 +106,37 @@ impl Shell {
         }
     }
 
+    /// Read a new password and its confirmation, with echo off.
+    ///
+    /// Returns `None` at the end of standard input. An empty password or a
+    /// confirmation that is different is an error, and no password is set.
+    async fn read_new_password(&mut self) -> Result<Option<String>> {
+        let mut new_password = String::with_capacity(32);
+        let mut confirmation = String::with_capacity(32);
+        for (prompt, buffer) in [
+            (t!("authentication.prompts.new_password"), &mut new_password),
+            (
+                t!("authentication.prompts.confirm_password"),
+                &mut confirmation,
+            ),
+        ] {
+            write!(self.standard.out(), "{prompt}")?;
+            let _ = self.standard.out().flush().await;
+            if !self.read_password_line(buffer).await? {
+                return Ok(None);
+            }
+        }
+        if new_password.is_empty() {
+            return Err(Error::AuthenticationFailed(
+                authentication::Error::EmptyPassword,
+            ));
+        }
+        if new_password != confirmation {
+            return Err(Error::PasswordsDoNotMatch);
+        }
+        Ok(Some(new_password))
+    }
+
     pub async fn authenticate(&mut self) -> Result<Option<String>> {
         write!(
             self.standard.out(),
@@ -140,10 +171,31 @@ impl Shell {
             users_manager: self.context.users_manager,
             task,
         };
-        let user_identifier =
-            authentication::user::authenticate_user(&authentication_context, &user_name, &password)
+        let user_identifier = match authentication::user::authenticate_user(
+            &authentication_context,
+            &user_name,
+            &password,
+        )
+        .await
+        {
+            Ok(user_identifier) => user_identifier,
+            // The account has no password: no session starts until the user
+            // sets one.
+            Err(error @ authentication::Error::PasswordNotSet) => {
+                writeln!(self.standard.out(), "{error}")?;
+                let Some(new_password) = self.read_new_password().await? else {
+                    return Ok(None);
+                };
+                authentication::user::set_first_password(
+                    &authentication_context,
+                    &user_name,
+                    &new_password,
+                )
                 .await
-                .map_err(Error::AuthenticationFailed)?;
+                .map_err(Error::AuthenticationFailed)?
+            }
+            Err(error) => return Err(Error::AuthenticationFailed(error)),
+        };
 
         let home = self
             .context

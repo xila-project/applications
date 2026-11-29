@@ -17,13 +17,17 @@
     "graphics_error": "图形错误：{arg0}",
     "invalid_utf_8": "无效的 UTF-8：{arg0}",
     "missing_arguments": "缺少参数",
-    "null_character_in_string": "字符串包含空字符：{arg0}"
+    "null_character_in_string": "字符串包含空字符：{arg0}",
+    "passwords_do_not_match": "两次输入的密码不一致"
   },
   "login": {
     "actions": {
+      "set_password": "设置密码",
       "submit": "登录"
     },
     "fields": {
+      "confirm_password": "确认新密码",
+      "new_password": "新密码",
       "password": "密码",
       "username": "用户名"
     }

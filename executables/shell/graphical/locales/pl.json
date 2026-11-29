@@ -17,13 +17,17 @@
     "graphics_error": "Błąd grafiki: {arg0}",
     "invalid_utf_8": "Nieprawidłowe UTF-8: {arg0}",
     "missing_arguments": "Brak argumentów",
-    "null_character_in_string": "Znak zerowy w ciągu: {arg0}"
+    "null_character_in_string": "Znak zerowy w ciągu: {arg0}",
+    "passwords_do_not_match": "Hasła nie są zgodne"
   },
   "login": {
     "actions": {
+      "set_password": "Ustaw hasło",
       "submit": "Zaloguj się"
     },
     "fields": {
+      "confirm_password": "Potwierdź nowe hasło",
+      "new_password": "Nowe hasło",
       "password": "Hasło",
       "username": "Nazwa użytkownika"
     }

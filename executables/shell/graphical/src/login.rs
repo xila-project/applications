@@ -10,7 +10,9 @@ use crate::error::{Error, Result};
 pub(crate) struct LoginWidgets {
     user_name_text_area: *mut lvgl::lv_obj_t,
     password_text_area: *mut lvgl::lv_obj_t,
+    confirmation_text_area: *mut lvgl::lv_obj_t,
     button: *mut lvgl::lv_obj_t,
+    button_label: *mut lvgl::lv_obj_t,
     error_label: *mut lvgl::lv_obj_t,
 }
 
@@ -20,8 +22,14 @@ pub struct Login {
     window: OwnedWindow,
     user_name_text_area: *mut lvgl::lv_obj_t,
     password_text_area: *mut lvgl::lv_obj_t,
+    /// Shown only while the user sets a first password.
+    confirmation_text_area: *mut lvgl::lv_obj_t,
     button: *mut lvgl::lv_obj_t,
+    button_label: *mut lvgl::lv_obj_t,
     error_label: *mut lvgl::lv_obj_t,
+    /// The account in the user name field has no password: the password
+    /// field takes the new password, and no session starts until it is set.
+    setting_first_password: bool,
     user: Option<UserIdentifier>,
 }
 
@@ -65,8 +73,11 @@ impl Login {
             window,
             user_name_text_area: widgets.user_name_text_area,
             password_text_area: widgets.password_text_area,
+            confirmation_text_area: widgets.confirmation_text_area,
             button: widgets.button,
+            button_label: widgets.button_label,
             error_label: widgets.error_label,
+            setting_first_password: false,
             user: None,
         })
     }
@@ -166,7 +177,29 @@ impl Login {
             password_text_area
         };
 
-        let button = unsafe {
+        // Hidden until an account without a password must set one.
+        let confirmation_text_area = unsafe {
+            let confirmation_text_area = lvgl::lv_textarea_create(card);
+            if confirmation_text_area.is_null() {
+                return Err(Error::FailedToCreateObject);
+            }
+
+            lvgl::lv_textarea_set_placeholder_text(
+                confirmation_text_area,
+                t!(c"login.fields.confirm_password").as_ptr(),
+            );
+            lvgl::lv_textarea_set_one_line(confirmation_text_area, true);
+            lvgl::lv_textarea_set_password_mode(confirmation_text_area, true);
+            lvgl::lv_obj_set_width(confirmation_text_area, lvgl::lv_pct(100));
+            lvgl::lv_obj_add_flag(
+                confirmation_text_area,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+            );
+
+            confirmation_text_area
+        };
+
+        let (button, button_label) = unsafe {
             let button = lvgl::lv_button_create(card);
             if button.is_null() {
                 return Err(Error::FailedToCreateObject);
@@ -181,7 +214,7 @@ impl Login {
             lvgl::lv_label_set_text(label, t!(c"login.actions.submit").as_ptr());
             lvgl::lv_obj_center(label);
 
-            button
+            (button, label)
         };
 
         // Hidden until there is something to report, so the card does not
@@ -212,30 +245,101 @@ impl Login {
         Ok(LoginWidgets {
             user_name_text_area,
             password_text_area,
+            confirmation_text_area,
             button,
+            button_label,
             error_label,
         })
     }
 
     pub fn print_error(&mut self, error: Error) {
+        self.show_message(&error.to_string(), true);
+    }
+
+    fn show_message(&mut self, message: &str, is_error: bool) {
         // The message needs its own terminator before LVGL copies it.
-        let error = CString::new(error.to_string()).unwrap_or_default();
+        let message = CString::new(message).unwrap_or_default();
 
         unsafe {
-            lvgl::lv_label_set_text(self.error_label, error.as_ptr());
+            lvgl::lv_label_set_text(self.error_label, message.as_ptr());
+            lvgl::lv_theme_shadcn_set_error(self.error_label, is_error);
             lvgl::lv_obj_remove_flag(self.error_label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
         }
     }
 
+    /// Remove the last error. While a first password is set, the label shows
+    /// the instruction again instead.
     pub fn clear_error(&mut self) {
+        if self.setting_first_password {
+            self.show_message(&authentication::Error::PasswordNotSet.to_string(), false);
+            return;
+        }
         unsafe {
             lvgl::lv_label_set_text(self.error_label, c"".as_ptr());
             lvgl::lv_obj_add_flag(self.error_label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
         }
     }
 
+    /// Fill the user name, password and confirmation fields. The caller
+    /// holds the graphics lock.
+    #[cfg(test)]
+    pub(crate) fn set_fields(&mut self, user_name: &CStr, password: &CStr, confirmation: &CStr) {
+        unsafe {
+            lvgl::lv_textarea_set_text(self.user_name_text_area, user_name.as_ptr());
+            lvgl::lv_textarea_set_text(self.password_text_area, password.as_ptr());
+            lvgl::lv_textarea_set_text(self.confirmation_text_area, confirmation.as_ptr());
+        }
+    }
+
+    /// Whether the login asks for the first password of the account.
+    #[cfg(test)]
+    pub(crate) fn is_setting_first_password(&self) -> bool {
+        self.setting_first_password
+    }
+
+    /// Ask for a new password and its confirmation in place of the password.
+    fn start_first_password(&mut self) {
+        self.setting_first_password = true;
+        unsafe {
+            lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
+            lvgl::lv_textarea_set_placeholder_text(
+                self.password_text_area,
+                t!(c"login.fields.new_password").as_ptr(),
+            );
+            lvgl::lv_textarea_set_text(self.confirmation_text_area, c"".as_ptr());
+            lvgl::lv_obj_remove_flag(
+                self.confirmation_text_area,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+            );
+            lvgl::lv_label_set_text(
+                self.button_label,
+                t!(c"login.actions.set_password").as_ptr(),
+            );
+        }
+        self.clear_error();
+    }
+
+    /// Go back to the normal login, for example when the user name changes.
+    fn stop_first_password(&mut self) {
+        self.setting_first_password = false;
+        unsafe {
+            lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
+            lvgl::lv_textarea_set_placeholder_text(
+                self.password_text_area,
+                t!(c"login.fields.password").as_ptr(),
+            );
+            lvgl::lv_textarea_set_text(self.confirmation_text_area, c"".as_ptr());
+            lvgl::lv_obj_add_flag(
+                self.confirmation_text_area,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+            );
+            lvgl::lv_label_set_text(self.button_label, t!(c"login.actions.submit").as_ptr());
+        }
+        self.clear_error();
+    }
+
     pub async fn authenticate(&mut self) -> Result<()> {
-        let (user_name, password) = unsafe {
+        let (user_name, password, confirmation) = unsafe {
             let user_name = lvgl::lv_textarea_get_text(self.user_name_text_area);
             let user_name = CStr::from_ptr(user_name);
 
@@ -245,7 +349,11 @@ impl Login {
             let password = CStr::from_ptr(password);
             let password = password.to_str().map_err(Error::InvalidUtf8)?;
 
-            (user_name, password)
+            let confirmation = lvgl::lv_textarea_get_text(self.confirmation_text_area);
+            let confirmation = CStr::from_ptr(confirmation);
+            let confirmation = confirmation.to_str().map_err(Error::InvalidUtf8)?;
+
+            (user_name, password, confirmation)
         };
 
         // - Check the user name and the password
@@ -257,10 +365,35 @@ impl Login {
             users_manager: self.context.users_manager,
             task,
         };
-        let user_identifier =
-            authentication::user::authenticate_user(&authentication_context, user_name, password)
+        let user_identifier = if self.setting_first_password {
+            if password.is_empty() {
+                return Err(Error::AuthenticationFailed(
+                    authentication::Error::EmptyPassword,
+                ));
+            }
+            if password != confirmation {
+                return Err(Error::PasswordsDoNotMatch);
+            }
+            authentication::user::set_first_password(&authentication_context, user_name, password)
                 .await
-                .map_err(Error::AuthenticationFailed)?;
+                .map_err(Error::AuthenticationFailed)?
+        } else {
+            match authentication::user::authenticate_user(
+                &authentication_context,
+                user_name,
+                password,
+            )
+            .await
+            {
+                Ok(user_identifier) => user_identifier,
+                // No session starts until the account has a password.
+                Err(authentication::Error::PasswordNotSet) => {
+                    self.start_first_password();
+                    return Ok(());
+                }
+                Err(error) => return Err(Error::AuthenticationFailed(error)),
+            }
+        };
 
         let home = self
             .context
@@ -293,10 +426,18 @@ impl Login {
             .ok()
             .flatten()
         {
-            // If we are typing the user name or the password
+            // A new user name ends the first password of the previous one.
             if event.code == EventKind::ValueChanged
+                && event.is_target(self.user_name_text_area)
+                && self.setting_first_password
+            {
+                self.stop_first_password();
+            }
+            // If we are typing the user name or the password
+            else if event.code == EventKind::ValueChanged
                 && (event.is_target(self.user_name_text_area)
-                    || event.is_target(self.password_text_area))
+                    || event.is_target(self.password_text_area)
+                    || event.is_target(self.confirmation_text_area))
             {
                 self.clear_error();
             }

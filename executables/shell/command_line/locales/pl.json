@@ -1,6 +1,8 @@
 {
   "authentication": {
     "prompts": {
+      "confirm_password": "Potwierdź nowe hasło: ",
+      "new_password": "Nowe hasło: ",
       "password": "Hasło: ",
       "username": "Nazwa użytkownika: "
     }
@@ -84,6 +86,7 @@
     "not_root": "To polecenie jest zarezerwowane dla użytkownika root.",
     "option_does_not_require_a_value": "Opcja nie wymaga wartości",
     "option_requires_a_value": "Opcja wymaga wartości",
+    "passwords_do_not_match": "Hasła nie są zgodne",
     "real_time_clock_not_valid": "Zegar czasu rzeczywistego nie zawiera prawidłowego czasu.",
     "syntax_error_at_byte": "Błąd składni przy bajcie {arg0}: {arg1}",
     "too_many_background_jobs": "Za dużo zadań w tle",

@@ -38,10 +38,15 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
         .get_user_identifier("administrator")
         .await
         .unwrap();
-    let second =
-        authentication::user::create_user(&authentication_context, "second", "", group, None)
-            .await
-            .unwrap();
+    let second = authentication::user::create_user(
+        &authentication_context,
+        "second",
+        "second-password",
+        group,
+        None,
+    )
+    .await
+    .unwrap();
     for user in [administrator, second] {
         virtual_file_system
             .ensure_user_home(task, user)

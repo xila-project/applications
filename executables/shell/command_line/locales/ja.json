@@ -1,6 +1,8 @@
 {
   "authentication": {
     "prompts": {
+      "confirm_password": "新しいパスワードの確認: ",
+      "new_password": "新しいパスワード: ",
       "password": "パスワード: ",
       "username": "ユーザー名: "
     }
@@ -82,6 +84,7 @@
     "not_root": "このコマンドは root ユーザー専用です。",
     "option_does_not_require_a_value": "このオプションに値は必要ありません",
     "option_requires_a_value": "このオプションには値が必要です",
+    "passwords_do_not_match": "パスワードが一致しません",
     "real_time_clock_not_valid": "リアルタイムクロックに有効な時刻がありません。",
     "syntax_error_at_byte": "バイト {arg0} の構文エラー: {arg1}",
     "too_many_background_jobs": "バックグラウンドジョブが多すぎます",

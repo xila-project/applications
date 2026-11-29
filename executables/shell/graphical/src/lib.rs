@@ -1484,5 +1484,95 @@ mod tests {
             assert_eq!(screen_counts(manager, screen), baseline_screen);
             assert_eq!(screen_style(manager, screen), baseline_style);
         }
+
+        #[task::test]
+        async fn login_sets_a_first_password_before_the_session_starts() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let users_manager = context.users_manager;
+            let administrator = users_manager
+                .get_user_identifier("administrator")
+                .await
+                .unwrap();
+            let group = users_manager
+                .get_user_primary_group(administrator)
+                .await
+                .unwrap();
+            // The record that the seed writes: an empty hash and salt.
+            let record = alloc::format!(
+                r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
+                administrator.as_u16(),
+                group.as_u16()
+            );
+            xila::virtual_file_system::File::write_to_path(
+                context.virtual_file_system,
+                task,
+                "/system/accounts/users/administrator",
+                record.as_bytes(),
+            )
+            .await
+            .unwrap();
+            let initial_user = context.task_manager.get_user(task).await.unwrap();
+
+            let mut login = Login::new(context).await.unwrap();
+            let guard = manager.lock().await;
+
+            login.set_fields(c"administrator", c"", c"");
+            login.authenticate().await.unwrap();
+            assert!(login.is_setting_first_password());
+            assert_eq!(login.get_logged_user(), None);
+
+            login.set_fields(c"administrator", c"chosen", c"other");
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::PasswordsDoNotMatch)
+            ));
+            login.set_fields(c"administrator", c"", c"");
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    xila::authentication::Error::EmptyPassword
+                ))
+            ));
+            assert_eq!(login.get_logged_user(), None);
+            assert_eq!(
+                context.task_manager.get_user(task).await.unwrap(),
+                initial_user
+            );
+
+            login.set_fields(c"administrator", c"chosen", c"chosen");
+            login.authenticate().await.unwrap();
+            assert_eq!(login.get_logged_user(), Some(administrator));
+            assert_eq!(
+                context.task_manager.get_user(task).await.unwrap(),
+                administrator
+            );
+            drop(guard);
+            drop(login);
+            // Account records are readable by root only.
+            context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .await
+                .unwrap();
+
+            let authentication_context = xila::authentication::Context {
+                virtual_file_system: context.virtual_file_system,
+                task_manager: context.task_manager,
+                users_manager,
+                task,
+            };
+            assert!(
+                xila::authentication::user::authenticate_user(
+                    &authentication_context,
+                    "administrator",
+                    "chosen"
+                )
+                .await
+                .is_ok()
+            );
+        }
     }
 }

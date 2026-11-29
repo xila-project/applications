@@ -115,6 +115,8 @@ pub enum Error<'a> {
     /// The privileged manual UTC set failed.
     #[cfg(feature = "time-commands")]
     ManualTime(xila::time::manual::ManualError),
+    /// The new password and its confirmation are different.
+    PasswordsDoNotMatch,
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -493,6 +495,9 @@ impl Display for Error<'_> {
                     "{}",
                     t!("errors.failed_to_read_environment_variable", arg0 = error)
                 )
+            }
+            Error::PasswordsDoNotMatch => {
+                write!(formatter, "{}", t!("errors.passwords_do_not_match"))
             }
         }
     }

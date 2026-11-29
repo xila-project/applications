@@ -1496,17 +1496,17 @@ async fn shell_with_scripted_terminal(
 #[task::test]
 async fn login_hides_the_password_and_restores_echo() {
     let (mut shell, state) =
-        shell_with_login_terminal("/devices/login_terminal", b"administrator\n\n").await;
+        shell_with_login_terminal("/devices/login_terminal", &login_input()).await;
 
     assert_eq!(
         shell.authenticate().await.unwrap().as_deref(),
         Some("administrator")
     );
 
-    // The user name and its line feed are read with echo on, the (empty)
-    // password line with echo off.
+    // The user name and its line feed are read with echo on, the password
+    // line with echo off.
     let mut expected = vec![true; "administrator\n".len()];
-    expected.push(false);
+    expected.extend(vec![false; testing::ADMINISTRATOR_PASSWORD.len() + 1]);
     assert_eq!(state.echo_per_byte(), expected);
     assert_eq!(
         state.attributes(),
@@ -1552,7 +1552,7 @@ async fn login_without_terminal_attributes_reads_the_password_as_before() {
     )
     .await
     .unwrap();
-    write_all(&mut input, b"administrator\n\n").await.unwrap();
+    write_all(&mut input, &login_input()).await.unwrap();
     input
         .set_position(&xila::file_system::Position::Start(0))
         .await
@@ -1567,17 +1567,20 @@ async fn login_without_terminal_attributes_reads_the_password_as_before() {
     assert_eq!(errors_written(&mut shell).await, "");
 }
 
-const LOGIN_INPUT: &[u8] = b"administrator\n\n";
+/// User name and password lines of the test `administrator` account.
+fn login_input() -> Vec<u8> {
+    format!("administrator\n{}\n", testing::ADMINISTRATOR_PASSWORD).into_bytes()
+}
 
-/// Echo state of every byte of `LOGIN_INPUT` read with echo on throughout.
+/// Echo state of every byte of [`login_input`] read with echo on throughout.
 fn echo_on_for_the_whole_login() -> Vec<bool> {
-    vec![true; LOGIN_INPUT.len()]
+    vec![true; login_input().len()]
 }
 
 #[task::test]
 async fn login_reads_the_password_with_echo_when_getting_attributes_is_unsupported() {
     let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
+        &login_input(),
         Some(xila::io_error::Kind::Unsupported),
         &[],
     );
@@ -1596,7 +1599,7 @@ async fn login_reads_the_password_with_echo_when_getting_attributes_is_unsupport
 #[task::test]
 async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupported() {
     let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
+        &login_input(),
         None,
         &[Some(xila::io_error::Kind::Unsupported)],
     );
@@ -1615,8 +1618,11 @@ async fn login_reads_the_password_with_echo_when_setting_attributes_is_unsupport
 
 #[task::test]
 async fn login_fails_without_reading_the_password_when_getting_attributes_fails() {
-    let state =
-        LoginTerminalState::with_failures(LOGIN_INPUT, Some(xila::io_error::Kind::WouldBlock), &[]);
+    let state = LoginTerminalState::with_failures(
+        &login_input(),
+        Some(xila::io_error::Kind::WouldBlock),
+        &[],
+    );
     let (mut shell, state) =
         shell_with_scripted_terminal("/devices/busy_get_attributes", state).await;
 
@@ -1634,7 +1640,7 @@ async fn login_fails_without_reading_the_password_when_getting_attributes_fails(
 #[task::test]
 async fn login_fails_without_reading_the_password_when_turning_echo_off_fails() {
     let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
+        &login_input(),
         None,
         &[Some(xila::io_error::Kind::InputOutput)],
     );
@@ -1687,7 +1693,7 @@ async fn login_ends_the_session_when_the_password_cannot_be_hidden() {
 #[task::test]
 async fn login_retries_a_failed_restore_once() {
     let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
+        &login_input(),
         None,
         &[None, Some(xila::io_error::Kind::WouldBlock)],
     );
@@ -1709,7 +1715,7 @@ async fn login_retries_a_failed_restore_once() {
 #[task::test]
 async fn login_reports_a_restore_that_fails_twice() {
     let state = LoginTerminalState::with_failures(
-        LOGIN_INPUT,
+        &login_input(),
         None,
         &[
             None,
@@ -1731,6 +1737,127 @@ async fn login_reports_a_restore_that_fails_twice() {
         crate::Error::FailedToRestoreTerminalEcho(xila::io_error::Kind::WouldBlock)
     );
     assert_eq!(errors_written(&mut shell).await, expected);
+}
+
+/// Remove the password of the test `administrator` account, as the seed
+/// writes it: an empty hash and an empty salt.
+async fn remove_administrator_password(shell: &Shell) {
+    let users_manager = shell.context.users_manager;
+    let user = users_manager
+        .get_user_identifier("administrator")
+        .await
+        .unwrap();
+    let group = users_manager.get_user_primary_group(user).await.unwrap();
+    let record = format!(
+        r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
+        user.as_u16(),
+        group.as_u16()
+    );
+    File::write_to_path(
+        shell.context.virtual_file_system,
+        shell.task,
+        "/system/accounts/users/administrator",
+        record.as_bytes(),
+    )
+    .await
+    .unwrap();
+}
+
+#[task::test]
+async fn login_of_an_account_without_a_password_sets_one_first() {
+    let (mut shell, state) = shell_with_login_terminal(
+        "/devices/first_password",
+        b"administrator\n\nchosen\nchosen\n",
+    )
+    .await;
+    remove_administrator_password(&shell).await;
+
+    assert_eq!(
+        shell.authenticate().await.unwrap().as_deref(),
+        Some("administrator")
+    );
+    // The password, the new password and its confirmation are read with
+    // echo off.
+    let mut expected = vec![true; "administrator\n".len()];
+    expected.extend(vec![false; "\nchosen\nchosen\n".len()]);
+    assert_eq!(state.echo_per_byte(), expected);
+    let manager = shell.context.task_manager;
+    let administrator = shell
+        .context
+        .users_manager
+        .get_user_identifier("administrator")
+        .await
+        .unwrap();
+    assert_eq!(manager.get_user(shell.task).await.unwrap(), administrator);
+    shell.standard.out().flush().await.unwrap();
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains(&xila::authentication::Error::PasswordNotSet.to_string()));
+    // Account records are readable by root only.
+    become_root(&shell).await;
+    let authentication_context = xila::authentication::Context {
+        virtual_file_system: shell.context.virtual_file_system,
+        task_manager: manager,
+        users_manager: shell.context.users_manager,
+        task: shell.task,
+    };
+    assert!(
+        xila::authentication::user::authenticate_user(
+            &authentication_context,
+            "administrator",
+            "chosen"
+        )
+        .await
+        .is_ok()
+    );
+}
+
+/// Log in to the `administrator` account without a password with `input`,
+/// and check that the login fails with `expected`, starts no session and
+/// leaves the account without a password.
+async fn assert_first_password_refused(input: &[u8], expected: crate::Error<'static>) {
+    let (mut shell, _) = shell_with_login_terminal("/devices/refused_first_password", input).await;
+    remove_administrator_password(&shell).await;
+    let manager = shell.context.task_manager;
+    let user = manager.get_user(shell.task).await.unwrap();
+
+    let error = shell.authenticate().await.unwrap_err();
+    assert_eq!(error.to_string(), expected.to_string());
+    assert_eq!(manager.get_user(shell.task).await.unwrap(), user);
+    let authentication_context = xila::authentication::Context {
+        virtual_file_system: shell.context.virtual_file_system,
+        task_manager: manager,
+        users_manager: shell.context.users_manager,
+        task: shell.task,
+    };
+    for password in ["", "chosen"] {
+        assert!(matches!(
+            xila::authentication::user::authenticate_user(
+                &authentication_context,
+                "administrator",
+                password
+            )
+            .await,
+            Err(xila::authentication::Error::PasswordNotSet)
+        ));
+    }
+}
+
+#[task::test]
+async fn login_refuses_an_empty_first_password() {
+    assert_first_password_refused(
+        b"administrator\n\n\n\n",
+        crate::Error::AuthenticationFailed(xila::authentication::Error::EmptyPassword),
+    )
+    .await;
+}
+
+#[task::test]
+async fn login_refuses_an_unconfirmed_first_password() {
+    assert_first_password_refused(
+        b"administrator\nanything\nchosen\nother\n",
+        crate::Error::PasswordsDoNotMatch,
+    )
+    .await;
 }
 
 /// Identity and environment of one run of [`Identify`].
