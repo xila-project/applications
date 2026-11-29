@@ -43,12 +43,18 @@ Swipe up from the bottom edge to open the desk. Swipe farther or pause for
 applications. In the overview, tap a card to open it or swipe it up to
 request that its application close.
 
-Press Home for the desk and End for the overview. Page Down selects an older
-application. Page Up selects a newer application. Use the arrow keys to select
-a shortcut or card. Press Enter to open it. Delete
-or Backspace requests that the selected application close in the overview.
-Escape returns to the previous view. If an application widget has keyboard
-focus, the application keeps Home, End, Page Down and Page Up.
+Press Home for the desk and End for the overview. Page Down selects the
+previous application in most-recently-used order. Repeated presses toggle
+between the two most recent applications. Page Up cycles through all open
+applications.
+
+Use the arrow keys to select a shortcut or card. Press Enter to open it.
+Delete or Backspace requests that the selected application close in the
+overview. Escape returns to the previous view.
+
+A focused application widget keeps Home, End, Tab, Page Down and Page Up.
+On keypad-only devices, keys cannot reach the shell while a widget has focus.
+[Issue #270 tracks a dedicated shell shortcut](https://github.com/xila-project/applications/issues/270).
 
 See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md).
 

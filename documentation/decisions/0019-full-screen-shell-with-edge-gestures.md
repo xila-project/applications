@@ -31,7 +31,9 @@ Show each open window as a card with its icon, application name and title when a
 
 ## Consequences
 
-Home opens the desk. End opens the overview. Page Down and Page Up switch applications. A focused application widget keeps these keys and Home and End. In the overview, Delete and Backspace send a close request for the selected window. The arrow keys move focus. Enter opens the selection. Escape returns to the previous view.
+Home opens the desk. End opens the overview. Page Down and Page Up switch applications. In the overview, Delete and Backspace send a close request for the selected window. The arrow keys move focus. Enter opens the selection. Escape returns to the previous view.
+
+A focused application widget keeps Home, End, Tab, Page Down and Page Up. On keypad-only devices, keys cannot reach the shell while a widget has focus. [Issue #270 tracks a dedicated shell shortcut](https://github.com/xila-project/applications/issues/270).
 
 ## References
 
