@@ -3,7 +3,7 @@ use core::fmt::Display;
 use crate::host::wasi::WasiContext;
 
 pub struct GlobalStore {
-    pub control: xila::synchronization::Arc<super::ExecutionControl>,
+    pub control: portable_atomic_util::Arc<super::ExecutionControl>,
     pub context: &'static xila::executable::ExecutableContext,
     pub wasi: WasiContext,
     pub pending: Option<super::execution::PendingCall>,

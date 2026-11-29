@@ -11,10 +11,10 @@ use core::{
 };
 use std::alloc::System;
 
+use portable_atomic_util::Arc;
 use xila::task;
 use xila::{
     memory::{CapabilityFlags, Layout, ManagerTrait},
-    synchronization::Arc,
     virtual_file_system::File,
 };
 

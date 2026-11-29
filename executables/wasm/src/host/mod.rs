@@ -59,7 +59,7 @@ mod control_tests {
     use super::ExecutionControl;
     #[test]
     fn cancellation_is_per_instance_and_monotonic() {
-        let first = xila::synchronization::Arc::new(ExecutionControl::new());
+        let first = portable_atomic_util::Arc::new(ExecutionControl::new());
         let second = ExecutionControl::new();
         let handle = first.clone();
         handle.request_stop();

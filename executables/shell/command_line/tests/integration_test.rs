@@ -5,7 +5,7 @@ use xila::task;
 #[ignore]
 #[task::test]
 async fn main() {
-    testing::instantiate_global_allocator!();
+    testing_support::instantiate_global_allocator!();
 
     extern crate alloc;
 

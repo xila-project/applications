@@ -5,8 +5,9 @@
 mod heap;
 
 use heap::TRACKING_MEMORY_MANAGER;
+use portable_atomic_util::Arc;
 use xila::task;
-use xila::{synchronization::Arc, virtual_file_system::File};
+use xila::virtual_file_system::File;
 
 fn encode_unsigned_leb128(mut value: usize, output: &mut Vec<u8>) {
     loop {

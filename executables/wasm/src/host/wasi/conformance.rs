@@ -106,7 +106,7 @@ impl Guest {
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
         let clock = Box::leak(Box::new(
-            xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
         let file_system =

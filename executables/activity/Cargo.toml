@@ -11,6 +11,7 @@ xila = { workspace = true, default-features = true, features = ["graphics"] }
 embassy-futures = { workspace = true }
 
 [dev-dependencies]
+testing_support = { workspace = true }
 testing = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics_rendering_xrgb8888",

@@ -1,5 +1,5 @@
 #![cfg(all(feature = "host", feature = "graphics"))]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;
 

@@ -6,7 +6,14 @@ use xila::{
     file_system::ControlCommand,
     graphics::{Event, EventKind, lvgl},
     internationalization::t,
-    network::*,
+    network::wifi::{
+        CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_WIFI_CONNECTION_INFO,
+        GET_WIFI_CONNECTION_STATE, GET_WIFI_LAST_CONNECTION_ERROR, GET_WIFI_RADIO_STATE,
+        GET_WIFI_SCAN_RESULT, GET_WIFI_SCAN_RESULT_COUNT, GET_WIFI_SCAN_STATE,
+        SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication,
+        WifiCapabilities, WifiClientConfiguration, WifiConnectionErrorKind, WifiConnectionState,
+        WifiRadioState, WifiScanConfiguration, WifiScanPhase, WifiScanResultRequest, WifiSsid,
+    },
     virtual_file_system::File,
 };
 
@@ -374,13 +381,13 @@ pub(crate) mod tests {
     ) {
         use alloc::boxed::Box;
         use core::time::Duration;
-        use testing::wifi::*;
+        use drivers_core::wifi::*;
         let task = context.task_manager.get_current_task_identifier().await;
         let manager = Box::leak(Box::new(xila::network::initialize(
             context.task_manager,
             context.virtual_file_system,
             context.time_manager,
-            &testing::RandomDevice,
+            &testing_support::RandomDevice,
         )));
         let mut fixture = MockWifiConfiguration::demo();
         fixture.scan_latency = Duration::from_millis(10);
@@ -496,7 +503,7 @@ pub(crate) mod tests {
 
     #[test]
     fn ssid_labels_cannot_inject_dropdown_rows_or_nul() {
-        let name = xila::network::WifiSsid::new(b"cafe\n\0\xff").unwrap();
+        let name = xila::network::wifi::WifiSsid::new(b"cafe\n\0\xff").unwrap();
         let text = ssid_label(&name);
         assert!(!text.contains('\n'));
         assert!(!text.contains('\0'));

@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
 embedded-i18n = { workspace = true }
 device = { workspace = true, optional = true }
@@ -56,6 +57,7 @@ peripherals = { workspace = true, features = ["mock"] }
 time = { workspace = true }
 little_fs = { workspace = true }
 testing = { workspace = true }
+testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 
 [[test]]

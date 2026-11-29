@@ -4,6 +4,7 @@ use crate::{
 };
 use alloc::{boxed::Box, collections::vec_deque::VecDeque, string::String};
 use core::ffi::CStr;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 use xila::file_system::character_device::TerminalAttributes;
 use xila::graphics::OwnedWindow;
 use xila::graphics::fonts::get_font_monospace_medium;
@@ -13,7 +14,6 @@ use xila::graphics::{
     lvgl::{self, lv_obj_t},
 };
 use xila::internationalization::t;
-use xila::synchronization::{blocking_mutex::raw::CriticalSectionRawMutex, rwlock::RwLock};
 
 struct TerminalWidgets {
     buffer: String,
@@ -520,7 +520,7 @@ mod setup_failure_tests {
             return manager;
         }
         let time = Box::leak(Box::new(
-            xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let manager: &'static graphics::Manager = Box::leak(Box::new(
             graphics::initialize_with_input_devices(time, &HeadlessScreen, &[], 1024, false).await,

@@ -18,7 +18,7 @@ extern crate std;
     test,
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use crate::{desk::Desk, error::Error};
 use alloc::{boxed::Box, string::String, vec::Vec};
@@ -287,7 +287,7 @@ mod tests {
                 return manager;
             }
             let time = Box::leak(Box::new(
-                xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+                xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
             ));
             let manager: &'static graphics::Manager = Box::leak(Box::new(
                 graphics::initialize_with_input_devices(time, &HeadlessScreen, &[], 1024, false)

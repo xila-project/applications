@@ -26,6 +26,7 @@ use alloc::{
     vec::Vec,
 };
 use core::{cell::RefCell, fmt, fmt::Write, time::Duration};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use xila::{
     authentication,
     executable::{Launch, execute_with},
@@ -34,7 +35,6 @@ use xila::{
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
     },
     internationalization::t,
-    synchronization::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     task::EnvironmentVariable,
     users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME},
 };
@@ -705,7 +705,7 @@ impl Shell {
                         users_manager: context.users_manager,
                         task,
                     };
-                    match authentication::authenticate_user(
+                    match authentication::user::authenticate_user(
                         &authentication_context,
                         &user_name,
                         text,

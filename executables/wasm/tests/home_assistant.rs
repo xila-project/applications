@@ -8,7 +8,7 @@
 
 #[path = "support/applications.rs"]
 mod applications;
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]

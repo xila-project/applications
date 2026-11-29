@@ -1,5 +1,5 @@
 #![cfg(feature = "host")]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use xila::task;
 use xila::{

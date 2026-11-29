@@ -43,7 +43,6 @@ file_system = { package = "xila-file-system", git = "https://github.com/xila-pro
 authentication = { package = "xila-authentication", git = "https://github.com/xila-project/core", branch = "main" }
 log = { package = "xila-log", git = "https://github.com/xila-project/core", branch = "main" }
 shared = { package = "xila-shared", git = "https://github.com/xila-project/core", branch = "main" }
-synchronization = { package = "xila-synchronization", git = "https://github.com/xila-project/core", branch = "main" }
 network = { package = "xila-network", git = "https://github.com/xila-project/core", branch = "main" }
 debug_protocol = { package = "xila-debug-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 peripherals = { package = "xila-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
@@ -55,6 +54,7 @@ testing = { package = "xila-testing", git = "https://github.com/xila-project/cor
   "environment",
   "graphics",
 ] }
+testing_support = { package = "xila-testing-support", git = "https://github.com/xila-project/core", branch = "main" }
 device = { package = "xila-device", git = "https://github.com/xila-project/core", branch = "main" }
 
 # - Drivers
@@ -97,6 +97,7 @@ lvgl_rust_sys = { version = "0.3.2", package = "lvgl-rust-sys", default-features
 embassy-executor = { version = "0.10", default-features = false }
 embassy-futures = { version = "0.1" }
 embassy-sync = { version = "0.8" }
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
 embassy-time = { version = "0.5" }
 critical-section = { version = "1.2" }
 portable-atomic = { version = "1", default-features = false }

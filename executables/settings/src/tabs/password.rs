@@ -124,7 +124,7 @@ impl PasswordTab {
             users_manager,
             task: current_task,
         };
-        match authentication::authenticate_user(
+        match authentication::user::authenticate_user(
             &authentication_context,
             &username,
             current_password,
@@ -133,7 +133,7 @@ impl PasswordTab {
         {
             Ok(_) => {
                 // Password is correct, proceed to change it
-                match authentication::change_user_password(
+                match authentication::user::change_user_password(
                     &authentication_context,
                     &username,
                     new_password,

@@ -7,7 +7,7 @@ use xila::task;
 #[task::test]
 #[ignore = "The guest's stdin test requires interactive input"]
 async fn main() {
-    testing::instantiate_global_allocator!();
+    testing_support::instantiate_global_allocator!();
 
     extern crate alloc;
 

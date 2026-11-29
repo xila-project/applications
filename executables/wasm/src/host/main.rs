@@ -166,7 +166,7 @@ struct WasmArguments<'a> {
 pub async fn execute_with_control(
     standard: Standard<'static>,
     arguments: Vec<String>,
-    control: xila::synchronization::Arc<super::ExecutionControl>,
+    control: portable_atomic_util::Arc<super::ExecutionControl>,
 ) -> core::result::Result<(), NonZeroUsize> {
     execute(
         standard,
@@ -180,7 +180,7 @@ pub async fn execute_with_control(
 pub(super) async fn execute(
     mut standard: Standard<'static>,
     arguments: Vec<String>,
-    control: xila::synchronization::Arc<super::ExecutionControl>,
+    control: portable_atomic_util::Arc<super::ExecutionControl>,
     memory_growth_allowance: usize,
 ) -> core::result::Result<(), NonZeroUsize> {
     // - Admission: guests are untrusted, so they never run with an identity
@@ -308,7 +308,7 @@ async fn main_inner(
     standard: Standard<'static>,
     arguments: WasmArguments<'_>,
     guest_arguments: Vec<String>,
-    control: xila::synchronization::Arc<super::ExecutionControl>,
+    control: portable_atomic_util::Arc<super::ExecutionControl>,
     memory_growth_allowance: usize,
 ) -> Result<()> {
     let context = standard.context;

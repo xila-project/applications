@@ -6,7 +6,7 @@
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use executable::{ExecutableContext, Launch, Standard, execute_with, mount_executables};
 use file_system::{AccessFlags, CreateFlags, Flags};
@@ -38,9 +38,10 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
         .get_user_identifier("administrator")
         .await
         .unwrap();
-    let second = authentication::create_user(&authentication_context, "second", "", group, None)
-        .await
-        .unwrap();
+    let second =
+        authentication::user::create_user(&authentication_context, "second", "", group, None)
+            .await
+            .unwrap();
     for user in [administrator, second] {
         virtual_file_system
             .ensure_user_home(task, user)

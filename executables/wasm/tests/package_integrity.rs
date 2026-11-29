@@ -1,8 +1,9 @@
 #![cfg(feature = "host")]
 //! Load-time integrity of installed package executables (applications#30).
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use manifest::{FORMAT_VERSION, MANIFEST_PATH, Manifest, ManifestFile, XilaVersion};
+use portable_atomic_util::Arc;
 use verification::Sha256Verifier;
 use wasm::integrity::{self, IntegrityError};
 use xila::io_error::Kind;
@@ -10,7 +11,6 @@ use xila::task;
 use xila::{
     executable::Standard,
     file_system::{Path, Permissions},
-    synchronization::Arc,
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
