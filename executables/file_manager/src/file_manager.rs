@@ -58,13 +58,12 @@ impl FileManager {
         drop(guard);
         task::suspend(|ctx| {
             self.window.register_waker(ctx.waker());
-            if let Some(mut guard) = self.graphics_manager.try_lock() {
-                if guard
+            if let Some(mut guard) = self.graphics_manager.try_lock()
+                && guard
                     .with_lvgl(|lvgl| self.window.peek_event(lvgl))
                     .is_ok_and(|event| event.is_some())
-                {
-                    ctx.waker().wake_by_ref();
-                }
+            {
+                ctx.waker().wake_by_ref();
             }
         })
         .await;
