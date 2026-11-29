@@ -20,8 +20,9 @@ impl FileManager {
         let mut guard = graphics_manager.lock().await;
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
         let task = context.task_manager.get_current_task_identifier().await;
-        let browser = match guard.with_lvgl(|_| unsafe {
+        let browser = match guard.with_lvgl(|lvgl| unsafe {
             FileBrowser::new(
+                lvgl,
                 window.as_object_mutable(),
                 context.virtual_file_system,
                 task,
