@@ -146,10 +146,15 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 let card = lvgl::lv_obj_get_child(login, 0);
                 let username =
                     lvgl::lv_obj_get_child_by_type(card, 0, &raw const lvgl::lv_textarea_class);
+                let password =
+                    lvgl::lv_obj_get_child_by_type(card, 1, &raw const lvgl::lv_textarea_class);
                 let button =
                     lvgl::lv_obj_get_child_by_type(card, 0, &raw const lvgl::lv_button_class);
-                assert!(!username.is_null() && !button.is_null());
+                assert!(!username.is_null() && !password.is_null() && !button.is_null());
+                let administrator_password =
+                    std::ffi::CString::new(testing::administrator_password()).unwrap();
                 lvgl::lv_textarea_set_text(username, c"administrator".as_ptr());
+                lvgl::lv_textarea_set_text(password, administrator_password.as_ptr());
                 lvgl::lv_obj_update_layout(button);
                 let mut area = lvgl::lv_area_t::default();
                 lvgl::lv_obj_get_coords(button, &mut area);
