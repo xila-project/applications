@@ -381,7 +381,9 @@ pub(crate) mod tests {
     ) {
         use alloc::boxed::Box;
         use core::time::Duration;
-        use drivers_core::wifi::*;
+        use drivers_core::wifi::{
+            MockWifiConfiguration, MockWifiController, create_loopback_device,
+        };
         let task = context.task_manager.get_current_task_identifier().await;
         let manager = Box::leak(Box::new(xila::network::initialize(
             context.task_manager,
