@@ -59,7 +59,7 @@ wasm /applications/executables/clock
 ```
 
 The launcher discovers Clock from its installed bundle's `shortcut.json` (see
-[Shell shortcuts](../../docs/shell-shortcuts.md)); running the guest never
+[Shell shortcuts](../../documentation/shell-shortcuts.md)); running the guest never
 installs or creates a shortcut. The launcher provisions a writable
 `<home>/applications/clock/configuration` directory in each user's home
 (`/users/<user name>` for new accounts).

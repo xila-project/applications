@@ -36,5 +36,5 @@ Installing a package updates the drawer on the next scan, without a duplicate sh
 - [applications#22](https://github.com/xila-project/applications/issues/22)
 - [applications#32](https://github.com/xila-project/applications/pull/32)
 - [applications#34](https://github.com/xila-project/applications/pull/34)
-- `docs/shell-shortcuts.md`
+- `documentation/shell-shortcuts.md`
 - `executables/<app>/shortcut.json`
