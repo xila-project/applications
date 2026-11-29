@@ -130,3 +130,5 @@ The application must be explicitly registered in each native platform's
 - [0012. Upgrade, remove and recover packages through journaled transactions](../../documentation/decisions/0012-journaled-package-transactions.md)
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
+- [0017. The package front end also provides the read-only info and search commands](../../documentation/decisions/0017-package-info-and-search-commands.md)
+- [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
