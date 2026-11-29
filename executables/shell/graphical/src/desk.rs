@@ -537,7 +537,12 @@ impl Desk {
 
     async fn load_desk(&mut self) {
         let mut entries = self.read_shortcuts().await;
-        entries.sort_unstable_by(|first, second| first.name.cmp(&second.name));
+        entries.sort_unstable_by(|first, second| {
+            first
+                .name
+                .cmp(&second.name)
+                .then_with(|| first.path.cmp(&second.path))
+        });
         graphics::lock!(self.manager, {
             // SAFETY: the lock protects the view tree. A window can open while
             // the shortcut directory is read, so check the view again.
@@ -597,18 +602,33 @@ impl Desk {
                 for bundle in directory
                     .filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
                 {
-                    let Some(path) = bundles
+                    let Some(shortcuts) = bundles
                         .append(&bundle.name)
-                        .and_then(|directory| directory.append("shortcut.json"))
+                        .and_then(|directory| directory.append("shortcuts"))
                     else {
                         continue;
                     };
-                    match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
-                        Ok(shortcut) => {
-                            entries.push(ShortcutEntry::new(String::from(path.as_str()), shortcut))
-                        }
+                    let directory = match Directory::open(file_system, task, &shortcuts).await {
+                        Ok(directory) => directory,
+                        Err(xila::io_error::Kind::NotFound) => continue,
                         Err(error) => {
-                            warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            warning!("Failed to open shortcuts for {}: {error:?}", bundle.name);
+                            continue;
+                        }
+                    };
+                    for entry in directory.filter(|entry| {
+                        entry.kind == Kind::File && crate::shortcut::is_bundle_shortcut(&entry.name)
+                    }) {
+                        let Some(path) = Path::append(&shortcuts, &entry.name) else {
+                            continue;
+                        };
+                        match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
+                            Ok(shortcut) => {
+                                entries.push(ShortcutEntry::new(path.as_str().into(), shortcut))
+                            }
+                            Err(error) => {
+                                warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            }
                         }
                     }
                 }
@@ -638,9 +658,7 @@ impl Desk {
             Shortcut::read(self.context, shortcut_name, &mut buffer).await?
         };
         if shortcut_name.starts_with('/') {
-            let bundle = xila::file_system::Path::from_str(shortcut_name)
-                .go_parent()
-                .ok_or(Error::FailedToGetShortcutFilePath)?;
+            let bundle = crate::shortcut::bundle_root(Path::from_str(shortcut_name))?;
             shortcut.resolve_bundle_paths(bundle)?;
         }
 

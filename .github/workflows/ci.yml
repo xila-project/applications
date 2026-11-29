@@ -197,6 +197,7 @@ jobs:
         # Pin by full commit SHA; move to xila-project/package-action@v1 once it is tagged.
         uses: xila-project/package-action@38bc4d5e3db86c6a31db9e884cf5eddcaefdd30e
         with:
+          xila-package-version: 0.5.0
           input-directory: ${{ runner.temp }}/package-source
           signing-key: ${{ (env.SIGN_WITH_SECRET == 'true' && secrets.XILA_DEV_SIGNING_SEED_B64) || steps.throwaway.outputs.seed }}
           output-directory: ${{ runner.temp }}/package-output

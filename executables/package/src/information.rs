@@ -14,7 +14,6 @@ use crate::repository::Offer;
 pub struct Details<'a> {
     pub name: &'a str,
     pub version: &'a str,
-    pub display_name: Option<&'a str>,
     pub target: &'a str,
     pub xila_version: XilaVersion,
     pub capabilities: &'a [String],
@@ -26,10 +25,6 @@ impl<'a> From<&'a Manifest> for Details<'a> {
         Self {
             name: &manifest.name,
             version: &manifest.version,
-            display_name: manifest
-                .application
-                .as_ref()
-                .map(|application| application.display_name.as_str()),
             target: &manifest.target,
             xila_version: manifest.xila_version,
             capabilities: &manifest.capabilities,
@@ -43,7 +38,6 @@ impl<'a> From<&'a RegistryEntry> for Details<'a> {
         Self {
             name: &entry.name,
             version: &entry.version,
-            display_name: entry.display_name.as_deref(),
             target: &entry.target,
             xila_version: entry.xila_version,
             capabilities: &entry.capabilities,
@@ -58,9 +52,6 @@ pub fn render(details: &Details<'_>, extra: &[(&str, String)]) -> Vec<String> {
     let mut push = |label: &str, value: &str| lines.push(format!("{label:<16}{value}"));
     push("name:", details.name);
     push("version:", details.version);
-    if let Some(display_name) = details.display_name {
-        push("display name:", display_name);
-    }
     if let Some(metadata) = details.metadata {
         push("summary:", &metadata.summary);
         push("license:", &metadata.license);
@@ -169,9 +160,7 @@ pub fn offered(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_manifest::{
-        Application, Archive, FORMAT_VERSION, ManifestFile, REGISTRY_FORMAT_VERSION,
-    };
+    use xila_package_manifest::{Archive, FORMAT_VERSION, ManifestFile, REGISTRY_FORMAT_VERSION};
 
     fn metadata() -> Metadata {
         Metadata {
@@ -203,12 +192,6 @@ mod tests {
                     sha256: "b".repeat(64),
                 },
             ],
-            application: Some(Application {
-                entrypoint: "executables/clock.wasm".into(),
-                display_name: "Clock".into(),
-                icon: "icon.png".into(),
-                show_in_launcher: true,
-            }),
             metadata: Some(metadata()),
         }
     }
@@ -222,7 +205,6 @@ mod tests {
             target: "wasm32-wasip1".into(),
             xila_version: XilaVersion::new(0, 1),
             capabilities: alloc::vec!["network".into(), "time".into()],
-            display_name: None,
             metadata: None,
             publisher: "xila".into(),
             archive: Archive {
@@ -253,7 +235,6 @@ mod tests {
         let lines = installed(&manifest(), Some(&origin));
         assert_eq!(lines[0], "name:           xila.clock");
         assert_eq!(value(&lines, "version:"), Some("0.1.0"));
-        assert_eq!(value(&lines, "display name:"), Some("Clock"));
         assert_eq!(value(&lines, "summary:"), Some("A clock"));
         assert_eq!(value(&lines, "homepage:"), None);
         assert_eq!(value(&lines, "xila version:"), Some("0.1"));
@@ -281,7 +262,6 @@ mod tests {
     fn describes_a_registry_entry() {
         let lines = available(&entry(), "xila", Some("0.1.0"));
         assert_eq!(value(&lines, "version:"), Some("0.2.0"));
-        assert_eq!(value(&lines, "display name:"), None);
         assert_eq!(value(&lines, "summary:"), None);
         assert_eq!(value(&lines, "capabilities:"), Some("network, time"));
         assert_eq!(

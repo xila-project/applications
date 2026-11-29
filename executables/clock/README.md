@@ -58,7 +58,7 @@ at `/applications/executables/clock`, then run these commands in **Xila's shell*
 wasm /applications/executables/clock
 ```
 
-The launcher discovers Clock from its installed bundle's `shortcut.json` (see
+The launcher discovers Clock from its installed bundle's `shortcuts/main.json` (see
 [Shell shortcuts](../../documentation/shell-shortcuts.md)); running the guest never
 installs or creates a shortcut. The launcher provisions a writable
 `<home>/applications/clock/configuration` directory in each user's home

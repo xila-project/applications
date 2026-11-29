@@ -27,7 +27,9 @@ def write_fixture(
         f'[package]\nname = "{package_name}"\nversion = "{version}"\n{crate_license}\n',
         encoding="utf-8",
     )
-    (crate_directory / "shortcut.json").write_text(
+    shortcut = crate_directory / "shortcuts/main.json"
+    shortcut.parent.mkdir()
+    shortcut.write_text(
         json.dumps(
             {
                 "$schema": validate_manifests.SHORTCUT_SCHEMA,
@@ -47,18 +49,12 @@ def write_fixture(
     manifest_path.write_text(
         json.dumps(
             {
-                "format_version": 2,
+                "format_version": 3,
                 "name": f"xila.{application.replace('_', '-')}",
                 "version": version,
                 "target": "wasm32-wasip1",
                 "xila_version": "0.1",
                 "capabilities": [],
-                "application": {
-                    "entrypoint": f"executables/{application}.wasm",
-                    "display_name": "Clock",
-                    "icon": "",
-                    "show_in_launcher": True,
-                },
                 "metadata": {
                     "summary": "Shows the time.",
                     "license": "Apache-2.0",
@@ -69,7 +65,7 @@ def write_fixture(
         ),
         encoding="utf-8",
     )
-    return manifest_path, crate_directory / "shortcut.json"
+    return manifest_path, shortcut
 
 
 class ValidateManifestsTests(unittest.TestCase):
@@ -90,7 +86,8 @@ class ValidateManifestsTests(unittest.TestCase):
     def test_rejects_legacy_format_or_invalid_xila_version(self):
         invalid_changes = [
             {"format_version": 1},
-            {"format_version": 2.0},
+            {"format_version": 2},
+            {"format_version": 3.0},
             {"xila_version": 1},
             {"xila_version": "0.1.0"},
             {"xila_version": "01.2"},
@@ -185,7 +182,7 @@ class ValidateManifestsTests(unittest.TestCase):
             validate_manifests.validate_application(root, "clock", sync=True)
             updated = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(updated["version"], "0.2.0")
-            self.assertEqual(updated["format_version"], 2)
+            self.assertEqual(updated["format_version"], 3)
             self.assertEqual(updated["xila_version"], "0.1")
             self.assertEqual(updated["metadata"]["license"], "Apache-2.0")
 

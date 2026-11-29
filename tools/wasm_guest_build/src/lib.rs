@@ -11,7 +11,8 @@ struct ShortcutIcon {
 /// Shared build script of the Wasm guest applications, invoked from each
 /// application's own `build.rs`. Cargo reruns it when this crate changes.
 pub fn run(maximum_memory_bytes: usize) {
-    let shortcut = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("shortcut.json");
+    let shortcut =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("shortcuts/main.json");
     println!("cargo:rerun-if-changed={}", shortcut.display());
 
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {

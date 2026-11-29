@@ -45,23 +45,21 @@ provide arbitrary Japanese input or IME support.
 
 ## Application-owned shortcuts
 
-Each WASI application owns its graphical Shell shortcut alongside its Rust
-sources at `executables/<app>/shortcut.json`. The source manifest in
-`packaging/<app>.json` only defines package identity, minimum Xila version requirements,
-capabilities and executable metadata; **the shortcut itself never lives in
-`packaging/`**.
+Each WASI application can supply launcher shortcuts under
+`executables/<app>/shortcuts/`. The developer manifest in
+`packaging/<app>.json` records the package identity, minimum Xila version,
+capabilities and catalog metadata.
 
-The shared package builder stages that JSON as `shortcut.json` at the bundle
-root, alongside `bin/<app>.wasm`. The generated runtime manifest authenticates
-**both files** with SHA-256. Once the native `package install` command publishes
-the bundle to `/applications/bundles/<package-id>/`, the graphical Shell
-discovers its `shortcut.json` automatically when it next opens the desk, without
-a duplicate shortcut in `/configuration/shared/applications/shortcuts`.
+The package builder stages the descriptors under `shortcuts/` and the binary
+under `executables/`. The signed inventory covers all of these files. The
+graphical Shell discovers the descriptors in the installed bundle when it
+opens the desk.
 
-Shortcuts invoke `/applications/executables/wasm` with an argument such as
-`@bundle/bin/clock.wasm`; the Shell resolves `@bundle/` against the installed
-bundle directory. The source descriptor is validated both before packaging and
-by graphical Shell tests. No signature is checked again at launch.
+A descriptor invokes `/applications/executables/wasm` with an argument such as
+`@bundle/executables/clock.wasm`. The Shell resolves `@bundle/` against the
+installed bundle root. The `main.json` descriptor also supplies the built-in
+guest's window title and icon.
+
 
 ## Native package manager
 

@@ -11,6 +11,26 @@ use crate::error::{Error, Result};
 
 pub const SHORTCUT_PATH: &Path = Path::from_str("/configuration/shared/applications/shortcuts");
 
+pub fn is_bundle_shortcut(filename: &str) -> bool {
+    filename.strip_suffix(".json").is_some_and(|stem| {
+        filename.len() <= 89
+            && stem
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && stem
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    })
+}
+
+pub fn bundle_root(path: &Path) -> Result<&Path> {
+    path.go_parent()
+        .filter(|parent| parent.get_file_name() == Some("shortcuts"))
+        .and_then(Path::go_parent)
+        .ok_or(Error::FailedToGetShortcutFilePath)
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Shortcut {
     pub name: String,
@@ -74,7 +94,7 @@ impl Shortcut {
     }
 
     /// Resolve bundle-relative executable/asset arguments against the
-    /// directory containing this shortcut. Never interpret a manifest here.
+    /// bundle root.
     pub fn resolve_bundle_paths(&mut self, bundle: &Path) -> Result<()> {
         fn resolve(value: &str, bundle: &Path) -> Result<String> {
             let Some(relative) = value.strip_prefix("@bundle/") else {
@@ -124,6 +144,24 @@ mod shortcut_tests {
     }"#;
 
     #[test]
+    fn named_bundle_shortcuts_share_a_root() {
+        for filename in ["main.json", "alternate.json"] {
+            assert!(is_bundle_shortcut(filename));
+            let path = alloc::format!("/applications/bundles/xila.calculator/shortcuts/{filename}");
+            let root = bundle_root(Path::from_str(&path)).unwrap();
+            assert_eq!(root.as_str(), "/applications/bundles/xila.calculator");
+        }
+        for invalid in [
+            ".hidden.json",
+            "../escape.json",
+            "nested/main.json",
+            "main.txt",
+        ] {
+            assert!(!is_bundle_shortcut(invalid));
+        }
+    }
+
+    #[test]
     fn resolves_bundle_relative_executable_without_manifest() {
         let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
         shortcut
@@ -144,47 +182,47 @@ mod shortcut_tests {
             (
                 "xila.calculator",
                 "calculator",
-                include_str!("../../../calculator/shortcut.json"),
+                include_str!("../../../calculator/shortcuts/main.json"),
             ),
             (
                 "xila.clock",
                 "clock",
-                include_str!("../../../clock/shortcut.json"),
+                include_str!("../../../clock/shortcuts/main.json"),
             ),
             (
                 "xila.weather",
                 "weather",
-                include_str!("../../../weather/shortcut.json"),
+                include_str!("../../../weather/shortcuts/main.json"),
             ),
             (
                 "xila.pixel-painter",
                 "pixel_painter",
-                include_str!("../../../pixel_painter/shortcut.json"),
+                include_str!("../../../pixel_painter/shortcuts/main.json"),
             ),
             (
                 "xila.text-editor",
                 "text_editor",
-                include_str!("../../../text_editor/shortcut.json"),
+                include_str!("../../../text_editor/shortcuts/main.json"),
             ),
             (
                 "xila.synth",
                 "synth",
-                include_str!("../../../synth/shortcut.json"),
+                include_str!("../../../synth/shortcuts/main.json"),
             ),
             (
                 "xila.dashboard",
                 "dashboard",
-                include_str!("../../../dashboard/shortcut.json"),
+                include_str!("../../../dashboard/shortcuts/main.json"),
             ),
             (
                 "xila.home-assistant",
                 "home_assistant",
-                include_str!("../../../home_assistant/shortcut.json"),
+                include_str!("../../../home_assistant/shortcuts/main.json"),
             ),
             (
                 "xila.shortcuts",
                 "shortcuts",
-                include_str!("../../../shortcuts/shortcut.json"),
+                include_str!("../../../shortcuts/shortcuts/main.json"),
             ),
         ] {
             let mut shortcut = Shortcut::from_str(source).unwrap();

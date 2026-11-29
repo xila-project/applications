@@ -214,18 +214,10 @@ fn check_compatibility(manifest: &Manifest) -> Result<(), String> {
     if !manifest.capabilities.is_empty() {
         return Err("package requests capabilities; installation policy is not implemented".into());
     }
-    let app = manifest
-        .application
-        .as_ref()
-        .ok_or_else(|| "package is not an application".to_string())?;
-    if !xila_package_manifest::is_bundle_executable(&app.entrypoint)
-        || !app.entrypoint.ends_with(".wasm")
-        || !manifest
-            .files
-            .iter()
-            .any(|file| file.path == app.entrypoint)
-    {
-        return Err("application entrypoint is not a bundled WASI binary".into());
+    if !manifest.files.iter().any(|file| {
+        xila_package_manifest::is_bundle_executable(&file.path) && file.path.ends_with(".wasm")
+    }) {
+        return Err("package contains no bundled WASI executable".into());
     }
     Ok(())
 }
@@ -718,7 +710,7 @@ pub async fn list(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_manifest::{Application, FORMAT_VERSION, ManifestFile};
+    use xila_package_manifest::{FORMAT_VERSION, ManifestFile};
 
     fn test_manifest() -> Manifest {
         Manifest {
@@ -734,12 +726,6 @@ mod tests {
                 size: 4,
                 sha256: "0".repeat(64),
             }],
-            application: Some(Application {
-                entrypoint: "executables/clock.wasm".into(),
-                display_name: "Clock".into(),
-                icon: String::new(),
-                show_in_launcher: true,
-            }),
             metadata: None,
         }
     }
@@ -756,14 +742,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_capabilities_and_external_executable() {
+    fn rejects_unsupported_capabilities_and_missing_wasi_executable() {
         let mut manifest = test_manifest();
         assert!(check_compatibility(&manifest).is_ok());
         manifest.capabilities.push("network".into());
         assert!(check_compatibility(&manifest).is_err());
         manifest.capabilities.clear();
-        manifest.application.as_mut().unwrap().entrypoint = "/system/executables/wasm".into();
-        assert!(check_compatibility(&manifest).is_err());
+        for path in [
+            "resources/clock.wasm",
+            "executables/clock",
+            "executables/nested/clock.wasm",
+        ] {
+            manifest.files[0].path = path.into();
+            assert!(check_compatibility(&manifest).is_err(), "{path}");
+        }
     }
 
     #[test]
