@@ -381,9 +381,7 @@ pub(crate) mod tests {
     ) {
         use alloc::boxed::Box;
         use core::time::Duration;
-        use drivers_core::wifi::{
-            MockWifiConfiguration, MockWifiController, create_loopback_device,
-        };
+        use drivers_core::wifi::{MockWifiConfiguration, MockWifiController};
         let task = context.task_manager.get_current_task_identifier().await;
         let manager = Box::leak(Box::new(xila::network::initialize(
             context.task_manager,
@@ -395,7 +393,7 @@ pub(crate) mod tests {
         fixture.scan_latency = Duration::from_millis(10);
         fixture.connect_latency = Duration::from_millis(10);
         let (controller, runner) = MockWifiController::new(fixture).unwrap();
-        let (packets, _) = create_loopback_device();
+        let (packets, _) = xila::network::create_loopback_device();
         manager
             .mount_interface(task, "wlan0", packets, controller, None)
             .await
