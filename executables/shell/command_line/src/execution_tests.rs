@@ -1992,9 +1992,11 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
     assert_eq!(run.variable("User"), Some("root"));
     assert_eq!(run.variable("HOME"), Some(xila::users::ROOT_HOME));
     assert_eq!(run.variable("Host"), Some(crate::sudo::SUDO_HOST));
-    // Root's home does not exist here, so the command starts in `/`, not in
-    // the caller's directory.
-    assert_eq!(run.variable("Current_directory"), Some("/"));
+    // The test file system creates the root home directory.
+    assert_eq!(
+        run.variable("Current_directory"),
+        Some(xila::users::ROOT_HOME)
+    );
     assert_eq!(run.variable("Paths"), Some(crate::sudo::SECURE_PATH));
     assert_eq!(
         run.variable(crate::SUDO_USER_VARIABLE),

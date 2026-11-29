@@ -1,6 +1,7 @@
 use alloc::ffi::CString;
+use device::screen::Point;
 use xila::graphics::{
-    Color, Point,
+    color::Color,
     fonts::{get_font_extra_large, get_font_large},
     lvgl,
 };

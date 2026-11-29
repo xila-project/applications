@@ -12,7 +12,13 @@ use alloc::{
     vec,
     vec::Vec,
 };
-use xila::graphics::{self, Color, EventKind, Logo, LogoStyle, OwnedWindow, Point, lvgl};
+use device::screen::Point;
+use xila::graphics::{
+    self, EventKind, OwnedWindow,
+    color::Color,
+    logo::{Logo, LogoStyle},
+    lvgl,
+};
 use xila::log::{self, error, warning};
 use xila::virtual_file_system::{Directory, hierarchy::ignore_already_exists_error};
 use xila::{executable, graphics::theme};
@@ -1102,7 +1108,7 @@ fn is_new_shortcut_directory_failure(
 mod tests {
     use alloc::{string::String, vec, vec::Vec};
 
-    use xila::graphics::Color;
+    use xila::graphics::color::Color;
 
     fn visible_window_identifiers(windows: &[(usize, String, Color)]) -> Vec<usize> {
         windows

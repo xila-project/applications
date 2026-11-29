@@ -291,8 +291,8 @@ unsafe fn create_label(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut 
 pub(crate) mod tests {
     use super::*;
     use crate::appearance::tests::screen_brightness;
-    use xila::graphics::Color;
     use xila::graphics::appearance::Appearance;
+    use xila::graphics::color::Color;
 
     pub async fn exercise_ui(
         context: &'static xila::executable::ExecutableContext,
@@ -424,7 +424,7 @@ pub(crate) mod tests {
             };
             assert!(!tab.brightness.is_null());
             assert_eq!(lvgl::lv_slider_get_value(tab.brightness), 100);
-            assert_eq!(screen_brightness(), xila::graphics::BRIGHTNESS_FULL);
+            assert_eq!(screen_brightness(), device::screen::BRIGHTNESS_FULL);
             lvgl::lv_obj_add_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             lvgl::lv_slider_set_value(tab.brightness, 40, false);
             assert!(
@@ -435,7 +435,7 @@ pub(crate) mod tests {
                 .await
             );
             assert_eq!(screen_brightness(), percent_to_brightness(40));
-            assert_eq!(load().await.brightness, xila::graphics::BRIGHTNESS_FULL);
+            assert_eq!(load().await.brightness, device::screen::BRIGHTNESS_FULL);
             lvgl::lv_obj_remove_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             assert!(
                 tab.handle_event(

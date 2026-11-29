@@ -1,7 +1,7 @@
 use alloc::{ffi::CString, string::ToString};
 pub(crate) use core::ffi::CStr;
 use xila::authentication;
-use xila::graphics::{self, Color, EventKind, Logo, OwnedWindow, fonts, lvgl, theme};
+use xila::graphics::{self, EventKind, OwnedWindow, color::Color, fonts, logo::Logo, lvgl, theme};
 use xila::internationalization::t;
 use xila::users::UserIdentifier;
 

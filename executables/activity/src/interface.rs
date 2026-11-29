@@ -369,7 +369,7 @@ impl View {
 unsafe fn primary(object: *mut lvgl::lv_obj_t) -> lvgl::lv_color_t {
     unsafe {
         theme::get_palette_color(object, theme::PaletteColor::Primary)
-            .unwrap_or(graphics::Color::WHITE)
+            .unwrap_or(graphics::color::Color::WHITE)
             .into_lvgl_color()
     }
 }
@@ -451,11 +451,11 @@ unsafe fn text(label: *mut lvgl::lv_obj_t, value: &str) {
     }
 }
 
-const WINDOW_ICON_COLOR: graphics::Color = graphics::Color::new(0, 150, 136);
+const WINDOW_ICON_COLOR: graphics::color::Color = graphics::color::Color::new(0, 150, 136);
 
 #[cfg(test)]
 #[test]
 fn window_icon_matches_platform_shortcut() {
     // Keep this in sync with Platforms' tools/fs_image/shortcuts/activity.json.
-    assert_eq!(WINDOW_ICON_COLOR, graphics::Color::new(0, 150, 136));
+    assert_eq!(WINDOW_ICON_COLOR, graphics::color::Color::new(0, 150, 136));
 }

@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+device = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics_rendering_xrgb8888",
 ] }

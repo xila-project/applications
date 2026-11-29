@@ -22,6 +22,7 @@ testing = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+device = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 
 [features]

@@ -2,8 +2,9 @@ use alloc::string::String;
 use xila::file_system::Kind;
 use xila::graphics::OwnedWindow;
 use xila::graphics::{
-    self, EventKind, lvgl,
-    palette::{self, Hue},
+    self, EventKind,
+    color::palette::{self, Hue},
+    lvgl,
 };
 use xila::task;
 
@@ -168,11 +169,14 @@ impl Drop for Settings {
     }
 }
 
-const WINDOW_ICON_COLOR: graphics::Color = palette::get(Hue::Grey, palette::Tone::MAIN);
+const WINDOW_ICON_COLOR: graphics::color::Color = palette::get(Hue::Grey, palette::Tone::MAIN);
 
 #[cfg(test)]
 #[test]
 fn window_icon_matches_platform_shortcut() {
     // Keep this in sync with Platforms' tools/fs_image/shortcuts/settings.json.
-    assert_eq!(WINDOW_ICON_COLOR, graphics::Color::new(158, 158, 158));
+    assert_eq!(
+        WINDOW_ICON_COLOR,
+        graphics::color::Color::new(158, 158, 158)
+    );
 }

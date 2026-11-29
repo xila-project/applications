@@ -4,7 +4,7 @@ use alloc::{
 };
 use miniserde::{Deserialize, Serialize};
 use xila::file_system::{AccessFlags, Path};
-use xila::graphics::Color;
+use xila::graphics::color::Color;
 use xila::virtual_file_system::File;
 
 use crate::error::{Error, Result};
