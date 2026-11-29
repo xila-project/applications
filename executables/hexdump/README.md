@@ -35,3 +35,16 @@ Record the selected commit in the consumer's lockfile. Declaring Core with
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+
+## Stack size
+
+The embedded `STACK_SIZE` in `src/lib.rs` is the measured peak stack use of the
+linked program plus a margin; the comment next to the constant records the
+measurements. Measure a board with Core's `linked-stack-high-water-mark`
+feature and debug logging enabled. Platforms' ESP32-S3 QEMU emulator smoke test
+does this: it runs a worst-case hexdump battery and fails when a logged
+high-water mark crosses `STACK_SIZE`.
+
+## Design decisions
+
+- [0020. Size the linked hexdump stack from measurements](../../documentation/decisions/0020-size-the-linked-hexdump-stack-from-measurements.md)
