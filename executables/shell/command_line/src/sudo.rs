@@ -2,7 +2,7 @@
 //! user (`root` by default) after authenticating the calling user again.
 //!
 //! - Only members of the administrator group may use it. Anyone else is
-//!   refused before any prompt.
+//!   refused before any prompt. Accounts with login disabled cannot be targets.
 //! - The caller's own password is read from a terminal whose echo was turned
 //!   off and checked to be off; any other standard input is refused before the
 //!   prompt. It is never taken from the arguments or the environment.
@@ -241,6 +241,7 @@ pub(crate) enum Outcome {
     InvalidUsage,
     NotAllowed,
     UnknownTargetUser,
+    TargetLoginDisabled,
     BuiltIn,
     CommandNotAllowed,
     CommandNotFound,
@@ -285,6 +286,7 @@ impl fmt::Display for AuditRecord<'_> {
             Outcome::InvalidUsage => formatter.write_str("refused, invalid usage"),
             Outcome::NotAllowed => formatter.write_str("refused, not an administrator"),
             Outcome::UnknownTargetUser => formatter.write_str("refused, unknown target user"),
+            Outcome::TargetLoginDisabled => formatter.write_str("refused, target login disabled"),
             Outcome::BuiltIn => formatter.write_str("refused, built-in command"),
             Outcome::CommandNotAllowed => {
                 formatter.write_str("refused, command outside the secure path")
@@ -446,6 +448,12 @@ impl Shell {
             audit(Outcome::UnknownTargetUser);
             return Err(Error::SudoUnknownUser(target_name.to_string()));
         };
+        if matches!(users_manager.is_login_disabled(target).await, Ok(true)) {
+            audit(Outcome::TargetLoginDisabled);
+            return Err(Error::AuthenticationFailed(
+                authentication::Error::LoginDisabled,
+            ));
+        }
         let (Ok(target_group), Ok(target_home)) = (
             users_manager.get_user_primary_group(target).await,
             users_manager.get_user_home(target).await,
