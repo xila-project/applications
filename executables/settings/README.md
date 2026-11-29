@@ -38,6 +38,12 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## Network settings
+
+The `network-settings` feature enables the Network tab. It is on by default.
+Boards without network interfaces can build Settings with
+`default-features = false` and select their time zone features separately.
+
 Wi-Fi interfaces advertising station capabilities have a Wi-Fi tab in their
 Network configuration panel. It supports radio control, bounded scan results,
 security/signal/channel/BSSID metadata, ephemeral password entry, connect,
@@ -105,3 +111,4 @@ bytes, for the 144 names of America).
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)

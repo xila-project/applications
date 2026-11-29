@@ -9,12 +9,16 @@ use xila::graphics::{
 use xila::task;
 
 use crate::error::Result;
-use crate::tabs::{AboutTab, AppearanceTab, GeneralTab, NetworkTab, PasswordTab, Tab};
+#[cfg(feature = "network-settings")]
+use crate::tabs::NetworkTab;
+use crate::tabs::{AboutTab, AppearanceTab, GeneralTab, PasswordTab, Tab};
+
+const TAB_COUNT: usize = 4 + cfg!(feature = "network-settings") as usize;
 
 pub struct Settings {
     graphics_manager: &'static graphics::Manager,
     window: OwnedWindow,
-    tabs: [Tab; 5],
+    tabs: [Tab; TAB_COUNT],
 }
 
 #[derive(Clone)]
@@ -64,6 +68,7 @@ impl Settings {
             Tab::General(GeneralTab::new(context)),
             Tab::Appearance(AppearanceTab::new(context).await),
             Tab::Password(PasswordTab::new(context)),
+            #[cfg(feature = "network-settings")]
             Tab::Network(NetworkTab::new(context)),
             Tab::About(AboutTab::new(context)),
         ];
@@ -82,8 +87,7 @@ impl Settings {
     }
 
     pub async fn handle_events(&mut self) -> bool {
-        let mut needs_refresh = false;
-        let mut needs_preview = false;
+        let mut refresh_interval = None;
         let mut guard = self.graphics_manager.lock().await;
         // Take each event in a short session; the guard is passed to the tabs
         // and stays held across the awaited handlers below.
@@ -107,14 +111,17 @@ impl Settings {
         }
         for tab in &mut self.tabs {
             match tab {
+                #[cfg(feature = "network-settings")]
                 Tab::Network(network) => {
                     network.refresh().await;
-                    needs_refresh |= network.needs_refresh();
+                    if network.needs_refresh() {
+                        refresh_interval = Some(core::time::Duration::from_millis(250));
+                    }
                 }
                 // The local time preview changes every second.
                 Tab::General(general) if general.is_active() => {
                     general.refresh();
-                    needs_preview = true;
+                    refresh_interval.get_or_insert(core::time::Duration::from_secs(1));
                 }
                 _ => {}
             }
@@ -144,13 +151,8 @@ impl Settings {
                 }
             }
         });
-        if needs_refresh || needs_preview {
-            let delay = if needs_refresh { 250 } else { 1000 };
-            embassy_futures::select::select(
-                events,
-                task::sleep(core::time::Duration::from_millis(delay)),
-            )
-            .await;
+        if let Some(interval) = refresh_interval {
+            embassy_futures::select::select(events, task::sleep(interval)).await;
         } else {
             events.await;
         }
@@ -161,6 +163,7 @@ impl Settings {
 
 // Interface panels own widgets and ephemeral password inputs. Release them
 // under the graphics lock before OwnedWindow deletes their parent tree.
+#[cfg(feature = "network-settings")]
 impl Drop for Settings {
     fn drop(&mut self) {
         let _lock = task::block_on(self.graphics_manager.lock());

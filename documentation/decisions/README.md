@@ -24,3 +24,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0018   | Apache-2.0 licence with the crate manifest as single source                                         | Accepted | 2026-11-24 |
 | [0019](0019-full-screen-shell-with-edge-gestures.md) | Use full-screen applications with edge navigation | Accepted | 2026-11-29 |
 | [0020](0020-size-the-linked-hexdump-stack-from-measurements.md) | Size the linked hexdump stack from measurements | Accepted | 2026-11-29 |
+| [0021](0021-optional-settings-network-tab.md) | Make the Settings Network tab optional | Accepted | 2026-11-29 |
