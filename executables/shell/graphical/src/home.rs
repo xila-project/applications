@@ -10,6 +10,7 @@ use crate::{
 
 const FOLLOW_PERIOD: u32 = 16;
 const HOLD_TIME: u32 = 300;
+const SIDEWAYS_BAND: i32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -30,9 +31,7 @@ pub(crate) struct Metrics {
     band: i32,
     slop: i32,
     travel: i32,
-    overview: i32,
-    rest: i32,
-    pill: i32,
+    sideways: i32,
 }
 
 impl Metrics {
@@ -41,9 +40,7 @@ impl Metrics {
             band: scale(24),
             slop: scale(8),
             travel: scale(22),
-            overview: scale(55),
-            rest: scale(4),
-            pill: scale(5),
+            sideways: scale(SIDEWAYS_BAND),
         }
     }
 
@@ -53,8 +50,7 @@ impl Metrics {
     }
 
     pub(crate) fn edge_space() -> i32 {
-        let metrics = Self::new(Self::pixels);
-        metrics.rest + metrics.pill + Self::pixels(3)
+        Self::pixels(SIDEWAYS_BAND)
     }
 }
 
@@ -77,13 +73,19 @@ struct Gesture {
     still_since: u32,
     axis: Option<Axis>,
     sent: bool,
+    sideways_start: i32,
+    overview_distance: i32,
     metrics: Metrics,
 }
 
 impl Gesture {
     fn edge(point: (i32, i32), height: i32, now: u32, metrics: Metrics) -> Option<Self> {
-        (point.1 >= height - metrics.band && point.1 < height)
-            .then(|| Self::new(GestureTarget::Edge, point, now, metrics))
+        (point.1 >= height - metrics.band && point.1 < height).then(|| {
+            let mut gesture = Self::new(GestureTarget::Edge, point, now, metrics);
+            gesture.sideways_start = height - metrics.sideways;
+            gesture.overview_distance = (height / 3).max(2 * metrics.travel);
+            gesture
+        })
     }
 
     fn new(target: GestureTarget, point: (i32, i32), now: u32, metrics: Metrics) -> Self {
@@ -94,6 +96,8 @@ impl Gesture {
             still_since: now,
             axis: None,
             sent: false,
+            sideways_start: i32::MAX,
+            overview_distance: 0,
             metrics,
         }
     }
@@ -106,9 +110,9 @@ impl Gesture {
         let (across, up) = self.displacement(point);
         if up >= self.metrics.slop && up >= across.abs() {
             Some(Axis::Up)
-        } else if self.target == GestureTarget::Edge
+        } else if self.start.1 >= self.sideways_start
+            && point.1 >= self.sideways_start
             && across.abs() >= self.metrics.slop
-            && up.abs() < self.metrics.band
             && across.abs() > up.abs()
         {
             Some(Axis::Across)
@@ -141,7 +145,7 @@ impl Gesture {
         let (across, up) = self.displacement(point);
         let action = match (self.target, axis) {
             (GestureTarget::Edge, Axis::Up) if up >= across.abs() && up >= self.metrics.travel => {
-                if up >= self.metrics.overview || now.wrapping_sub(self.still_since) >= HOLD_TIME {
+                if up >= self.overview_distance || now.wrapping_sub(self.still_since) >= HOLD_TIME {
                     Action::Overview
                 } else if released {
                     Action::Desk
@@ -152,7 +156,7 @@ impl Gesture {
             (GestureTarget::Edge, Axis::Across)
                 if released
                     && across.abs() >= self.metrics.travel
-                    && up.abs() < self.metrics.band =>
+                    && point.1 >= self.sideways_start =>
             {
                 Action::Switch(if across < 0 {
                     Direction::Older
@@ -274,6 +278,38 @@ impl State {
         }
     }
 
+    unsafe fn application_owns_focus(
+        root: *mut lvgl::lv_obj_t,
+        device: *mut lvgl::lv_indev_t,
+    ) -> bool {
+        // SAFETY: the caller holds the graphics lock. The input and group own
+        // the live focus object, and the layout owns the desktop parent.
+        unsafe {
+            let group = lvgl::lv_indev_get_group(device);
+            if group.is_null() {
+                return false;
+            }
+            let mut widget = lvgl::lv_group_get_focused(group);
+            if !widget.is_null()
+                && lvgl::lv_obj_check_type(widget, &raw const lvgl::lv_textarea_class)
+                && lvgl::lv_obj_is_visible(widget)
+            {
+                return true;
+            }
+            let windows = lvgl::lv_obj_get_parent(root);
+            while !widget.is_null()
+                && !lvgl::lv_obj_has_flag(widget, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+            {
+                let parent = lvgl::lv_obj_get_parent(widget);
+                if parent == windows {
+                    return graphics::Window::from_raw(widget).is_some();
+                }
+                widget = parent;
+            }
+            false
+        }
+    }
+
     unsafe extern "C" fn input(event: *mut lvgl::lv_event_t) {
         // SAFETY: registration attaches this state to live devices under the
         // graphics lock. Drop removes the callbacks before freeing the state.
@@ -296,11 +332,11 @@ impl State {
                             lvgl::lv_event_code_t_LV_EVENT_PRESS_LOST,
                             device.cast(),
                         );
-                    } else if (*this)
-                        .gesture
-                        .as_ref()
-                        .is_some_and(|gesture| gesture.axis.is_none())
-                    {
+                    // An edge swipe follows the device across a slide. A
+                    // card swipe also needs its pressed card to remain live.
+                    } else if (*this).gesture.as_ref().is_some_and(|gesture| {
+                        gesture.axis.is_none() && matches!(gesture.target, GestureTarget::Card(_))
+                    }) {
                         (*this).gesture = None;
                         lvgl::lv_timer_pause((*this).timer);
                     }
@@ -318,12 +354,27 @@ impl State {
                         (*this).root,
                         lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
                     );
-                    let action = match Key::from(lvgl::lv_indev_get_key(device)) {
+                    let key = Key::from(lvgl::lv_indev_get_key(device));
+                    if !shell
+                        && matches!(key, Key::Home | Key::End | Key::Next | Key::Previous)
+                        && Self::application_owns_focus((*this).root, device)
+                    {
+                        return;
+                    }
+                    let action = match key {
                         Key::Home => Action::Desk,
                         Key::End => Action::Overview,
                         Key::Next => Action::Switch(Direction::Older),
                         Key::Previous => Action::Switch(Direction::Newer),
-                        Key::Delete if shell => Action::Close,
+                        Key::Delete | Key::Backspace
+                            if shell
+                                && !lvgl::lv_obj_has_flag(
+                                    (*this).cards,
+                                    lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+                                ) =>
+                        {
+                            Action::Close
+                        }
                         Key::Escape if shell => Action::Back,
                         key @ (Key::Up | Key::Down | Key::Left | Key::Right) if shell => {
                             Action::Move(key)
@@ -401,13 +452,12 @@ impl Home {
                 if pill.is_null() {
                     return Err(Error::FailedToCreateObject);
                 }
-                let metrics = Metrics::new(Metrics::pixels);
                 lvgl::lv_obj_remove_flag(
                     pill,
                     lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE
                         | lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE,
                 );
-                lvgl::lv_obj_set_size(pill, lvgl::lv_pct(25), metrics.pill);
+                lvgl::lv_obj_set_size(pill, lvgl::lv_pct(25), Metrics::pixels(5));
                 lvgl::lv_obj_set_style_radius(
                     pill,
                     lvgl::LV_RADIUS_CIRCLE as i32,
@@ -425,7 +475,12 @@ impl Home {
                     );
                 }
                 lvgl::lv_obj_set_style_bg_opa(pill, 145, lvgl::LV_STATE_DEFAULT);
-                lvgl::lv_obj_align(pill, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID, 0, -metrics.rest);
+                lvgl::lv_obj_align(
+                    pill,
+                    lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID,
+                    0,
+                    -Metrics::pixels(4),
+                );
 
                 let timer = lvgl::lv_timer_create(Some(State::follow), FOLLOW_PERIOD, null_mut());
                 if timer.is_null() {
@@ -578,6 +633,22 @@ mod tests {
                 assert_eq!(gesture.action(point, 10, true), Some(action));
             }
         }
+    }
+
+    #[test]
+    fn sideways_strokes_above_the_inner_strip_stay_with_the_application() {
+        let metrics = Metrics::new(|value| value);
+        let mut gesture = Gesture::edge((70, 103), 120, 0, metrics).unwrap();
+        assert!(!gesture.update((30, 103), 10));
+        assert_eq!(gesture.action((30, 103), 10, true), None);
+    }
+
+    #[test]
+    fn a_normal_swipe_on_a_tall_display_opens_the_desk() {
+        let metrics = Metrics::new(|value| value);
+        let mut gesture = Gesture::edge((50, 479), 480, 0, metrics).unwrap();
+        assert!(gesture.update((50, 411), 20));
+        assert_eq!(gesture.action((50, 411), 20, true), Some(Action::Desk));
     }
 
     #[test]

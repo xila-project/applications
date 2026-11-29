@@ -138,6 +138,40 @@ impl Shell {
         Ok(())
     }
 
+    #[inline(never)]
+    async fn update_login(&mut self, task: task::TaskIdentifier) -> error::Result<()> {
+        if let Some(login) = &mut self.login {
+            login.event_handler().await;
+
+            if let Some(user) = login.get_logged_user() {
+                let user_name = self
+                    .context
+                    .users_manager
+                    .get_user_name(user)
+                    .await
+                    .unwrap();
+
+                let task_manager = &self.context.task_manager;
+                graphics::appearance::restore_appearance(
+                    graphics::ffi_manager(),
+                    self.context.virtual_file_system,
+                    task,
+                )
+                .await;
+
+                task_manager
+                    .set_environment_variable(task, "User", user_name.as_str())
+                    .await
+                    .map_err(Error::FailedToSetEnvironmentVariable)?;
+
+                self.start_desktop().await.inspect_err(|error| {
+                    xila::log::error!("Failed to start the desktop: {error:?}");
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn main(&mut self) -> Result<(), NonZeroUsize> {
         let task_manager = self.context.task_manager;
         let shell_task = task_manager.get_current_task_identifier().await;
@@ -148,37 +182,7 @@ impl Shell {
             }
             self.layout.run().await;
 
-            if let Some(login) = &mut self.login {
-                login.event_handler().await;
-
-                if let Some(user) = login.get_logged_user() {
-                    let user_name = self
-                        .context
-                        .users_manager
-                        .get_user_name(user)
-                        .await
-                        .unwrap();
-
-                    let task_manager = &self.context.task_manager;
-                    let task = task_manager.get_current_task_identifier().await;
-
-                    graphics::appearance::restore_appearance(
-                        graphics::ffi_manager(),
-                        self.context.virtual_file_system,
-                        task,
-                    )
-                    .await;
-
-                    task_manager
-                        .set_environment_variable(task, "User", user_name.as_str())
-                        .await
-                        .map_err(Error::FailedToSetEnvironmentVariable)?;
-
-                    self.start_desktop().await.inspect_err(|error| {
-                        xila::log::error!("Failed to start the desktop: {error:?}");
-                    })?;
-                }
-            }
+            self.update_login(shell_task).await?;
 
             if let (Some(desk), Some(home)) = (&mut self.desk, &mut self.home) {
                 desk.run(home).await;

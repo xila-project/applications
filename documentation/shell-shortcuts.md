@@ -44,11 +44,13 @@ applications. In the overview, tap a card to open it or swipe it up to
 request that its application close.
 
 Press Home for the desk and End for the overview. Page Down selects an older
-application. Page Up selects a newer application. Use the arrow keys or an
-encoder to select a shortcut or card. Press Enter to open it. Delete requests
-that the selected application close. Escape returns to the previous view.
+application. Page Up selects a newer application. Use the arrow keys to select
+a shortcut or card. Press Enter to open it. Delete
+or Backspace requests that the selected application close in the overview.
+Escape returns to the previous view. If an application widget has keyboard
+focus, the application keeps Home, End, Page Down and Page Up.
 
-See [0019. Use full-screen applications with edge navigation](../documentation/decisions/0019-full-screen-shell-with-edge-gestures.md).
+See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md).
 
 **Scope:** The initial scanner supports one active directory directly beneath
 `/applications/bundles/<id>/`. Version selection / atomic activation / rollback

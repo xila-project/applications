@@ -1,59 +1,41 @@
 use alloc::ffi::CString;
-use device::screen::Point;
 use xila::graphics::{
     color::Color,
-    fonts::{get_font_extra_large, get_font_large},
+    fonts::{get_font_extra_large, get_font_large, get_font_medium},
     lvgl,
 };
 
 use crate::error::{Error, Result};
 
-pub unsafe fn create_icon(
+pub(crate) unsafe fn create_icon(
     parent: *mut lvgl::lv_obj_t,
-    icon_color: Color,
-    icon_string: &str,
-    size: Point,
-) -> Result<*mut lvgl::lv_obj_t> {
+    color: Color,
+    text: &str,
+    size: i32,
+) -> Result<()> {
+    let text = CString::new(text).map_err(Error::NullCharacterInString)?;
+    let font = match size {
+        48.. => get_font_extra_large(),
+        32.. => get_font_large(),
+        _ => get_font_medium(),
+    };
+    // SAFETY: the caller holds the graphics lock and keeps the parent live.
     unsafe {
-        // SAFETY: the caller holds the graphics lock and owns the parent.
-        let icon = lvgl::lv_obj_create(parent);
-
-        if icon.is_null() {
-            return Err(Error::FailedToCreateObject);
-        }
-
-        lvgl::lv_obj_remove_flag(
-            icon,
-            lvgl::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE | lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE,
-        );
-        lvgl::lv_obj_set_style_pad_all(icon, 0, lvgl::LV_STATE_DEFAULT);
-        lvgl::lv_obj_set_style_border_width(icon, 0, lvgl::LV_STATE_DEFAULT);
-        lvgl::lv_obj_set_size(icon, size.get_x().into(), size.get_y().into());
-
-        lvgl::lv_obj_set_style_bg_color(icon, icon_color.into_lvgl_color(), lvgl::LV_STATE_DEFAULT);
-        lvgl::lv_obj_set_style_text_color(
-            icon,
-            Color::WHITE.into_lvgl_color(),
-            lvgl::LV_STATE_DEFAULT,
-        );
-
-        let label = lvgl::lv_label_create(icon);
-
+        let label = lvgl::lv_label_create(parent);
         if label.is_null() {
             return Err(Error::FailedToCreateObject);
         }
-
-        if size.get_x() >= 48 {
-            lvgl::lv_obj_set_style_text_font(label, get_font_extra_large(), lvgl::LV_STATE_DEFAULT);
-        } else {
-            lvgl::lv_obj_set_style_text_font(label, get_font_large(), lvgl::LV_STATE_DEFAULT);
-        }
-
-        let icon_string = CString::new(icon_string).map_err(Error::NullCharacterInString)?;
-
-        lvgl::lv_label_set_text(label, icon_string.as_ptr());
-        lvgl::lv_obj_set_align(label, lvgl::lv_align_t_LV_ALIGN_CENTER);
-
-        Ok(icon)
+        let style = lvgl::LV_STATE_DEFAULT;
+        lvgl::lv_obj_set_size(label, size, size);
+        lvgl::lv_obj_set_style_bg_color(label, color.into_lvgl_color(), style);
+        lvgl::lv_obj_set_style_bg_opa(label, 255, style);
+        lvgl::lv_obj_set_style_radius(label, size / 4, style);
+        lvgl::lv_obj_set_style_text_color(label, Color::WHITE.into_lvgl_color(), style);
+        lvgl::lv_obj_set_style_text_font(label, font, style);
+        lvgl::lv_obj_set_style_text_align(label, lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER, style);
+        lvgl::lv_obj_set_style_pad_top(label, ((size - font.line_height) / 2).max(0), style);
+        lvgl::lv_label_set_long_mode(label, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_CLIP);
+        lvgl::lv_label_set_text(label, text.as_ptr());
     }
+    Ok(())
 }

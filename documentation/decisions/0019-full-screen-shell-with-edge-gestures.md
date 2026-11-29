@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
-- Source: Recorded (https://github.com/xila-project/applications/commit/2e74689f9a6aab5c175788710d5ef875a12b38c3)
+- Source: Recorded (https://github.com/xila-project/applications/pull/267)
 - Crates: xila-graphical-shell
 - Review trigger: the overview exceeds the memory budget of a supported target, or a supported device cannot perform a shell action with its inputs
 
@@ -18,8 +18,8 @@ Show each open window as a card with its icon, application name and title when a
 
 ## Impact on the design priorities
 
-- RAM. An overview card with a title added 1,392 to 1,408 bytes on a 32-bit ESP32-S3 emulator. The shell releases the cards when the overview closes. The standard emulator boot uses 51,560 bytes both before and after the change. Its boot check uses the serial shell.
-- Flash memory. The WT32-SC01 Plus firmware grew from 3,869,824 to 3,879,232 bytes.
+- RAM. The first card design added 1,392 to 1,408 bytes per card on a 32-bit ESP32-S3 emulator. The current design uses one widget for each icon. The shell releases the cards when the overview closes. The standard emulator boot uses 51,560 bytes both before and after the change. Its boot check uses the serial shell.
+- Flash memory. The WT32-SC01 Plus firmware grew from 3,869,824 to 3,878,512 bytes.
 - CPU time. The shell moves two windows for 150 milliseconds when it switches applications. It runs no animation when idle. CPU time was not measured.
 - Security and stability. A gesture can take a press only after movement in the bottom edge band or on an overview card. A close request lets the application finish or refuse. Each application keeps ownership of its window.
 - Maintainability. The shell uses the existing window stack for activation order. The desk replaces the dock and the separate drawer.
@@ -31,9 +31,9 @@ Show each open window as a card with its icon, application name and title when a
 
 ## Consequences
 
-Home opens the desk. End opens the overview. Page Down and Page Up switch applications. Delete sends a close request for the selected overview card. The arrow keys and an encoder move focus. Enter opens the selection. Escape returns to the previous view.
+Home opens the desk. End opens the overview. Page Down and Page Up switch applications. A focused application widget keeps these keys and Home and End. In the overview, Delete and Backspace send a close request for the selected window. The arrow keys move focus. Enter opens the selection. Escape returns to the previous view.
 
 ## References
 
-- [Shell shortcuts and navigation](../../docs/shell-shortcuts.md)
+- [Shell shortcuts and navigation](../shell-shortcuts.md)
 - [Window names and titles](https://github.com/xila-project/core/pull/971)

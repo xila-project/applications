@@ -52,6 +52,27 @@ unsafe fn visible(object: Object) -> bool {
     unsafe { !lvgl::lv_obj_has_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) }
 }
 
+async fn wait_for_windows(
+    manager: &graphics::Manager,
+    first: Object,
+    second: Object,
+    first_visible: bool,
+) {
+    for _ in 0..40 {
+        let started = manager
+            .lock_function_sync(|| {
+                // SAFETY: the caller keeps both windows live while it waits.
+                Ok(unsafe { visible(first) == first_visible && visible(second) })
+            })
+            .unwrap();
+        if started {
+            return;
+        }
+        task::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("The two windows did not reach the expected visibility");
+}
+
 #[task::test]
 async fn desktop_pages_open_windows_and_close_requests() {
     let standard = testing::initialize(true, false).await;
@@ -194,11 +215,11 @@ async fn desktop_pages_open_windows_and_close_requests() {
     settle().await;
     assert!(*METER_OPENED.lock().unwrap());
 
-    let first = manager
+    let mut first = manager
         .with_lvgl(|lvgl| manager.create_window(lvgl))
         .await
         .unwrap();
-    let mut second = manager
+    let second = manager
         .with_lvgl(|lvgl| manager.create_window(lvgl))
         .await
         .unwrap();
@@ -207,14 +228,18 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .await
         .unwrap();
     let windows = [first.as_object(), second.as_object(), third.as_object()];
-    let active = |window| {
+    let active = |window, phase| {
         manager
             .lock_function_sync(|| {
                 // SAFETY: the test owns the live windows and holds the lock.
                 unsafe {
                     lvgl::lv_obj_update_layout(body);
                     for object in windows {
-                        assert_eq!(visible(object), object == window);
+                        assert_eq!(
+                            visible(object),
+                            object == window,
+                            "{phase}: window {object:p}, expected {window:p}"
+                        );
                         assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
                         assert_eq!(
                             lvgl::lv_obj_get_height(object),
@@ -227,26 +252,68 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     };
 
-    active(third.as_object());
+    active(third.as_object(), "initial window");
+    let input = manager
+        .lock_function_sync(|| {
+            // SAFETY: third owns the text area and the graphics lock covers focus.
+            unsafe {
+                let input = lvgl::lv_textarea_create(third.as_object());
+                lvgl::lv_textarea_set_one_line(input, true);
+                lvgl::lv_textarea_set_text(input, c"word".as_ptr());
+                lvgl::lv_textarea_set_cursor_pos(input, 4);
+                lvgl::lv_group_focus_obj(input);
+                Ok(input)
+            }
+        })
+        .unwrap();
+    manager.inject_key_press(Key::Home).await.unwrap();
+    settle().await;
+    active(third.as_object(), "preserved text focus");
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: third still owns the live text area.
+            unsafe {
+                assert_eq!(lvgl::lv_textarea_get_cursor_pos(input), 0);
+                lvgl::lv_obj_delete(input);
+            }
+            Ok(())
+        })
+        .unwrap();
+
     swipe(manager, Point::new(200, 237), Point::new(90, 237)).await;
     task::sleep(Duration::from_millis(200)).await;
-    active(second.as_object());
+    active(second.as_object(), "first switch");
     manager.inject_key_press(Key::Next).await.unwrap();
     task::sleep(Duration::from_millis(280)).await;
-    active(first.as_object());
+    active(third.as_object(), "older window");
     manager.inject_key_press(Key::Previous).await.unwrap();
     task::sleep(Duration::from_millis(280)).await;
-    active(second.as_object());
+    active(first.as_object(), "newer window");
 
     manager.inject_key_press(Key::Home).await.unwrap();
     settle().await;
-    active(null_mut());
-    manager.inject_key_press(Key::Escape).await.unwrap();
+    active(null_mut(), "home to desk");
+    manager.inject_key_press(Key::Delete).await.unwrap();
     settle().await;
-    active(second.as_object());
+    assert!(
+        !manager
+            .with_lvgl(|lvgl| {
+                while let Some(event) = first.pop_event(lvgl) {
+                    if event.code == EventKind::CloseRequested {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await
+            .unwrap()
+    );
+    manager.inject_key_press(Key::Next).await.unwrap();
+    settle().await;
+    active(first.as_object(), "resume from desk");
 
     swipe(manager, Point::new(150, 237), Point::new(150, 130)).await;
-    active(null_mut());
+    active(null_mut(), "overview");
     let card_position = |index: i32, window_identifier: usize| {
         manager
             .lock_function_sync(|| {
@@ -288,19 +355,19 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
 
-    let selected = card_position(1, second.get_identifier());
+    let selected = card_position(1, first.get_identifier());
     manager.inject_pointer_click(selected).await.unwrap();
     settle().await;
-    active(second.as_object());
+    active(first.as_object(), "open overview card");
 
     manager.inject_key_press(Key::End).await.unwrap();
     settle().await;
-    manager.inject_key_press(Key::Delete).await.unwrap();
+    manager.inject_key_press(Key::Backspace).await.unwrap();
     settle().await;
     assert!(
         manager
             .with_lvgl(|lvgl| {
-                while let Some(event) = second.pop_event(lvgl) {
+                while let Some(event) = first.pop_event(lvgl) {
                     if event.code == EventKind::CloseRequested {
                         return Ok(true);
                     }
@@ -312,5 +379,35 @@ async fn desktop_pages_open_windows_and_close_requests() {
     );
     manager.inject_key_press(Key::Escape).await.unwrap();
     settle().await;
-    active(second.as_object());
+    active(first.as_object(), "escape overview");
+
+    let fourth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    manager.inject_key_press(Key::Next).await.unwrap();
+    wait_for_windows(manager, fourth.as_object(), first.as_object(), true).await;
+    drop(fourth);
+    settle().await;
+    active(first.as_object(), "close during slide");
+
+    manager.inject_key_press(Key::Next).await.unwrap();
+    wait_for_windows(manager, first.as_object(), third.as_object(), true).await;
+    manager
+        .inject_pointer_move(Point::new(100, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    wait_for_windows(manager, first.as_object(), third.as_object(), false).await;
+    active(third.as_object(), "slide ends during press");
+    manager
+        .inject_pointer_move(Point::new(35, 237))
+        .await
+        .unwrap();
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(280)).await;
+    active(first.as_object(), "gesture started during slide");
 }

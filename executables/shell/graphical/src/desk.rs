@@ -89,6 +89,8 @@ impl Stack {
                 };
                 animate_window(previous, 0, -distance);
                 animate_window(object, distance, 0);
+            } else if !object.is_null() {
+                lvgl::lv_obj_move_foreground(object);
             }
 
             if self.view == View::Application {
@@ -153,11 +155,8 @@ impl Stack {
             };
             let mut device = lvgl::lv_indev_get_next(null_mut());
             while !device.is_null() {
-                if matches!(
-                    lvgl::lv_indev_get_type(device),
-                    lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
-                        | lvgl::lv_indev_type_t_LV_INDEV_TYPE_ENCODER
-                ) && lvgl::lv_indev_get_group(device) != group
+                if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
+                    && lvgl::lv_indev_get_group(device) != group
                 {
                     lvgl::lv_indev_set_group(device, group);
                 }
@@ -169,38 +168,38 @@ impl Stack {
     unsafe fn finish_slide(&mut self) {
         // SAFETY: the lock is held. Only visit windows still in the parent.
         unsafe {
-            for window in self
-                .windows()
-                .filter(|&window| window == self.active || window == self.departing)
-            {
-                if lvgl::lv_anim_delete(window.cast(), Some(set_window_x)) {
+            if self.departing.is_null() {
+                return;
+            }
+            let mut active_is_live = false;
+            for window in self.windows() {
+                if window == self.departing || window == self.active {
+                    lvgl::lv_anim_delete(window.cast(), Some(set_window_x));
                     lvgl::lv_obj_set_x(window, 0);
+                    if window == self.departing {
+                        views::show(window, false);
+                    }
+                    active_is_live |= window == self.active;
                 }
             }
             self.departing = null_mut();
+            if active_is_live {
+                lvgl::lv_obj_move_foreground(self.active);
+            }
         }
     }
 
     unsafe fn switch(&mut self, direction: Direction) {
         // SAFETY: the lock is held and all lookups use the live window tree.
         unsafe {
-            let choose = |windows: &mut dyn Iterator<Item = Object>| {
-                let first = windows.next()?;
-                if first == self.active {
-                    return Some(windows.next().unwrap_or(first));
+            self.finish_slide();
+            let selected = if self.view != View::Application {
+                self.windows().next_back()
+            } else {
+                match direction {
+                    Direction::Older => self.windows().rev().nth(1),
+                    Direction::Newer => self.windows().next(),
                 }
-                while let Some(window) = windows.next() {
-                    if window == self.active {
-                        return Some(windows.next().unwrap_or(first));
-                    }
-                }
-                Some(first)
-            };
-            // The children are in activation order. Leave that order stable
-            // during repeated switches so both directions can visit every window.
-            let selected = match direction {
-                Direction::Older => choose(&mut self.windows().rev()),
-                Direction::Newer => choose(&mut self.windows()),
             };
             if let Some(window) = selected
                 && (window != self.active || self.view != View::Application)
@@ -226,6 +225,7 @@ impl Stack {
                     stack.select(object, None);
                 }
             } else {
+                stack.finish_slide();
                 let active = stack.active;
                 if !active.is_null() && !stack.windows().any(|window| window == active) {
                     stack.active = stack.windows().next_back().unwrap_or(null_mut());
@@ -256,8 +256,12 @@ unsafe extern "C" fn end_slide(animation: *mut lvgl::lv_anim_t) {
     // SAFETY: the animation still refers to a live window under the lock.
     unsafe {
         let window = (*animation).var.cast();
-        views::show(window, false);
-        lvgl::lv_obj_set_x(window, 0);
+        if (*animation).end_value == 0 {
+            lvgl::lv_obj_move_foreground(window);
+        } else {
+            views::show(window, false);
+            lvgl::lv_obj_set_x(window, 0);
+        }
     }
 }
 
@@ -271,12 +275,10 @@ unsafe fn animate_window(window: Object, start: i32, end: i32) {
         lvgl::lv_anim_set_exec_cb(&mut animation, Some(set_window_x));
         lvgl::lv_anim_set_values(&mut animation, start, end);
         lvgl::lv_anim_set_duration(&mut animation, 150);
-        if end != 0 {
-            lvgl::lv_anim_set_completed_cb(&mut animation, Some(end_slide));
-        }
+        lvgl::lv_anim_set_completed_cb(&mut animation, Some(end_slide));
         if lvgl::lv_anim_start(&animation).is_null() {
-            views::show(window, end == 0);
             lvgl::lv_obj_set_x(window, 0);
+            end_slide(&mut animation);
         }
     }
 }
@@ -373,6 +375,7 @@ impl Desk {
         self.views.pages
     }
 
+    #[inline(never)]
     pub(crate) async fn run(&mut self, home: &mut Home) {
         let (launch, refresh) = {
             let mut guard = self.manager.lock().await;
@@ -389,10 +392,8 @@ impl Desk {
         {
             error!("Failed to launch shortcut {path}: {error:?}");
         }
-        match refresh {
-            Some(View::Desk) => self.load_desk().await,
-            Some(View::Overview) => self.load_overview().await,
-            _ => {}
+        if refresh {
+            self.load_desk().await;
         }
     }
 
@@ -404,9 +405,6 @@ impl Desk {
             match action {
                 Action::Desk | Action::Overview | Action::Back => {
                     stack.finish_slide();
-                    if !stack.active.is_null() {
-                        lvgl::lv_obj_move_foreground(stack.active);
-                    }
                     stack.view = match (action, stack.view) {
                         (Action::Overview, View::Overview) => View::Desk,
                         (Action::Overview, previous) => {
@@ -432,19 +430,14 @@ impl Desk {
                         .windows()
                         .find(|&window| window as usize == identifier)
                     {
-                        lvgl::lv_obj_move_foreground(window);
                         stack.select(window, None);
                     }
                 }
                 Action::Switch(direction) => stack.switch(direction),
-                Action::Close | Action::CloseWindow(_) => {
+                Action::Close | Action::CloseWindow(_) if stack.view == View::Overview => {
                     let identifier = match action {
-                        Action::CloseWindow(identifier) if stack.view == View::Overview => {
-                            identifier
-                        }
-                        Action::CloseWindow(_) => 0,
-                        _ if stack.view == View::Overview => self.views.focused_index(),
-                        _ => stack.active as usize,
+                        Action::CloseWindow(identifier) => identifier,
+                        _ => self.views.focused_index(),
                     };
                     if identifier != 0
                         && stack.windows().any(|window| window as usize == identifier)
@@ -476,7 +469,7 @@ impl Desk {
         None
     }
 
-    fn update_views(&mut self, _: &mut graphics::GraphicsGuard<'_>) -> Option<View> {
+    fn update_views(&mut self, guard: &mut graphics::GraphicsGuard<'_>) -> bool {
         // SAFETY: the guard holds the graphics lock and Desk owns the views.
         unsafe {
             let changed = core::mem::take(&mut self.stack.changed);
@@ -493,7 +486,7 @@ impl Desk {
                 if changed {
                     self.stack.focus_application();
                 }
-                return None;
+                return false;
             }
 
             lvgl::lv_obj_update_layout(self.views.root);
@@ -503,29 +496,19 @@ impl Desk {
                     lvgl::lv_obj_get_height(self.views.root),
                 );
                 let resized = core::mem::replace(&mut self.overview_size, size) != size;
-                (changed || resized).then_some(View::Overview)
+                if (changed || resized)
+                    && let Err(error) = self.build_overview(guard)
+                {
+                    warning!("Failed to build overview: {error:?}");
+                }
+                false
             } else {
-                (self.grid != Some(Grid::for_desk(self.views.root))).then_some(View::Desk)
+                self.grid != Some(Grid::for_desk(self.views.root))
             }
         }
     }
 
-    async fn load_overview(&mut self) {
-        let entries = self.read_shortcuts().await;
-        let mut guard = self.manager.lock().await;
-        if self.stack.view != View::Overview {
-            return;
-        }
-        if let Err(error) = self.build_overview(&mut guard, &entries) {
-            warning!("Failed to build overview: {error:?}");
-        }
-    }
-
-    fn build_overview(
-        &self,
-        guard: &mut graphics::GraphicsGuard<'_>,
-        entries: &[ShortcutEntry],
-    ) -> Result<()> {
+    fn build_overview(&self, guard: &mut graphics::GraphicsGuard<'_>) -> Result<()> {
         // SAFETY: the lock protects the parent, live windows and card tree.
         unsafe {
             self.views.clear_cards();
@@ -540,13 +523,7 @@ impl Desk {
                     ))
                 })??;
                 let name = if name.is_empty() {
-                    entries
-                        .iter()
-                        .find(|entry| entry.icon == icon && entry.color == color)
-                        .map_or_else(
-                            || xila::internationalization::t!("overview.application"),
-                            |entry| entry.name.as_str(),
-                        )
+                    xila::internationalization::t!("overview.application")
                 } else {
                     &name
                 };

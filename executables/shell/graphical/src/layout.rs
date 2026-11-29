@@ -497,6 +497,7 @@ impl Layout {
             let height = graphics::fonts::get_font_medium().line_height
                 + 2 * crate::home::Metrics::pixels(4);
             lvgl::lv_obj_set_size(header, lvgl::lv_pct(100), height);
+            lvgl::lv_obj_remove_flag(header, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
             // Flat status-bar chrome: keep the theme surface but drop the
             // card padding, border and radius so the height stays slim.
             lvgl::lv_obj_set_style_pad_ver(header, 4, lvgl::LV_STATE_DEFAULT);

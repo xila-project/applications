@@ -1,7 +1,6 @@
 use alloc::{ffi::CString, string::String, vec::Vec};
 use core::{ffi::c_void, ptr::NonNull};
 
-use device::screen::Point;
 use xila::graphics::{color::Color, fonts, input::Key, lvgl, symbol, theme};
 use xila::internationalization::t;
 
@@ -38,8 +37,13 @@ impl Grid {
             let area = (height - Metrics::edge_space() - dots).max(1);
             let gap = Metrics::pixels(4);
             let line = fonts::get_font_small().line_height;
-            let columns = (width / Metrics::pixels(78)).max(1) as usize;
-            let rows = (area / Metrics::pixels(68)).max(1) as usize;
+            let (cell_width, cell_height) = if width < Metrics::pixels(240) {
+                (56, 44)
+            } else {
+                (78, 68)
+            };
+            let columns = (width / Metrics::pixels(cell_width)).max(1) as usize;
+            let rows = (area / Metrics::pixels(cell_height)).max(1) as usize;
             let icon = Metrics::pixels(44)
                 .min(width / columns as i32 - 2 * gap)
                 .min(area / rows as i32 - line - 2 * gap)
@@ -208,13 +212,7 @@ impl Views {
                     lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
                 );
                 lvgl::lv_obj_set_style_pad_row(button, Metrics::pixels(3), DEFAULT);
-                let size = grid.icon.min(i32::from(i16::MAX)) as i16;
-                create_icon(
-                    button,
-                    shortcut.color,
-                    &shortcut.icon,
-                    Point::new(size, size),
-                )?;
+                create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
                 label(button, &shortcut.name)?;
                 paths.push(shortcut.path);
             }
@@ -252,8 +250,8 @@ impl Views {
             let height = lvgl::lv_obj_get_height(self.root);
             let size = Metrics::pixels(42)
                 .min((height - Metrics::edge_space()) / 3)
-                .max(1) as i16;
-            create_icon(card, color, icon, Point::new(size, size))?;
+                .max(1);
+            create_icon(card, color, icon, size)?;
             label(card, name)?;
             if !title.is_empty() && title != name {
                 label(card, title)?;
@@ -266,9 +264,10 @@ impl Views {
         // SAFETY: the overview owns this new button under the graphics lock.
         unsafe {
             let card = self.button(self.cards, identifier)?;
-            let height =
+            let available =
                 (lvgl::lv_obj_get_height(self.root) - Metrics::edge_space() - Metrics::pixels(12))
-                    .clamp(1, Metrics::pixels(162));
+                    .max(1);
+            let height = (available / 2).max(Metrics::pixels(162)).min(available);
             lvgl::lv_obj_set_size(card, width, height);
             lvgl::lv_obj_set_style_pad_all(card, Metrics::pixels(6), DEFAULT);
             lvgl::lv_obj_set_style_pad_row(card, Metrics::pixels(4), DEFAULT);
