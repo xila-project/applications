@@ -120,6 +120,10 @@ fn build_weather_request(url: &str) -> Result<Vec<u8>, String> {
     Ok(request_buffer)
 }
 
+/// A ten-day forecast is about 9 KiB. Allow room for larger responses.
+#[cfg(any(target_arch = "wasm32", test))]
+const MAXIMUM_BODY_LENGTH: usize = 16 * 1024;
+
 /// VFS bodies are decoded by the device. Keep any body prefix received with
 /// the head, then reuse this allocation for JSON instead of copying through a
 /// separate stack buffer. The JSON parser still needs the complete body.
@@ -148,26 +152,29 @@ fn read_device_response(
         return Err(format!("api error: {status}"));
     }
     buffer.copy_within(head_length..filled, 0);
-    buffer.truncate(filled - head_length);
+    filled -= head_length;
     loop {
-        if buffer.len() == buffer.capacity() {
-            // Probe EOF before growing: an exactly full response must not
-            // double its allocation just to discover that it has finished.
+        if filled == buffer.len() {
+            // Check for another byte before growing the buffer.
             let mut byte = [0];
             if read(&mut byte)? == 0 {
                 break;
             }
-            buffer.push(byte[0]);
+            if filled == MAXIMUM_BODY_LENGTH {
+                return Err(String::from("response body too large"));
+            }
+            buffer.resize((filled * 2).min(MAXIMUM_BODY_LENGTH), 0);
+            buffer[filled] = byte[0];
+            filled += 1;
         }
-        let start = buffer.len();
-        let end = start + (buffer.capacity() - start).min(512);
-        buffer.resize(end, 0);
-        let n = read(&mut buffer[start..])?;
-        buffer.truncate(start + n);
+        let end = (filled + 512).min(buffer.len());
+        let n = read(&mut buffer[filled..end])?;
         if n == 0 {
             break;
         }
+        filled += n;
     }
+    buffer.truncate(filled);
     Ok(buffer)
 }
 
@@ -279,12 +286,9 @@ mod tests {
         assert_eq!(request, b"GET /weather?q=Paris HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Xila-Weather\r\n\r\n");
     }
 
-    #[test]
-    fn large_response_uses_existing_capacity_until_it_is_full() {
-        use super::read_device_response;
-        let mut remaining = 8192;
+    fn read_body(mut remaining: usize) -> Result<alloc::vec::Vec<u8>, alloc::string::String> {
         let mut head = b"HTTP/1.1 200 OK\r\n\r\n".as_slice();
-        let body = read_device_response(|out| {
+        super::read_device_response(|out| {
             if !head.is_empty() {
                 let n = head.len().min(out.len());
                 out[..n].copy_from_slice(&head[..n]);
@@ -296,9 +300,25 @@ mod tests {
             remaining -= n;
             Ok(n)
         })
-        .unwrap();
+    }
+
+    #[test]
+    fn large_response_uses_existing_capacity_until_it_is_full() {
+        let body = read_body(8192).unwrap();
         assert_eq!(body.len(), 8192);
         assert_eq!(body.capacity(), 8192, "EOF must not double a full buffer");
+    }
+
+    #[test]
+    fn accepts_a_response_body_at_the_limit() {
+        let body = read_body(16_384).unwrap();
+        assert_eq!(body.len(), 16_384);
+        assert_eq!(body.capacity(), 16_384);
+    }
+
+    #[test]
+    fn rejects_a_response_body_one_byte_over_the_limit() {
+        assert_eq!(read_body(16_385).unwrap_err(), "response body too large");
     }
 
     #[test]
