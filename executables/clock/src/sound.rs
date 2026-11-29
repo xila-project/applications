@@ -265,7 +265,7 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use audio::{
+    use ::device::audio::{
         GET_CONFIGURATION as DEVICE_GET_CONFIGURATION, GET_WRITABLE as DEVICE_GET_WRITABLE,
         SET_VOLUME as DEVICE_SET_VOLUME, START as DEVICE_START, STOP as DEVICE_STOP,
     };
@@ -299,9 +299,13 @@ mod tests {
         assert_eq!(STOP, DEVICE_STOP::IDENTIFIER.raw());
         assert_eq!(
             size_of::<AudioConfiguration>(),
-            size_of::<audio::Configuration>()
+            size_of::<::device::audio::Configuration>()
         );
-        let mixer = audio::Configuration::new(SAMPLE_RATE, CHANNELS, audio::SampleFormat::F32);
+        let mixer = ::device::audio::Configuration::new(
+            SAMPLE_RATE,
+            CHANNELS,
+            ::device::audio::SampleFormat::F32,
+        );
         // SAFETY: both are eight-byte `repr(C)` payloads without padding.
         let payload: AudioConfiguration = unsafe { core::mem::transmute(mixer) };
         assert!(payload.is_supported());

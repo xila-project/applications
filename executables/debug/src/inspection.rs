@@ -2,7 +2,7 @@
 use alloc::vec::Vec;
 use serde_json::{Value, json};
 
-pub(super) fn encode(snapshot: xila::graphics::UiTreeSnapshot) -> Value {
+pub(super) fn encode(snapshot: xila::graphics::inspection::UiTreeSnapshot) -> Value {
     let mut elements = Vec::new();
     let mut used = 128; // envelope, commas and truncation metadata
     let mut truncated = snapshot.truncated;
@@ -42,7 +42,7 @@ pub(super) fn encode(snapshot: xila::graphics::UiTreeSnapshot) -> Value {
 mod tests {
     use super::*;
     use alloc::string::String;
-    use xila::graphics::{UiElement, UiStyle, UiTreeSnapshot};
+    use xila::graphics::inspection::{UiElement, UiStyle, UiTreeSnapshot};
 
     #[test]
     fn escaped_text_is_budgeted_without_losing_a_usable_tree_prefix() {

@@ -216,15 +216,14 @@ mod tests {
             ptr::null_mut,
             task::{Context, Poll},
         };
+        use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
         use std::sync::{Mutex, OnceLock};
         use xila::{
             file_system::{
                 ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
                 DirectCharacterDevice, MountOperations, Size,
             },
-            graphics::{
-                self, EventKind, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED, lvgl,
-            },
+            graphics::{self, EventKind, lvgl},
             shared::AnyByLayout,
         };
 
@@ -607,7 +606,7 @@ mod tests {
             let (x, y) = points[0];
             manager.inject_pointer_move(Point::new(x, y)).await.unwrap();
             manager
-                .inject_pointer_button(graphics::State::Pressed)
+                .inject_pointer_button(graphics::input::State::Pressed)
                 .await
                 .unwrap();
             if settle {
@@ -620,7 +619,7 @@ mod tests {
                 }
             }
             manager
-                .inject_pointer_button(graphics::State::Released)
+                .inject_pointer_button(graphics::input::State::Released)
                 .await
                 .unwrap();
             pump(manager).await;
@@ -754,7 +753,7 @@ mod tests {
                 .await
                 .unwrap();
             manager
-                .inject_pointer_button(graphics::State::Pressed)
+                .inject_pointer_button(graphics::input::State::Pressed)
                 .await
                 .unwrap();
             pump(manager).await;
@@ -782,7 +781,7 @@ mod tests {
                 .await
                 .unwrap();
             manager
-                .inject_pointer_button(graphics::State::Released)
+                .inject_pointer_button(graphics::input::State::Released)
                 .await
                 .unwrap();
             pump(manager).await;
@@ -976,7 +975,7 @@ mod tests {
                 .await
                 .unwrap();
             manager
-                .inject_pointer_button(graphics::State::Pressed)
+                .inject_pointer_button(graphics::input::State::Pressed)
                 .await
                 .unwrap();
             pump(manager).await;
@@ -994,7 +993,7 @@ mod tests {
                 .await
                 .unwrap();
             manager
-                .inject_pointer_button(graphics::State::Released)
+                .inject_pointer_button(graphics::input::State::Released)
                 .await
                 .unwrap();
             pump(manager).await;

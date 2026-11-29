@@ -18,7 +18,7 @@ impl DirectBaseOperations for HeadlessDevice {
         _: Size,
     ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| {
-            let mut input = graphics::InputData::default();
+            let mut input = graphics::input::InputData::default();
             buffer.copy_from_slice(input.as_mut());
             Ok(buffer.len())
         })
@@ -40,14 +40,14 @@ impl DirectBaseOperations for HeadlessDevice {
     ) -> core::task::Poll<xila::io_error::Result<()>> {
         xila::file_system::ready(|| {
             match command {
-                graphics::GET_RESOLUTION::IDENTIFIER => {
-                    *graphics::GET_RESOLUTION::cast_output(output)? =
-                        graphics::Point::new(320, 240);
+                device::screen::GET_RESOLUTION::IDENTIFIER => {
+                    *device::screen::GET_RESOLUTION::cast_output(output)? =
+                        device::screen::Point::new(320, 240);
                 }
-                graphics::WAS_RESIZED::IDENTIFIER => {
-                    *graphics::WAS_RESIZED::cast_output(output)? = 0
+                device::screen::WAS_RESIZED::IDENTIFIER => {
+                    *device::screen::WAS_RESIZED::cast_output(output)? = 0
                 }
-                graphics::SET_DRAWING_AREA::IDENTIFIER => (),
+                device::screen::SET_DRAWING_AREA::IDENTIFIER => (),
                 _ => return Err(xila::io_error::Kind::Unsupported),
             }
             Ok(())
@@ -71,7 +71,7 @@ pub async fn manager() -> &'static graphics::Manager {
             time,
             &HeadlessDevice,
             &HeadlessDevice,
-            graphics::InputKind::Pointer,
+            graphics::input::InputKind::Pointer,
             320 * 16 * 4,
             false,
         )

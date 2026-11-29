@@ -10,6 +10,7 @@ embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true, features = ["graphics"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+device = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 drivers_core = { workspace = true }
 time = { workspace = true }

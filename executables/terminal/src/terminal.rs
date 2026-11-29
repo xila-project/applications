@@ -8,7 +8,8 @@ use xila::file_system::character_device::TerminalAttributes;
 use xila::graphics::OwnedWindow;
 use xila::graphics::fonts::get_font_monospace_medium;
 use xila::graphics::{
-    self, Color, EventKind,
+    self, EventKind,
+    color::Color,
     lvgl::{self, lv_obj_t},
 };
 use xila::internationalization::t;
@@ -458,13 +459,14 @@ mod setup_failure_tests {
         task::{Context, Poll},
         time::Duration,
     };
+    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
     use std::sync::OnceLock;
     use xila::{
         file_system::{
             ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
             MountOperations, Size,
         },
-        graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED, lvgl},
+        graphics::{self, lvgl},
         shared::AnyByLayout,
     };
 
@@ -573,7 +575,7 @@ mod setup_failure_tests {
 
     #[task::test]
     async fn raw_terminal_forwards_keys_and_displays_the_shell_cursor() {
-        use xila::{file_system::character_device::TerminalAttributes, graphics::Key};
+        use xila::{file_system::character_device::TerminalAttributes, graphics::input::Key};
 
         let manager = headless_graphics_manager().await;
         let terminal = Terminal::new(manager).await.unwrap();

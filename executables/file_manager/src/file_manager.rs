@@ -13,8 +13,10 @@ use xila::virtual_file_system::Directory;
 use xila::{
     file_system::{Kind, Path, PathOwned},
     graphics::{
-        self, EventKind, Key, lvgl,
-        palette::{self, Hue},
+        self, EventKind,
+        color::palette::{self, Hue},
+        input::Key,
+        lvgl,
     },
 };
 use xila::{graphics::OwnedWindow, internationalization::t};
@@ -743,13 +745,14 @@ mod tests {
             task::{Context, Poll},
             time::Duration,
         };
+        use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
         use std::sync::OnceLock;
         use xila::{
             file_system::{
                 ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
                 DirectCharacterDevice, MountOperations, PathOwned, Size,
             },
-            graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED},
+            graphics,
             shared::AnyByLayout,
         };
 
@@ -882,11 +885,11 @@ mod tests {
     }
 }
 
-const WINDOW_ICON_COLOR: graphics::Color = palette::get(Hue::Cyan, palette::Tone::MAIN);
+const WINDOW_ICON_COLOR: graphics::color::Color = palette::get(Hue::Cyan, palette::Tone::MAIN);
 
 #[cfg(test)]
 #[test]
 fn window_icon_matches_platform_shortcut() {
     // Keep this in sync with Platforms' tools/fs_image/shortcuts/file_manager.json.
-    assert_eq!(WINDOW_ICON_COLOR, graphics::Color::new(0, 188, 212));
+    assert_eq!(WINDOW_ICON_COLOR, graphics::color::Color::new(0, 188, 212));
 }

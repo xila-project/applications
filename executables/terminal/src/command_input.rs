@@ -2,7 +2,7 @@ use alloc::collections::VecDeque;
 use core::{cell::RefCell, ffi::CStr, mem};
 use xila::{
     file_system::character_device::TerminalAttributes,
-    graphics::{EventKind, Key, lvgl},
+    graphics::{EventKind, input::Key, lvgl},
 };
 
 const MAXIMUM_QUEUED_BYTES: usize = 1024;

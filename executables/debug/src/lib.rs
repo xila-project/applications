@@ -17,7 +17,10 @@ use debug_protocol::{
 use xila::{
     executable::{self, ExecutableTrait, Standard},
     file_system::AccessFlags,
-    graphics::{self, EventKind, Key, State},
+    graphics::{
+        self, EventKind,
+        input::{Key, State},
+    },
     synchronization::Arc,
     task::{self, TaskIdentifier},
     virtual_file_system::{File, VirtualFileSystem},
@@ -300,7 +303,7 @@ async fn dispatch(
             }),
         Request::PointerClick { x, y } => match (i16::try_from(x), i16::try_from(y)) {
             (Ok(x), Ok(y)) => graphics_manager
-                .inject_pointer_click(graphics::Point::new(x, y))
+                .inject_pointer_click(device::screen::Point::new(x, y))
                 .await
                 .map(|()| serde_json::json!({"status":"queued"}))
                 .map_err(input_error),
@@ -351,7 +354,7 @@ async fn dispatch(
         },
         Request::PointerMove { x, y } => {
             let point = match (i16::try_from(x), i16::try_from(y)) {
-                (Ok(x), Ok(y)) => graphics::Point::new(x, y),
+                (Ok(x), Ok(y)) => device::screen::Point::new(x, y),
                 _ => {
                     return DispatchResponse::json(error_response(
                         "invalid_coordinates",
@@ -479,6 +482,7 @@ mod window_setup_tests {
         task::{Context, Poll},
         time::Duration,
     };
+    use device::screen::{GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED};
     use std::alloc::{GlobalAlloc, System};
     use std::sync::OnceLock;
     use xila::{
@@ -486,7 +490,7 @@ mod window_setup_tests {
             ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
             MountOperations, Size,
         },
-        graphics::{self, GET_RESOLUTION, Point, SET_DRAWING_AREA, WAS_RESIZED},
+        graphics,
         memory::{CapabilityFlags, Layout, ManagerTrait},
         shared::AnyByLayout,
         time::MonotonicClock,
@@ -682,11 +686,11 @@ mod window_setup_tests {
     }
 }
 
-const WINDOW_ICON_COLOR: graphics::Color = graphics::Color::new(235, 87, 87);
+const WINDOW_ICON_COLOR: graphics::color::Color = graphics::color::Color::new(235, 87, 87);
 
 #[cfg(test)]
 #[test]
 fn window_icon_matches_platform_shortcut() {
     // Keep this in sync with Platforms' tools/fs_image/shortcuts/debug.json.
-    assert_eq!(WINDOW_ICON_COLOR, graphics::Color::new(235, 87, 87));
+    assert_eq!(WINDOW_ICON_COLOR, graphics::color::Color::new(235, 87, 87));
 }

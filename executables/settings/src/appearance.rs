@@ -118,7 +118,7 @@ pub(crate) mod tests {
                 context.time_manager,
                 &HeadlessScreen,
                 &HeadlessScreen,
-                xila::graphics::InputKind::Pointer,
+                xila::graphics::input::InputKind::Pointer,
                 1024,
                 false,
             )
@@ -133,7 +133,7 @@ pub(crate) mod tests {
 
     /// Backlight level of the test screen, which has brightness control.
     pub(crate) static SCREEN_BRIGHTNESS: critical_section::Mutex<core::cell::Cell<u8>> =
-        critical_section::Mutex::new(core::cell::Cell::new(xila::graphics::BRIGHTNESS_FULL));
+        critical_section::Mutex::new(core::cell::Cell::new(device::screen::BRIGHTNESS_FULL));
 
     pub(crate) fn screen_brightness() -> u8 {
         critical_section::with(|section| SCREEN_BRIGHTNESS.borrow(section).get())
@@ -167,14 +167,12 @@ pub(crate) mod tests {
             output: &mut xila::shared::AnyByLayout,
         ) -> core::task::Poll<xila::io_error::Result<()>> {
             xila::file_system::ready(|| {
-                use xila::{
-                    file_system::ControlCommand,
-                    graphics::{GET_BRIGHTNESS, GET_RESOLUTION, SET_BRIGHTNESS},
-                };
+                use device::screen::{GET_BRIGHTNESS, GET_RESOLUTION, SET_BRIGHTNESS};
+                use xila::file_system::ControlCommand;
                 match command {
                     GET_RESOLUTION::IDENTIFIER => {
                         *GET_RESOLUTION::cast_output(output)? =
-                            xila::graphics::Point::new(800, 600);
+                            device::screen::Point::new(800, 600);
                         Ok(())
                     }
                     GET_BRIGHTNESS::IDENTIFIER => {

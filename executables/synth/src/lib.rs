@@ -240,7 +240,7 @@ pub trait PcmWriter {
 mod tests {
     use super::*;
     use alloc::vec::Vec;
-    use audio::{
+    use device::audio::{
         GET_CONFIGURATION as DEVICE_GET_CONFIGURATION, GET_VOLUME as DEVICE_GET_VOLUME,
         GET_WRITABLE as DEVICE_GET_WRITABLE, SET_VOLUME as DEVICE_SET_VOLUME,
         START as DEVICE_START, STOP as DEVICE_STOP,
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(STOP, DEVICE_STOP::IDENTIFIER.raw());
         assert_eq!(
             size_of::<AudioConfiguration>(),
-            size_of::<audio::Configuration>()
+            size_of::<::device::audio::Configuration>()
         );
     }
 }

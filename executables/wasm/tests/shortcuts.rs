@@ -28,6 +28,7 @@ use core::{
     task::{Context, Poll},
     time::Duration,
 };
+use device::screen::Point;
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
@@ -38,7 +39,7 @@ use xila::{
         ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
         MountOperations, Path, Size,
     },
-    graphics::{Manager, Point, State, lvgl},
+    graphics::{Manager, input::State, lvgl},
     shared::AnyByLayout,
 };
 
