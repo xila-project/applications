@@ -18,6 +18,7 @@ authentication = { workspace = true }
 file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 testing = { workspace = true }
+testing_support = { workspace = true }
 virtual_file_system = { workspace = true }
 
 [build-dependencies]

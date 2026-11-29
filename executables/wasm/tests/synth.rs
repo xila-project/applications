@@ -7,7 +7,7 @@
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 #[path = "support/applications.rs"]
 mod applications;
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;
 

@@ -1,5 +1,5 @@
 #![cfg(all(feature = "host", feature = "graphics"))]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;
 
@@ -81,7 +81,7 @@ async fn deleted_maps_are_reclaimed_with_generational_handles() {
                 Function::ButtonmatrixSetMap,
                 &[matrix, 400],
             );
-            let with_map = testing::MemoryManager::thread_allocations();
+            let with_map = testing_support::MemoryManager::thread_allocations();
             if mode == "external" {
                 let _lock = manager.synchronous_lock();
                 unsafe { lvgl::lv_obj_delete(lvgl::lv_obj_get_child(root_pointer, 0)) };
@@ -95,7 +95,7 @@ async fn deleted_maps_are_reclaimed_with_generational_handles() {
             }
             // The free observer reclaims external deletions synchronously.
             call(&mut state, &mut memory, Function::Percentage, &[100]);
-            let reclaimed = -testing::MemoryManager::thread_allocations()
+            let reclaimed = -testing_support::MemoryManager::thread_allocations()
                 .since(with_map)
                 .net_bytes();
             // Slots are reused with new generations, so deleting the matrix frees

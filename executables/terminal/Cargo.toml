@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+embassy-sync = { workspace = true }
 embedded-i18n = { workspace = true }
 portable-atomic = { workspace = true }
 xila = { workspace = true, default-features = true, features = ["graphics"] }
@@ -18,6 +19,7 @@ time = { workspace = true }
 little_fs = { workspace = true }
 command_line_shell = { workspace = true }
 testing = { workspace = true }
+testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 
 [[test]]

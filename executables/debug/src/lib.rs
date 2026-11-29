@@ -14,6 +14,7 @@ use debug_protocol::{
     InputState, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, ScreenshotMetadata,
     ScreenshotPixelFormat,
 };
+use portable_atomic_util::Arc;
 use xila::{
     executable::{self, ExecutableTrait, Standard},
     file_system::AccessFlags,
@@ -21,7 +22,6 @@ use xila::{
         self, EventKind,
         input::{Key, State},
     },
-    synchronization::Arc,
     task::{self, TaskIdentifier},
     virtual_file_system::{File, VirtualFileSystem},
 };
@@ -498,7 +498,7 @@ mod window_setup_tests {
 
     use super::{TRANSPORT_PATH, TransportEnd, code, create_debug_window_with, serve_agent};
     use portable_atomic::AtomicBool;
-    use xila::synchronization::Arc;
+    use portable_atomic_util::Arc;
     use xila::task;
 
     struct TestMemoryManager;

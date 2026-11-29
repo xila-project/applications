@@ -7,7 +7,7 @@ use xila::task;
 #[ignore]
 #[task::test]
 async fn main() {
-    testing::instantiate_global_allocator!();
+    testing_support::instantiate_global_allocator!();
 
     use command_line_shell::ShellExecutable;
     use terminal::TerminalExecutable;

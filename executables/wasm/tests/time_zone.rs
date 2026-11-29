@@ -48,7 +48,7 @@ async fn run_guest(standard: Standard<'static>) -> alloc::vec::Vec<u8> {
 
 #[task::test]
 async fn guests_receive_the_system_time_zone() {
-    testing::instantiate_global_allocator!();
+    testing_support::instantiate_global_allocator!();
 
     let standard = testing::initialize(false, false).await;
     let context = standard.context;

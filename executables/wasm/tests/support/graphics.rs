@@ -64,7 +64,7 @@ pub async fn manager() -> &'static graphics::Manager {
         return manager;
     }
     let time = Box::leak(Box::new(
-        xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+        xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
     ));
     let manager: &'static graphics::Manager = Box::leak(Box::new(
         graphics::initialize(

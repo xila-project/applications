@@ -31,6 +31,7 @@ xila = { workspace = true, default-features = true, features = [
 ] }
 drivers_core = { workspace = true }
 testing = { workspace = true }
+testing_support = { workspace = true }
 wasm = { workspace = true, default-features = true, features = ["graphics"] }
 critical-section = { workspace = true, features = ["std"] }
 

@@ -6,7 +6,7 @@ use xila::task;
 #[task::test]
 #[ignore = "This test is meant to be run interactively"]
 async fn main() {
-    testing::instantiate_global_allocator!();
+    testing_support::instantiate_global_allocator!();
 
     extern crate alloc;
     use wasm::WasmExecutable;

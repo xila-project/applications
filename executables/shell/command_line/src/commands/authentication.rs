@@ -141,7 +141,7 @@ impl Shell {
             task,
         };
         let user_identifier =
-            authentication::authenticate_user(&authentication_context, &user_name, &password)
+            authentication::user::authenticate_user(&authentication_context, &user_name, &password)
                 .await
                 .map_err(Error::AuthenticationFailed)?;
 

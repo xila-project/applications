@@ -377,13 +377,13 @@ mod tests {
 
     #[task::test]
     async fn fd_control_forwards_opaque_command_and_payloads() {
-        testing::instantiate_global_allocator!();
+        testing_support::instantiate_global_allocator!();
 
-        xila::log::initialize(&testing::Logger).unwrap();
+        xila::log::initialize(&testing_support::logger::Logger).unwrap();
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
         let time_manager = Box::leak(Box::new(
-            xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let memory_device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
         let filesystem = xila::little_fs::FileSystem::new_format(
@@ -649,7 +649,7 @@ mod tests {
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
         let time_manager = Box::leak(Box::new(
-            xila::time::Manager::new(&testing::TimeDevice).unwrap(),
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
         ));
         let memory_device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
         let filesystem = xila::little_fs::FileSystem::new_format(

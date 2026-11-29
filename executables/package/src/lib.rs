@@ -12,7 +12,7 @@ mod repository;
 mod transaction;
 
 #[cfg(all(test, target_os = "linux"))]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 use alloc::{
     boxed::Box,

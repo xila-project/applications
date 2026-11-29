@@ -16,9 +16,10 @@ embassy-futures = { workspace = true }
 time_zone = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
-drivers_core = { workspace = true }
 little_fs = { workspace = true }
+drivers_core = { workspace = true, features = ["wifi_mock"] }
 testing = { workspace = true }
+testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

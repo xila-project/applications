@@ -1,13 +1,13 @@
 #![cfg(feature = "host")]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
+use portable_atomic_util::Arc;
 use std::{
     num::NonZeroU32,
     sync::atomic::{AtomicUsize, Ordering},
 };
 use wasm::{GlobalStore, WasiContext, add_wasi_to_linker, execution::run};
 use wasmi::{Config, Engine, Linker, Module, Store};
-use xila::synchronization::Arc;
 use xila::task;
 
 #[task::test]

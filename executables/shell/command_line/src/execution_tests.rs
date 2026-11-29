@@ -1850,11 +1850,15 @@ async fn sudo_shell_with(
             .await
             .unwrap()
     } else {
-        xila::authentication::create_group(&authentication_context, &format!("{name}_group"), None)
-            .await
-            .unwrap()
+        xila::authentication::group::create_group(
+            &authentication_context,
+            &format!("{name}_group"),
+            None,
+        )
+        .await
+        .unwrap()
     };
-    let user = xila::authentication::create_user(
+    let user = xila::authentication::user::create_user(
         &authentication_context,
         name,
         SUDO_PASSWORD,
@@ -2017,11 +2021,14 @@ async fn sudo_runs_the_command_as_another_user_in_its_home() {
         users_manager: shell.context.users_manager,
         task: shell.task,
     };
-    let target_group =
-        xila::authentication::create_group(&authentication_context, "sudo_target_group", None)
-            .await
-            .unwrap();
-    let target = xila::authentication::create_user(
+    let target_group = xila::authentication::group::create_group(
+        &authentication_context,
+        "sudo_target_group",
+        None,
+    )
+    .await
+    .unwrap();
+    let target = xila::authentication::user::create_user(
         &authentication_context,
         "sudo_target",
         "other",
@@ -2447,7 +2454,7 @@ async fn sudo_accepts_a_password_of_the_maximum_length() {
     input.push(b'\n');
     let (mut shell, _, user, group) = sudo_shell("sudo_maximum", true, &input).await;
     become_root(&shell).await;
-    xila::authentication::change_user_password(
+    xila::authentication::user::change_user_password(
         &xila::authentication::Context {
             virtual_file_system: shell.context.virtual_file_system,
             task_manager: shell.context.task_manager,

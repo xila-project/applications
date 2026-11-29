@@ -8,7 +8,7 @@ extern crate std;
     test,
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
-testing::instantiate_global_allocator!();
+testing_support::instantiate_global_allocator!();
 
 xila::internationalization::i18n!("locales");
 
