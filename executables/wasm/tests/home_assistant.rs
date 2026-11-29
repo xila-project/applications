@@ -4,28 +4,7 @@
     feature = "memory_32",
     not(feature = "memory_64")
 ))]
-//! Runs the real Home Assistant guest against a scripted HTTP device that
-//! answers like a small Home Assistant server: entity states, service calls
-//! and the template endpoint.
-//!
-//! It checks that a first start opens the settings when there is no
-//! configuration, and again when there is a configuration but no token, and
-//! that Cancel then leaves the main screen with its cards. With an empty
-//! token file, the auto-opened settings show the token field visible and
-//! empty: a token typed there is saved and sent as the bearer token. In the settings it
-//! imports a token from a file of the scripted file system and checks the
-//! exact errors of an invalid, an empty and a missing file, then saves and
-//! sees the cards with the imported token. It answers a tap on a toggle with
-//! a service call followed by a refresh, and shows the error states of a
-//! failed service call, a refused token and a missing entity. The token field
-//! shows a mask until Show is pressed; an edit made while it is hidden is
-//! discarded, a typed asterisk is kept while it is shown, Show then edit then
-//! Save writes the edit to the token file, and Cancel leaves the saved token
-//! in place. The area picker lists the areas and the entities of an area and
-//! shows its 401 error on its own page when a call fails while it is open.
-//! With a slow device, it checks that a tap made during a refresh is ignored,
-//! and that a close request made during a refresh or a picker call still
-//! exits the application.
+//! Tests the Home Assistant guest with a scripted HTTP device and headless display.
 
 #[path = "support/applications.rs"]
 mod applications;
@@ -38,10 +17,14 @@ mod support;
 use core::{
     ffi::CStr,
     future::poll_fn,
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
     time::Duration,
 };
-use std::{ffi::CString, sync::Mutex};
+use std::{
+    ffi::CString,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
 use xila::task;
 use xila::{
     file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Size},
@@ -71,22 +54,76 @@ const NO_AREA_ANSWER: &str = "sensor.stray|Stray sensor\n";
 /// What the token field shows while the token is hidden.
 const SECRET_MASK: &str = "********";
 
-/// Answers every request according to its path and token, like a small Home
-/// Assistant server, and keeps the requests. The first service call
-/// succeeds, the next ones fail with 500. The token `bad-token` is refused
-/// with 401, and `user-token` is refused on the template endpoint only, like
-/// a non-administrator account. Every answer can be delayed, so the guest is
-/// caught inside a refresh.
+/// The device can hold the next response until the test releases it.
+#[derive(Default)]
 struct ScriptedHomeAssistant {
-    requests: Mutex<Vec<Vec<u8>>>,
-    pending: Mutex<Vec<u8>>,
-    service_calls: Mutex<usize>,
-    /// The answer waiting to be served, with its earliest serve time.
-    queued: Mutex<Option<(Vec<u8>, std::time::Instant)>>,
-    delay: Mutex<Duration>,
+    state: Mutex<ServerState>,
+}
+
+#[derive(Default)]
+struct ServerState {
+    requests: Vec<Vec<u8>>,
+    response: Vec<u8>,
+    fail_service_calls: bool,
+    hold_response: bool,
+    reader: Option<Waker>,
 }
 
 impl ScriptedHomeAssistant {
+    fn hold_next_response(&self) {
+        let mut state = self.state.lock().unwrap();
+        assert!(state.response.is_empty());
+        assert!(!state.hold_response);
+        state.hold_response = true;
+    }
+
+    async fn wait_for_held_response(&self, request_prefix: &str) {
+        for _ in 0..1000 {
+            {
+                let state = self.state.lock().unwrap();
+                if state.reader.is_some() {
+                    let request = state.requests.last().unwrap();
+                    assert!(
+                        request.starts_with(request_prefix.as_bytes()),
+                        "expected {request_prefix:?}, got {}",
+                        String::from_utf8_lossy(request),
+                    );
+                    return;
+                }
+            }
+            task::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the guest did not wait for a response to {request_prefix:?}");
+    }
+
+    fn release_response(&self) {
+        let reader = {
+            let mut state = self.state.lock().unwrap();
+            state.hold_response = false;
+            state.reader.take().unwrap()
+        };
+        reader.wake();
+    }
+
+    fn requests(&self, expected: usize) -> Vec<Vec<u8>> {
+        let state = self.state.lock().unwrap();
+        assert_eq!(
+            state.requests.len(),
+            expected,
+            "requests: {:?}",
+            state
+                .requests
+                .iter()
+                .map(|request| String::from_utf8_lossy(request)
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .to_owned())
+                .collect::<Vec<_>>(),
+        );
+        state.requests.clone()
+    }
+
     fn template_answer(&self, request: &[u8]) -> Vec<u8> {
         let text = String::from_utf8_lossy(request);
         let answer = if text.contains("area_entities('living_room')") {
@@ -99,7 +136,7 @@ impl ScriptedHomeAssistant {
         std::format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n{answer}").into_bytes()
     }
 
-    fn answer(&self, request: &[u8], service_call: usize) -> Vec<u8> {
+    fn answer(&self, request: &[u8], fail_service_calls: bool) -> Vec<u8> {
         let text = String::from_utf8_lossy(request);
         let line = text.lines().next().unwrap_or("");
         if text.contains("Bearer bad-token") {
@@ -114,10 +151,10 @@ impl ScriptedHomeAssistant {
                 self.template_answer(request)
             }
         } else if line.starts_with("POST /api/services/") {
-            if service_call == 0 {
-                SERVICE.as_bytes().to_vec()
-            } else {
+            if fail_service_calls {
                 SERVICE_ERROR.as_bytes().to_vec()
+            } else {
+                SERVICE.as_bytes().to_vec()
             }
         } else if line.starts_with("GET /api/states/light.living_room ") {
             response("HTTP/1.1 200 OK", LIGHT)
@@ -139,28 +176,18 @@ impl DirectCharacterDevice for ScriptedHomeAssistant {}
 impl DirectBaseOperations for ScriptedHomeAssistant {
     fn read(
         &self,
-        _: &mut Context<'_>,
+        context: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
     ) -> Poll<xila::io_error::Result<usize>> {
-        let mut pending = self.pending.lock().unwrap();
-        if pending.is_empty() {
-            let mut queued = self.queued.lock().unwrap();
-            let due = matches!(&*queued, Some((_, at)) if std::time::Instant::now() >= *at);
-            if due {
-                if let Some((response, _)) = queued.take() {
-                    *pending = response;
-                }
-            } else if queued.is_some() {
-                // The answer is not due yet: report no data for now.
-                return Poll::Pending;
-            } else {
-                return Poll::Ready(Ok(0));
-            }
+        let mut state = self.state.lock().unwrap();
+        if state.hold_response && !state.response.is_empty() {
+            state.reader = Some(context.waker().clone());
+            return Poll::Pending;
         }
-        let count = buffer.len().min(pending.len());
-        buffer[..count].copy_from_slice(&pending[..count]);
-        pending.drain(..count);
+        let count = buffer.len().min(state.response.len());
+        buffer[..count].copy_from_slice(&state.response[..count]);
+        state.response.drain(..count);
         Poll::Ready(Ok(count))
     }
 
@@ -170,18 +197,10 @@ impl DirectBaseOperations for ScriptedHomeAssistant {
         buffer: &[u8],
         _: Size,
     ) -> Poll<xila::io_error::Result<usize>> {
-        self.requests.lock().unwrap().push(buffer.to_vec());
-        let mut service_calls = self.service_calls.lock().unwrap();
-        let is_service = core::str::from_utf8(buffer)
-            .unwrap_or("")
-            .starts_with("POST /api/services/");
-        let response = self.answer(buffer, *service_calls);
-        if is_service {
-            *service_calls += 1;
-        }
-        drop(service_calls);
-        let delay = *self.delay.lock().unwrap();
-        *self.queued.lock().unwrap() = Some((response, std::time::Instant::now() + delay));
+        let mut state = self.state.lock().unwrap();
+        assert!(state.response.is_empty());
+        state.response = self.answer(buffer, state.fail_service_calls);
+        state.requests.push(buffer.to_vec());
         Poll::Ready(Ok(buffer.len()))
     }
 }
@@ -366,45 +385,8 @@ async fn wait_no_label(manager: &Manager, text: &str) {
     panic!("Home Assistant still displays {text:?}");
 }
 
-/// Waits until the guest is not inside a refresh: the status line no longer
-/// shows the loading text.
-async fn wait_idle(manager: &Manager) {
-    let loading = text("header.loading");
-    for _ in 0..1000 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            != 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let busy = {
-                let _lock = manager.synchronous_lock();
-                unsafe { find_label(root, &loading) }
-            };
-            if !busy {
-                return;
-            }
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("Home Assistant did not become idle");
-}
-
-async fn wait_requests(server: &ScriptedHomeAssistant, count: usize) {
-    for _ in 0..1000 {
-        if server.requests.lock().unwrap().len() >= count {
-            return;
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!(
-        "requests did not reach {count}: {}",
-        server.requests.lock().unwrap().len()
-    );
+async fn wait_refresh_finished(manager: &Manager) {
+    wait_no_label(manager, &text("header.loading")).await;
 }
 
 /// The text of the field that follows the caption `caption`.
@@ -566,584 +548,523 @@ async fn close_and_join(manager: &Manager, handle: xila::task::JoinHandle<isize>
     wait_join(manager, handle).await;
 }
 
-#[task::test]
-async fn real_home_assistant_guest_shows_and_controls_the_configured_entities() {
-    let mut standard = testing::initialize(false, false).await;
-    let manager = support::manager().await;
-    let context = support::context(&standard, Some(manager));
-    standard.context = context;
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task_manager.get_current_task_identifier().await;
-    let binary = applications::build("xila-home-assistant").unwrap();
-    testing::load_file(
-        virtual_file_system,
-        binary,
-        "/applications/executables/home_assistant",
-    )
-    .await
-    .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
-    let home_assistant: &'static ScriptedHomeAssistant =
-        Box::leak(Box::new(ScriptedHomeAssistant {
-            requests: Mutex::new(Vec::new()),
-            pending: Mutex::new(Vec::new()),
-            service_calls: Mutex::new(0),
-            queued: Mutex::new(None),
-            delay: Mutex::new(Duration::ZERO),
-        }));
-    virtual_file_system
-        .create_directory(task, &"/devices/network")
-        .await
-        .ok();
-    virtual_file_system
-        .mount_static(
+const CONFIGURATION_PATH: &str =
+    "/users/administrator/applications/home_assistant/configuration/configuration.json";
+const TOKEN_PATH: &str = "/users/administrator/applications/home_assistant/configuration/token";
+const EXECUTABLE_PATH: &str = "/applications/executables/home_assistant";
+const STATE_REQUEST: &str = "GET /api/states/";
+const SERVICE_REQUEST: &str = "POST /api/services/light/toggle ";
+const TEMPLATE_REQUEST: &str = "POST /api/template ";
+
+const CONFIGURATION: &[u8] = br#"{
+    "url": "http://homeassistant.local:8123",
+    "refresh_seconds": 86400,
+    "entities": ["light.living_room", "sensor.outdoor_temperature", "media_player.television", "light.missing"]
+}"#;
+
+struct Fixture {
+    standard: xila::executable::Standard<'static>,
+    task: task::TaskIdentifier,
+    administrator: xila::users::UserIdentifier,
+    manager: &'static Manager,
+    server: &'static ScriptedHomeAssistant,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        Self::with_files(&[]).await
+    }
+
+    async fn with_files(files: &[(&str, &[u8])]) -> Self {
+        let mut standard = testing::initialize(false, false).await;
+        let manager = support::manager().await;
+        let context = support::context(&standard, Some(manager));
+        standard.context = context;
+        let virtual_file_system = context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
+
+        static BINARY: OnceLock<PathBuf> = OnceLock::new();
+        let binary = BINARY.get_or_init(|| applications::build("xila-home-assistant").unwrap());
+        testing::load_file(virtual_file_system, binary, EXECUTABLE_PATH)
+            .await
+            .unwrap();
+        xila::executable::mount_executables!(
+            context,
+            virtual_file_system,
             task,
-            Path::from_str("/devices/network/http_client"),
-            xila::virtual_file_system::ItemStatic::CharacterDevice(home_assistant),
+            &[("/applications/executables/wasm", wasm::WasmExecutable)]
         )
         .await
         .unwrap();
 
-    // The scripted token files sit at short paths, so the tests can type the
-    // paths without flooding the host event queue. They are written as the
-    // initial user and stay readable by the guest.
-    for (path, contents) in [
-        ("/b.txt", &b"two words\n"[..]),
-        ("/e.txt", &b"\n"[..]),
-        ("/t.txt", &b"imported-token\n"[..]),
-    ] {
-        xila::virtual_file_system::File::write_to_path(virtual_file_system, task, path, contents)
+        let server = Box::leak(Box::new(ScriptedHomeAssistant::default()));
+        virtual_file_system
+            .mount_static(
+                task,
+                Path::from_str("/devices/network/http_client"),
+                xila::virtual_file_system::ItemStatic::CharacterDevice(server),
+            )
             .await
             .unwrap();
-    }
-    let administrator = context
-        .users_manager
-        .get_user_identifier("administrator")
-        .await
-        .unwrap();
-    virtual_file_system
-        .ensure_user_home(task, administrator)
-        .await
-        .unwrap();
-    context
-        .task_manager
-        .set_user(task, administrator)
-        .await
-        .unwrap();
-    let launch = |standard| {
-        xila::executable::execute(
-            context,
-            "/applications/executables/wasm",
-            vec![
-                "--developer-mode".into(),
-                "/applications/executables/home_assistant".into(),
-            ],
+
+        for &(path, contents) in files {
+            xila::virtual_file_system::File::write_to_path(
+                virtual_file_system,
+                task,
+                path,
+                contents,
+            )
+            .await
+            .unwrap();
+        }
+
+        let administrator = context
+            .users_manager
+            .get_user_identifier("administrator")
+            .await
+            .unwrap();
+        virtual_file_system
+            .ensure_user_home(task, administrator)
+            .await
+            .unwrap();
+        context
+            .task_manager
+            .set_user(task, administrator)
+            .await
+            .unwrap();
+
+        Self {
             standard,
-            None,
-        )
-    };
-    let directory = "/users/administrator/applications/home_assistant/configuration";
-    async fn write_file(
-        virtual_file_system: &xila::virtual_file_system::VirtualFileSystem,
-        task: xila::task::TaskIdentifier,
-        path: &str,
-        contents: &[u8],
-    ) {
-        xila::virtual_file_system::File::write_to_path(virtual_file_system, task, path, contents)
+            task,
+            administrator,
+            manager,
+            server,
+        }
+    }
+
+    async fn configure(&self, token: Option<&[u8]>) {
+        self.standard
+            .context
+            .virtual_file_system
+            .ensure_user_application_directories(self.task, self.administrator, "home_assistant")
             .await
             .unwrap();
+        self.write_file(CONFIGURATION_PATH, CONFIGURATION).await;
+        if let Some(token) = token {
+            self.write_file(TOKEN_PATH, token).await;
+        }
     }
-    async fn read_file(
-        virtual_file_system: &xila::virtual_file_system::VirtualFileSystem,
-        task: xila::task::TaskIdentifier,
-        path: &str,
-    ) -> Option<Vec<u8>> {
+
+    async fn write_file(&self, path: &str, contents: &[u8]) {
+        xila::virtual_file_system::File::write_to_path(
+            self.standard.context.virtual_file_system,
+            self.task,
+            path,
+            contents,
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn read_file(&self, path: &str) -> Vec<u8> {
         let mut buffer = Vec::new();
-        match xila::virtual_file_system::File::read_from_path(
-            virtual_file_system,
-            task,
+        xila::virtual_file_system::File::read_from_path(
+            self.standard.context.virtual_file_system,
+            self.task,
             path,
             &mut buffer,
         )
         .await
-        {
-            Ok(()) => Some(buffer),
-            Err(_) => None,
-        }
+        .unwrap();
+        buffer
     }
-    let configuration = br#"{"url": "http://homeassistant.local:8123", "refresh_seconds": 30,
-        "entities": ["light.living_room", "sensor.outdoor_temperature", "media_player.television", "light.missing"]}"#;
 
-    // Without a configuration, the settings open by themselves.
-    let first = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, &text("settings.title")).await;
-    wait_label(manager, &text("main.not_configured")).await;
-    close_and_join(manager, first).await;
+    async fn launch(&self) -> task::JoinHandle<isize> {
+        xila::executable::execute(
+            self.standard.context,
+            "/applications/executables/wasm",
+            vec!["--developer-mode".into(), EXECUTABLE_PATH.into()],
+            self.standard.duplicate().await.unwrap(),
+            None,
+        )
+        .await
+        .unwrap()
+    }
 
-    // The runner created the private directory; write the configuration
-    // file. The last entity does not exist on the server, to show the 404
-    // state. Without a token, the settings open again by themselves.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/configuration.json"),
-        configuration,
-    )
-    .await;
-    let second = launch(standard.duplicate().await.unwrap()).await.unwrap();
+    async fn launch_configured(&self, token: &[u8]) -> task::JoinHandle<isize> {
+        self.configure(Some(token)).await;
+        let guest = self.launch().await;
+        wait_label(self.manager, "Living room").await;
+        wait_refresh_finished(self.manager).await;
+        guest
+    }
+
+    async fn open_settings(&self) {
+        tap(self.manager, "\u{F013}").await;
+        wait_label(self.manager, &text("settings.title")).await;
+        wait_settings_ready(self.manager).await;
+    }
+
+    async fn finish_refresh(&self, request_prefix: &str) {
+        self.server.wait_for_held_response(request_prefix).await;
+        self.server.release_response();
+        wait_refresh_finished(self.manager).await;
+    }
+
+    async fn open_area_list(&self) {
+        self.open_settings().await;
+        tap(self.manager, &text("settings.add_from_server")).await;
+        wait_label(self.manager, &text("settings.picker_title")).await;
+        wait_label(self.manager, "Living room (living_room)").await;
+        wait_label(self.manager, &text("settings.without_area")).await;
+        wait_no_label(self.manager, &text("settings.loading")).await;
+    }
+}
+
+fn assert_state_requests(requests: &[Vec<u8>], token: &str) {
+    let authorization = format!("\r\nAuthorization: Bearer {token}\r\n");
+    for request in requests {
+        let request = core::str::from_utf8(request).unwrap();
+        assert!(request.starts_with(STATE_REQUEST), "{request}");
+        assert!(request.contains(&authorization), "{request}");
+    }
+}
+
+#[task::test]
+async fn opens_settings_without_configuration() {
+    let fixture = Fixture::new().await;
+    let guest = fixture.launch().await;
+    wait_label(fixture.manager, &text("settings.title")).await;
+    wait_label(fixture.manager, &text("main.not_configured")).await;
+    close_and_join(fixture.manager, guest).await;
+}
+
+#[task::test]
+async fn cancelling_settings_without_token_shows_configured_cards() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(None).await;
+    let guest = fixture.launch().await;
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
-
-    // Cancel leaves the main screen with its cards built from the
-    // configuration; the settings open again from the header button. The
-    // cards already exist behind the settings, so wait for the settings
-    // page itself to be gone before tapping the header button: a tap sent
-    // while the guest still processes the Cancel would reopen the settings
-    // over the typed text.
     tap(manager, &text("settings.cancel")).await;
     wait_no_label(manager, &text("settings.title")).await;
     wait_label(manager, "light.living_room").await;
-    tap(manager, "\u{F013}").await;
+    fixture.open_settings().await;
+    close_and_join(manager, guest).await;
+}
+
+#[task::test]
+async fn imports_token_and_displays_configured_entities() {
+    // Use short paths to keep text entry within the window event queue limit.
+    let fixture = Fixture::with_files(&[
+        ("/b.txt", b"two words\n"),
+        ("/e.txt", b"\n"),
+        ("/t.txt", b"imported-token\n"),
+    ])
+    .await;
+    let manager = fixture.manager;
+    fixture.configure(None).await;
+    let guest = fixture.launch().await;
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
 
-    // Import a token from a file of the scripted file system. The invalid,
-    // the empty and the missing files each show their own error. The paths
-    // stay short because type_into sets the text without lifting the field
-    // limit, and a long value would flood the host event queue.
     let import_path = text("settings.import_path");
     let import = text("settings.import");
-    type_into(manager, &import_path, "/b.txt").await;
-    tap(manager, &import).await;
-    wait_label(manager, &text("errors.import_invalid")).await;
-    type_into(manager, &import_path, "/e.txt").await;
-    tap(manager, &import).await;
-    wait_label(manager, &text("errors.import_empty")).await;
-    type_into(manager, &import_path, "/x.txt").await;
-    tap(manager, &import).await;
-    wait_label(manager, &text("errors.import_missing")).await;
-    type_into(manager, &import_path, "/t.txt").await;
-    tap(manager, &import).await;
-    wait_label(manager, &text("settings.imported")).await;
-    // The imported token is hidden behind the mask, and the source file is
-    // unchanged.
+    for (path, message) in [
+        ("/b.txt", "errors.import_invalid"),
+        ("/e.txt", "errors.import_empty"),
+        ("/x.txt", "errors.import_missing"),
+        ("/t.txt", "settings.imported"),
+    ] {
+        type_into(manager, &import_path, path).await;
+        tap(manager, &import).await;
+        wait_label(manager, &text(message)).await;
+    }
     wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
-    assert_eq!(
-        read_file(virtual_file_system, task, "/t.txt")
-            .await
-            .unwrap(),
-        b"imported-token\n"
-    );
+    assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
 
-    // Save: the configuration and the token are written, and the cards show.
     tap(manager, &text("settings.save")).await;
-    wait_label(manager, "Living room").await;
-    wait_label(manager, "on").await;
-    wait_label(manager, "Outdoor temperature").await;
-    wait_label(manager, "21.5 °C").await;
-    wait_label(manager, "Television").await;
-    wait_label(manager, "Channel One - The News").await;
-    wait_label(manager, "playing, 40 %").await;
-    wait_label(manager, &text("controls.toggle")).await;
-    wait_label(manager, &text("errors.not_found")).await;
+    for label in [
+        "Living room",
+        "on",
+        "Outdoor temperature",
+        "21.5 °C",
+        "Television",
+        "Channel One - The News",
+        "playing, 40 %",
+        &text("controls.toggle"),
+        &text("errors.not_found"),
+    ] {
+        wait_label(manager, label).await;
+    }
+    wait_refresh_finished(manager).await;
     assert_media_glyphs(manager).await;
-    // One state request per entity for the first refresh, with the imported
-    // token in the header.
-    wait_requests(home_assistant, 4).await;
-    wait_idle(manager).await;
-    {
-        let token_file = read_file(virtual_file_system, task, &format!("{directory}/token"))
-            .await
-            .expect("token file");
-        assert_eq!(token_file, b"imported-token");
-        let requests = home_assistant.requests.lock().unwrap();
-        for (request, path) in requests.iter().zip([
-            "GET /api/states/light.living_room ",
-            "GET /api/states/sensor.outdoor_temperature ",
-            "GET /api/states/media_player.television ",
-            "GET /api/states/light.missing ",
-        ]) {
-            let request = String::from_utf8(request.clone()).unwrap();
-            assert!(request.starts_with(path), "{request}");
-            assert!(request.contains("\r\nHost: homeassistant.local:8123\r\n"));
-            assert!(request.contains("\r\nAuthorization: Bearer imported-token\r\n"));
-        }
-    }
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"imported-token");
+    close_and_join(manager, guest).await;
 
-    // A tap on the toggle calls the service, then refreshes the states.
-    wait_idle(manager).await;
-    tap(manager, &text("controls.toggle")).await;
-    wait_requests(home_assistant, 9).await;
-    wait_idle(manager).await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        let post = String::from_utf8(requests[4].clone()).unwrap();
-        assert!(
-            post.starts_with("POST /api/services/light/toggle HTTP/1.1\r\n"),
-            "{post}"
-        );
-        assert!(post.contains("\r\nAuthorization: Bearer imported-token\r\n"));
-        assert!(
-            post.ends_with("\r\n\r\n{\"entity_id\":\"light.living_room\"}"),
-            "{post}"
-        );
-        // The refresh after the action read every entity again.
-        assert!(requests[5].starts_with(b"GET /api/states/light.living_room "));
-        assert!(requests[8].starts_with(b"GET /api/states/light.missing "));
+    let requests = fixture.server.requests(4);
+    assert_state_requests(&requests, "imported-token");
+    for (request, path) in requests.iter().zip([
+        "GET /api/states/light.living_room ",
+        "GET /api/states/sensor.outdoor_temperature ",
+        "GET /api/states/media_player.television ",
+        "GET /api/states/light.missing ",
+    ]) {
+        let request = core::str::from_utf8(request).unwrap();
+        assert!(request.starts_with(path), "{request}");
+        assert!(request.contains("\r\nHost: homeassistant.local:8123\r\n"));
     }
+}
 
-    // A service call that fails with 500 shows its error after the refresh.
-    wait_idle(manager).await;
+#[task::test]
+async fn toggle_calls_service_then_refreshes() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"imported-token").await;
+
+    fixture.server.hold_next_response();
     tap(manager, &text("controls.toggle")).await;
-    wait_requests(home_assistant, 14).await;
+    fixture.finish_refresh(SERVICE_REQUEST).await;
+    close_and_join(manager, guest).await;
+
+    let requests = fixture.server.requests(9);
+    let post = core::str::from_utf8(&requests[4]).unwrap();
+    assert!(
+        post.starts_with("POST /api/services/light/toggle HTTP/1.1\r\n"),
+        "{post}"
+    );
+    assert!(post.contains("\r\nAuthorization: Bearer imported-token\r\n"));
+    assert!(
+        post.ends_with("\r\n\r\n{\"entity_id\":\"light.living_room\"}"),
+        "{post}"
+    );
+    assert!(requests[5].starts_with(b"GET /api/states/light.living_room "));
+    assert!(requests[8].starts_with(b"GET /api/states/light.missing "));
+}
+
+#[task::test]
+async fn failed_service_shows_error_after_refresh() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.server.state.lock().unwrap().fail_service_calls = true;
+    let guest = fixture.launch_configured(b"imported-token").await;
+
+    fixture.server.hold_next_response();
+    tap(manager, &text("controls.toggle")).await;
+    fixture.finish_refresh(SERVICE_REQUEST).await;
     wait_label(manager, "Home Assistant error 500").await;
-    wait_idle(manager).await;
-    close_and_join(manager, second).await;
+    close_and_join(manager, guest).await;
+    fixture.server.requests(9);
+}
 
-    // An empty token file opens the settings by themselves, with the token
-    // field visible and empty: a token typed there is saved and used.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"",
-    )
-    .await;
-    let before = home_assistant.requests.lock().unwrap().len();
-    let typed = launch(standard.duplicate().await.unwrap()).await.unwrap();
+#[task::test]
+async fn saves_and_uses_token_typed_into_empty_field() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(Some(b"")).await;
+    let guest = fixture.launch().await;
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
-    // The field starts visible: the toggle reads Hide, not Show.
     wait_label(manager, &text("settings.hide")).await;
     wait_field_text(manager, &text("settings.token"), "").await;
     type_into(manager, &text("settings.token"), "typed-token").await;
     wait_field_text(manager, &text("settings.token"), "typed-token").await;
     tap(manager, &text("settings.save")).await;
     wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    assert_eq!(
-        read_file(virtual_file_system, task, &format!("{directory}/token"))
-            .await
-            .expect("token file"),
-        b"typed-token"
-    );
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        for request in &requests[before..] {
-            let request = String::from_utf8(request.clone()).unwrap();
-            assert!(request.starts_with("GET /api/states/"), "{request}");
-            assert!(
-                request.contains("\r\nAuthorization: Bearer typed-token\r\n"),
-                "{request}"
-            );
-        }
-    }
-    close_and_join(manager, typed).await;
+    wait_refresh_finished(manager).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"typed-token");
+    close_and_join(manager, guest).await;
+    assert_state_requests(&fixture.server.requests(4), "typed-token");
+}
 
-    // A refused token shows the 401 error, with one request only.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"bad-token\n",
-    )
-    .await;
-    let before = home_assistant.requests.lock().unwrap().len();
-    let third = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, &text("errors.unauthorized")).await;
-    wait_idle(manager).await;
-    close_and_join(manager, third).await;
-    let after = home_assistant.requests.lock().unwrap().len();
-    assert_eq!(after - before, 1, "one request, not one per entity");
+#[task::test]
+async fn unauthorized_token_stops_refresh_after_one_request() {
+    let fixture = Fixture::new().await;
+    fixture.configure(Some(b"bad-token\n")).await;
+    let guest = fixture.launch().await;
+    wait_label(fixture.manager, &text("errors.unauthorized")).await;
+    wait_refresh_finished(fixture.manager).await;
+    close_and_join(fixture.manager, guest).await;
+    fixture.server.requests(1);
+}
 
-    // A slow server: a tap made during a refresh is drained and ignored,
-    // and a close request made during a refresh still exits the guest.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"test-token\n",
-    )
-    .await;
-    *home_assistant.delay.lock().unwrap() = Duration::from_millis(400);
-    let before = home_assistant.requests.lock().unwrap().len();
-    let fourth = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    // The first state request is written, its answer is still delayed: the
-    // guest is inside the refresh.
-    wait_requests(home_assistant, before + 1).await;
+#[task::test]
+async fn ignores_toggle_during_refresh() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(Some(b"test-token\n")).await;
+    fixture.server.hold_next_response();
+    let guest = fixture.launch().await;
+    fixture.server.wait_for_held_response(STATE_REQUEST).await;
     tap(manager, &text("controls.toggle")).await;
-    wait_requests(home_assistant, before + 4).await;
+    fixture.server.release_response();
     wait_label(manager, "Living room").await;
-    wait_idle(manager).await;
-    {
-        // The tap landed during the refresh: no service call was made.
-        let requests = home_assistant.requests.lock().unwrap();
-        for request in &requests[before..] {
-            assert!(
-                request.starts_with(b"GET /api/states/"),
-                "unexpected request: {}",
-                String::from_utf8_lossy(request)
-            );
-        }
-    }
-    // A close request during the next refresh is kept, not drained.
-    wait_idle(manager).await;
+    wait_refresh_finished(manager).await;
+
+    close_and_join(manager, guest).await;
+    assert_state_requests(&fixture.server.requests(4), "test-token");
+}
+
+#[task::test]
+async fn closes_during_refresh() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"test-token\n").await;
+    fixture.server.hold_next_response();
     tap(manager, "\u{F021}").await;
-    wait_requests(home_assistant, before + 5).await;
+    fixture.server.wait_for_held_response(STATE_REQUEST).await;
     send_close(manager).await;
-    wait_join(manager, fourth).await;
-    *home_assistant.delay.lock().unwrap() = Duration::ZERO;
+    fixture.server.release_response();
+    wait_join(manager, guest).await;
+}
 
-    // The token field edits: the saved token is hidden behind the mask, an
-    // edit made while it is hidden is discarded, Show reveals the token with
-    // the maximum length restored, a typed asterisk is kept while it is
-    // shown, and Save writes the edit to the token file.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"test-token\n",
-    )
-    .await;
-    let before = home_assistant.requests.lock().unwrap().len();
-    let fifth = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        let request = String::from_utf8(requests[before].clone()).unwrap();
-        assert!(request.contains("\r\nAuthorization: Bearer test-token\r\n"));
-    }
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
-    // The saved token is hidden behind the mask.
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
-    // An edit made while the field is hidden is discarded.
-    type_into(manager, &text("settings.token"), "hacked").await;
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
-    // Show reveals the saved token, not the discarded edit, and the maximum
-    // length of the field is restored after the bounded text set.
+#[task::test]
+async fn masks_edits_and_saves_token() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"test-token\n").await;
+    let requests = fixture.server.requests(4);
+    let request = core::str::from_utf8(&requests[0]).unwrap();
+    assert!(request.contains("\r\nAuthorization: Bearer test-token\r\n"));
+
+    fixture.open_settings().await;
+    let token = text("settings.token");
+    wait_field_text(manager, &token, SECRET_MASK).await;
+    type_into(manager, &token, "hacked").await;
+    wait_field_text(manager, &token, SECRET_MASK).await;
     tap(manager, &text("settings.show")).await;
-    wait_field_text(manager, &text("settings.token"), "test-token").await;
-    assert_eq!(
-        field_max_length(manager, &text("settings.token")).await,
-        512
-    );
-    // A typed asterisk is kept while the field is shown.
-    type_into(manager, &text("settings.token"), "a*b").await;
-    wait_field_text(manager, &text("settings.token"), "a*b").await;
+    wait_field_text(manager, &token, "test-token").await;
+    assert_eq!(field_max_length(manager, &token).await, 512);
+
+    type_into(manager, &token, "a*b").await;
+    wait_field_text(manager, &token, "a*b").await;
     tap(manager, &text("settings.hide")).await;
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
-    assert_eq!(
-        field_max_length(manager, &text("settings.token")).await,
-        512
-    );
-    // Save writes the edited token; the refresh after it uses the new one.
+    wait_field_text(manager, &token, SECRET_MASK).await;
+    assert_eq!(field_max_length(manager, &token).await, 512);
+
+    fixture.server.hold_next_response();
     tap(manager, &text("settings.save")).await;
+    fixture.finish_refresh(STATE_REQUEST).await;
     wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 8).await;
-    wait_idle(manager).await;
-    {
-        assert_eq!(
-            read_file(virtual_file_system, task, &format!("{directory}/token"))
-                .await
-                .unwrap(),
-            b"a*b"
-        );
-        let requests = home_assistant.requests.lock().unwrap();
-        for request in &requests[before + 4..before + 8] {
-            let request = String::from_utf8(request.clone()).unwrap();
-            assert!(request.starts_with("GET /api/states/"), "{request}");
-            assert!(
-                request.contains("\r\nAuthorization: Bearer a*b\r\n"),
-                "{request}"
-            );
-        }
-    }
-    close_and_join(manager, fifth).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"a*b");
+    close_and_join(manager, guest).await;
+    assert_state_requests(&fixture.server.requests(8)[4..], "a*b");
+}
 
-    // Cancel keeps the saved token: an edit that is not saved never reaches
-    // the token file, and no request carries it.
-    let before = home_assistant.requests.lock().unwrap().len();
-    let sixth = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
+#[task::test]
+async fn cancelling_token_edit_keeps_saved_token() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"a*b").await;
+
+    fixture.open_settings().await;
+    let token = text("settings.token");
     tap(manager, &text("settings.show")).await;
-    wait_field_text(manager, &text("settings.token"), "a*b").await;
-    type_into(manager, &text("settings.token"), "zzz").await;
-    wait_field_text(manager, &text("settings.token"), "zzz").await;
+    wait_field_text(manager, &token, "a*b").await;
+    type_into(manager, &token, "zzz").await;
+    wait_field_text(manager, &token, "zzz").await;
     tap(manager, &text("settings.cancel")).await;
+    wait_no_label(manager, &text("settings.title")).await;
     wait_label(manager, "Living room").await;
-    assert_eq!(
-        read_file(virtual_file_system, task, &format!("{directory}/token"))
-            .await
-            .unwrap(),
-        b"a*b"
-    );
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        for request in &requests[before..] {
-            let request = String::from_utf8(request.clone()).unwrap();
-            assert!(!request.contains("Bearer zzz"), "{request}");
-        }
-    }
-    close_and_join(manager, sixth).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"a*b");
+    close_and_join(manager, guest).await;
 
-    // The area picker lists the areas of the server, then the entities of one
-    // area, and saving adds the chosen entity. All of it with the saved,
-    // edited token.
-    let before = home_assistant.requests.lock().unwrap().len();
-    let seventh = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
-    tap(manager, &text("settings.add_from_server")).await;
-    wait_label(manager, &text("settings.picker_title")).await;
-    wait_requests(home_assistant, before + 5).await;
-    wait_label(manager, "Living room (living_room)").await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        let template = String::from_utf8(requests[before + 4].clone()).unwrap();
-        assert!(
-            template.starts_with("POST /api/template HTTP/1.1\r\n"),
-            "{template}"
-        );
-        assert!(template.contains("\r\nAuthorization: Bearer a*b\r\n"));
-        assert!(template.contains("{% for area in areas() %}"), "{template}");
+    for request in fixture.server.requests(4) {
+        let request = core::str::from_utf8(&request).unwrap();
+        assert!(!request.contains("Bearer zzz"), "{request}");
     }
-    // Wait for the areas call to finish (the loading line is gone) before
-    // tapping: a tap sent while the guest still loads would be drained.
-    wait_no_label(manager, &text("settings.loading")).await;
+}
+
+#[task::test]
+async fn adds_entity_from_area_picker() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"a*b").await;
+
+    fixture.open_area_list().await;
+    let requests = fixture.server.requests(5);
+    let template = core::str::from_utf8(&requests[4]).unwrap();
+    assert!(
+        template.starts_with("POST /api/template HTTP/1.1\r\n"),
+        "{template}"
+    );
+    assert!(template.contains("\r\nAuthorization: Bearer a*b\r\n"));
+    assert!(template.contains("{% for area in areas() %}"), "{template}");
+
     tap(manager, "Living room (living_room)").await;
     wait_label(manager, "Pump (switch.pump)").await;
     wait_no_label(manager, &text("settings.loading")).await;
-    wait_requests(home_assistant, before + 6).await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        let template = String::from_utf8(requests[before + 5].clone()).unwrap();
-        assert!(
-            template.contains("area_entities('living_room')"),
-            "{template}"
-        );
-        assert!(template.contains("\r\nAuthorization: Bearer a*b\r\n"));
-    }
+    let requests = fixture.server.requests(6);
+    let template = core::str::from_utf8(&requests[5]).unwrap();
+    assert!(
+        template.contains("area_entities('living_room')"),
+        "{template}"
+    );
+    assert!(template.contains("\r\nAuthorization: Bearer a*b\r\n"));
+
     set_switch(manager, "Pump (switch.pump)", true).await;
     tap(manager, &text("settings.back")).await;
     wait_label(manager, "switch.pump").await;
     tap(manager, &text("settings.save")).await;
     wait_label(manager, "Garden pump").await;
-    wait_requests(home_assistant, before + 6 + 5).await;
-    wait_idle(manager).await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        for request in &requests[before + 6..before + 11] {
-            let request = String::from_utf8(request.clone()).unwrap();
-            assert!(request.starts_with("GET /api/states/"), "{request}");
-            assert!(request.contains("\r\nAuthorization: Bearer a*b\r\n"));
-        }
-        assert!(requests[before + 10].starts_with(b"GET /api/states/switch.pump "));
-    }
-    close_and_join(manager, seventh).await;
+    wait_refresh_finished(manager).await;
+    close_and_join(manager, guest).await;
 
-    // A 401 on an area's entity list while the picker is open: the error shows
-    // on the picker page, which stays open.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"area-token\n",
-    )
-    .await;
-    let before = home_assistant.requests.lock().unwrap().len();
-    let eighth = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
-    tap(manager, &text("settings.add_from_server")).await;
-    wait_label(manager, &text("settings.picker_title")).await;
-    wait_requests(home_assistant, before + 5).await;
-    wait_label(manager, "Living room (living_room)").await;
-    wait_no_label(manager, &text("settings.loading")).await;
+    let requests = fixture.server.requests(11);
+    assert_state_requests(&requests[6..], "a*b");
+    assert!(requests[10].starts_with(b"GET /api/states/switch.pump "));
+}
+
+#[task::test]
+async fn unauthorized_entity_list_shows_error_in_picker() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"area-token\n").await;
+
+    fixture.open_area_list().await;
     tap(manager, "Living room (living_room)").await;
-    wait_requests(home_assistant, before + 7).await;
-    // The error is on the picker page, and the picker is still open.
     wait_label(manager, &text("errors.admin_needed")).await;
     wait_label(manager, &text("settings.picker_title")).await;
-    close_and_join(manager, eighth).await;
+    close_and_join(manager, guest).await;
+    fixture.server.requests(6);
+}
 
-    // A 401 on the areas call itself: the picker closes and the settings page
-    // shows the error.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"user-token\n",
-    )
-    .await;
-    let before = home_assistant.requests.lock().unwrap().len();
-    let ninth = launch(standard.duplicate().await.unwrap()).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 5).await;
-    wait_idle(manager).await;
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
+#[task::test]
+async fn unauthorized_area_list_returns_to_settings_with_error() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"user-token\n").await;
+
+    fixture.open_settings().await;
     tap(manager, &text("settings.add_from_server")).await;
-    wait_requests(home_assistant, before + 6).await;
     wait_label(manager, &text("errors.admin_needed")).await;
-    {
-        let requests = home_assistant.requests.lock().unwrap();
-        let template = String::from_utf8(requests[before + 5].clone()).unwrap();
-        assert!(
-            template.starts_with("POST /api/template HTTP/1.1\r\n"),
-            "{template}"
-        );
-        assert!(template.contains("\r\nAuthorization: Bearer user-token\r\n"));
-    }
-    close_and_join(manager, ninth).await;
+    wait_no_label(manager, &text("settings.picker_title")).await;
+    close_and_join(manager, guest).await;
 
-    // A close request during a picker call still exits the guest.
-    write_file(
-        virtual_file_system,
-        task,
-        &format!("{directory}/token"),
-        b"test-token\n",
-    )
-    .await;
-    *home_assistant.delay.lock().unwrap() = Duration::from_millis(400);
-    let before = home_assistant.requests.lock().unwrap().len();
-    let tenth = launch(standard).await.unwrap();
-    wait_label(manager, "Living room").await;
-    wait_requests(home_assistant, before + 4).await;
-    wait_idle(manager).await;
-    tap(manager, "\u{F013}").await;
-    wait_label(manager, &text("settings.title")).await;
-    wait_settings_ready(manager).await;
+    let requests = fixture.server.requests(5);
+    let template = core::str::from_utf8(&requests[4]).unwrap();
+    assert!(
+        template.starts_with("POST /api/template HTTP/1.1\r\n"),
+        "{template}"
+    );
+    assert!(template.contains("\r\nAuthorization: Bearer user-token\r\n"));
+}
+
+#[task::test]
+async fn closes_during_picker_call() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"test-token\n").await;
+
+    fixture.open_settings().await;
+    fixture.server.hold_next_response();
     tap(manager, &text("settings.add_from_server")).await;
-    // The areas call is written, its answer is still delayed: the guest is
-    // inside the picker call.
-    wait_requests(home_assistant, before + 5).await;
+    fixture
+        .server
+        .wait_for_held_response(TEMPLATE_REQUEST)
+        .await;
     send_close(manager).await;
-    wait_join(manager, tenth).await;
-    *home_assistant.delay.lock().unwrap() = Duration::ZERO;
+    fixture.server.release_response();
+    wait_join(manager, guest).await;
 }
