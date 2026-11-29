@@ -1,7 +1,7 @@
 # 0007. Provide all WASI Preview 1 imports, confined to preopened directories
 
 - Status: Accepted
-- Date: 2026-11-13
+- Date: 2026-11-12
 - Source: Recorded (https://github.com/xila-project/applications/pull/87, https://github.com/xila-project/applications/pull/92, https://github.com/xila-project/applications/pull/165)
 - Crates: xila-wasm
 - Review trigger: Wasmi gains component-model support (upstream wasmi#897), or a guest needs preopened sockets
