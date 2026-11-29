@@ -10,7 +10,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0004   | Install packages with a native command-line installer that quarantines and verifies at install time | Accepted | 2026-11-02 |
 | 0005   | Release each Wasm application separately with release-plz and a signed bundle                       | Accepted | 2026-11-02 |
 | 0006   | Resolve packages from several configured repositories                                               | Accepted | 2026-11-04 |
-| 0007   | Provide all WASI Preview 1 imports, confined to preopened directories                               | Accepted | 2026-11-13 |
+| 0007   | Provide all WASI Preview 1 imports, confined to preopened directories                               | Accepted | 2026-11-12 |
 | 0008   | Write the accepted WebAssembly feature set out in the engine                                        | Accepted | 2026-11-13 |
 | 0009   | Never start a guest with a granted identity                                                         | Accepted | 2026-11-22 |
 | 0010   | Release the WebAssembly source bytes after compilation                                              | Accepted | 2026-11-22 |
