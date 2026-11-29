@@ -1,14 +1,14 @@
 # 0001. Run WebAssembly guests with Wasmi
 
 - Status: Accepted
-- Date: 2025-10-21
-- Source: Inferred
+- Date: 2026-10-12
+- Source: Recorded (https://github.com/xila-project/core/pull/247, https://github.com/xila-project/core/issues/123, https://github.com/xila-project/applications/issues/26)
 - Crates: xila-wasm
 - Review trigger: a measured size, RAM or execution-time comparison against another engine on a 256 KB target
 
 ## Context
 
-No recorded decision was found. This record is inferred from the code and the history. It states the probable reasons, not a recorded decision. Xila ran WebAssembly guests first with WAMR (commits from 2024 in the Core history, `wamr-rust-sdk`). The first commit that names Wasmi in the available history is `56a49108` (2025-10-21, "add wasm support 2"). Core then moved the runtime to Wasmi 2.0.0 in `e988fd30` (2026-10-14, core#287). The runtime now lives in this repository. `executables/wasm/README.md` states that the Wasmi-based runtime "replaces the original WAMR implementation".
+Xila ran WebAssembly guests first with WAMR. FFI experiments started in November 2023, and `wamr-rust-sdk` was adopted in April 2024 (commit `20467f46`). Xila used its own fork from October 2024 while waiting for an upstream pull request (commit `5b21e408`). The `virtual_machine` module built on WAMR landed in core#99 (2025-10-21, commit `56a49108`, "add wasm support 2"). A parallel `wasm_2` executable tried Wasmi from 2026-06-28 on a draft branch (commit `a21efaf6`). Pull request core#247 (issue core#123, 2026-10-12) replaced WAMR with Wasmi under the `wasm` executable name (commit `ac94cc85`). Core then migrated the runtime to Wasmi 2.0.0 in core#287 (2026-10-14, commit `e988fd30`). Issue applications#26 records the decision to keep this small `no_std` interpreter and not swap engines for epoch interruption. The runtime now lives in this repository (record 0002). `executables/wasm/README.md` states that the Wasmi-based runtime "replaces the original WAMR implementation".
 
 ## Decision
 
@@ -29,11 +29,15 @@ The `wasm` executable runs guests with Wasmi 2, an interpreter written in Rust. 
 
 ## Consequences
 
-Upgrading Wasmi can change fuel costs, memory bugs or accepted modules. The accepted feature set is pinned in code. Upgrades are reviewed (pull requests #195, #29).
+Upgrading Wasmi can change fuel costs, memory bugs or accepted modules. The accepted feature set is pinned in code. Upgrades are reviewed (pull requests #195, #29). Issue #26 keeps the engine choice: epoch interruption is not a reason to replace the interpreter.
 
 ## References
 
+- [core#247](https://github.com/xila-project/core/pull/247)
+- [core#123](https://github.com/xila-project/core/issues/123)
+- [core#287](https://github.com/xila-project/core/pull/287)
+- [applications#26](https://github.com/xila-project/applications/issues/26)
 - `executables/wasm/README.md`
 - `executables/wasm/src/host/engine.rs`
-- `executables/wasm/Cargo.toml` (`wasmi` with default features disabled)
-- Core history commits `56a49108` (2025-10-21) and `e988fd30` (2026-10-14, core#287)
+- `executables/wasm/Cargo.toml` (`wasmi`)
+- Core commits `ac94cc85`, `56a49108`, `e988fd30`

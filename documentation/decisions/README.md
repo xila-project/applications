@@ -4,7 +4,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 
 | Number | Title                                                                                               | Status   | Date       |
 | ------ | --------------------------------------------------------------------------------------------------- | -------- | ---------- |
-| 0001   | Run WebAssembly guests with Wasmi                                                                   | Accepted | 2025-10-21 |
+| 0001   | Run WebAssembly guests with Wasmi                                                                   | Accepted | 2026-10-12 |
 | 0002   | Keep the Wasm runtime and the guest API in Applications                                             | Accepted | 2026-10-27 |
 | 0003   | Let each application own its launcher shortcut                                                      | Accepted | 2026-10-29 |
 | 0004   | Install packages with a native command-line installer that quarantines and verifies at install time | Accepted | 2026-11-02 |

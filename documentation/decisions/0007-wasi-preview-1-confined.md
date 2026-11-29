@@ -37,5 +37,7 @@ Guests get a POSIX-like file interface without access outside their preopen. Soc
 - [applications#92](https://github.com/xila-project/applications/pull/92)
 - [applications#165](https://github.com/xila-project/applications/pull/165)
 - [applications#28](https://github.com/xila-project/applications/issues/28)
-- `executables/wasm/README.md` (WASI Preview 1 section)
+- [core#815](https://github.com/xila-project/core/pull/815)
+- [core#836](https://github.com/xila-project/core/issues/836)
+- `executables/wasm/README.md`
 - `executables/wasm/src/host/wasi/`
