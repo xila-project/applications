@@ -175,3 +175,9 @@ protocol with its retries, the layouts, the shortcut parser, the profiles,
 the settings and the storage, and is tested on the host. The user interface
 (`src/interface.rs`) and the device transport (`src/device.rs`) only build
 for the guest.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

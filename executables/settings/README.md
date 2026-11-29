@@ -98,3 +98,9 @@ README; with all regions, the 451 names cost about 11.7 KB on Cortex-M. The
 selector keeps the regions as 2-byte name indexes (12 groups with all
 regions) and LVGL holds the zone list of the selected region (at most 1,581
 bytes, for the 144 names of America).
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

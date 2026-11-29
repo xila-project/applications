@@ -120,3 +120,13 @@ capability grant prompt or launcher shortcut registration yet.
 
 The application must be explicitly registered in each native platform's
 `mount_executables!` invocation (see xila-project/platforms).
+
+## Design decisions
+
+- [0003. Let each application own its launcher shortcut](../../documentation/decisions/0003-app-owned-launcher-shortcuts.md)
+- [0004. Install packages with a native command-line installer that quarantines and verifies at install time](../../documentation/decisions/0004-native-installer-with-quarantine.md)
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0006. Resolve packages from several configured repositories](../../documentation/decisions/0006-several-configured-repositories.md)
+- [0012. Upgrade, remove and recover packages through journaled transactions](../../documentation/decisions/0012-journaled-package-transactions.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

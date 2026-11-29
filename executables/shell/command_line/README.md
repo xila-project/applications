@@ -86,7 +86,7 @@ long-running-command > /temporary/result & echo foreground
 - `2> path` and `2>> path` redirect standard error.
 - `cat` and `wc` consume standard input when no file is given, or when a file argument is `-`. Other built-ins retain their existing input interfaces.
 
-A zero exit status means success. Built-in failures return 1, unknown commands return 127, and malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0–255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
+A zero exit status means success. Built-in failures return 1, unknown commands return 127, and malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
 
 Foreground built-ins can change the shell's current directory and environment. A launched shell starts in the caller's inherited `Current_directory`, falling back to `/` when it is absent or invalid. A script keeps directory and environment changes across its lines in the launched shell task; the calling shell keeps its own state. Script source is read from its VFS file, while commands inherit the shell's standard input independently. Pipeline stages and background lists run in child tasks with inherited environments and isolated shell state. Background input is `/devices/standard_io/null`; output and error inherit the shell's streams unless redirected and may interleave with foreground output. Completed background tasks are reaped as new jobs start. Shell exit waits for outstanding jobs; job listing, cancellation and foreground/background switching are separate work.
 
@@ -244,3 +244,9 @@ as `USER`, for example
 - Every attempt is logged with the caller, the target user, the command and
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

@@ -1,0 +1,22 @@
+# Design decisions
+
+This folder holds the decision records of this repository. Each record is one Markdown file named `NNNN-short-title.md`, where `NNNN` is a four-digit number in date order inside this repository. A record states one design decision, the context, the reasons, the impact on the design priorities (RAM, flash memory, CPU time, security and stability, maintainability), the rejected alternatives and the consequences. The header of a record gives its status, its date, its source, the crates or packages it concerns (`Crates:`), and the event or measurement that should make someone revisit it (`Review trigger:`). Records are written in ASD-STE100 Simplified Technical English: one idea per sentence, short active sentences, present tense, the same term for the same concept, no em or en dashes. A record has `Source: Recorded (link)` when a pull request, issue, commit or document states the decision, or `Source: Inferred` when the code and the history show a deliberate choice without a recorded decision. Never rewrite an accepted record: a change of decision is a new record that supersedes the old one, and the old one gets `Superseded by NNNN`. The README of each crate links the records that list it in `Crates:`. Read this folder before you change a design that a record covers, and add or supersede a record when you make a design choice.
+
+| Number | Title                                                                                               | Status   | Date       |
+| ------ | --------------------------------------------------------------------------------------------------- | -------- | ---------- |
+| 0001   | Run WebAssembly guests with Wasmi                                                                   | Accepted | 2026-10-12 |
+| 0002   | Keep the Wasm runtime and the guest API in Applications                                             | Accepted | 2026-10-27 |
+| 0003   | Let each application own its launcher shortcut                                                      | Accepted | 2026-10-29 |
+| 0004   | Install packages with a native command-line installer that quarantines and verifies at install time | Accepted | 2026-11-02 |
+| 0005   | Release each Wasm application separately with release-plz and a signed bundle                       | Accepted | 2026-11-02 |
+| 0006   | Resolve packages from several configured repositories                                               | Accepted | 2026-11-04 |
+| 0007   | Provide all WASI Preview 1 imports, confined to preopened directories                               | Accepted | 2026-11-13 |
+| 0008   | Write the accepted WebAssembly feature set out in the engine                                        | Accepted | 2026-11-13 |
+| 0009   | Never start a guest with a granted identity                                                         | Accepted | 2026-11-22 |
+| 0010   | Release the WebAssembly source bytes after compilation                                              | Accepted | 2026-11-22 |
+| 0011   | Offer lazy translation with free translation fuel                                                   | Accepted | 2026-11-22 |
+| 0012   | Upgrade, remove and recover packages through journaled transactions                                 | Accepted | 2026-11-22 |
+| 0013   | Link guests with byte-sized memory pages and a 32 KiB stack                                         | Accepted | 2026-11-24 |
+| 0014   | Shrink release guests with a size profile and wasm-opt                                              | Accepted | 2026-11-24 |
+| 0015   | Reserve one linear memory block per guest                                                           | Accepted | 2026-11-28 |
+| 0016   | Share the JSON and HTTP response readers of the guests                                              | Accepted | 2026-11-28 |

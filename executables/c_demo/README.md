@@ -30,3 +30,9 @@ and those bare-metal targets; Applications' explicit WASI guest build list is
 unchanged. The sample is freestanding C11: it uses no host libc (`stdio.h`,
 `string.h`), only tiny formatting helpers, so filesystem and clock access all
 go through Xila's C ABI.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
