@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 embedded-i18n = { workspace = true }
-xila = { workspace = true, default-features = true, features = ["graphics", "file_browser", "graphics_rendering_xrgb8888"] }
+xila = { workspace = true, default-features = true, features = ["graphics", "file_browser"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 device = { workspace = true }
