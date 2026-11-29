@@ -158,11 +158,12 @@ it through the Show button, but it is hidden by default, and the file sits in
 the owner-only configuration directory. A URL that starts with `http://`
 sends it unencrypted: use it only on a network you trust.
 
-The HTTPS network device does not validate server certificates yet: the
-connection is encrypted, but an active attacker on the network path could
-impersonate Home Assistant and read the token. Until that is fixed, use the
-application on a trusted network, and prefer a token that you can revoke
-quickly.
+Use an HTTPS endpoint and a platform build that verifies server
+certificates. The network device checks the name from the Home Assistant
+URL. For a private certificate authority, ask the system administrator
+to install its trust anchor. Older builds affected by
+[Platforms #186](https://github.com/xila-project/platforms/issues/186)
+can expose the token to a server that impersonates Home Assistant.
 
 ## Memory
 

@@ -23,6 +23,10 @@ package repository list
 package repository remove community
 ```
 
+The package command fetches HTTPS URLs and follows only HTTPS redirects.
+On builds that verify server certificates, the platform trust store must
+also trust the server that hosts the release archive.
+
 ## Trust
 
 The device trusts the **root keys of its configured repositories**, never a

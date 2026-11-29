@@ -9,7 +9,10 @@ Weather demo app for Xila WASM runtime.
 
 ## Runtime path
 
-Uses internal HTTPS device mounted at `/devices/network/https_client`.
+Weather uses `/devices/network/https_client`. On builds that verify server
+certificates, the device must trust the certificate authorities for both
+Open-Meteo endpoints. The request fails if the device cannot authenticate
+either endpoint.
 
 ## UX behavior
 
