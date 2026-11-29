@@ -954,6 +954,8 @@ async fn cancelling_token_edit_keeps_saved_token() {
     fixture.open_settings().await;
     let token = text("settings.token");
     tap(manager, &text("settings.show")).await;
+    // The field holds the token while hidden, so wait for the guest to handle Show.
+    wait_label(manager, &text("settings.hide")).await;
     wait_field_text(manager, &token, "a*b").await;
     type_into(manager, &token, "zzz").await;
     wait_field_text(manager, &token, "zzz").await;
