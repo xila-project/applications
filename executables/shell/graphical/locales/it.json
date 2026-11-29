@@ -17,13 +17,17 @@
     "graphics_error": "Errore grafico: {arg0}",
     "invalid_utf_8": "UTF-8 non valido: {arg0}",
     "missing_arguments": "Argomenti mancanti",
-    "null_character_in_string": "Carattere nullo nella stringa: {arg0}"
+    "null_character_in_string": "Carattere nullo nella stringa: {arg0}",
+    "passwords_do_not_match": "Le password non corrispondono"
   },
   "login": {
     "actions": {
+      "set_password": "Imposta la password",
       "submit": "Accedi"
     },
     "fields": {
+      "confirm_password": "Conferma la nuova password",
+      "new_password": "Nuova password",
       "password": "Password",
       "username": "Nome utente"
     }

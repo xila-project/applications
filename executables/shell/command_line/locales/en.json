@@ -1,6 +1,8 @@
 {
   "authentication": {
     "prompts": {
+      "confirm_password": "Confirm the new password: ",
+      "new_password": "New password: ",
       "password": "Password: ",
       "username": "User name: "
     }
@@ -82,6 +84,7 @@
     "not_root": "This command is reserved to the root user.",
     "option_does_not_require_a_value": "Option does not require a value",
     "option_requires_a_value": "Option requires a value",
+    "passwords_do_not_match": "The passwords do not match",
     "real_time_clock_not_valid": "The real-time clock holds no valid time.",
     "syntax_error_at_byte": "Syntax error at byte {arg0}: {arg1}",
     "too_many_background_jobs": "Too many background jobs",

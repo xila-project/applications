@@ -56,8 +56,10 @@ cargo run -p xila-native-example --bin native_example -- \
   --seed-image target/seed/native/seed.img --disk-path /tmp/activity-demo.img
 ```
 
-Use a new disk path to avoid modifying an existing installation. Login as the
-seeded `administrator` (empty password), open System activity on the desktop.
+Use a new disk path to avoid modifying an existing installation. Log in as the
+seeded `administrator`. The account has no password: the first login asks for
+a new password and its confirmation before the session starts. Then open
+System activity on the desktop.
 Use the Debug client as the same OS user:
 
 ```sh

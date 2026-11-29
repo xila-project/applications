@@ -21,6 +21,29 @@ const fn is_unsupported(error: xila::io_error::Kind) -> bool {
     )
 }
 
+/// Longest login line in bytes: [`Shell::read_login_line`] stops above 256
+/// bytes, and its last character takes at most two bytes.
+const LOGIN_LINE_CAPACITY: usize = 258;
+
+/// A password line, overwritten when it is dropped.
+///
+/// Its buffer is allocated once for [`LOGIN_LINE_CAPACITY`] bytes, so the
+/// line never grows and no copy is left behind by a reallocation.
+struct SecretLine(String);
+
+impl SecretLine {
+    fn new() -> Self {
+        Self(String::with_capacity(LOGIN_LINE_CAPACITY))
+    }
+}
+
+impl Drop for SecretLine {
+    fn drop(&mut self) {
+        // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
+        crate::sudo::wipe(unsafe { self.0.as_mut_vec() });
+    }
+}
+
 impl Shell {
     // Unlike Standard::read_line, a login prompt must stop at EOF rather than
     // repeatedly retrying an already closed stdin (e.g. docker run without -i).
@@ -106,6 +129,41 @@ impl Shell {
         }
     }
 
+    /// Read a new password and its confirmation, with echo off.
+    ///
+    /// Returns `None` at the end of standard input. An empty password or a
+    /// confirmation that is different is an error, and no password is set.
+    /// Both lines are overwritten when they are dropped.
+    async fn read_new_password(&mut self) -> Result<Option<SecretLine>> {
+        let mut new_password = SecretLine::new();
+        let mut confirmation = SecretLine::new();
+        for (prompt, buffer) in [
+            (
+                t!("authentication.prompts.new_password"),
+                &mut new_password.0,
+            ),
+            (
+                t!("authentication.prompts.confirm_password"),
+                &mut confirmation.0,
+            ),
+        ] {
+            write!(self.standard.out(), "{prompt}")?;
+            let _ = self.standard.out().flush().await;
+            if !self.read_password_line(buffer).await? {
+                return Ok(None);
+            }
+        }
+        if new_password.0.is_empty() {
+            return Err(Error::AuthenticationFailed(
+                authentication::Error::EmptyPassword,
+            ));
+        }
+        if new_password.0 != confirmation.0 {
+            return Err(Error::PasswordsDoNotMatch);
+        }
+        Ok(Some(new_password))
+    }
+
     pub async fn authenticate(&mut self) -> Result<Option<String>> {
         write!(
             self.standard.out(),
@@ -126,8 +184,9 @@ impl Shell {
         )?;
         let _ = self.standard.out().flush().await;
 
-        let mut password = String::with_capacity(32);
-        if !self.read_password_line(&mut password).await? {
+        // Overwritten when the login ends, whatever its outcome.
+        let mut password = SecretLine::new();
+        if !self.read_password_line(&mut password.0).await? {
             return Ok(None);
         }
 
@@ -140,10 +199,32 @@ impl Shell {
             users_manager: self.context.users_manager,
             task,
         };
-        let user_identifier =
-            authentication::user::authenticate_user(&authentication_context, &user_name, &password)
+        let user_identifier = match authentication::user::authenticate_user(
+            &authentication_context,
+            &user_name,
+            &password.0,
+        )
+        .await
+        {
+            Ok(user_identifier) => user_identifier,
+            // The account has no password: no session starts until the user
+            // sets one.
+            Err(error @ authentication::Error::PasswordNotSet) => {
+                writeln!(self.standard.out(), "{error}")?;
+                let Some(new_password) = self.read_new_password().await? else {
+                    return Ok(None);
+                };
+                authentication::user::set_first_password(
+                    &authentication_context,
+                    &user_name,
+                    &password.0,
+                    &new_password.0,
+                )
                 .await
-                .map_err(Error::AuthenticationFailed)?;
+                .map_err(Error::AuthenticationFailed)?
+            }
+            Err(error) => return Err(Error::AuthenticationFailed(error)),
+        };
 
         let home = self
             .context
