@@ -97,7 +97,9 @@ lvgl_rust_sys = { version = "0.3.2", package = "lvgl-rust-sys", default-features
 embassy-executor = { version = "0.10", default-features = false }
 embassy-futures = { version = "0.1" }
 embassy-sync = { version = "0.8" }
-portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+portable-atomic-util = { version = "0.2", default-features = false, features = [
+  "alloc",
+] }
 embassy-time = { version = "0.5" }
 critical-section = { version = "1.2" }
 portable-atomic = { version = "1", default-features = false }
