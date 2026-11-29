@@ -233,7 +233,7 @@ impl Settings {
     }
 
     /// Token row: "Token set" with a replace action, or the field. The field
-    /// starts visible while no token is typed, and hidden behind the mask
+    /// starts visible while no token is typed, and hidden by LVGL password mode
     /// once it holds one; the hint shows while it is hidden.
     unsafe fn build_token(&mut self, editing: bool) -> wasm::Result<()> {
         unsafe {
@@ -254,6 +254,8 @@ impl Settings {
                 self.token_toggle_label = toggle_label;
                 // An empty token starts visible, so it can be typed directly.
                 self.token_visible = self.token.is_empty();
+                set_field_bounded(field, &self.token, MAXIMUM_TOKEN_LENGTH as u32)?;
+                textarea_set_password_mode(field, !self.token_visible)?;
                 let caption = if self.token_visible {
                     t!("settings.hide")
                 } else {
@@ -264,7 +266,6 @@ impl Settings {
                 let hint = paragraph(content, t!("settings.token_hint"), FONT_SMALL)?;
                 object_set_text_color(hint, MUTED_COLOR, 0)?;
                 self.token_hint = hint;
-                self.update_token_field()?;
                 set_hidden(hint, self.token_visible)?;
             } else {
                 let text = label(row, t!("settings.token_set"), FONT_MEDIUM)?;
@@ -281,29 +282,16 @@ impl Settings {
         Ok(())
     }
 
-    /// Shows the token field as the secret while it is visible, as the mask
-    /// while it is hidden.
-    unsafe fn update_token_field(&self) -> wasm::Result<()> {
-        let shown = if self.token_visible {
-            self.token.clone()
-        } else if self.token.is_empty() {
-            String::new()
-        } else {
-            String::from(SECRET_MASK)
-        };
-        unsafe { set_field_bounded(self.token_field, &shown, MAXIMUM_TOKEN_LENGTH as u32) }
-    }
-
     unsafe fn toggle_token(&mut self) -> wasm::Result<()> {
         self.token_visible = !self.token_visible;
         unsafe {
-            self.update_token_field()?;
             let caption = if self.token_visible {
                 t!("settings.hide")
             } else {
                 t!("settings.show")
             };
             set_text(self.token_toggle_label, caption)?;
+            textarea_set_password_mode(self.token_field, !self.token_visible)?;
             if !self.token_hint.is_null() {
                 set_hidden(self.token_hint, self.token_visible)?;
             }
@@ -312,23 +300,7 @@ impl Settings {
     }
 
     unsafe fn token_changed(&mut self) -> wasm::Result<()> {
-        let shown = unsafe { field_text(self.token_field)? };
-        if self.token_visible {
-            self.token = shown;
-            return Ok(());
-        }
-        // Hidden, the field shows the mask: an edit cannot be told apart from
-        // the mask, so it is discarded and the mask shown again. Setting the
-        // same text again would send another change event, so only reset when
-        // the text differs.
-        let masked = if self.token.is_empty() {
-            String::new()
-        } else {
-            String::from(SECRET_MASK)
-        };
-        if shown != masked {
-            unsafe { self.update_token_field()? };
-        }
+        self.token = unsafe { field_text(self.token_field)? };
         Ok(())
     }
 

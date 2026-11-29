@@ -123,10 +123,6 @@ pub unsafe fn field(parent: *mut Object, value: &str, maximum: u32) -> wasm::Res
     }
 }
 
-/// What a hidden secret field shows instead of the secret. The length is
-/// fixed: it must not leak how long the secret is.
-pub const SECRET_MASK: &str = "********";
-
 pub unsafe fn set_field(area: *mut Object, value: &str) -> wasm::Result<()> {
     let value = c_string(value)?;
     unsafe { textarea_set_text(area, value.as_ptr()) }

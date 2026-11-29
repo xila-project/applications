@@ -51,9 +51,6 @@ const MISSING: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\
 const AREAS_ANSWER: &str = "living_room|Living room\nkitchen|Kitchen\n";
 const LIVING_ROOM_ANSWER: &str = "light.living_room|Living room\nswitch.pump|Pump\n";
 const NO_AREA_ANSWER: &str = "sensor.stray|Stray sensor\n";
-/// What the token field shows while the token is hidden.
-const SECRET_MASK: &str = "********";
-
 /// The device can hold the next response until the test releases it.
 #[derive(Default)]
 struct ScriptedHomeAssistant {
@@ -781,7 +778,7 @@ async fn imports_token_and_displays_configured_entities() {
         tap(manager, &import).await;
         wait_label(manager, &text(message)).await;
     }
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
+    wait_field_text(manager, &text("settings.token"), "imported-token").await;
     assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
 
     tap(manager, &text("settings.save")).await;
@@ -920,7 +917,7 @@ async fn closes_during_refresh() {
 }
 
 #[task::test]
-async fn masks_edits_and_saves_token() {
+async fn edits_hidden_token_and_saves_token() {
     let fixture = Fixture::new().await;
     let manager = fixture.manager;
     let guest = fixture.launch_configured(b"test-token\n").await;
@@ -930,17 +927,13 @@ async fn masks_edits_and_saves_token() {
 
     fixture.open_settings().await;
     let token = text("settings.token");
-    wait_field_text(manager, &token, SECRET_MASK).await;
-    type_into(manager, &token, "hacked").await;
-    wait_field_text(manager, &token, SECRET_MASK).await;
-    tap(manager, &text("settings.show")).await;
     wait_field_text(manager, &token, "test-token").await;
+    type_into(manager, &token, "hacked").await;
+    wait_field_text(manager, &token, "hacked").await;
     assert_eq!(field_max_length(manager, &token).await, 512);
 
     type_into(manager, &token, "a*b").await;
     wait_field_text(manager, &token, "a*b").await;
-    tap(manager, &text("settings.hide")).await;
-    wait_field_text(manager, &token, SECRET_MASK).await;
     assert_eq!(field_max_length(manager, &token).await, 512);
 
     fixture.server.hold_next_response();

@@ -124,10 +124,6 @@ pub unsafe fn set_field(area: *mut Object, value: &str) -> wasm::Result<()> {
     unsafe { textarea_set_text(area, value.as_ptr()) }
 }
 
-/// What a hidden secret field shows instead of the secret. The length is
-/// fixed: it must not leak how long the secret is.
-pub const SECRET_MASK: &str = "********";
-
 /// Sets the text of a field that already has its maximum length, without the
 /// one insert event per character that a set limit makes LVGL send: the
 /// limit is lifted while the text is set, then restored.
