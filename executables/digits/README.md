@@ -75,8 +75,14 @@ OPENBLAS_NUM_THREADS=2 /tmp/digits-training/bin/python \
 The dataset is MNIST, by Yann LeCun, Corinna Cortes and Christopher J. C. Burges,
 downloaded from the [Keras MNIST dataset mirror](https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz).
 The script verifies the dataset SHA-256 before training. `samples.bin` contains
-one held-out image per class, in label order 0–9, for the platform backend
+one held-out image per class, in label order 0-9, for the platform backend
 regression. The tiny model misclassifies the selected 5 as 8; the test retains
 that limitation and compares with the NumPy oracle rather than selecting easier
 examples. The trained weights and exporter are provided under this repository's
 Apache-2.0 license; the MNIST samples retain their dataset provenance.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

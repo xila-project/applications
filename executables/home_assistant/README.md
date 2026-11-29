@@ -187,3 +187,10 @@ in `tests/fixtures`. The user interface (`src/interface.rs` and
 `src/settings.rs`) only builds for the guest, and is exercised by the Wasm
 host test `executables/wasm/tests/home_assistant.rs` against a scripted
 device.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
+- [0016. Share the JSON and HTTP response readers of the guests](../../documentation/decisions/0016-shared-wasm-response-readers.md)

@@ -28,3 +28,9 @@ Declare Core with `branch = "main"`, the same Cargo source as Applications.
 Record the selected commit in the consumer's lockfile. Declaring Core with
 `rev` creates a separate Cargo source and causes a
 `links = "xila_abi_application"` conflict.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

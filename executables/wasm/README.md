@@ -112,7 +112,7 @@ confinement root.
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
 | `fd_tell` | Current cursor; `ESPIPE` for standard streams |
 | `fd_sync`, `fd_datasync` | Flush the file (a directory has nothing to flush) |
-| `fd_advise` | Validates the advice (`EINVAL` outside 0–5) and succeeds: there is no page cache |
+| `fd_advise` | Validates the advice (`EINVAL` outside 0-5) and succeeds: there is no page cache |
 | `fd_allocate` | Like `posix_fallocate`: grows to `offset + len`, never shrinks, `len == 0` is `EINVAL`, overflow `EFBIG`, read-only `EBADF` |
 | `fd_filestat_get`, `path_filestat_get` | `ctim` reports the last status change time (`Statistics::status`), not the creation time. `dev` is 0: the Core `Statistics` carries no device or mount identifier yet (gap G14 in the review on xila-project/core#835), so `(dev, ino)` does not identify a file across mounts until a Core change adds the identifier |
 | `fd_filestat_set_size` | Truncates or zero-extends a writable file |
@@ -123,7 +123,7 @@ confinement root.
 | `path_rename` | `rename_beneath` across two directory descriptors; renaming the base directory is `EBUSY`; a directory beneath itself is `EINVAL`; across mounts `EXDEV` |
 | `path_remove_directory` | Only empty directories (`ENOTEMPTY`, `ENOTDIR` for files and links, `EINVAL` for `.`) |
 | `path_link` | Hard links: neither the VFS backends nor LittleFS have them, so after confinement and existence checks a valid request is `ENOTSUP` (a directory source is `EPERM`, an existing target `EEXIST`, other mounts `EXDEV`) |
-| `proc_raise` | Default dispositions, since Preview 1 cannot install handlers: `chld`, `cont`, `urg`, `winch` return; `stop`/`tstp`/`ttin`/`ttou` are `ENOTSUP` (no job control); every other signal ends the guest like `proc_exit(128 + signal)`; numbers outside 1–30 are `EINVAL` |
+| `proc_raise` | Default dispositions, since Preview 1 cannot install handlers: `chld`, `cont`, `urg`, `winch` return; `stop`/`tstp`/`ttin`/`ttou` are `ENOTSUP` (no job control); every other signal ends the guest like `proc_exit(128 + signal)`; numbers outside 1-30 are `EINVAL` |
 | `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown` | Preview 1 only operates on pre-opened sockets and Xila pre-opens none: `EBADF` for a closed descriptor, `ENOTSOCK` for any open one. Wiring a socket variant to Core's network subsystem is future work |
 
 ### Rights
@@ -417,3 +417,18 @@ wasm --developer-mode /temporary/application.wasm
 `--developer-mode` never relaxes the checks on managed executables. This is
 load-time validation, once per load; it is not a runtime integrity guarantee
 such as fs-verity.
+
+## Design decisions
+
+- [0001. Run WebAssembly guests with Wasmi](../../documentation/decisions/0001-run-guests-with-wasmi.md)
+- [0002. Keep the Wasm runtime and the guest API in Applications](../../documentation/decisions/0002-wasm-runtime-and-guest-api-in-applications.md)
+- [0003. Let each application own its launcher shortcut](../../documentation/decisions/0003-app-owned-launcher-shortcuts.md)
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0007. Provide all WASI Preview 1 imports, confined to preopened directories](../../documentation/decisions/0007-wasi-preview-1-confined.md)
+- [0008. Write the accepted WebAssembly feature set out in the engine, and meter execution with fuel](../../documentation/decisions/0008-explicit-engine-feature-set-and-fuel.md)
+- [0009. Never start a guest with a granted identity](../../documentation/decisions/0009-no-granted-identity-for-guests.md)
+- [0010. Release the WebAssembly source bytes after compilation](../../documentation/decisions/0010-release-source-bytes-after-compilation.md)
+- [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
+- [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)

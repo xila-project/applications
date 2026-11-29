@@ -144,3 +144,9 @@ delayed checks, pause/resume, recurrence, clock corrections, and snooze. Storage
 tests cover recovery from a corrupt latest record. Wasmi tests check installation
 and run the real guest on a headless LVGL display: stopwatch laps, countdown
 completion, saving/reloading alarms as a normal user, and window cleanup.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)

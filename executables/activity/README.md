@@ -7,7 +7,7 @@ loaded for it. A fresh native seed includes its desktop shortcut. Existing disks
 can launch it from Terminal with `/applications/executables/activity`, or regenerate a separate seed/disk.
 
 Launch with `/applications/executables/activity --interval-ms 250`. The default refresh is 1000 ms; accepted
-values are 100–10000 ms. The segmented control in the header selects 250 ms, 1 s
+values are 100-10000 ms. The segmented control in the header selects 250 ms, 1 s
 or 2 s. Sampling
 and event waits use async timers; provider reads happen outside the graphics
 lock. Window events do not reset the sampling deadline.
@@ -94,3 +94,9 @@ UI and launcher catalogs cover English, French, Spanish, German, Brazilian
 Portuguese, Italian, Polish and Simplified Chinese. They use nested JSON with
 stable semantic keys and preserve numeric placeholders. CI validates each
 primary locale through `[package.metadata.i18n].strict = true`.
+
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
