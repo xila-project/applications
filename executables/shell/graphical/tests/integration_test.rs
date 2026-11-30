@@ -546,6 +546,36 @@ async fn desktop_pages_open_windows_and_close_requests() {
     overview(false, "window closed during a lift");
     active(first.as_object(), "window closed during a lift");
 
+    // The front window closes during the slide that follows a hold: the
+    // overview still finishes its slide.
+    let sixth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    settle_motion().await;
+    manager
+        .inject_pointer_move(Point::new(150, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager
+        .inject_pointer_move(Point::new(150, 120))
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(120)).await;
+    drop(sixth);
+    settle_motion().await;
+    settle_motion().await;
+    overview(true, "window closed after a hold");
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    settle_motion().await;
+
     // A display too small for the strip: the strip has no icon, and the
     // keys reach only visible shortcuts.
     manager
@@ -558,28 +588,41 @@ async fn desktop_pages_open_windows_and_close_requests() {
     manager.inject_key_press(Key::Home).await.unwrap();
     settle_motion().await;
     settle_motion().await;
-    manager.inject_key_press(Key::Right).await.unwrap();
-    settle().await;
-    manager
-        .lock_function_sync(|| {
-            // SAFETY: the desk owns its panel, the strip and the keyboard group.
-            unsafe {
-                let panel = lvgl::lv_obj_get_child(desk, 0);
-                let pages = carousel(panel);
-                let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
-                assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
-                assert_eq!(lvgl::lv_obj_get_child_count(strip), 0);
-                let mut device = lvgl::lv_indev_get_next(null_mut());
-                while !device.is_null() {
-                    let group = lvgl::lv_indev_get_group(device);
-                    if !group.is_null() {
-                        let focused = lvgl::lv_group_get_focused(group);
-                        assert!(focused.is_null() || lvgl::lv_obj_is_visible(focused));
+    let strip_and_focus = || {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the desk owns its panel, the strip and the keyboard group.
+                unsafe {
+                    let panel = lvgl::lv_obj_get_child(desk, 0);
+                    let pages = carousel(panel);
+                    let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
+                    assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
+                    let mut device = lvgl::lv_indev_get_next(null_mut());
+                    while !device.is_null() {
+                        let group = lvgl::lv_indev_get_group(device);
+                        if !group.is_null() {
+                            let focused = lvgl::lv_group_get_focused(group);
+                            assert!(
+                                focused.is_null() || lvgl::lv_obj_get_parent(focused) != strip,
+                                "the focus is on a hidden strip icon"
+                            );
+                        }
+                        device = lvgl::lv_indev_get_next(device);
                     }
-                    device = lvgl::lv_indev_get_next(device);
+                    Ok(lvgl::lv_obj_get_child_count(strip))
                 }
-            }
-            Ok(())
-        })
-        .unwrap();
+            })
+            .unwrap()
+    };
+    assert_eq!(strip_and_focus(), 0);
+    // Visit every shortcut, then activate the focus: no window opens.
+    for _ in 0..24 {
+        manager.inject_key_press(Key::Right).await.unwrap();
+        settle().await;
+        strip_and_focus();
+    }
+    manager.inject_key_press(Key::Enter).await.unwrap();
+    settle_motion().await;
+    strip_and_focus();
+    active(null_mut(), "enter at 160 by 120 pixels");
 }

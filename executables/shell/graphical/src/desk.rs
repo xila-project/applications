@@ -265,9 +265,9 @@ impl Stack {
                 let moving = panels.window;
                 if !moving.is_null() && !stack.windows().any(|window| window == moving) {
                     // The lifted window closed: end the gesture, so that the
-                    // panels follow the view and no longer the finger.
+                    // panels follow the view and no longer the finger. Keep
+                    // the running slides: each view change replaces them.
                     panels.window = null_mut();
-                    panels.stop();
                     panels.hint = 0;
                     panels.cancel = true;
                 }

@@ -782,9 +782,6 @@ impl Views {
                 return None;
             }
             let parent = lvgl::lv_obj_get_parent(button);
-            if !visible(parent) {
-                return None;
-            }
             Some(if overview || parent == self.panels.strip {
                 Action::Open(identifier(button))
             } else {
@@ -845,10 +842,7 @@ impl Views {
             };
             let focused = lvgl::lv_group_get_focused(self.keyboard);
             let members: Vec<i32> = (0..count)
-                .filter(|&index| {
-                    let button = member(index);
-                    self.in_overview(button) == overview && visible(lvgl::lv_obj_get_parent(button))
-                })
+                .filter(|&index| self.in_overview(member(index)) == overview)
                 .collect();
             if members.is_empty() {
                 return;
