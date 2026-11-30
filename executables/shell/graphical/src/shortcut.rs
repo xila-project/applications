@@ -9,6 +9,8 @@ use xila::virtual_file_system::File;
 
 use crate::error::{Error, Result};
 
+const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
+
 pub const SHORTCUT_PATH: &Path = Path::from_str("/configuration/shared/applications/shortcuts");
 
 pub fn is_bundle_shortcut(filename: &str) -> bool {
@@ -56,17 +58,25 @@ impl Shortcut {
                 .await
                 .map_err(Error::FailedToReadShortcutFile)?;
 
-        buffer.clear();
-
-        shortcut_file
-            .read_to_end(buffer, 2048)
-            .await
-            .map_err(Error::FailedToReadShortcutFile)?;
-
-        shortcut_file
-            .close(virtual_file_system)
-            .await
-            .map_err(Error::FailedToReadShortcutFile)?;
+        buffer.resize(MAXIMUM_SHORTCUT_BYTES, 0);
+        let read = async {
+            let mut length = 0;
+            while length < buffer.len() {
+                let count = shortcut_file.read(&mut buffer[length..]).await?;
+                if count == 0 {
+                    return Ok(length);
+                }
+                length += count;
+            }
+            if shortcut_file.read(&mut [0]).await? != 0 {
+                return Err(xila::io_error::Kind::FileTooLarge);
+            }
+            Ok(length)
+        }
+        .await;
+        let closed = shortcut_file.close(virtual_file_system).await;
+        buffer.truncate(read.map_err(Error::FailedToReadShortcutFile)?);
+        closed.map_err(Error::FailedToReadShortcutFile)?;
 
         let string = core::str::from_utf8(buffer).map_err(Error::InvalidUtf8)?;
 

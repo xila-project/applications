@@ -49,3 +49,8 @@ identifies each shortcut, so packages can use the same filename and entries
 can have the same display name. The package installer checks the signed
 inventory for a bundled WASI executable. See
 [package_manager#33](https://github.com/xila-project/package_manager/issues/33).
+
+The desk retains up to 32 shortcuts and creates widgets only for those
+entries. It sorts by display name, then by shortcut path. This keeps the
+number of widgets bounded across all desk pages. The Shell reads at most
+2,048 descriptor bytes plus one byte to detect an overlong file.

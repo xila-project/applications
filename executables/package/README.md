@@ -77,6 +77,32 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Move installed packages from format 2 to format 3
+
+Before you update the system, record each affected package identifier, its
+repository or local archive, and the key you used to verify it. Make sure a
+trusted format 3 release is available for each package. If the update also
+changes the package identifier, use the current installer to remove the old
+package before you update the system.
+
+1. Close the application. Back up its user data outside
+   `/applications/bundles/`.
+2. Run `package remove <old-package-id>` while the installer still accepts
+   that identifier. Removal deletes the bundle and its recorded origin.
+3. Update the system and install the format 3 release from the same trusted
+   repository with `package install <package-id> --repository <repository>`.
+   The configured repository root stays in place. For an offline install,
+   use `package install <archive.xpk> --public-key <trusted-key-file>`.
+   Keep the previously trusted key file. If a signing key changed, verify the
+   new key through the repository's approved rotation or another trusted
+   channel before installing.
+4. Launch the application from its new shortcut. If its identifier changed,
+   follow the application's data migration instructions before first launch.
+
+The installer preserves data outside the bundle. The Shell ignores the old
+bundle-root `shortcut.json`, and the Wasm loader refuses format 2 manifests.
+Keep the original archives until you verify the replacement.
+
 ## Information and search
 
 `package info NAME` describes an installed package offline, from the manifest

@@ -18,14 +18,14 @@ use xila::{
 
 type Object = *mut lvgl::lv_obj_t;
 
-static METER_OPENED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static METER_LAUNCHES: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::new(Vec::new());
 
 struct Meter;
 
 impl ExecutableTrait for Meter {
-    fn main(_: Standard<'static>, _: Vec<String>) -> executable::MainFuture {
+    fn main(_: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
         Box::pin(async {
-            *METER_OPENED.lock().unwrap() = true;
+            METER_LAUNCHES.lock().unwrap().push(arguments);
             Ok(())
         })
     }
@@ -104,7 +104,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             Err(error) => panic!("Could not create shortcut directory: {error:?}"),
         }
     }
-    for index in 0..20 {
+    for index in 0..40 {
         let path = format!("/configuration/shared/applications/shortcuts/meter{index}.json");
         let shortcut = format!(
             r#"{{"name":"Meter {index}","command":"/applications/executables/meter","arguments":[],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
@@ -117,6 +117,49 @@ async fn desktop_pages_open_windows_and_close_requests() {
         )
         .await
         .unwrap();
+    }
+
+    for directory in [
+        "/applications/bundles",
+        "/applications/bundles/example.tools.first",
+        "/applications/bundles/example.tools.first/shortcuts",
+        "/applications/bundles/example.tools.second",
+        "/applications/bundles/example.tools.second/shortcuts",
+        "/applications/bundles/example.tools.empty",
+    ] {
+        match file_system.create_directory(current_task, &directory).await {
+            Ok(()) | Err(xila::io_error::Kind::AlreadyExists) => {}
+            Err(error) => panic!("Could not create {directory}: {error:?}"),
+        }
+    }
+
+    for (path, name, argument, length) in [
+        ("first/shortcuts/main.json", "A meter", "main", Some(2048)),
+        ("second/shortcuts/main.json", "A meter", "main", None),
+        (
+            "first/shortcuts/alternate.json",
+            "Alternate meter",
+            "alternate",
+            None,
+        ),
+        (
+            "first/shortcuts/oversized.json",
+            "A bad meter",
+            "oversized",
+            Some(2049),
+        ),
+        ("empty/shortcut.json", "A legacy meter", "legacy", None),
+    ] {
+        let path = format!("/applications/bundles/example.tools.{path}");
+        let mut bytes = format!(
+            r#"{{"name":"{name}","command":"/applications/executables/meter","arguments":["@bundle/{argument}"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
+        ).into_bytes();
+        if let Some(length) = length {
+            bytes.resize(length, b' ');
+        }
+        File::write_to_path(file_system, current_task, path.as_str(), &bytes)
+            .await
+            .unwrap();
     }
 
     let manager = graphics::ffi_manager();
@@ -192,11 +235,51 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 let pages = lvgl::lv_obj_get_child(desk, 0);
                 assert!(!pages.is_null(), "the desk has no carousel");
                 assert!(visible(pages));
-                assert_eq!(lvgl::lv_obj_get_child_count(pages), 2);
+                let page_count = lvgl::lv_obj_get_child_count(pages);
+                assert!(page_count >= 2);
+                assert_eq!(
+                    (0..page_count)
+                        .map(|index| lvgl::lv_obj_get_child_count(lvgl::lv_obj_get_child(
+                            pages,
+                            index as i32
+                        )))
+                        .sum::<u32>(),
+                    32,
+                );
                 Ok(desk)
             }
         })
         .unwrap();
+
+    for (index, argument) in [
+        "/applications/bundles/example.tools.first/main",
+        "/applications/bundles/example.tools.second/main",
+        "/applications/bundles/example.tools.first/alternate",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let point = manager
+            .lock_function_sync(|| {
+                // SAFETY: the desktop owns the page and its buttons.
+                unsafe {
+                    let pages = lvgl::lv_obj_get_child(desk, 0);
+                    let page = lvgl::lv_obj_get_child(pages, 0);
+                    let button = lvgl::lv_obj_get_child(page, index as i32);
+                    let mut area = lvgl::lv_area_t::default();
+                    lvgl::lv_obj_get_coords(button, &mut area);
+                    Ok(Point::new(
+                        ((area.x1 + area.x2) / 2) as i16,
+                        ((area.y1 + area.y2) / 2) as i16,
+                    ))
+                }
+            })
+            .unwrap();
+        manager.inject_pointer_click(point).await.unwrap();
+        settle().await;
+        assert_eq!(METER_LAUNCHES.lock().unwrap().last().unwrap(), &[argument]);
+    }
+    METER_LAUNCHES.lock().unwrap().clear();
 
     swipe(manager, Point::new(290, 100), Point::new(36, 100)).await;
     task::sleep(Duration::from_millis(350)).await;
@@ -205,10 +288,9 @@ async fn desktop_pages_open_windows_and_close_requests() {
             // SAFETY: these widgets still belong to the desktop.
             unsafe {
                 let pages = lvgl::lv_obj_get_child(desk, 0);
-                assert_eq!(
-                    lvgl::lv_obj_get_scroll_x(pages),
-                    lvgl::lv_obj_get_width(pages)
-                );
+                let scroll = lvgl::lv_obj_get_scroll_x(pages);
+                let width = lvgl::lv_obj_get_width(pages);
+                assert!(scroll >= width && scroll % width == 0);
             }
             Ok(())
         })
@@ -218,7 +300,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
     settle().await;
     manager.inject_key_press(Key::Enter).await.unwrap();
     settle().await;
-    assert!(*METER_OPENED.lock().unwrap());
+    assert!(!METER_LAUNCHES.lock().unwrap().is_empty());
 
     let mut first = manager
         .with_lvgl(|lvgl| manager.create_window(lvgl))

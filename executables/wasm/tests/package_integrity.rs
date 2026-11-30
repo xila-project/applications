@@ -53,7 +53,6 @@ fn manifest_for(name: &str, path: &str, bytes: &[u8]) -> Vec<u8> {
             size: bytes.len() as u64,
             sha256: sha256(bytes),
         }],
-        application: None,
         metadata: None,
     })
     .unwrap()
@@ -164,6 +163,42 @@ async fn valid_package_executable_is_verified_and_runs() {
     assert_eq!(run(&standard, &[PATH]).await, Ok(()));
     // Developer mode never changes how an installed executable is treated.
     assert_eq!(run(&standard, &["--developer-mode", PATH]).await, Ok(()));
+}
+
+#[task::test]
+async fn format_two_is_refused_until_the_bundle_is_replaced() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let binary = guest();
+    let current = manifest_for(IDENTIFIER, EXECUTABLE, &binary);
+    let legacy = std::str::from_utf8(&current).unwrap().replace(
+        r#""format_version":3"#,
+        r#""format_version":2,"application":null"#,
+    );
+    assert_ne!(current, legacy.as_bytes());
+    install(file_system, task, Some(legacy.as_bytes()), &binary).await;
+
+    assert_eq!(
+        read(file_system, task).await,
+        Err(IntegrityError::InvalidManifest)
+    );
+    assert_eq!(run(&standard, &[PATH]).await, Err(1));
+
+    // Replace the bundle with the layout that a format 3 reinstall publishes.
+    overwrite(
+        file_system,
+        task,
+        &format!("{BUNDLE}/{MANIFEST_PATH}"),
+        &current,
+    )
+    .await;
+    assert_eq!(read(file_system, task).await.unwrap(), binary);
+    assert_eq!(run(&standard, &[PATH]).await, Ok(()));
 }
 
 #[task::test]
