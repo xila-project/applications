@@ -108,14 +108,9 @@ async fn confirm_picker(manager: &Manager) {
         {
             let _lock = manager.synchronous_lock();
             unsafe {
-                let picker = find(
-                    root,
-                    xila::graphics::file_picker::get_file_picker_class(),
-                    None,
-                );
+                let picker = find(root, xila::graphics::get_file_browser_class(), None);
                 if !picker.is_null()
-                    && lvgl::lv_obj_get_class(picker)
-                        == xila::graphics::file_picker::get_file_picker_class()
+                    && lvgl::lv_obj_get_class(picker) == xila::graphics::get_file_browser_class()
                     && !lvgl::lv_obj_has_flag(picker, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
                 {
                     let path = find(picker, &lvgl::lv_textarea_class, None);

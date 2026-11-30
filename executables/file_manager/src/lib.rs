@@ -10,13 +10,11 @@ extern crate std;
 ))]
 testing_support::instantiate_global_allocator!();
 
-xila::internationalization::i18n!("locales");
-
 mod error;
 mod file_manager;
 
-use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::{boxed::Box, vec::Vec};
 use core::num::NonZeroUsize;
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
@@ -43,11 +41,13 @@ impl ExecutableTrait for FileManagerExecutable {
     }
 }
 
+/// The first argument, when it is given, is the directory to open.
 pub async fn main(
     standard: Standard<'static>,
-    _: Vec<String>,
+    arguments: Vec<String>,
 ) -> core::result::Result<(), NonZeroUsize> {
-    let mut file_manager = FileManager::new(standard.context)
+    let directory = arguments.first().map_or("/", String::as_str);
+    let mut file_manager = FileManager::new(standard.context, directory)
         .await
         .map_err(|_| NonZeroUsize::new(1).unwrap())?;
 

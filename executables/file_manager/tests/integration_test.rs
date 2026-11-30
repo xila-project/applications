@@ -42,3 +42,14 @@ async fn main() {
 
     assert!(result == 0);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn opens_the_root_directory_in_browse_mode() {
+    let standard = testing::initialize(true, false).await;
+    let manager = file_manager::FileManager::new(standard.context, "/")
+        .await
+        .expect("file manager setup");
+    assert_eq!(unsafe { manager.browser().as_ref().directory() }, Some("/"));
+    assert!(unsafe { manager.browser().as_ref().row_count() } > 0);
+}

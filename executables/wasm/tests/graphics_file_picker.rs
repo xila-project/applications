@@ -179,7 +179,7 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         let _guard = manager.synchronous_lock();
         unsafe {
             let object = lvgl::lv_obj_get_child(native, -1);
-            let path = lvgl::lv_obj_get_child(object, 0);
+            let path = first_text_area(object);
             lvgl::lv_obj_send_event(
                 path,
                 lvgl::lv_event_code_t_LV_EVENT_READY,
@@ -275,10 +275,12 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
             let _guard = manager.synchronous_lock();
             unsafe {
                 let object = lvgl::lv_obj_get_child(native, -1);
+                // The keyboard OK key sends READY to the path field. The confirm button is the
+                // last control of the bottom bar (the fourth child of the browser).
                 let target = if keyboard_ready {
-                    lvgl::lv_obj_get_child(object, 4)
+                    first_text_area(object)
                 } else {
-                    lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(object, 1), 3)
+                    lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(object, 3), -1)
                 };
                 lvgl::lv_obj_send_event(
                     target,
@@ -408,19 +410,20 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         let _guard = manager.synchronous_lock();
         unsafe {
             let object = lvgl::lv_obj_get_child(native, -1);
-            let path = lvgl::lv_obj_get_child(object, 0);
-            let list = lvgl::lv_obj_get_child(object, 3);
-            let mut row = core::ptr::null_mut();
-            for index in 0..16 {
-                let candidate = lvgl::lv_obj_get_child(list, index);
-                let label = lvgl::lv_obj_get_child(candidate, 0);
-                if std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label)).to_bytes()
-                    == full_name.as_bytes()
-                {
-                    row = candidate;
-                    break;
-                }
-            }
+            let path = first_text_area(object);
+            // The list is the third child of the browser. Its rows sit between two spacers and
+            // are sorted by name: the prefix name comes first, the full name second. Labels end
+            // long names with dots, so their text cannot identify the row.
+            let list = lvgl::lv_obj_get_child(object, 2);
+            let row = lvgl::lv_obj_get_child(list, 2);
+            let label = lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(list, 1), 0);
+            assert!(
+                std::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
+                    .to_str()
+                    .unwrap()
+                    .contains("xxx"),
+                "the directory must list the two entries"
+            );
             assert!(
                 !row.is_null(),
                 "oversized entry must be present in bounded listing"
@@ -518,5 +521,24 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         // Two retained completed pickers are deleted in creation order; the
         // keyboard must return to its live application group, not a stale group.
         assert_eq!(unsafe { lvgl::lv_indev_get_group(keypad) }, original_group);
+    }
+}
+
+/// The first text area under `object`, depth first: the path field of the browser.
+///
+/// # Safety
+/// The graphics lock must be held and `object` must be live.
+unsafe fn first_text_area(object: *mut lvgl::lv_obj_t) -> *mut lvgl::lv_obj_t {
+    unsafe {
+        if lvgl::lv_obj_check_type(object, &lvgl::lv_textarea_class) {
+            return object;
+        }
+        for index in 0..lvgl::lv_obj_get_child_count(object) as i32 {
+            let found = first_text_area(lvgl::lv_obj_get_child(object, index));
+            if !found.is_null() {
+                return found;
+            }
+        }
+        core::ptr::null_mut()
     }
 }
