@@ -1,5 +1,5 @@
 //! Settings screen: the server connection, the long-lived access token (typed
-//! in a field hidden behind a mask until Show is pressed, or imported from a
+//! in a field hidden until Show is pressed, or imported from a
 //! file such as one on an SD card) and the entity list with a picker on the
 //! server. It edits a draft of the configuration and writes the same files as
 //! the terminal route when saved.
@@ -83,9 +83,7 @@ pub struct Settings {
     refresh: *mut Object,
     token_field: *mut Object,
     token_toggle_label: *mut Object,
-    /// The token of the token field. The field itself shows [`SECRET_MASK`]
-    /// while it is hidden, so the secret is kept here, never read back from
-    /// the masked text.
+    /// The token of the token field.
     token: String,
     token_visible: bool,
     /// Hint under the token field, shown while the field is hidden.
@@ -227,7 +225,12 @@ impl Settings {
                 button(import_row, t!("settings.import"), OUTLINE)?,
                 Action::Import,
             ));
-            settings.update_token_field()?;
+            set_field_bounded(
+                settings.token_field,
+                &settings.token,
+                MAXIMUM_TOKEN_LENGTH as u32,
+            )?;
+            textarea_set_password_mode(settings.token_field, !settings.token_visible)?;
             let caption = if settings.token_visible {
                 t!("settings.hide")
             } else {
@@ -341,27 +344,10 @@ impl Settings {
         }
     }
 
-    /// Shows the token field as the secret while it is visible, as the mask
-    /// while it is hidden.
-    unsafe fn update_token_field(&self) -> wasm::Result<()> {
-        let shown = if self.token_visible {
-            self.token.clone()
-        } else if self.token.is_empty() {
-            String::new()
-        } else {
-            String::from(SECRET_MASK)
-        };
-        unsafe { set_field_bounded(self.token_field, &shown, MAXIMUM_TOKEN_LENGTH as u32) }
-    }
-
     /// The token of the token field, checked: the picker and the save both
-    /// need a token the header can carry. While the field is visible, its
-    /// text is read back, so a change event drained after a blocking call
-    /// does not lose an edit.
+    /// need a token the header can carry.
     unsafe fn token(&mut self) -> wasm::Result<core::result::Result<String, Error>> {
-        if self.token_visible {
-            self.token = unsafe { field_text(self.token_field)? };
-        }
+        self.token = unsafe { field_text(self.token_field)? };
         let token = self.token.trim();
         if token.is_empty() {
             return Ok(Err(Error::MissingToken));
@@ -414,10 +400,10 @@ impl Settings {
         match result {
             Ok(token) => {
                 self.token = token;
-                // An imported token is masked like a saved one.
                 self.token_visible = false;
                 unsafe {
-                    self.update_token_field()?;
+                    set_field_bounded(self.token_field, &self.token, MAXIMUM_TOKEN_LENGTH as u32)?;
+                    textarea_set_password_mode(self.token_field, true)?;
                     set_text(self.token_toggle_label, t!("settings.show"))?;
                     set_hidden(self.token_hint, false)?;
                     self.show_message(t!("settings.imported"), SUCCESS_COLOR)
@@ -664,23 +650,7 @@ impl Settings {
         unsafe {
             if code == EventCode::ValueChanged as u32 {
                 if target == self.token_field {
-                    if self.token_visible {
-                        self.token = field_text(self.token_field)?;
-                    } else {
-                        // Hidden, the field shows the mask: an edit cannot be
-                        // told apart from the mask, so it is discarded and the
-                        // mask shown again. Setting the same text again would
-                        // send another change event, so only reset when the
-                        // text differs.
-                        let shown = if self.token.is_empty() {
-                            String::new()
-                        } else {
-                            String::from(SECRET_MASK)
-                        };
-                        if field_text(self.token_field)? != shown {
-                            self.update_token_field()?;
-                        }
-                    }
+                    self.token = field_text(self.token_field)?;
                     return Ok(Outcome::Stay);
                 }
                 if let Some(picker) = &self.picker
@@ -718,13 +688,13 @@ impl Settings {
                 Action::Cancel => return Ok(Outcome::Close),
                 Action::ToggleToken => {
                     self.token_visible = !self.token_visible;
-                    self.update_token_field()?;
                     let caption = if self.token_visible {
                         t!("settings.hide")
                     } else {
                         t!("settings.show")
                     };
                     set_text(self.token_toggle_label, caption)?;
+                    textarea_set_password_mode(self.token_field, !self.token_visible)?;
                     set_hidden(self.token_hint, self.token_visible)?;
                 }
                 Action::Import => self.import_token()?,
