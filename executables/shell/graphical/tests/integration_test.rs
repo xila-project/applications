@@ -222,7 +222,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 );
                 let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
                 assert!(visible(pages));
-                assert_eq!(lvgl::lv_obj_get_child_count(pages), 4);
+                assert_eq!(lvgl::lv_obj_get_child_count(pages), 2);
                 assert!(
                     !visible(lvgl::lv_obj_get_child(desk, 1)),
                     "the overview is visible"
@@ -241,7 +241,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
                 assert_eq!(
                     lvgl::lv_obj_get_scroll_x(pages),
-                    3 * lvgl::lv_obj_get_width(pages)
+                    lvgl::lv_obj_get_width(pages)
                 );
             }
             Ok(())

@@ -1,5 +1,6 @@
 use alloc::{boxed::Box, ffi::CString, string::String, vec::Vec};
 use core::{
+    cell::Cell,
     ffi::c_void,
     ptr::{NonNull, null_mut},
 };
@@ -50,6 +51,15 @@ const TILE_HEIGHT: i32 = 72;
 const TILE_ICON: i32 = 48;
 const TILE_GAP: i32 = 8;
 const PAGE_TOP: i32 = 12;
+const TILE_PADDING: i32 = 3;
+// Compact desk geometry for displays whose smaller side is under
+// COMPACT_DISPLAY design pixels: at least 3 columns at 160 pixels.
+const COMPACT_DISPLAY: i32 = 300;
+const COMPACT_TILE_WIDTH: i32 = 48;
+const COMPACT_TILE_ICON: i32 = 32;
+const COMPACT_TILE_GAP: i32 = 4;
+const COMPACT_PAGE_TOP: i32 = 4;
+const COMPACT_TILE_PADDING: i32 = 2;
 const DOTS_HEIGHT: i32 = 12;
 const STRIP_HEIGHT: i32 = 44;
 const STRIP_PILL_TOP: i32 = 5;
@@ -73,6 +83,7 @@ pub(crate) struct Grid {
     tile_width: i32,
     tile_height: i32,
     gap: i32,
+    pad: i32,
     side: i32,
     top: i32,
     strip: i32,
@@ -85,11 +96,35 @@ impl Grid {
         unsafe {
             let width = lvgl::lv_obj_get_width(root).max(1);
             let height = lvgl::lv_obj_get_height(root).max(1);
+            let display = lvgl::lv_obj_get_display(root);
+            let compact = lvgl::lv_display_get_horizontal_resolution(display)
+                .min(lvgl::lv_display_get_vertical_resolution(display))
+                < Metrics::pixels(COMPACT_DISPLAY);
             let line = fonts::get_font_small().line_height;
-            let pad = Metrics::pixels(3);
-            let row = Metrics::pixels(TILE_HEIGHT).max(Metrics::pixels(TILE_ICON) + line + 2 * pad);
+            let (icon, gap, pad, top) = if compact {
+                (
+                    Metrics::pixels(COMPACT_TILE_ICON),
+                    Metrics::pixels(COMPACT_TILE_GAP),
+                    Metrics::pixels(COMPACT_TILE_PADDING),
+                    Metrics::pixels(COMPACT_PAGE_TOP),
+                )
+            } else {
+                (
+                    Metrics::pixels(TILE_ICON),
+                    Metrics::pixels(TILE_GAP),
+                    Metrics::pixels(TILE_PADDING),
+                    Metrics::pixels(PAGE_TOP),
+                )
+            };
+            let top = top.min(height / 8);
+            // A tile holds the icon, the row gap and one line of text.
+            let content = icon + pad + line + 2 * pad;
+            let row = if compact {
+                content
+            } else {
+                Metrics::pixels(TILE_HEIGHT).max(content)
+            };
             let dots = Metrics::pixels(DOTS_HEIGHT);
-            let top = Metrics::pixels(PAGE_TOP).min(height / 8);
             // Hide the strip when it leaves no space for one row of tiles.
             let strip = Some(Metrics::pixels(STRIP_HEIGHT))
                 .filter(|strip| height - strip - top - dots / 2 >= row)
@@ -101,28 +136,34 @@ impl Grid {
                 Metrics::pixels(PILL_REST + PILL_HEIGHT + 2)
             };
             let area = (height - bottom).max(1);
-            let tile_width = Metrics::pixels(TILE_WIDTH).min(width);
-            let gap = Metrics::pixels(TILE_GAP);
-            // Whole columns, centered, as in the old drawer.
-            let columns = ((width - gap) / (tile_width + gap)).max(1) as usize;
-            let side = (width - (columns as i32 * tile_width + (columns as i32 - 1) * gap)) / 2;
+            let (columns, tile_width) = if compact {
+                // Share the width between whole columns of the smallest tile.
+                let columns = ((width - gap) / (Metrics::pixels(COMPACT_TILE_WIDTH) + gap)).max(1);
+                (columns, ((width - (columns + 1) * gap) / columns).max(1))
+            } else {
+                // Whole columns, centered, as in the old drawer.
+                let tile_width = Metrics::pixels(TILE_WIDTH).min(width);
+                (((width - gap) / (tile_width + gap)).max(1), tile_width)
+            };
+            let side = (width - (columns * tile_width + (columns - 1) * gap)) / 2;
             // The dots may cover the bottom padding of the last row.
             let rows = ((area - top - dots / 2 + gap) / (row + gap)).max(1) as usize;
             let tile_height = row.min(area - top - dots / 2).max(1);
-            let icon = Metrics::pixels(TILE_ICON)
+            let icon = icon
                 .min(tile_width - 2 * pad)
-                .min(tile_height - line - 2 * pad)
+                .min(tile_height - line - 3 * pad)
                 .max(1);
             Self {
                 width,
                 height: area,
-                columns,
+                columns: columns as usize,
                 rows,
                 icon,
                 dots,
                 tile_width,
                 tile_height,
                 gap,
+                pad,
                 side: side.max(0),
                 top,
                 strip,
@@ -160,6 +201,9 @@ pub(crate) struct Panels {
     /// The rise of the pill, in pixels, when it rests in the strip.
     dock: i32,
     targets: [i32; 2],
+    /// The background logo of the desk, or null when it does not fit.
+    logo: Cell<Object>,
+    logo_factor: Cell<u8>,
 }
 
 impl Panels {
@@ -472,7 +516,6 @@ impl Views {
             }
 
             let keyboard = checked(lvgl::lv_group_create())?;
-            create_background_logo(desk)?;
             let mut panels = Box::new(Panels {
                 root,
                 desk,
@@ -489,8 +532,23 @@ impl Views {
                 hint: 0,
                 dock: 0,
                 targets: [FULL, 0],
+                logo: Cell::new(null_mut()),
+                logo_factor: Cell::new(0),
             });
             panels.place();
+            let data: *mut Panels = &raw mut *panels;
+            for (code, callback) in [
+                (
+                    lvgl::lv_event_code_t_LV_EVENT_SCROLL_BEGIN,
+                    hide_logo as unsafe extern "C" fn(_),
+                ),
+                (
+                    lvgl::lv_event_code_t_LV_EVENT_SCROLL_END,
+                    place_logo_after_scroll,
+                ),
+            ] {
+                lvgl::lv_obj_add_event_cb(pages, Some(callback), code, data.cast());
+            }
             Ok(Self {
                 panels,
                 keyboard,
@@ -520,6 +578,7 @@ impl Views {
             if lvgl::lv_obj_get_child_count(self.panels.pages) != 0 {
                 lvgl::lv_obj_clean(self.panels.pages);
             }
+            self.panels.set_logo(0);
         }
     }
 
@@ -595,6 +654,7 @@ impl Views {
                     lvgl::lv_obj_set_x(page, (index / per_page) as i32 * grid.width);
                 }
                 let button = self.button(page, index)?;
+                lvgl::lv_obj_set_style_pad_all(button, grid.pad, DEFAULT);
                 let position = index % per_page;
                 let width = grid.tile_width;
                 let height = grid.tile_height;
@@ -608,13 +668,14 @@ impl Views {
                     button,
                     lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
                 );
-                lvgl::lv_obj_set_style_pad_row(button, Metrics::pixels(3), DEFAULT);
+                lvgl::lv_obj_set_style_pad_row(button, grid.pad, DEFAULT);
                 create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
                 label(button, &shortcut.name)?;
                 paths.push(shortcut.path);
             }
             lvgl::lv_obj_scroll_to_x(pages, 0, false);
             lvgl::lv_obj_invalidate(self.dots);
+            self.panels.place_logo();
         }
         Ok(())
     }
@@ -836,39 +897,95 @@ unsafe fn create_pill() -> Result<Object> {
 const LOGO_MAXIMUM_FACTOR: u8 = 4;
 const LOGO_MARGIN: i32 = 8;
 
-/// Outline the logo behind the desk pages, centered in the area above the
-/// strip. The root deletes it. There is no logo when it does not fit.
-unsafe fn create_background_logo(desk: Object) -> Result<()> {
-    // SAFETY: the caller holds the graphics lock and the desk is live.
-    unsafe {
-        lvgl::lv_obj_update_layout(desk);
-        let width = lvgl::lv_obj_get_content_width(desk);
-        let height = lvgl::lv_obj_get_content_height(desk) - Metrics::pixels(STRIP_HEIGHT);
-        let available = Point::new(
-            (width - 2 * LOGO_MARGIN).clamp(0, i16::MAX as i32) as i16,
-            (height - 2 * LOGO_MARGIN).clamp(0, i16::MAX as i32) as i16,
-        );
-        let factor = Logo::get_factor(available).min(LOGO_MAXIMUM_FACTOR);
-        if factor == 0 {
-            return Ok(());
+impl Panels {
+    /// Outline the logo in the free area under the last row of the visible
+    /// page, so that it never crosses a tile. A full page has no logo.
+    unsafe fn place_logo(&self) {
+        // SAFETY: the caller holds the graphics lock and the pages are live.
+        unsafe {
+            let pages = self.pages;
+            let width = lvgl::lv_obj_get_width(pages).max(1);
+            let index = (lvgl::lv_obj_get_scroll_x(pages) + width / 2) / width;
+            let page = lvgl::lv_obj_get_child(pages, index);
+            let mut top = 0;
+            if !page.is_null() {
+                for child in 0..lvgl::lv_obj_get_child_count(page) as i32 {
+                    let tile = lvgl::lv_obj_get_child(page, child);
+                    top = top.max(lvgl::lv_obj_get_y(tile) + lvgl::lv_obj_get_height(tile));
+                }
+            }
+            let bottom = lvgl::lv_obj_get_height(pages) - Metrics::pixels(DOTS_HEIGHT);
+            let margin = Metrics::pixels(LOGO_MARGIN);
+            let available = Point::new(
+                (width - 2 * margin).clamp(0, i16::MAX as i32) as i16,
+                (bottom - top - 2 * margin).clamp(0, i16::MAX as i32) as i16,
+            );
+            let factor = Logo::get_factor(available).min(LOGO_MAXIMUM_FACTOR);
+            self.set_logo(factor);
+            let logo = self.logo.get();
+            if !logo.is_null() {
+                let size = Logo::BASE_SIZE.get_y() as i32 * factor as i32;
+                lvgl::lv_obj_align(
+                    logo,
+                    lvgl::lv_align_t_LV_ALIGN_TOP_MID,
+                    0,
+                    top + (bottom - top - size) / 2,
+                );
+                show(logo, true);
+            }
         }
-        let logo = Logo::new_with_style(desk, factor, Color::BLACK, LogoStyle::Outline)
-            .map_err(|_| Error::FailedToCreateObject)?;
-        logo.follow_palette_color(theme::PaletteColor::Input);
-        // The desk owns the object from now on: deleting the root deletes it.
-        let object = logo.into_inner_object();
-        let size = Logo::BASE_SIZE.get_y() as i32 * factor as i32;
-        lvgl::lv_obj_align(
-            object,
-            lvgl::lv_align_t_LV_ALIGN_TOP_MID,
-            0,
-            (height - size) / 2,
-        );
-        lvgl::lv_obj_add_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        lvgl::lv_obj_remove_flag(object, CLICK);
-        lvgl::lv_obj_move_to_index(object, 0);
-        Ok(())
     }
+
+    /// Create the logo at `factor`, or delete it at 0, so that a hidden
+    /// logo uses no memory.
+    unsafe fn set_logo(&self, factor: u8) {
+        // SAFETY: the caller holds the graphics lock and the desk is live.
+        unsafe {
+            if factor == self.logo_factor.get() {
+                return;
+            }
+            let previous = self.logo.replace(null_mut());
+            if !previous.is_null() {
+                lvgl::lv_obj_delete(previous);
+            }
+            self.logo_factor.set(0);
+            if factor == 0 {
+                return;
+            }
+            let Ok(logo) =
+                Logo::new_with_style(self.desk, factor, Color::BLACK, LogoStyle::Outline)
+            else {
+                return;
+            };
+            logo.follow_palette_color(theme::PaletteColor::Input);
+            // The desk owns the object from now on: deleting the root deletes it.
+            let object = logo.into_inner_object();
+            lvgl::lv_obj_add_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+            lvgl::lv_obj_remove_flag(object, CLICK);
+            lvgl::lv_obj_move_to_index(object, 0);
+            self.logo.set(object);
+            self.logo_factor.set(factor);
+        }
+    }
+}
+
+unsafe extern "C" fn hide_logo(event: *mut lvgl::lv_event_t) {
+    // SAFETY: the root deletes the pages, and their callbacks, before the
+    // panels are freed.
+    unsafe {
+        let logo = (*lvgl::lv_event_get_user_data(event).cast::<Panels>())
+            .logo
+            .get();
+        if !logo.is_null() {
+            show(logo, false);
+        }
+    }
+}
+
+unsafe extern "C" fn place_logo_after_scroll(event: *mut lvgl::lv_event_t) {
+    // SAFETY: the root deletes the pages, and their callbacks, before the
+    // panels are freed.
+    unsafe { (*lvgl::lv_event_get_user_data(event).cast::<Panels>()).place_logo() };
 }
 
 unsafe fn flatten(object: Object) {
