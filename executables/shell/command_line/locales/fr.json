@@ -176,6 +176,6 @@
     }
   },
   "which": {
-    "built_in": "{arg0} : commande intégrée au shell"
+    "built_in": "{arg0} : commande intégrée au shell"
   }
 }
