@@ -47,6 +47,37 @@ async fn settle() {
     task::sleep(Duration::from_millis(100)).await;
 }
 
+/// Wait for a panel slide and the next desk update.
+async fn settle_motion() {
+    task::sleep(Duration::from_millis(300)).await;
+}
+
+/// Swipe up from the bottom edge and hold still until the overview starts.
+async fn swipe_and_hold(manager: &graphics::Manager, from: Point, to: Point) {
+    manager.inject_pointer_move(from).await.unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager.inject_pointer_move(to).await.unwrap();
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    settle_motion().await;
+}
+
+/// The first scrollable child: the page carousel of the desk panel or the
+/// card carousel of the overview panel.
+unsafe fn carousel(panel: Object) -> Object {
+    // SAFETY: the caller passes a live panel under the graphics lock.
+    unsafe {
+        (0..lvgl::lv_obj_get_child_count(panel) as i32)
+            .map(|index| lvgl::lv_obj_get_child(panel, index))
+            .find(|&child| lvgl::lv_obj_has_flag(child, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLL_ONE))
+            .unwrap()
+    }
+}
+
 unsafe fn visible(object: Object) -> bool {
     // SAFETY: the caller passes a live object under the graphics lock.
     unsafe { !lvgl::lv_obj_has_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) }
@@ -189,10 +220,13 @@ async fn desktop_pages_open_windows_and_close_requests() {
                     graphics::Window::from_raw(desk).is_none(),
                     "login window remains visible"
                 );
-                let pages = lvgl::lv_obj_get_child(desk, 1);
-                assert!(!pages.is_null(), "the desk has no carousel");
+                let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
                 assert!(visible(pages));
-                assert_eq!(lvgl::lv_obj_get_child_count(pages), 3);
+                assert_eq!(lvgl::lv_obj_get_child_count(pages), 4);
+                assert!(
+                    !visible(lvgl::lv_obj_get_child(desk, 1)),
+                    "the overview is visible"
+                );
                 Ok(desk)
             }
         })
@@ -204,10 +238,10 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .lock_function_sync(|| {
             // SAFETY: these widgets still belong to the desktop.
             unsafe {
-                let pages = lvgl::lv_obj_get_child(desk, 1);
+                let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
                 assert_eq!(
                     lvgl::lv_obj_get_scroll_x(pages),
-                    2 * lvgl::lv_obj_get_width(pages)
+                    3 * lvgl::lv_obj_get_width(pages)
                 );
             }
             Ok(())
@@ -296,8 +330,38 @@ async fn desktop_pages_open_windows_and_close_requests() {
     active(first.as_object(), "newer window");
 
     manager.inject_key_press(Key::Home).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(null_mut(), "home to desk");
+
+    // A vertical drag on the desk pulls the overview up, and a drag down
+    // on the overview returns to the desk.
+    let overview = |shown: bool, phase| {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the desk owns the overview panel and its cards.
+                unsafe {
+                    let panel = lvgl::lv_obj_get_child(desk, 1);
+                    assert_eq!(visible(panel), shown, "{phase}");
+                    if shown {
+                        assert_eq!(lvgl::lv_obj_get_y(panel), 0, "{phase}");
+                        assert_eq!(lvgl::lv_obj_get_child_count(carousel(panel)), 3, "{phase}");
+                    }
+                }
+                Ok(())
+            })
+            .unwrap()
+    };
+    swipe(manager, Point::new(160, 150), Point::new(160, 60)).await;
+    settle_motion().await;
+    overview(true, "pull the overview up");
+    swipe(manager, Point::new(160, 60), Point::new(160, 180)).await;
+    settle_motion().await;
+    overview(false, "pull the overview down");
+    swipe(manager, Point::new(160, 150), Point::new(160, 130)).await;
+    settle_motion().await;
+    overview(false, "short pull returns");
+    active(null_mut(), "desk after the pulls");
+
     manager.inject_key_press(Key::Delete).await.unwrap();
     settle().await;
     assert!(
@@ -314,19 +378,31 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
     manager.inject_key_press(Key::Next).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "resume from desk");
 
     swipe(manager, Point::new(150, 237), Point::new(150, 130)).await;
+    settle_motion().await;
+    active(null_mut(), "lift to the desk");
+    overview(false, "lift to the desk");
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    settle_motion().await;
+    active(first.as_object(), "escape from the desk");
+    swipe(manager, Point::new(150, 237), Point::new(150, 225)).await;
+    settle_motion().await;
+    active(first.as_object(), "short lift returns");
+
+    swipe_and_hold(manager, Point::new(150, 237), Point::new(150, 170)).await;
     active(null_mut(), "overview");
+    overview(true, "hold opens the overview");
     let card_position = |index: i32, window_identifier: usize| {
         manager
             .lock_function_sync(|| {
                 // SAFETY: the overview owns the carousel and its card objects.
                 unsafe {
-                    let cards = lvgl::lv_obj_get_child(desk, 2);
+                    let cards = carousel(lvgl::lv_obj_get_child(desk, 1));
                     assert!(visible(cards));
-                    assert_eq!(lvgl::lv_obj_get_child_count(cards), 4);
+                    assert_eq!(lvgl::lv_obj_get_child_count(cards), 3);
                     let card = lvgl::lv_obj_get_child(cards, index);
                     assert_eq!(lvgl::lv_obj_get_user_data(card) as usize, window_identifier);
                     let mut area = lvgl::lv_area_t::default();
@@ -339,11 +415,11 @@ async fn desktop_pages_open_windows_and_close_requests() {
             })
             .unwrap()
     };
-    let third_card = card_position(2, third.get_identifier());
+    let third_card = card_position(1, third.get_identifier());
     swipe(
         manager,
         third_card,
-        Point::new(third_card.get_x(), third_card.get_y() - 60),
+        Point::new(third_card.get_x(), third_card.get_y() - 90),
     )
     .await;
     assert!(
@@ -360,13 +436,31 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
 
-    let selected = card_position(1, first.get_identifier());
+    // The third window refuses to close: its card slides back.
+    task::sleep(Duration::from_millis(1300)).await;
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the overview owns the carousel and its card objects.
+            unsafe {
+                let cards = carousel(lvgl::lv_obj_get_child(desk, 1));
+                let card = lvgl::lv_obj_get_child(cards, 1);
+                assert_eq!(
+                    lvgl::lv_obj_get_style_translate_y(card, lvgl::LV_PART_MAIN),
+                    0
+                );
+                assert_eq!(lvgl::lv_obj_get_style_opa(card, lvgl::LV_PART_MAIN), 255);
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let selected = card_position(0, first.get_identifier());
     manager.inject_pointer_click(selected).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "open overview card");
 
     manager.inject_key_press(Key::End).await.unwrap();
-    settle().await;
+    settle_motion().await;
     manager.inject_key_press(Key::Backspace).await.unwrap();
     settle().await;
     assert!(
@@ -383,7 +477,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
     manager.inject_key_press(Key::Escape).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "escape overview");
 
     let fourth = manager

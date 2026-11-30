@@ -33,7 +33,7 @@
     }
   },
   "overview": {
-    "desk": "桌面",
+    "title": "已打开的应用程序",
     "application": "应用程序"
   }
 }

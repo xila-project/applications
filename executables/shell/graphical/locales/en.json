@@ -33,7 +33,7 @@
     }
   },
   "overview": {
-    "desk": "Desk",
+    "title": "Open applications",
     "application": "Application"
   }
 }

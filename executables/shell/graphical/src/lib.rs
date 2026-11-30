@@ -122,17 +122,8 @@ impl Shell {
 
     async fn start_desktop(&mut self) -> error::Result<()> {
         self.login = None;
-        let desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
-        let home = Box::new(
-            Home::new(
-                graphics::ffi_manager(),
-                desk.root(),
-                desk.cards(),
-                desk.pages(),
-                desk.strip(),
-            )
-            .await?,
-        );
+        let mut desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
+        let home = Box::new(Home::new(graphics::ffi_manager(), desk.panels()).await?);
         self.desk = Some(desk);
         self.home = Some(home);
         Ok(())
@@ -330,7 +321,7 @@ mod tests {
         #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
-            static HOME_DELETE: &str = "home";
+            static PILL_DELETE: &str = "pill";
             static DESK_DELETE: &str = "desk";
             static HEADER_DELETE: &str = "header";
             static BODY_DELETE: &str = "body";
@@ -356,8 +347,9 @@ mod tests {
 
             let mut shell = Shell::new(standard).await.unwrap();
             shell.start_desktop().await.unwrap();
-            let desk_window = shell.desk.as_ref().unwrap().root();
-            let home_pill = shell.home.as_ref().unwrap().pill_object();
+            let panels = shell.desk.as_mut().unwrap().panels();
+            // SAFETY: the desk owns the panels until the shell drops.
+            let (desk_window, pill) = unsafe { ((*panels).root, (*panels).pill) };
             let header = shell.layout.header_object();
             let body = shell.layout.body_object();
 
@@ -373,11 +365,7 @@ mod tests {
                     let textarea = lvgl::lv_textarea_create(app_window_object);
                     assert!(!textarea.is_null());
 
-                    attach_probe(
-                        home_pill,
-                        lvgl::lv_event_code_t_LV_EVENT_DELETE,
-                        &HOME_DELETE,
-                    );
+                    attach_probe(pill, lvgl::lv_event_code_t_LV_EVENT_DELETE, &PILL_DELETE);
                     attach_probe(
                         desk_window,
                         lvgl::lv_event_code_t_LV_EVENT_DELETE,
@@ -405,8 +393,8 @@ mod tests {
 
             assert_eq!(
                 EVENT_LOG.lock().unwrap().as_slice(),
-                &["home", "desk", "header", "body"],
-                "Shell must drop home, its own windows, and layout children in order without freeing the screen or open app windows or dispatching Desk's screen callback"
+                &["pill", "desk", "header", "body"],
+                "Shell must drop the pill, its own windows, and layout children in order without freeing the screen or open app windows or dispatching Desk's screen callback"
             );
 
             manager
