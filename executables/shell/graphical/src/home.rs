@@ -6,11 +6,14 @@ use xila::graphics::{self, input::Key, lvgl};
 use crate::{
     desk::Direction,
     error::{Error, Result},
+    views,
 };
 
 const FOLLOW_PERIOD: u32 = 16;
 const HOLD_TIME: u32 = 300;
 const SIDEWAYS_BAND: i32 = 12;
+const TRACK_WINDOW_DURING_GESTURE: bool = true;
+const FOLLOW_DURATION: u32 = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -179,6 +182,7 @@ impl Gesture {
 struct State {
     root: *mut lvgl::lv_obj_t,
     cards: *mut lvgl::lv_obj_t,
+    strip: *mut lvgl::lv_obj_t,
     pages: *mut lvgl::lv_obj_t,
     pill: *mut lvgl::lv_obj_t,
     timer: *mut lvgl::lv_timer_t,
@@ -261,6 +265,7 @@ impl State {
                 return;
             };
             let claimed = gesture.update(point, now);
+            Self::follow_objects(this, gesture, point);
             let action = gesture.action(point, now, released);
             if let Some(action) = action {
                 (*this).action = Some(action);
@@ -272,8 +277,73 @@ impl State {
                 }
             }
             if released {
+                Self::restore_objects(this, gesture, action.is_some());
                 (*this).gesture = None;
                 lvgl::lv_timer_pause((*this).timer);
+            }
+        }
+    }
+
+    unsafe fn follow_objects(this: *mut Self, gesture: &Gesture, point: (i32, i32)) {
+        // SAFETY: the graphics lock is held and the gesture targets live shell objects.
+        unsafe {
+            let (_, up) = gesture.displacement(point);
+            let lift = up.max(0).min(Metrics::pixels(48));
+            match gesture.target {
+                GestureTarget::Edge if gesture.axis == Some(Axis::Up) => {
+                    let rest = Metrics::pixels(4);
+                    lvgl::lv_obj_set_y((*this).pill, -rest - lift);
+                    if TRACK_WINDOW_DURING_GESTURE
+                        && lvgl::lv_obj_has_flag(
+                            (*this).root,
+                            lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+                        )
+                    {
+                        views::show((*this).root, true);
+                        if let Some(window) = visible_window((*this).root) {
+                            lvgl::lv_obj_set_y(window, -lift);
+                        }
+                    }
+                }
+                GestureTarget::Card(identifier) if gesture.axis == Some(Axis::Up) => {
+                    if let Some(card) = card_object((*this).cards, identifier) {
+                        lvgl::lv_obj_set_y(card, -lift);
+                        let opacity = 255 - (lift * 100 / Metrics::pixels(48)).min(100);
+                        lvgl::lv_obj_set_style_opa(card, opacity as u8, lvgl::LV_STATE_DEFAULT);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    unsafe fn restore_objects(this: *mut Self, gesture: &Gesture, accepted: bool) {
+        // SAFETY: the graphics lock is held and the gesture targets live shell objects.
+        unsafe {
+            if matches!(gesture.target, GestureTarget::Edge) {
+                let rest = Metrics::pixels(4);
+                animate_y((*this).pill, -rest, FOLLOW_DURATION);
+                if let Some(window) = visible_window((*this).root) {
+                    if accepted {
+                        lvgl::lv_obj_set_y(window, 0);
+                    } else {
+                        animate_y(window, 0, FOLLOW_DURATION);
+                        views::show((*this).root, false);
+                    }
+                }
+            } else if let GestureTarget::Card(identifier) = gesture.target
+                && let Some(card) = card_object((*this).cards, identifier)
+            {
+                if accepted {
+                    animate_y(
+                        card,
+                        -lvgl::lv_obj_get_height((*this).cards),
+                        FOLLOW_DURATION,
+                    );
+                } else {
+                    animate_y(card, 0, FOLLOW_DURATION);
+                    lvgl::lv_obj_set_style_opa(card, 255, lvgl::LV_STATE_DEFAULT);
+                }
             }
         }
     }
@@ -408,8 +478,11 @@ impl State {
             let target = lvgl::lv_event_get_target(event).cast();
             let parent = lvgl::lv_obj_get_parent(target);
             let cards = (*this).cards;
+            let strip = (*this).strip;
             let action = if parent == cards {
                 crate::views::button_action(crate::views::identifier(target), true)
+            } else if parent == strip {
+                Action::Open(crate::views::identifier(target))
             } else if !parent.is_null() && lvgl::lv_obj_get_parent(parent) == (*this).pages {
                 Action::Launch(crate::views::identifier(target))
             } else if target == cards {
@@ -420,20 +493,11 @@ impl State {
             (*this).action = Some(action);
         }
     }
-
-    unsafe extern "C" fn enqueue(event: *mut lvgl::lv_event_t) {
-        // SAFETY: the root owns the callback registration under the graphics lock.
-        unsafe {
-            let this = lvgl::lv_event_get_user_data(event).cast::<Self>();
-            (*this).action = Some(Action::Overview);
-        }
-    }
 }
 
 pub(crate) struct Home {
     manager: &'static graphics::Manager,
     state: *mut State,
-    overview_button: *mut lvgl::lv_obj_t,
 }
 
 impl Home {
@@ -442,7 +506,7 @@ impl Home {
         root: *mut lvgl::lv_obj_t,
         cards: *mut lvgl::lv_obj_t,
         pages: *mut lvgl::lv_obj_t,
-        overview_button: *mut lvgl::lv_obj_t,
+        strip: *mut lvgl::lv_obj_t,
     ) -> Result<Self> {
         graphics::lock!(manager, {
             // SAFETY: the graphics lock covers setup. The shell drops Home
@@ -491,6 +555,7 @@ impl Home {
                 let state = Box::into_raw(Box::new(State {
                     root,
                     cards,
+                    strip,
                     pages,
                     pill,
                     timer,
@@ -506,15 +571,6 @@ impl Home {
                     lvgl::lv_event_code_t_LV_EVENT_CLICKED,
                     state.cast(),
                 );
-                if !overview_button.is_null() {
-                    crate::views::show(overview_button, true);
-                    lvgl::lv_obj_add_event_cb(
-                        overview_button,
-                        Some(State::enqueue),
-                        lvgl::lv_event_code_t_LV_EVENT_CLICKED,
-                        state.cast(),
-                    );
-                }
                 for_each_device(|device| {
                     let codes: &[_] = match lvgl::lv_indev_get_type(device) {
                         lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER => &[
@@ -533,11 +589,7 @@ impl Home {
                     }
                 });
 
-                Ok(Self {
-                    manager,
-                    state,
-                    overview_button,
-                })
+                Ok(Self { manager, state })
             }
         })
     }
@@ -567,14 +619,6 @@ impl Drop for Home {
                         self.state.cast(),
                     );
                 });
-                if !self.overview_button.is_null() {
-                    crate::views::show(self.overview_button, false);
-                    lvgl::lv_obj_remove_event_cb_with_user_data(
-                        self.overview_button,
-                        Some(State::enqueue),
-                        self.state.cast(),
-                    );
-                }
                 let state = Box::from_raw(self.state);
                 lvgl::lv_obj_remove_event_cb_with_user_data(
                     state.root,
@@ -596,6 +640,51 @@ unsafe fn for_each_device(mut visit: impl FnMut(*mut lvgl::lv_indev_t)) {
         while !device.is_null() {
             visit(device);
             device = lvgl::lv_indev_get_next(device);
+        }
+    }
+}
+
+unsafe fn visible_window(root: *mut lvgl::lv_obj_t) -> Option<*mut lvgl::lv_obj_t> {
+    // SAFETY: the caller holds the graphics lock and root belongs to the shell.
+    unsafe {
+        let parent = lvgl::lv_obj_get_parent(root);
+        (0..lvgl::lv_obj_get_child_count(parent) as i32)
+            .map(|index| lvgl::lv_obj_get_child(parent, index))
+            .find(|&object| {
+                xila::graphics::Window::from_raw(object).is_some()
+                    && lvgl::lv_obj_is_visible(object)
+            })
+    }
+}
+
+unsafe fn card_object(
+    cards: *mut lvgl::lv_obj_t,
+    identifier: usize,
+) -> Option<*mut lvgl::lv_obj_t> {
+    // SAFETY: the caller holds the graphics lock and cards owns its children.
+    unsafe {
+        (0..lvgl::lv_obj_get_child_count(cards) as i32)
+            .map(|index| lvgl::lv_obj_get_child(cards, index))
+            .find(|&card| lvgl::lv_obj_get_user_data(card) as usize == identifier)
+    }
+}
+
+unsafe extern "C" fn set_object_y(object: *mut core::ffi::c_void, value: i32) {
+    // SAFETY: LVGL runs this callback while the object is live.
+    unsafe { lvgl::lv_obj_set_y(object.cast(), value) };
+}
+
+unsafe fn animate_y(object: *mut lvgl::lv_obj_t, end: i32, duration: u32) {
+    // SAFETY: the caller holds the graphics lock and object is live.
+    unsafe {
+        let mut animation = lvgl::lv_anim_t::default();
+        lvgl::lv_anim_init(&mut animation);
+        lvgl::lv_anim_set_var(&mut animation, object.cast());
+        lvgl::lv_anim_set_exec_cb(&mut animation, Some(set_object_y));
+        lvgl::lv_anim_set_values(&mut animation, lvgl::lv_obj_get_y(object), end);
+        lvgl::lv_anim_set_duration(&mut animation, duration);
+        if lvgl::lv_anim_start(&animation).is_null() {
+            lvgl::lv_obj_set_y(object, end);
         }
     }
 }

@@ -371,6 +371,9 @@ impl Desk {
     pub(crate) fn cards(&self) -> Object {
         self.views.cards
     }
+    pub(crate) fn strip(&self) -> Object {
+        self.views.strip
+    }
     pub(crate) fn pages(&self) -> Object {
         self.views.pages
     }
@@ -425,7 +428,9 @@ impl Desk {
                         stack.changed = true;
                     }
                 }
-                Action::Open(identifier) if stack.view == View::Overview => {
+                Action::Open(identifier)
+                    if stack.view == View::Overview || stack.view == View::Desk =>
+                {
                     if let Some(window) = stack
                         .windows()
                         .find(|&window| window as usize == identifier)
@@ -483,10 +488,21 @@ impl Desk {
             }
             self.views.show_overview(view == View::Overview);
             if view == View::Application {
+                self.views.clear_strip();
+                views::show(self.views.strip, false);
                 if changed {
                     self.stack.focus_application();
                 }
                 return false;
+            }
+
+            if view == View::Desk {
+                if (changed || lvgl::lv_obj_get_child_count(self.views.strip) == 0)
+                    && let Err(error) = self.build_strip(guard)
+                {
+                    warning!("Failed to build application strip: {error:?}");
+                }
+                self.views.show_overview(false);
             }
 
             lvgl::lv_obj_update_layout(self.views.root);
@@ -531,6 +547,21 @@ impl Desk {
                     .add_card(identifier, &icon, color, name, &title)?;
             }
             self.views.focus_overview(self.stack.active as usize);
+        }
+        Ok(())
+    }
+
+    fn build_strip(&self, guard: &mut graphics::GraphicsGuard<'_>) -> Result<()> {
+        // SAFETY: the graphics lock protects the strip and all live windows.
+        unsafe {
+            self.views.clear_strip();
+            for window in self.stack.windows() {
+                let identifier = window as usize;
+                let index = lvgl::lv_obj_get_index(window) as usize;
+                let (icon, color) =
+                    guard.with_lvgl(|lvgl| self.manager.get_window_icon(lvgl, index))??;
+                self.views.add_strip_icon(identifier, &icon, color)?;
+            }
         }
         Ok(())
     }

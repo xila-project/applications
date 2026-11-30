@@ -1,7 +1,14 @@
 use alloc::{ffi::CString, string::String, vec::Vec};
-use core::{ffi::c_void, ptr::NonNull};
+use core::{ffi::c_void, mem::forget, ptr::NonNull};
+use device::screen::Point;
 
-use xila::graphics::{color::Color, fonts, input::Key, lvgl, symbol, theme};
+use xila::graphics::{
+    color::Color,
+    fonts,
+    input::Key,
+    logo::{Logo, LogoStyle},
+    lvgl, symbol, theme,
+};
 use xila::internationalization::t;
 
 use crate::{
@@ -25,6 +32,10 @@ pub(crate) struct Grid {
     rows: usize,
     icon: i32,
     dots: i32,
+    tile_width: i32,
+    gap: i32,
+    side: i32,
+    pad_ver: i32,
 }
 
 impl Grid {
@@ -35,18 +46,17 @@ impl Grid {
             let height = lvgl::lv_obj_get_height(root).max(1);
             let dots = Metrics::pixels(12);
             let area = (height - Metrics::edge_space() - dots).max(1);
-            let gap = Metrics::pixels(4);
             let line = fonts::get_font_small().line_height;
-            let (cell_width, cell_height) = if width < Metrics::pixels(240) {
-                (56, 44)
-            } else {
-                (78, 68)
-            };
-            let columns = (width / Metrics::pixels(cell_width)).max(1) as usize;
-            let rows = (area / Metrics::pixels(cell_height)).max(1) as usize;
-            let icon = Metrics::pixels(44)
-                .min(width / columns as i32 - 2 * gap)
-                .min(area / rows as i32 - line - 2 * gap)
+            let tile_width = Metrics::pixels(88).min(width.max(1));
+            let gap = Metrics::pixels(8);
+            let columns = ((width + gap) / (tile_width + gap)).max(1) as usize;
+            let side = (width - (columns as i32 * tile_width + (columns as i32 - 1) * gap)) / 2;
+            let pad_ver = Metrics::pixels(16).min(area / 4);
+            let tile_height = Metrics::pixels(48) + line + 2 * Metrics::pixels(3);
+            let rows = ((area - 2 * pad_ver + gap) / (tile_height + gap)).max(1) as usize;
+            let icon = Metrics::pixels(48)
+                .min(tile_width - 2 * Metrics::pixels(3))
+                .min(area / rows as i32 - line - 2 * Metrics::pixels(3))
                 .max(1);
             Self {
                 width,
@@ -55,6 +65,10 @@ impl Grid {
                 rows,
                 icon,
                 dots,
+                tile_width,
+                gap,
+                side: side.max(0),
+                pad_ver,
             }
         }
     }
@@ -63,9 +77,11 @@ impl Grid {
 pub(crate) struct Views {
     pub(crate) root: Object,
     pub(crate) cards: Object,
+    pub(crate) strip: Object,
     pub(crate) keyboard: *mut lvgl::lv_group_t,
     pub(crate) pages: Object,
     dots: Object,
+    logo: Option<Object>,
 }
 
 impl Views {
@@ -103,6 +119,20 @@ impl Views {
             lvgl::lv_obj_set_style_pad_column(cards, Metrics::pixels(10), DEFAULT);
             show(cards, false);
 
+            let strip = checked(lvgl::lv_obj_create(root))?;
+            flatten(strip);
+            lvgl::lv_obj_set_width(strip, lvgl::lv_pct(100));
+            lvgl::lv_obj_set_height(strip, Metrics::pixels(32));
+            lvgl::lv_obj_align(strip, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID, 0, 0);
+            lvgl::lv_obj_set_flex_flow(strip, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+            lvgl::lv_obj_set_flex_align(
+                strip,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+            );
+            show(strip, false);
+
             let dots = checked(lvgl::lv_obj_create(root))?;
             flatten(dots);
             lvgl::lv_obj_remove_flag(dots, CLICK);
@@ -126,12 +156,15 @@ impl Views {
                 dots.cast(),
             );
             let keyboard = checked(lvgl::lv_group_create())?;
+            let logo = create_background_logo(root)?;
             Ok(Self {
                 root,
                 cards,
+                strip,
                 keyboard,
                 pages,
                 dots,
+                logo,
             })
         }
     }
@@ -145,6 +178,9 @@ impl Views {
                 self.dots.cast(),
             );
             lvgl::lv_group_delete(self.keyboard);
+            if let Some(logo) = self.logo {
+                lvgl::lv_obj_delete(logo);
+            }
             lvgl::lv_obj_delete(self.root);
         }
     }
@@ -155,6 +191,10 @@ impl Views {
             show(self.pages, !overview);
             show(self.dots, !overview);
             show(self.cards, overview);
+            show(self.strip, !overview);
+            if let Some(logo) = self.logo {
+                show(logo, !overview);
+            }
         }
     }
 
@@ -174,6 +214,26 @@ impl Views {
                 lvgl::lv_obj_clean(self.cards);
             }
         }
+    }
+
+    pub(crate) unsafe fn clear_strip(&self) {
+        // SAFETY: the graphics lock is held and the strip belongs to Views.
+        unsafe { lvgl::lv_obj_clean(self.strip) };
+    }
+
+    pub(crate) unsafe fn add_strip_icon(
+        &self,
+        identifier: usize,
+        icon: &str,
+        color: Color,
+    ) -> Result<()> {
+        // SAFETY: the graphics lock is held and the strip belongs to Views.
+        unsafe {
+            let button = self.button(self.strip, identifier)?;
+            lvgl::lv_obj_set_size(button, Metrics::pixels(32), Metrics::pixels(32));
+            create_icon(button, color, icon, Metrics::pixels(24))?;
+        }
+        Ok(())
     }
 
     pub(crate) unsafe fn build_pages(
@@ -199,13 +259,17 @@ impl Views {
                 }
                 let button = self.button(page, index)?;
                 let position = index % per_page;
-                let width = grid.width / grid.columns as i32;
-                let height = grid.height / grid.rows as i32;
+                let width = grid.tile_width;
+                let height = ((grid.height
+                    - 2 * grid.pad_ver
+                    - (grid.rows.saturating_sub(1) as i32 * grid.gap))
+                    / grid.rows as i32)
+                    .max(1);
                 lvgl::lv_obj_set_size(button, width, height);
                 lvgl::lv_obj_set_pos(
                     button,
-                    (position % grid.columns) as i32 * width,
-                    (position / grid.columns) as i32 * height,
+                    grid.side + (position % grid.columns) as i32 * (width + grid.gap),
+                    grid.pad_ver + (position / grid.columns) as i32 * (height + grid.gap),
                 );
                 lvgl::lv_theme_shadcn_set_variant(
                     button,
@@ -400,6 +464,41 @@ fn checked<T>(pointer: *mut T) -> Result<*mut T> {
     NonNull::new(pointer)
         .map(NonNull::as_ptr)
         .ok_or(Error::FailedToCreateObject)
+}
+
+const LOGO_MAXIMUM_FACTOR: u8 = 4;
+const LOGO_MARGIN: i32 = 8;
+
+unsafe fn create_background_logo(root: Object) -> Result<Option<Object>> {
+    // SAFETY: the caller holds the graphics lock and root is a live shell object.
+    unsafe {
+        lvgl::lv_obj_update_layout(root);
+        let width = lvgl::lv_obj_get_content_width(root);
+        let height = lvgl::lv_obj_get_content_height(root);
+        let available = Point::new(
+            (width - 2 * LOGO_MARGIN).max(0) as i16,
+            (height - 2 * LOGO_MARGIN).max(0).min(i16::MAX as i32) as i16,
+        );
+        let factor = Logo::get_factor(available).min(LOGO_MAXIMUM_FACTOR);
+        if factor == 0 {
+            return Ok(None);
+        }
+        let logo = Logo::new_with_style(root, factor, Color::BLACK, LogoStyle::Outline)
+            .map_err(|_| Error::FailedToCreateObject)?;
+        logo.follow_palette_color(theme::PaletteColor::Input);
+        let object = logo.get_inner_object();
+        forget(logo);
+        let size = Logo::BASE_SIZE.get_y() as i32 * factor as i32;
+        lvgl::lv_obj_align(
+            object,
+            lvgl::lv_align_t_LV_ALIGN_CENTER,
+            0,
+            (height - size) / 2,
+        );
+        lvgl::lv_obj_add_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+        lvgl::lv_obj_move_to_index(object, 0);
+        Ok(Some(object))
+    }
 }
 
 unsafe fn flatten(object: Object) {

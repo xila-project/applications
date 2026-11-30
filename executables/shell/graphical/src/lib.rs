@@ -129,7 +129,7 @@ impl Shell {
                 desk.root(),
                 desk.cards(),
                 desk.pages(),
-                self.layout.overview_button(),
+                desk.strip(),
             )
             .await?,
         );

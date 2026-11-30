@@ -38,10 +38,12 @@ installed bundles. Platforms supplies native application shortcuts in
 
 ## Navigation
 
-Swipe up from the bottom edge to open the desk. Swipe farther or pause for
-300 milliseconds to open the overview. Swipe along the edge to switch
-applications. In the overview, tap a card to open it or swipe it up to
-request that its application close.
+Swipe up from the bottom edge to lift the application and open the desk.
+The application and the pill follow the finger. Swipe up again on the desk
+to pull the overview up. The desk shows a temporary strip with one icon for
+each open application. Tap an icon to switch to that application. In the
+overview, tap a card to open it or swipe it up to request that its application
+close. Swipe down to return to the previous panel.
 
 Press Home for the desk and End for the overview. Page Down selects the
 previous application in most-recently-used order. Repeated presses toggle
@@ -57,6 +59,12 @@ On keypad-only devices, keys cannot reach the shell while a widget has focus.
 [Issue #270 tracks a dedicated shell shortcut](https://github.com/xila-project/applications/issues/270).
 
 See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md).
+
+The strip and overview cards exist only while their panel is visible. The
+strip uses one icon widget per open application. The shell uses translation
+and object opacity during gestures. It does not allocate an LVGL layer for a
+window. Finger tracking can be disabled for slow displays with the
+`TRACK_WINDOW_DURING_GESTURE` shell option.
 
 **Scope:** The initial scanner supports one active directory directly beneath
 `/applications/bundles/<id>/`. Version selection / atomic activation / rollback

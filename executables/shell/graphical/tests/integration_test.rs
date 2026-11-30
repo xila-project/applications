@@ -189,10 +189,10 @@ async fn desktop_pages_open_windows_and_close_requests() {
                     graphics::Window::from_raw(desk).is_none(),
                     "login window remains visible"
                 );
-                let pages = lvgl::lv_obj_get_child(desk, 0);
+                let pages = lvgl::lv_obj_get_child(desk, 1);
                 assert!(!pages.is_null(), "the desk has no carousel");
                 assert!(visible(pages));
-                assert_eq!(lvgl::lv_obj_get_child_count(pages), 2);
+                assert_eq!(lvgl::lv_obj_get_child_count(pages), 3);
                 Ok(desk)
             }
         })
@@ -204,10 +204,10 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .lock_function_sync(|| {
             // SAFETY: these widgets still belong to the desktop.
             unsafe {
-                let pages = lvgl::lv_obj_get_child(desk, 0);
+                let pages = lvgl::lv_obj_get_child(desk, 1);
                 assert_eq!(
                     lvgl::lv_obj_get_scroll_x(pages),
-                    lvgl::lv_obj_get_width(pages)
+                    2 * lvgl::lv_obj_get_width(pages)
                 );
             }
             Ok(())
@@ -324,7 +324,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .lock_function_sync(|| {
                 // SAFETY: the overview owns the carousel and its card objects.
                 unsafe {
-                    let cards = lvgl::lv_obj_get_child(desk, 1);
+                    let cards = lvgl::lv_obj_get_child(desk, 2);
                     assert!(visible(cards));
                     assert_eq!(lvgl::lv_obj_get_child_count(cards), 4);
                     let card = lvgl::lv_obj_get_child(cards, index);
