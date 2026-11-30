@@ -48,9 +48,17 @@ pattern so release-plz can find prior releases.
 Each package uses its own signing seed from the Actions secret
 `XILA_PACKAGE_SIGNING_SEED_<APPLICATION>_B64`, where `<APPLICATION>` is the
 uppercase matrix name, with underscores retained. On pushes to `main`, CI
-passes only that secret to the reusable packaging workflow. Packaging fails
-if the matching secret is absent. Other runs use a throwaway key. Format 4
-registration uses the public key for
-each package at generation 1 and proof of namespace ownership. The release
+passes only that secret to the reusable packaging workflow. Before signing,
+the workflow derives its Ed25519 public key and compares it with the key for
+the package identifier in [`packaging/public-keys.json`](../../packaging/public-keys.json).
+A missing seed, unset public key or mismatch stops the job. Other runs use a
+throwaway key.
+
+Before the format 3 release, configure the ten signing secrets. In the same
+release preparation, replace each `null` in `packaging/public-keys.json` with
+the base64 encoding of the corresponding raw 32-byte Ed25519 public key.
+For an existing raw public key file, use `base64 --wrap 0 <public-key-file>`.
+Commit only the public keys. Format 4 registration uses each package's
+public key at generation 1 and proof of namespace ownership. The release
 workflow attaches the archives, digests and public keys. Registry
 registration is a separate maintainer step.

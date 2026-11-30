@@ -1,4 +1,5 @@
 """Application package identity, guest feature and publication policy checks."""
+import json
 import os
 from pathlib import Path
 import re
@@ -96,7 +97,15 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertEqual(set(re.findall(r'secrets\.([a-z_]+)', packaging)), {'signing_seed'})
         self.assertNotIn('secrets[', packaging)
         self.assertIn("env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed", packaging)
-        self.assertIn('test -n "$PACKAGE_SIGNING_KEY"', packaging)
+        check_step = packaging.split('Validate | Package signing key', 1)[1].split('Package | Build and sign', 1)[0]
+        self.assertIn("if: env.SIGN_WITH_SECRET == 'true'", check_step)
+        self.assertIn('PACKAGE_SIGNING_KEY: ${{ secrets.signing_seed }}', check_step)
+        self.assertIn('mise run ci:check-package-signing-key', check_step)
+        keys = json.loads((ROOT / 'packaging/public-keys.json').read_text())
+        identifiers = [json.loads((ROOT / f'packaging/{app}.json').read_text())['name'] for app in GUESTS]
+        self.assertCountEqual(keys, identifiers)
+        configured = [key for key in keys.values() if key is not None]
+        self.assertCountEqual(configured, set(configured))
         self.assertIn('Throwaway signing key', packaging)
         self.assertRegex(packaging, r'uses: xila-project/package-action@[0-9a-f]{40}\n')
         self.assertIn('permissions:\n  contents: read', packaging)

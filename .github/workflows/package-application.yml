@@ -54,8 +54,9 @@ jobs:
       - name: "Validate | Package signing key"
         if: env.SIGN_WITH_SECRET == 'true'
         env:
+          CI_PACKAGE_MANIFEST: packaging/${{ inputs.application }}.json
           PACKAGE_SIGNING_KEY: ${{ secrets.signing_seed }}
-        run: test -n "$PACKAGE_SIGNING_KEY" || { echo "::error::Missing signing key for this package"; exit 1; }
+        run: mise run ci:check-package-signing-key
       - name: "Package | Build and sign"
         id: package
         # Pin by full commit SHA; move to xila-project/package-action@v1 once it is tagged.

@@ -159,6 +159,10 @@ run = "npm ci"
 description = "Validate one application's manifest and shortcut and stage the input directory of the package action"
 run = 'python3 tools/ci/stage_package.py --application "${CI_APPLICATION:?}" --wasm-directory "${CI_WASM_DIRECTORY:?}" --output "${CI_PACKAGE_STAGING:?}"'
 
+[tasks."ci:check-package-signing-key"]
+description = "Check that the release seed matches the pinned application public key"
+run = 'python3 tools/ci/check_signing_key.py "${CI_PACKAGE_MANIFEST:?}" packaging/public-keys.json'
+
 [tasks."ci:verify-package"]
 description = "Verify the produced package with xila-package, write its SHA-256 sidecar and report the digest"
 run = "bash tools/ci/verify_package.sh"

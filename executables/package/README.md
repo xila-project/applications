@@ -97,8 +97,21 @@ identifier if it differs from the installed one.
    Keep the previously trusted key file. If a signing key changed, verify the
    new key through the repository's approved rotation or another trusted
    channel before installing.
-4. Launch the application from its new shortcut. If its identifier changed,
-   follow the application's data migration instructions before first launch.
+4. Restore the user data before you launch the replacement. Official package
+   identifiers change from `xila.<name>` to `dev.xila.<name>`. For each user,
+   copy the backed-up files from `<home>/applications/xila.<name>/` into
+   `<home>/applications/dev.xila.<name>/`. Keep the same relative paths,
+   owner, group and permissions. Use the home directory of the account that
+   runs the application.
+5. Launch the application from its new shortcut. Check that it reads the
+   restored data.
+
+For Dashboard and Home Assistant, restore `configuration/configuration.json`
+and `configuration/token` in the new application directory. For example, copy
+the Dashboard token from `<home>/applications/xila.dashboard/configuration/token`
+to `<home>/applications/dev.xila.dashboard/configuration/token`. Keep the
+configuration directory private to its owner (`0700`) and restrict the token
+to its owner (`0600`).
 
 The installer preserves data outside the bundle. If you leave a format 2
 bundle installed during the system update, its files stay on disk. The
