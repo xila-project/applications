@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "xila-dashboard"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2415,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "xila-home-assistant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "xila-shortcuts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "miniserde",
