@@ -23,9 +23,10 @@ package repository list
 package repository remove community
 ```
 
-The package command fetches HTTPS URLs and follows only HTTPS redirects.
-On builds that verify server certificates, the platform trust store must
-also trust the server that hosts the release archive.
+The package command requests HTTPS URLs. The HTTPS-only redirect guarantee
+applies when the platform transport enforces HTTPS on every hop. On builds
+that verify server certificates, the active trust store must also trust
+the server that hosts the release archive.
 
 ## Trust
 

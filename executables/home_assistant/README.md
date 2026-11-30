@@ -160,8 +160,11 @@ sends it unencrypted: use it only on a network you trust.
 
 Use an HTTPS endpoint and a platform build that verifies server
 certificates. The network device checks the name from the Home Assistant
-URL. For a private certificate authority, ask the system administrator
-to install its trust anchor. Older builds affected by
+URL.
+For a private certificate authority, ask the system administrator to
+install its trust anchor. The configured trust store publisher must sign
+the anchor file. The browser uses its own certificate trust store.
+Older builds affected by
 [Platforms #186](https://github.com/xila-project/platforms/issues/186)
 can expose the token to a server that impersonates Home Assistant.
 
