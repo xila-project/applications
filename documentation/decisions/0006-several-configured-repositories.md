@@ -8,7 +8,7 @@
 
 ## Context
 
-A device may want packages from more than one registry, for example the official `xila` repository and a community one. A single trusted developer key cannot express that. The transport (HTTPS to a static host) does not authenticate the server by itself. The repositories are static hosts such as `registry.xila.dev` (696-byte response heads) because GitHub release URLs do not work for archive downloads on devices: their redirect response head is 5.5 KB and the device HTTP client keeps 2 KB heads (pull request #49, platforms#49).
+A device may want packages from more than one registry, for example the official `xila` repository and a community one. A single trusted developer key cannot express that. The transport (HTTPS to a static host) does not authenticate the server by itself. Repository metadata is served from static hosts such as `registry.xila.dev`, which returned a 696-byte response head in the test. The package installer originally failed to follow a GitHub release redirect because its 5,558-byte response head exceeded the device client's 2 KiB buffer. Platforms raised the buffer to 8 KiB ([platforms#49](https://github.com/xila-project/platforms/pull/49)).
 
 ## Decision
 
