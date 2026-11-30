@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
 use core::ptr::NonNull;
+use xila::graphics::color::palette::{self, Hue};
 use xila::graphics::{self, EventKind, FileBrowser, FileBrowserMode, OwnedWindow};
 use xila::task;
 
@@ -19,6 +20,10 @@ impl FileManager {
             .ok_or(Error::FailedToCreateObject)?;
         let mut guard = graphics_manager.lock().await;
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
+        guard.with_lvgl(|lvgl| {
+            window.set_application_name(lvgl, "File Manager");
+            window.set_icon(lvgl, "Fm", WINDOW_ICON_COLOR)
+        })?;
         let task = context.task_manager.get_current_task_identifier().await;
         let browser = match guard.with_lvgl(|lvgl| unsafe {
             FileBrowser::new(
@@ -78,4 +83,12 @@ impl FileManager {
     pub fn context(&self) -> &'static xila::executable::ExecutableContext {
         self.context
     }
+}
+
+const WINDOW_ICON_COLOR: graphics::color::Color = palette::get(Hue::Cyan, palette::Tone::MAIN);
+
+#[cfg(test)]
+#[test]
+fn window_icon_matches_platform_shortcut() {
+    assert_eq!(WINDOW_ICON_COLOR, graphics::color::Color::new(0, 188, 212));
 }

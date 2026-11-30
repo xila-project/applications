@@ -10,8 +10,6 @@ extern crate std;
 ))]
 testing_support::instantiate_global_allocator!();
 
-xila::internationalization::i18n!("locales");
-
 mod error;
 mod file_manager;
 
