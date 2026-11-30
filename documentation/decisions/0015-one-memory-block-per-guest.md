@@ -26,10 +26,11 @@ The runner reserves one Wasmi static linear memory block per guest. If the modul
 
 - Letting Wasmi grow memory with its own allocation: rejected. The host could not bound the guest or place the block in PSRAM deliberately.
 - A per-guest fixed pool: rejected. One block per running guest from the platform allocator uses memory only while the guest runs.
+- Non-contiguous (segmented) linear memory: not pursued (issue #193). It needs a Wasmi fork, slows every access and breaks the host's direct byte-slice access. Multi-memory does not help Rust or C guests. Remapping through the ESP32 MMU has no spare address window on the classic ESP32.
 
 ## Consequences
 
-Every bundled guest declares a maximum, and third-party guests must declare one too (template issue wasm_application_template#12). Board-level measurements are tracked in platforms#250.
+Every bundled guest declares a maximum. Common toolchains omit it by default, so the runner accepts guests without a maximum ([applications#193](https://github.com/xila-project/applications/issues/193)). The application template tracks adding a maximum in wasm_application_template#12. Board-specific allowances and hardware measurements are tracked in [platforms#250](https://github.com/xila-project/platforms/issues/250).
 
 ## References
 

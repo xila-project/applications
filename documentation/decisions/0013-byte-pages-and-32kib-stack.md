@@ -12,7 +12,7 @@ Wasm linear memory grows in 64 KiB pages. A guest that needs only 40 KiB still r
 
 ## Decision
 
-The shared guest build script `tools/wasm_guest_build` links every guest of this repository. It uses 1-byte linear memory pages (`--page-size=1`, the custom page sizes proposal). It sets a 32 KiB stack (`-zstack-size=32768`). It declares a maximum (`--max-memory`) per application. The stack sits first in linear memory, so an overflow traps instead of corrupting data. The host validates and executes custom page sizes in both translation modes. And `build:applications` passes `--enable-custom-page-sizes` to the pinned `wasm-opt`. Third-party guests opt in with the same linker arguments, documented in `executables/wasm/README.md`.
+The shared guest build script `tools/wasm_guest_build` links every guest of this repository. It uses 1-byte linear memory pages (`--page-size=1`, the custom page sizes proposal). It sets a 32 KiB stack (`-zstack-size=32768`). It declares a maximum (`--max-memory`) per application. The pinned Rust 1.97.0 bundles LLD 22.1.6, which accepts `--page-size=1`, and wasi-libc honours the linked page size in its allocator and `sbrk` (pull request #192). The proposal permits only 1-byte and 65,536-byte pages. The stack sits first in linear memory, so an overflow traps instead of corrupting data. The host validates and executes custom page sizes in both translation modes. And `build:applications` passes `--enable-custom-page-sizes` to the pinned `wasm-opt`. Third-party guests opt in with the same linker arguments, documented in `executables/wasm/README.md`.
 
 ## Impact on the design priorities
 
