@@ -9,7 +9,9 @@ testing_support::instantiate_global_allocator!();
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[task::test]
-async fn file_manager_setup_failure_deletes_window_without_deadlocking() {
+/// A failed setup leaves no window and frees the graphics lock. The window can go through the
+/// explicit delete or the deferred delete of `OwnedWindow::drop`: the test does not tell them apart.
+async fn file_manager_setup_failure_leaves_no_window_and_frees_the_lock() {
     let standard = testing::initialize(true, false).await;
     let graphics = standard.context.graphics_manager.expect("graphics manager");
     let window_count = || async {
