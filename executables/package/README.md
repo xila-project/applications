@@ -27,9 +27,11 @@ package repository remove community
 
 The device trusts the **root keys of its configured repositories**, never a
 developer key on its own. Installing checks, in order: the repository's root
-key, then its repository key, then the registry entry and the developer key
-that entry authorizes, then the package's manifest signature, then every file
-hash.
+key, then its repository key and signed registry entry. The entry supplies the
+package key for manifest verification. The manifest supplies each file hash.
+The installer stores the package key in the installed origin. To upgrade to a
+new key, it requires every signed rotation from the installed generation to
+the offered generation.
 
 - `package install NAME` resolves the package in the configured repositories
   and downloads the archive the registry entry pins (SHA-256 and size).
@@ -81,9 +83,8 @@ interrupted operation is pending.
 
 Before you update the system, record each affected package identifier, its
 repository or local archive, and the key you used to verify it. Make sure a
-trusted format 3 release is available for each package. If the update also
-changes the package identifier, use the current installer to remove the old
-package before you update the system.
+trusted format 3 release is available for each package. Record the replacement
+identifier if it differs from the installed one.
 
 1. Close the application. Back up its user data outside
    `/applications/bundles/`.
@@ -99,8 +100,10 @@ package before you update the system.
 4. Launch the application from its new shortcut. If its identifier changed,
    follow the application's data migration instructions before first launch.
 
-The installer preserves data outside the bundle. The Shell ignores the old
-bundle-root `shortcut.json`, and the Wasm loader refuses format 2 manifests.
+The installer preserves data outside the bundle. If you leave a format 2
+bundle installed during the system update, its files stay on disk. The
+Shell ignores its bundle-root `shortcut.json`, and the Wasm loader
+refuses to run its executables.
 Keep the original archives until you verify the replacement.
 
 ## Information and search

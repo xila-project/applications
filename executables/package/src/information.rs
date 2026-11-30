@@ -54,6 +54,9 @@ pub fn render(details: &Details<'_>, extra: &[(&str, String)]) -> Vec<String> {
     push("version:", details.version);
     if let Some(metadata) = details.metadata {
         push("summary:", &metadata.summary);
+        if let Some(author) = &metadata.author {
+            push("author:", author);
+        }
         push("license:", &metadata.license);
         push("source:", &metadata.source);
         if let Some(homepage) = &metadata.homepage {
@@ -111,7 +114,6 @@ pub fn available(entry: &RegistryEntry, repository: &str, installed: Option<&str
         &[
             ("status:", status),
             ("repository:", repository.to_string()),
-            ("publisher:", entry.publisher.clone()),
             ("archive:", format!("{} bytes", entry.archive.size)),
             ("archive sha256:", entry.archive.sha256.clone()),
         ],
@@ -160,7 +162,10 @@ pub fn offered(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_manifest::{Archive, FORMAT_VERSION, ManifestFile, REGISTRY_FORMAT_VERSION};
+    use xila_package_manifest::{
+        Archive, FORMAT_VERSION, ManifestFile, ORIGIN_FORMAT_VERSION, PackageKey,
+        REGISTRY_FORMAT_VERSION,
+    };
 
     fn metadata() -> Metadata {
         Metadata {
@@ -168,6 +173,7 @@ mod tests {
             license: "Apache-2.0".into(),
             source: "https://github.com/xila-project/applications".into(),
             homepage: None,
+            author: Some("Xila".into()),
         }
     }
 
@@ -175,7 +181,7 @@ mod tests {
         Manifest {
             schema: None,
             format_version: FORMAT_VERSION,
-            name: "xila.clock".into(),
+            name: "dev.xila.clock".into(),
             version: "0.1.0".into(),
             target: "wasm32-wasip1".into(),
             xila_version: XilaVersion::new(0, 1),
@@ -200,13 +206,13 @@ mod tests {
         RegistryEntry {
             schema: None,
             format_version: REGISTRY_FORMAT_VERSION,
-            name: "xila.clock".into(),
+            name: "dev.xila.clock".into(),
             version: "0.2.0".into(),
             target: "wasm32-wasip1".into(),
             xila_version: XilaVersion::new(0, 1),
             capabilities: alloc::vec!["network".into(), "time".into()],
             metadata: None,
-            publisher: "xila".into(),
+            package_key: PackageKey::new(1, &[7; 32]).unwrap(),
             archive: Archive {
                 url: "https://xila.example/clock.xpk".into(),
                 sha256: "c".repeat(64),
@@ -226,16 +232,18 @@ mod tests {
     fn describes_an_installed_package_offline() {
         let origin = Origin {
             schema: None,
-            format_version: 1,
+            format_version: ORIGIN_FORMAT_VERSION,
             repository: Some("xila".into()),
-            name: "xila.clock".into(),
+            name: "dev.xila.clock".into(),
             version: "0.1.0".into(),
             archive_sha256: "d".repeat(64),
+            package_key: Some(PackageKey::new(1, &[7; 32]).unwrap()),
         };
         let lines = installed(&manifest(), Some(&origin));
-        assert_eq!(lines[0], "name:           xila.clock");
+        assert_eq!(lines[0], "name:           dev.xila.clock");
         assert_eq!(value(&lines, "version:"), Some("0.1.0"));
         assert_eq!(value(&lines, "summary:"), Some("A clock"));
+        assert_eq!(value(&lines, "author:"), Some("Xila"));
         assert_eq!(value(&lines, "homepage:"), None);
         assert_eq!(value(&lines, "xila version:"), Some("0.1"));
         assert_eq!(value(&lines, "capabilities:"), Some("none"));
@@ -269,7 +277,6 @@ mod tests {
             Some("available (0.1.0 installed)")
         );
         assert_eq!(value(&lines, "repository:"), Some("xila"));
-        assert_eq!(value(&lines, "publisher:"), Some("xila"));
         assert_eq!(value(&lines, "archive:"), Some("4096 bytes"));
         let lines = available(&entry(), "community", None);
         assert_eq!(value(&lines, "status:"), Some("available"));
@@ -287,7 +294,7 @@ mod tests {
                 offer("empty", Ok(None)),
                 offer("xila", Ok(Some(entry()))),
             ],
-            "xila.clock",
+            "dev.xila.clock",
             None,
         );
         assert_eq!(
@@ -303,24 +310,28 @@ mod tests {
                 offer("offline", Err("down".into())),
                 offer("empty", Ok(None)),
             ],
-            "xila.clock",
+            "dev.xila.clock",
             None,
         );
         assert_eq!(warnings.len(), 1);
         assert_eq!(
             result.unwrap_err(),
-            "xila.clock not found for this device in the repositories that could be checked"
+            "dev.xila.clock not found for this device in the repositories that could be checked"
         );
-        let (_, result) = offered(&[offer("offline", Err("down".into()))], "xila.clock", None);
+        let (_, result) = offered(
+            &[offer("offline", Err("down".into()))],
+            "dev.xila.clock",
+            None,
+        );
         assert_eq!(
             result.unwrap_err(),
-            "cannot look up xila.clock: no configured repository could be checked"
+            "cannot look up dev.xila.clock: no configured repository could be checked"
         );
-        let (warnings, result) = offered(&[offer("empty", Ok(None))], "xila.clock", None);
+        let (warnings, result) = offered(&[offer("empty", Ok(None))], "dev.xila.clock", None);
         assert!(warnings.is_empty());
         assert_eq!(
             result.unwrap_err(),
-            "xila.clock not found for this device in the configured repositories"
+            "dev.xila.clock not found for this device in the configured repositories"
         );
     }
 }

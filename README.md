@@ -27,7 +27,16 @@ cargo test --config /tmp/xila-local.toml -p xila-command-line-shell --test integ
 
 Cargo records patched paths in `Cargo.lock`; regenerate the lockfile without the local config before committing. Use the same Core checkout for all patches, including transitive platform dependencies.
 
-Editable version 2 developer package manifests live in `packaging/`. These contain application identity, entrypoint and minimum Xila version (`xila_version`) but **no generated hashes**. The reusable package-manager CI workflow stages each compiled WASI binary, builds and verifies a canonical `.app` bundle, and archives it as `.xpk` with a SHA-256 sidecar. Pull requests test the new bundle format without publishing them. A version tag matching all application versions can publish release assets. These archives are unsigned development packages: their checksums establish content integrity, not publisher identity. `xila_version` follows Xila's release compatibility rule (`0.x` requires an exact minor match; `1.0` and later require the same major and at least the declared minor version).
+Editable format 3 package manifests live in `packaging/`. They record the
+package identity and minimum Xila version (`xila_version`). The package
+workflow stages the WASI executable and its shortcuts, then builds and
+verifies a signed `.xpk` archive and its SHA-256 digest. Pull requests use a
+test signing key. Release jobs publish the signed archive and digest.
+Before Xila 1.0, the package requires the same Xila minor version. From
+Xila 1.0 onward, the package requires the same major version and at least
+its declared minor version. See the
+[format 3 publication order](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-the-format-3-cutover)
+and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-to-format-3).
 
 Each `packaging/<app>.json` also holds the catalog `metadata` of its application: `summary` (one line), `license` (SPDX expression, equal to the `license` of the application crate) and `source` (the HTTPS URL of the application's directory in this repository). `homepage` is optional. The signed manifest carries these values, and `xila-package registry entry` copies them into the registry entry of a release. Registry entries that exist already keep `"metadata": null`; the next release of each application carries the metadata. `tools/validate_manifests.py` fails if an application has no metadata or if its catalog `license` differs from the crate license, and `tools/ci/verify_package.sh` fails if the registry entry of a built package does not carry it.
 
