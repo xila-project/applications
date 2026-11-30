@@ -1,7 +1,6 @@
 use crate::Result;
 use getargs::Options;
 use getargs_derive::GetArgs;
-use xila::file_system::Path;
 
 use super::{CommandContext, UserCommand};
 
@@ -12,7 +11,7 @@ impl UserCommand for ClearCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

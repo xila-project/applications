@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, Shell, ShellCommandContext,
     commands::{dispatch_user_command, resolve_user_command},
-    parser,
+    parser, resolver,
     tokenizer::{Kind, Segment, Segments, SyntaxError, Token},
 };
 use alloc::{
@@ -345,42 +345,31 @@ impl Shell {
         let Some(name) = arguments.first() else {
             return 0;
         };
-        // Before `Paths` and built-ins: `sudo` uses neither.
         if name == "sudo" {
             return self.sudo(arguments).await;
         }
-        let paths = self
+        let search_path = self
             .context
             .task_manager
-            .get_environment_variable(self.task, "Paths")
-            .await;
-        let paths = match paths {
-            Ok(paths) => paths,
-            Err(_) => {
-                self.diagnostic(Error::FailedToGetPath).await;
-                return 1;
-            }
-        };
-        let paths: Vec<&Path> = paths.get_value().split(':').map(Path::from_str).collect();
+            .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
+            .await
+            .ok();
+        let paths = search_path.as_ref().map_or("", |path| path.get_value());
         let result = if let Some(command) = resolve_user_command(name) {
             let mut options = getargs::Options::new(arguments[1..].iter().map(String::as_str));
             let mut context = ShellCommandContext::new(self);
-            dispatch_user_command(command, &mut context, &mut options, &paths)
+            dispatch_user_command(command, &mut context, &mut options, paths)
                 .await
                 .map(|()| 0)
         } else {
-            self.execute(arguments.iter().map(String::as_str), &paths)
+            self.execute(arguments.iter().map(String::as_str), paths)
                 .await
         };
         match result {
             Ok(status) => status,
             Err(Error::ExitStatus(status)) => status.get(),
             Err(error) => {
-                let status = if matches!(error, Error::CommandNotFound) {
-                    127
-                } else {
-                    1
-                };
+                let status = error.command_status();
                 self.diagnostic(error).await;
                 status
             }

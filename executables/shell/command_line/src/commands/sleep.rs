@@ -1,6 +1,5 @@
 use core::time::Duration;
 use getargs_derive::GetArgs;
-use xila::file_system::Path;
 
 use super::{CommandContext, UserCommand};
 use crate::{Error, Result};
@@ -21,7 +20,7 @@ impl UserCommand for SleepCommand {
         &self,
         _context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,

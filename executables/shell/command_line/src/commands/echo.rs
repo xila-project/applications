@@ -1,14 +1,13 @@
 use super::{CommandContext, UserCommand};
 use crate::Result;
 use getargs::Options;
-use xila::file_system::Path;
 pub struct EchoCommand;
 impl UserCommand for EchoCommand {
     async fn execute<'a, I, C>(
         &self,
         context: &mut C,
         arguments: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

@@ -81,9 +81,11 @@
     "missing_file_name_after_redirect_out": "Dateiname nach Ausgabeumleitung fehlt",
     "missing_positional_argument": "Positionsargument fehlt: {arg0}",
     "network_unavailable": "Das Netzwerk ist auf diesem Gerät nicht verfügbar",
+    "not_executable": "Nicht ausführbar",
     "not_root": "Dieser Befehl ist dem root-Benutzer vorbehalten.",
     "option_does_not_require_a_value": "Option benötigt keinen Wert",
     "option_requires_a_value": "Option benötigt einen Wert",
+    "permission_denied": "Zugriff verweigert",
     "passwords_do_not_match": "Die Passwörter stimmen nicht überein",
     "real_time_clock_not_valid": "Die Echtzeituhr enthält keine gültige Zeit.",
     "syntax_error_at_byte": "Syntaxfehler bei Byte {arg0}: {arg1}",
@@ -172,5 +174,8 @@
       "invalid": "Ungültige Zeitzone: Geben Sie eine POSIX-TZ-Zeichenkette an, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3, oder einen Zonennamen aus time_zone -l.",
       "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: integrierter Shell-Befehl"
   }
 }
