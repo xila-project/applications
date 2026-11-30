@@ -38,3 +38,17 @@ The registry generates one entry per released bundle from the signed archive (pa
 - `release-plz.toml`
 - `packaging/`
 - `tools/validate_manifests.py`
+
+## Update for package format 3
+
+Official manifests use the `dev.xila.<name>` namespace. Archive filenames
+include this identifier. Release tags keep the `xila.<name>-v<version>`
+pattern so release-plz can find prior releases.
+
+Each package uses its own signing seed from the Actions secret
+`XILA_PACKAGE_SIGNING_SEED_<APPLICATION>_B64`, where `<APPLICATION>` is the
+uppercase matrix name, with underscores retained. The release job fails if
+the matching secret is absent. Format 4 registration uses the public key for
+each package at generation 1 and proof of namespace ownership. The release
+workflow attaches the archives, digests and public keys. Registry
+registration is a separate maintainer step.

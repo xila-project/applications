@@ -192,6 +192,11 @@ jobs:
           seed="$(head -c 32 /dev/urandom | base64 --wrap 0)"
           echo "::add-mask::$seed"
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
+      - name: "Validate | Package signing key"
+        if: env.SIGN_WITH_SECRET == 'true'
+        env:
+          PACKAGE_SIGNING_KEY: ${{ secrets[format('XILA_PACKAGE_SIGNING_SEED_{0}_B64', matrix.app)] }}
+        run: test -n "$PACKAGE_SIGNING_KEY" || { echo "::error::Missing signing key for this package"; exit 1; }
       - name: "Package | Build and sign"
         id: package
         # Pin by full commit SHA; move to xila-project/package-action@v1 once it is tagged.
@@ -199,13 +204,13 @@ jobs:
         with:
           xila-package-version: 0.5.0
           input-directory: ${{ runner.temp }}/package-source
-          signing-key: ${{ (env.SIGN_WITH_SECRET == 'true' && secrets.XILA_DEV_SIGNING_SEED_B64) || steps.throwaway.outputs.seed }}
+          signing-key: ${{ (env.SIGN_WITH_SECRET == 'true' && secrets[format('XILA_PACKAGE_SIGNING_SEED_{0}_B64', matrix.app)]) || steps.throwaway.outputs.seed }}
           output-directory: ${{ runner.temp }}/package-output
       - name: "Verify | Package signature and digest"
         env:
           CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
           CI_PACKAGE_MANIFEST: packaging/${{ matrix.app }}.json
-          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, repository development key' || 'verified, throwaway key (not published)' }}
+          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, package signing key' || 'verified, throwaway key (not published)' }}
           EXPECTED_SHA256: ${{ steps.package.outputs.package-sha256 }}
           XILA_PACKAGE_EXECUTABLE: ${{ steps.package.outputs.xila-package-path }}
         run: mise run ci:verify-package
@@ -280,35 +285,11 @@ jobs:
             tag="$(jq -r .tag <<< "$release")"
             version="$(jq -r .version <<< "$release")"
             name="${crate#xila-}"
-            archive="$BUNDLES/package-${name//-/_}/xila.$name-$version-wasm32-wasip1.xpk"
+            archive="$BUNDLES/package-${name//-/_}/dev.xila.$name-$version-wasm32-wasip1.xpk"
             for file in "$archive" "$archive.sha256" "$archive.pub"; do
               test -f "$file" || { echo "::error::missing $file for $tag"; exit 1; }
             done
             gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" --repo "$GITHUB_REPOSITORY"
-          done
-      - name: "Publish | Submit releases to package registry"
-        if: steps.release-plz.outputs.releases_created == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.REGISTRY_SUBMISSION_TOKEN }}
-          RELEASES: ${{ steps.release-plz.outputs.releases }}
-        run: |
-          set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::REGISTRY_SUBMISSION_TOKEN is not configured; skipping automatic submission to xila-project/registry"
-            exit 0
-          fi
-          jq -c '.[]' <<< "$RELEASES" | while read -r release; do
-            crate="$(jq -r .package_name <<< "$release")"
-            tag="$(jq -r .tag <<< "$release")"
-            version="$(jq -r .version <<< "$release")"
-            name="${crate#xila-}"
-            archive_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/xila.${name}-${version}-wasm32-wasip1.xpk"
-            gh workflow run submit-package.yml \
-              --repo xila-project/registry \
-              -f "archive-url=$archive_url" \
-              -f "archive-sha256=$archive_url.sha256" \
-              -f "publisher=xila" \
-              -f "dry-run=false"
           done
   release-pr:
     name: "Release / Version pull request"

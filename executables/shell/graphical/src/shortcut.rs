@@ -157,9 +157,10 @@ mod shortcut_tests {
     fn named_bundle_shortcuts_share_a_root() {
         for filename in ["main.json", "alternate.json"] {
             assert!(is_bundle_shortcut(filename));
-            let path = alloc::format!("/applications/bundles/xila.calculator/shortcuts/{filename}");
+            let path =
+                alloc::format!("/applications/bundles/dev.xila.calculator/shortcuts/{filename}");
             let root = bundle_root(Path::from_str(&path)).unwrap();
-            assert_eq!(root.as_str(), "/applications/bundles/xila.calculator");
+            assert_eq!(root.as_str(), "/applications/bundles/dev.xila.calculator");
         }
         for invalid in [
             ".hidden.json",
@@ -175,12 +176,12 @@ mod shortcut_tests {
     fn resolves_bundle_relative_executable_without_manifest() {
         let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
         shortcut
-            .resolve_bundle_paths(Path::from_str("/applications/bundles/xila.calculator"))
+            .resolve_bundle_paths(Path::from_str("/applications/bundles/dev.xila.calculator"))
             .unwrap();
         assert_eq!(shortcut.command, "/applications/executables/wasm");
         assert_eq!(
             shortcut.arguments[0],
-            "/applications/bundles/xila.calculator/executables/calculator.wasm"
+            "/applications/bundles/dev.xila.calculator/executables/calculator.wasm"
         );
         assert_eq!(shortcut.arguments[1], "--");
         assert_eq!(shortcut.arguments[2], "hello");
@@ -190,12 +191,12 @@ mod shortcut_tests {
     fn packaged_application_shortcuts_are_readable_and_bundle_relative() {
         for (identifier, executable, source) in [
             (
-                "xila.calculator",
+                "dev.xila.calculator",
                 "calculator",
                 include_str!("../../../calculator/shortcuts/main.json"),
             ),
             (
-                "xila.clock",
+                "dev.xila.clock",
                 "clock",
                 include_str!("../../../clock/shortcuts/main.json"),
             ),

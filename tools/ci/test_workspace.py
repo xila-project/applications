@@ -81,10 +81,12 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertFalse((ROOT / '.github/workflows/release.yml').exists())
         self.assertNotIn('NETBIRD_SETUP_KEY:', ci)
         self.assertNotIn('package-wasm.yml', ci)
-        # The repository signing secret only reaches packages built on a push to main.
+        # Each release package uses its own secret, only on pushes to main.
         self.assertIn("SIGN_WITH_SECRET: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}", ci)
-        self.assertIn("env.SIGN_WITH_SECRET == 'true' && secrets.XILA_DEV_SIGNING_SEED_B64", ci)
-        self.assertEqual(ci.count('secrets.XILA_DEV_SIGNING_SEED_B64'), 1)
+        secret = "secrets[format('XILA_PACKAGE_SIGNING_SEED_{0}_B64', matrix.app)]"
+        self.assertIn(f"env.SIGN_WITH_SECRET == 'true' && {secret}", ci)
+        self.assertEqual(ci.count(secret), 2)
+        self.assertIn('test -n "$PACKAGE_SIGNING_KEY"', ci)
         self.assertIn('Throwaway signing key', ci)
         reference = re.search(r'uses: xila-project/package-action@([0-9a-f]{40})\n', ci)
         self.assertIsNotNone(reference, "package action must be pinned by full commit SHA")
@@ -99,6 +101,8 @@ class ApplicationPolicy(unittest.TestCase):
             self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", body)
             self.assertIn('contents: write', body)
         self.assertEqual(ci.count('contents: write'), 2)
+        self.assertIn('/dev.xila.$name-$version-wasm32-wasip1.xpk', release_job)
+        self.assertNotIn('gh workflow run', release_job)
 
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()

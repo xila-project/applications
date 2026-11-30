@@ -50,7 +50,7 @@ def write_fixture(
         json.dumps(
             {
                 "format_version": 3,
-                "name": f"xila.{application.replace('_', '-')}",
+                "name": f"dev.xila.{application.replace('_', '-')}",
                 "version": version,
                 "target": "wasm32-wasip1",
                 "xila_version": "0.1",
@@ -71,6 +71,16 @@ def write_fixture(
 class ValidateManifestsTests(unittest.TestCase):
     def test_repository_manifests_pass_validation(self):
         validate_manifests.validate_all(ROOT)
+
+    def test_rejects_two_component_package_identifier(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            manifest_path, _ = write_fixture(root)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["name"] = "xila.clock"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "invalid package identity"):
+                validate_manifests.validate_application(root, "clock")
 
     def test_accepts_valid_xila_versions(self):
         for valid in ("0.0", "0.1", "1.0", "1.12", "65535.65535"):
