@@ -2196,6 +2196,34 @@ async fn sudo_runs_the_command_as_another_user_in_its_home() {
 }
 
 #[task::test]
+async fn sudo_refuses_a_login_disabled_target_even_for_root() {
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_disabled", true, b"secret\n").await;
+    let manager = shell.context.task_manager;
+    let users = shell.context.users_manager;
+    let target = users.get_new_user_identifier().await.unwrap();
+    users
+        .add_user_with_login_state(target, "clock", group, "/users/clock", true)
+        .await
+        .unwrap();
+
+    let command = "sudo -u clock identify sudo_disabled";
+    let root = xila::users::UserIdentifier::ROOT;
+    for caller in [user, root] {
+        manager.set_user(shell.task, caller).await.unwrap();
+        assert_eq!(shell.execute_line(command).await.unwrap(), 1);
+        assert_eq!(manager.get_user(shell.task).await.unwrap(), caller);
+    }
+
+    assert!(terminal.echo_per_byte().is_empty());
+    assert!(identify_runs("sudo_disabled").is_empty());
+    assert!(
+        sudo_errors(&mut shell)
+            .await
+            .contains(&xila::authentication::Error::LoginDisabled.to_string())
+    );
+}
+
+#[task::test]
 async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_wrong", true, b"wrong\n").await;
 

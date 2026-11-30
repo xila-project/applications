@@ -206,6 +206,8 @@ as `USER`, for example
 
 - Only members of the `administrator` group may use it. Anyone else is refused
   before any prompt. A root caller is not prompted.
+- A target account with login disabled is refused before any prompt. This
+  includes requests from root.
 - It asks for the caller's own password. Standard input must be a terminal
   whose echo can be turned off: sudo turns it off, reads the attributes back,
   and writes the prompt only once echo is known to be off. A pipe, a file or a
