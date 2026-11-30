@@ -365,7 +365,8 @@ impl Settings {
     /// Discards the window events queued while a blocking call ran, so a tap
     /// made during it does not start another one right away. The close
     /// request is the exception: the host sends it only once, so it is kept
-    /// for the run loop.
+    /// for the run loop. Drain before showing the result to keep input
+    /// for the updated controls.
     unsafe fn drain_events(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
         loop {
             let mut code = EventCode::All as u32;
@@ -389,13 +390,15 @@ impl Settings {
 
     /// Imports the token from the file of the import field into the token
     /// field. The source file is only read.
-    unsafe fn import_token(&mut self) -> wasm::Result<()> {
+    unsafe fn import_token(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
         let path = unsafe { field_text(self.import_field)? };
         let path = path.trim();
         let result = if path.is_empty() {
             Err(Error::ImportMissing)
         } else {
-            Storage::read_token_file(path)
+            let result = Storage::read_token_file(path);
+            unsafe { self.drain_events(context)? };
+            result
         };
         match result {
             Ok(token) => {
@@ -697,7 +700,7 @@ impl Settings {
                     textarea_set_password_mode(self.token_field, !self.token_visible)?;
                     set_hidden(self.token_hint, self.token_visible)?;
                 }
-                Action::Import => self.import_token()?,
+                Action::Import => self.import_token(context)?,
                 Action::AddManual => {
                     let text = field_text(self.manual_field)?.trim().to_string();
                     if is_valid_entity_id(&text)
@@ -750,9 +753,6 @@ impl Settings {
                     self.build_entities()?;
                 }
             }
-            // A blocking call may have queued taps: discard them, but keep a
-            // close request for the run loop.
-            self.drain_events(context)?;
         }
         Ok(Outcome::Stay)
     }
