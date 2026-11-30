@@ -108,7 +108,7 @@ pub trait UserCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        paths: &[&Path],
+        paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -346,7 +346,7 @@ pub async fn dispatch_user_command<'a, I, C>(
     kind: UserCommandKind,
     context: &mut C,
     options: &mut getargs::Options<&'a str, I>,
-    paths: &[&Path],
+    paths: &str,
 ) -> Result<(), crate::Error<'a>>
 where
     I: Iterator<Item = &'a str>,
@@ -491,7 +491,9 @@ mod tests {
             self.task.expect("help must not access the current task")
         }
         fn current_directory(&self) -> &xila::file_system::Path {
-            panic!("help must not access the filesystem")
+            self.task
+                .expect("help must not access the current directory");
+            xila::file_system::Path::ROOT
         }
         fn set_current_directory(&mut self, _: xila::file_system::PathOwned) {
             panic!("help must not change directory")
@@ -567,7 +569,7 @@ mod tests {
                     kind,
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 let mut task_context = Context::from_waker(Waker::noop());
                 assert!(matches!(
@@ -599,7 +601,7 @@ mod tests {
                 resolve_user_command(name).unwrap(),
                 &mut context,
                 &mut options,
-                &[],
+                "",
             )
             .await
             .unwrap_err();
@@ -625,7 +627,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["-a", "example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::DnsResolve, &mut context, &mut options, &[])
+        super::dispatch_user_command(UserCommandKind::DnsResolve, &mut context, &mut options, "")
             .await
             .unwrap();
 
@@ -654,7 +656,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::Ping, &mut context, &mut options, &[])
+        super::dispatch_user_command(UserCommandKind::Ping, &mut context, &mut options, "")
             .await
             .unwrap();
 
@@ -685,7 +687,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[]
+            ""
         ));
         let start = std::time::Instant::now();
         poll_fn(|task_context| {
@@ -709,7 +711,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[],
+            "",
         )
         .await
         .unwrap();
@@ -731,7 +733,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[]
+            ""
         ));
         let mut task_context = Context::from_waker(Waker::noop());
         assert!(matches!(
@@ -770,7 +772,7 @@ mod tests {
                     resolve_user_command("help").expect("help must be registered"),
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 assert!(matches!(
                     future
@@ -797,12 +799,12 @@ mod tests {
     }
 
     #[test]
-    fn help_rejects_unknown_commands_and_extra_arguments() {
+    fn help_rejects_extra_arguments_and_unknown_options() {
         use core::{
             future::Future,
             task::{Context, Poll, Waker},
         };
-        for arguments in [["nonexistent", ""], ["ls", "extra"], ["--unknown", ""]] {
+        for arguments in [["ls", "extra"], ["--unknown", ""]] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),
                 ..Default::default()
@@ -815,7 +817,7 @@ mod tests {
                 resolve_user_command("help").expect("help must be registered"),
                 &mut context,
                 &mut options,
-                &[]
+                ""
             ));
             assert!(matches!(
                 future
@@ -831,7 +833,7 @@ mod tests {
     async fn help_discovers_mounted_executables_and_ignores_nonexecutable_entries() {
         use xila::{
             executable::mount_executables,
-            file_system::{AccessFlags, CreateFlags, Flags, Path},
+            file_system::{AccessFlags, CreateFlags, Flags},
             virtual_file_system::{Directory, File},
         };
         let standard = testing::initialize(false, false).await;
@@ -867,16 +869,13 @@ mod tests {
             task: Some(task),
             ..Default::default()
         };
-        let paths = [
-            Path::from_str("/help_missing"),
-            Path::from_str("/help_test"),
-        ];
+        let paths = "/help_missing:/help_test";
         let mut options = getargs::Options::new([].into_iter());
         super::dispatch_user_command(
             resolve_user_command("help").unwrap(),
             &mut context,
             &mut options,
-            &paths,
+            paths,
         )
         .await
         .unwrap();
@@ -893,25 +892,24 @@ mod tests {
             resolve_user_command("help").unwrap(),
             &mut context,
             &mut options,
-            &paths,
+            paths,
         )
         .await
         .unwrap();
         assert!(context.output.contains(xila::internationalization::t!(
             "help.external_executable_description"
         )));
-        for command in ["missing", "plain_file", "subdirectory"] {
+        for (command, status) in [("missing", 127), ("plain_file", 126), ("subdirectory", 127)] {
             let mut options = getargs::Options::new([command].into_iter());
-            assert!(matches!(
-                super::dispatch_user_command(
-                    resolve_user_command("help").unwrap(),
-                    &mut context,
-                    &mut options,
-                    &paths
-                )
-                .await,
-                Err(crate::Error::CommandNotFound)
-            ));
+            let error = super::dispatch_user_command(
+                resolve_user_command("help").unwrap(),
+                &mut context,
+                &mut options,
+                paths,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.command_status(), status);
         }
     }
 
@@ -935,7 +933,7 @@ mod tests {
                     kind,
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 let mut task_context = Context::from_waker(Waker::noop());
                 let Poll::Ready(result) = future.as_mut().poll(&mut task_context) else {

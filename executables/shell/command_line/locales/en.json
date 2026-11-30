@@ -81,9 +81,11 @@
     "missing_file_name_after_redirect_out": "Missing file name after redirect out",
     "missing_positional_argument": "Missing positional argument: {arg0}",
     "network_unavailable": "Networking is not available on this device",
+    "not_executable": "Not an executable",
     "not_root": "This command is reserved to the root user.",
     "option_does_not_require_a_value": "Option does not require a value",
     "option_requires_a_value": "Option requires a value",
+    "permission_denied": "Permission denied",
     "passwords_do_not_match": "The passwords do not match",
     "real_time_clock_not_valid": "The real-time clock holds no valid time.",
     "syntax_error_at_byte": "Syntax error at byte {arg0}: {arg1}",
@@ -172,5 +174,8 @@
       "invalid": "Invalid time zone: give a POSIX TZ string, for example CET-1CEST,M3.5.0,M10.5.0/3, or a zone name listed by time_zone -l.",
       "failed_to_set": "Cannot save the time zone: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: shell built-in"
   }
 }

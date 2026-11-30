@@ -13,7 +13,6 @@
 
 use core::fmt::Write;
 use getargs_derive::GetArgs;
-use xila::file_system::Path;
 use xila::internationalization::t;
 use xila::local_time::{self, Setting};
 use xila::time_zone::iana;
@@ -50,7 +49,7 @@ impl UserCommand for TimeZoneCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,

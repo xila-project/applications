@@ -81,9 +81,11 @@
     "missing_file_name_after_redirect_out": "Nome file mancante dopo il reindirizzamento di output",
     "missing_positional_argument": "Argomento posizionale mancante: {arg0}",
     "network_unavailable": "La rete non è disponibile su questo dispositivo",
+    "not_executable": "Non è un eseguibile",
     "not_root": "Questo comando è riservato all’utente root.",
     "option_does_not_require_a_value": "L'opzione non richiede un valore",
     "option_requires_a_value": "L'opzione richiede un valore",
+    "permission_denied": "Permesso negato",
     "passwords_do_not_match": "Le password non corrispondono",
     "real_time_clock_not_valid": "L’orologio in tempo reale non contiene un orario valido.",
     "syntax_error_at_byte": "Errore di sintassi al byte {arg0}: {arg1}",
@@ -172,5 +174,8 @@
       "invalid": "Fuso orario non valido: indica una stringa TZ POSIX, ad esempio CET-1CEST,M3.5.0,M10.5.0/3, o un nome di fuso elencato da time_zone -l.",
       "failed_to_set": "Impossibile salvare il fuso orario: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: comando interno della shell"
   }
 }

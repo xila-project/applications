@@ -1,6 +1,6 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
-use xila::file_system::{Path, Permissions};
+use xila::file_system::Permissions;
 
 use super::{CommandContext, UserCommand, directory::resolve_path};
 
@@ -32,7 +32,7 @@ impl UserCommand for ChmodCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -95,7 +95,7 @@ mod filesystem_tests {
     use xila::task;
     use xila::{
         executable::{ExecutableContext, Standard},
-        file_system::{AccessFlags, CreateFlags, Flags, PathOwned},
+        file_system::{AccessFlags, CreateFlags, Flags, Path, PathOwned},
         task::TaskIdentifier,
         users::{GroupIdentifier, UserIdentifier},
         virtual_file_system::{Directory, File},
@@ -145,7 +145,7 @@ mod filesystem_tests {
             .execute(
                 context,
                 &mut getargs::Options::new([mode, path].into_iter()),
-                &[],
+                "",
             )
             .await
     }

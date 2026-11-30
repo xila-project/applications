@@ -51,11 +51,61 @@ before launching the shell to select a capacity from 0 to 32. A capacity of 0
 disables history. The shell omits blank lines and consecutive duplicate
 commands from history.
 
+## Executable search
+
+Set the task's colon-separated search path with the shell's `export` command.
+
+```sh
+export PATH=/system/executables:/applications/executables
+printenv PATH
+```
+
+Espressif firmware starts with both directories in this order. The native
+and browser examples use `/applications/executables`. The Nano 33 BLE uses
+`/system/executables` and adds `/applications/executables` when it enables `native-dev` or
+`native-linked`.
+
+Use `PATH` in scripts and platform startup code. At startup, the shell copies
+an inherited `Paths` value to `PATH` if `PATH` is absent. An existing `PATH`,
+including an empty value, takes precedence. The shell then removes `Paths`
+from its task environment.
+
+- A command name without a slash uses the directories in `PATH` in order.
+  Empty, invalid and relative entries are ignored. Duplicate directories
+  are checked in order. An unset or empty `PATH` searches no directories.
+  To search the current directory by name, put its absolute path in `PATH`.
+- A command that contains a slash uses that path directly. A relative path
+  such as `./tool` starts in the shell's current directory.
+- Built-in commands take precedence over executables with the same name.
+  `which` identifies built-ins and prints the resolved path of an external
+  command. `help COMMAND` uses the same lookup rules.
+- The shell checks each candidate's file kind and execute permission through
+  the virtual filesystem. A directory, missing entry or rejected candidate
+  does not stop the search. The first eligible executable wins. The loader
+  verifies the file format and applies launch permissions when it starts the
+  executable. A launch failure does not restart the search.
+- Status 127 means no command was found. Status 126 means execution permission
+  was denied, an explicit path named an unsupported file kind, or the loader
+  could not start the command. Other lookup errors include the filesystem
+  diagnostic and return 1. A successful lookup in a later directory takes
+  precedence over earlier errors. If lookup fails, the shell reports the
+  first permission or filesystem error it encountered, if any.
+- The shell reads `PATH` for each command. A foreground `export` or `unset`
+  takes effect on the next command. Executables, pipeline stages and
+  background lists inherit the task environment when they start.
+  A launched script uses the same lookup and retains its own changes.
+
+Lookup borrows the entries from the environment value and builds one
+candidate path at a time. It checks metadata directly. `help` without an
+argument and Tab completion list directory entries to discover names.
+
+See the [executable search design decision](../../../documentation/decisions/0022-look-up-executables-directly.md).
+
 ## Tab completion
 
 With `completion` enabled, press Tab to complete the command name or the
 current component of a path.
-The shell searches built-in commands and executable entries in `Paths` for a
+The shell searches built-in commands and executable entries in `PATH` for a
 command name. It searches the named directory or the current directory for a
 path. The graphical terminal's completion button beside Send sends a Tab
 when line editing is active. The editor ignores that Tab when `completion`
@@ -86,7 +136,7 @@ long-running-command > /temporary/result & echo foreground
 - `2> path` and `2>> path` redirect standard error.
 - `cat` and `wc` consume standard input when no file is given, or when a file argument is `-`. Other built-ins retain their existing input interfaces.
 
-A zero exit status means success. Built-in failures return 1, unknown commands return 127, and malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
+A zero exit status means success. Lookup and launch failures use the statuses under [Executable search](#executable-search). Other built-in failures return 1. Malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
 
 Foreground built-ins can change the shell's current directory and environment. A launched shell starts in the caller's inherited `Current_directory`, falling back to `/` when it is absent or invalid. A script keeps directory and environment changes across its lines in the launched shell task; the calling shell keeps its own state. Script source is read from its VFS file, while commands inherit the shell's standard input independently. Pipeline stages and background lists run in child tasks with inherited environments and isolated shell state. Background input is `/devices/standard_io/null`; output and error inherit the shell's streams unless redirected and may interleave with foreground output. Completed background tasks are reaped as new jobs start. Shell exit waits for outstanding jobs; job listing, cancellation and foreground/background switching are separate work.
 
@@ -231,10 +281,10 @@ as `USER`, for example
 - The command is an entry of `/applications/executables`, given by name or by
   absolute path (`/applications/executables/NAME`). Relative paths, other
   directories, `..` components and built-ins are refused before the prompt. The
-  caller's `Paths` and working directory are not used.
+  caller's `PATH` and working directory are not used.
 - The command runs in its own task with the target user and its primary group.
   Its environment is fixed: `User` and `HOME` from the target's account, `Host`
-  set to `xila`, `Paths` set to `/applications/executables`, `Sudo_user` set to
+  set to `xila`, `PATH` set to `/applications/executables`, `Sudo_user` set to
   the caller's name, and `Current_directory` set to the target's home if it
   exists, `/` otherwise. The shell's own task keeps the caller's identity.
 - WebAssembly guests never run under `sudo`, even when the Wasm runner is the

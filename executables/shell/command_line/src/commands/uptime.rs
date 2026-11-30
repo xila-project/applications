@@ -2,7 +2,6 @@
 //! The real-time clock never supplies elapsed time.
 
 use getargs_derive::GetArgs;
-use xila::file_system::Path;
 
 use super::{CommandContext, UserCommand};
 use crate::{Error, Result};
@@ -18,7 +17,7 @@ impl UserCommand for UptimeCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,

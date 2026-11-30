@@ -117,6 +117,10 @@ pub enum Error<'a> {
     ManualTime(xila::time::manual::ManualError),
     /// The new password and its confirmation are different.
     PasswordsDoNotMatch,
+    /// A command was found, but the user may not execute it.
+    PermissionDenied,
+    NotExecutable,
+    CommandFailedToStart(xila::executable::Error),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -138,6 +142,14 @@ impl<'a> From<getargs_derive::Error<'a>> for Error<'a> {
 impl Error<'_> {
     pub fn get_discriminant(&self) -> NonZeroU16 {
         unsafe { *<*const _>::from(self).cast::<NonZeroU16>() }
+    }
+
+    pub(crate) fn command_status(&self) -> usize {
+        match self {
+            Error::CommandNotFound => 127,
+            Error::PermissionDenied | Error::NotExecutable | Error::CommandFailedToStart(_) => 126,
+            _ => 1,
+        }
     }
 }
 
@@ -498,6 +510,17 @@ impl Display for Error<'_> {
             }
             Error::PasswordsDoNotMatch => {
                 write!(formatter, "{}", t!("errors.passwords_do_not_match"))
+            }
+            Error::PermissionDenied => {
+                write!(formatter, "{}", t!("errors.permission_denied"))
+            }
+            Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
+            Error::CommandFailedToStart(error) => {
+                write!(
+                    formatter,
+                    "{}: {error}",
+                    t!("errors.failed_to_execute_command")
+                )
             }
         }
     }

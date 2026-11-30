@@ -19,7 +19,11 @@
 //! - Every attempt is logged with the caller, the target user, the command and
 //!   the outcome. The password is never logged.
 
-use crate::{Error, Result, Shell, commands::resolve_user_command, resolver::resolve};
+use crate::{
+    Error, Result, Shell,
+    commands::resolve_user_command,
+    resolver::{self, resolve},
+};
 use alloc::{
     collections::BTreeMap,
     string::{String, ToString},
@@ -391,11 +395,7 @@ impl Shell {
         match self.sudo_inner(&arguments[1..]).await {
             Ok(status) => status,
             Err(error) => {
-                let status = if matches!(error, Error::CommandNotFound) {
-                    127
-                } else {
-                    1
-                };
+                let status = error.command_status();
                 self.diagnostic(error).await;
                 status
             }
@@ -472,10 +472,16 @@ impl Shell {
             audit(Outcome::CommandNotAllowed);
             return Err(Error::SudoCommandNotAllowed(name.clone()));
         };
-        let path = match resolve(context, entry, &[Path::from_str(SECURE_PATH)]).await {
+        // Resolved with the target identity, since the command runs as it, not
+        // as the caller.
+        let path = match resolve(context, self.task, target, Path::ROOT, entry, SECURE_PATH).await {
             Ok(path) => path,
             Err(error) => {
-                audit(Outcome::CommandNotFound);
+                audit(if matches!(error, Error::CommandNotFound) {
+                    Outcome::CommandNotFound
+                } else {
+                    Outcome::FailedToStart
+                });
                 return Err(error);
             }
         };
@@ -543,7 +549,7 @@ impl Shell {
             EnvironmentVariable::new("HOME", &target_home),
             EnvironmentVariable::new("Host", SUDO_HOST),
             EnvironmentVariable::new("Current_directory", directory),
-            EnvironmentVariable::new("Paths", SECURE_PATH),
+            EnvironmentVariable::new(resolver::SEARCH_PATH_VARIABLE, SECURE_PATH),
             EnvironmentVariable::new(SUDO_USER_VARIABLE, &caller_name),
         ]);
         // The system time zone of the root task, not the caller's `TZ`.

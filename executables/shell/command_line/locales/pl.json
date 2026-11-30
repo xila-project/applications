@@ -83,9 +83,11 @@
     "missing_file_name_after_redirect_out": "Brak nazwy pliku po przekierowaniu wyjścia",
     "missing_positional_argument": "Brak argumentu pozycyjnego: {arg0}",
     "network_unavailable": "Sieć jest niedostępna na tym urządzeniu",
+    "not_executable": "To nie jest plik wykonywalny",
     "not_root": "To polecenie jest zarezerwowane dla użytkownika root.",
     "option_does_not_require_a_value": "Opcja nie wymaga wartości",
     "option_requires_a_value": "Opcja wymaga wartości",
+    "permission_denied": "Odmowa dostępu",
     "passwords_do_not_match": "Hasła nie są zgodne",
     "real_time_clock_not_valid": "Zegar czasu rzeczywistego nie zawiera prawidłowego czasu.",
     "syntax_error_at_byte": "Błąd składni przy bajcie {arg0}: {arg1}",
@@ -178,5 +180,8 @@
       "invalid": "Nieprawidłowa strefa czasowa: podaj ciąg TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3, lub nazwę strefy z time_zone -l.",
       "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: polecenie wbudowane powłoki"
   }
 }

@@ -81,9 +81,11 @@
     "missing_file_name_after_redirect_out": "出力リダイレクトの後にファイル名がありません",
     "missing_positional_argument": "位置引数がありません: {arg0}",
     "network_unavailable": "このデバイスではネットワークを利用できません",
+    "not_executable": "実行ファイルではありません",
     "not_root": "このコマンドは root ユーザー専用です。",
     "option_does_not_require_a_value": "このオプションに値は必要ありません",
     "option_requires_a_value": "このオプションには値が必要です",
+    "permission_denied": "権限がありません",
     "passwords_do_not_match": "パスワードが一致しません",
     "real_time_clock_not_valid": "リアルタイムクロックに有効な時刻がありません。",
     "syntax_error_at_byte": "バイト {arg0} の構文エラー: {arg1}",
@@ -172,5 +174,8 @@
       "invalid": "無効なタイムゾーンです。POSIX TZ 文字列 (例: CET-1CEST,M3.5.0,M10.5.0/3) か、time_zone -l に表示されるゾーン名を指定してください。",
       "failed_to_set": "タイムゾーンを保存できません: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: シェル組み込みコマンド"
   }
 }

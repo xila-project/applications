@@ -543,7 +543,7 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
     let task = shell.task;
     let virtual_file_system = context.virtual_file_system;
 
-    // The first `Paths` entry (`/system/executables` exists in the default
+    // The first `PATH` entry (`/system/executables` exists in the default
     // hierarchy) holds a directory named like the command: it must not shadow
     // the executable mounted in the later entry.
     xila::virtual_file_system::Directory::create(
@@ -565,17 +565,17 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
         .task_manager
         .set_environment_variable(
             task,
-            "Paths",
+            "PATH",
             "/system/executables:/applications/executables",
         )
         .await
         .unwrap();
 
-    // A bare command name is resolved through `Paths` and runs with its arguments.
+    // A bare command name is resolved through `PATH` and runs with its arguments.
     assert_eq!(shell.execute_line("package alpha beta").await.unwrap(), 0);
     assert_eq!(contents(&shell, "/shell-output").await, "alpha\nbeta\n");
 
-    // `which` resolves the same bare name through `Paths`.
+    // `which` resolves the same bare name through `PATH`.
     assert_eq!(shell.execute_line("which package").await.unwrap(), 0);
     assert_eq!(
         contents(&shell, "/shell-output").await,
@@ -584,6 +584,143 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
 
     // A directory given by path is not an executable.
     assert_ne!(shell.execute_line("which /applications").await.unwrap(), 0);
+}
+
+#[task::test]
+async fn shell_startup_migrates_the_inherited_search_path() {
+    let standard = testing::initialize(false, false).await;
+    let manager = standard.context.task_manager;
+    let task = manager.get_current_task_identifier().await;
+    manager
+        .set_environment_variable(task, "Paths", "/system/executables")
+        .await
+        .unwrap();
+
+    let shell = Shell::new(standard).await;
+    let path = manager
+        .get_environment_variable(task, "PATH")
+        .await
+        .unwrap();
+    assert_eq!(path.get_value(), "/system/executables");
+    assert!(
+        manager
+            .get_environment_variable(task, "Paths")
+            .await
+            .is_err()
+    );
+
+    manager
+        .set_environment_variable(task, "PATH", "")
+        .await
+        .unwrap();
+    manager
+        .set_environment_variable(task, "Paths", "/applications/executables")
+        .await
+        .unwrap();
+    let _ = Shell::new(shell.standard).await;
+    let path = manager
+        .get_environment_variable(task, "PATH")
+        .await
+        .unwrap();
+    assert!(path.get_value().is_empty());
+    assert!(
+        manager
+            .get_environment_variable(task, "Paths")
+            .await
+            .is_err()
+    );
+}
+
+#[task::test]
+async fn search_path_changes_apply_to_commands_scripts_and_child_tasks() {
+    let mut shell = shell().await;
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[
+            (&"/applications/executables/package", Package),
+            (&"/applications/executables/shell", crate::ShellExecutable),
+        ]
+    )
+    .await
+    .unwrap();
+    write_file(&shell, "/temporary/path-script", b"package script\n").await;
+
+    for (source, expected) in [
+        ("export PATH=:/missing:applications/executables::", 0),
+        ("package missing", 127),
+        (
+            "export PATH=/missing:/applications/executables:/applications/executables",
+            0,
+        ),
+        ("which package", 0),
+        ("which echo", 0),
+        ("help package", 0),
+        ("package 'one;two'|cat", 0),
+        ("package background &", 0),
+        ("shell -s /temporary/path-script", 0),
+        ("export PATH=", 0),
+        ("which package", 127),
+        ("unset PATH", 0),
+        ("package missing", 127),
+        ("cd /applications/executables", 0),
+        ("./package relative", 0),
+    ] {
+        assert_eq!(
+            shell.execute_line(source).await.unwrap(),
+            expected,
+            "{source}"
+        );
+    }
+    for job in shell.background_jobs.drain(..) {
+        assert_eq!(job.join().await, 0);
+    }
+    let output = contents(&shell, "/shell-output").await;
+    for expected in [
+        "/applications/executables/package\n",
+        "echo: shell built-in\n",
+        "package: ",
+        "one;two\n",
+        "background\n",
+        "script\n",
+        "relative\n",
+    ] {
+        assert!(output.contains(expected), "{output:?}");
+    }
+}
+
+#[task::test]
+async fn lookup_and_start_failures_set_command_status() {
+    let mut shell = shell().await;
+    let path = "/temporary/plain";
+    write_file(&shell, path, b"not an executable").await;
+    assert_eq!(
+        shell
+            .execute_line("absent && echo wrong || echo $?")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line(path).await.unwrap(), 126);
+    assert_eq!(
+        shell.execute_line("which /temporary/plain").await.unwrap(),
+        126
+    );
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(shell.task, path, xila::file_system::Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+    assert_eq!(
+        shell
+            .execute_line("/temporary/plain || echo $?")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(contents(&shell, "/shell-output").await, "127\n126\n");
 }
 
 #[task::test]
@@ -1949,7 +2086,7 @@ async fn sudo_shell(
 /// As in seeded images, account records are readable by root only.
 /// `identify` is installed in the secure path and `elsewhere` (the same
 /// program) in `/sudo_paths`, which is also the Shell's working directory and
-/// in its `Paths`. The caller's environment also holds a forged `Host` and a
+/// in its `PATH`. The caller's environment also holds a forged `Host` and a
 /// `Sudo_test_secret`, which commands run by `sudo` must not see.
 async fn sudo_shell_with(
     name: &str,
@@ -2027,7 +2164,7 @@ async fn sudo_shell_with(
 
     let manager = context.task_manager;
     for (variable, value) in [
-        ("Paths", "/sudo_paths:/applications/executables"),
+        ("PATH", "/sudo_paths:/applications/executables"),
         ("Host", "forged"),
         ("Sudo_test_secret", "inherited"),
     ] {
@@ -2118,7 +2255,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
             "Current_directory",
             "HOME",
             "Host",
-            "Paths",
+            "PATH",
             "Sudo_user",
             "User"
         ]
@@ -2131,7 +2268,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
         run.variable("Current_directory"),
         Some(xila::users::ROOT_HOME)
     );
-    assert_eq!(run.variable("Paths"), Some(crate::sudo::SECURE_PATH));
+    assert_eq!(run.variable("PATH"), Some(crate::sudo::SECURE_PATH));
     assert_eq!(
         run.variable(crate::SUDO_USER_VARIABLE),
         Some("sudo_success")
@@ -2392,7 +2529,7 @@ async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
     let (mut shell, state, _, _) = sudo_shell("sudo_paths", true, b"secret\n").await;
 
     assert_eq!(shell.execute_line("sudo cd /").await.unwrap(), 1);
-    // `elsewhere` is only in the caller's `Paths`, not in the secure path.
+    // `elsewhere` is only in the caller's `PATH`, not in the secure path.
     assert_eq!(
         shell
             .execute_line("sudo elsewhere sudo_paths")

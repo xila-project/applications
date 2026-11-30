@@ -81,9 +81,11 @@
     "missing_file_name_after_redirect_out": "Falta el nombre de archivo después de la redirección de salida",
     "missing_positional_argument": "Falta el argumento posicional: {arg0}",
     "network_unavailable": "La red no está disponible en este dispositivo",
+    "not_executable": "No es un ejecutable",
     "not_root": "Este comando está reservado al usuario root.",
     "option_does_not_require_a_value": "La opción no requiere un valor",
     "option_requires_a_value": "La opción requiere un valor",
+    "permission_denied": "Permiso denegado",
     "passwords_do_not_match": "Las contraseñas no coinciden",
     "real_time_clock_not_valid": "El reloj en tiempo real no tiene una hora válida.",
     "syntax_error_at_byte": "Error de sintaxis en el byte {arg0}: {arg1}",
@@ -172,5 +174,8 @@
       "invalid": "Zona horaria no válida: indique una cadena TZ POSIX, por ejemplo CET-1CEST,M3.5.0,M10.5.0/3, o un nombre de zona de time_zone -l.",
       "failed_to_set": "No se puede guardar la zona horaria: {arg0}"
     }
+  },
+  "which": {
+    "built_in": "{arg0}: comando interno del intérprete"
   }
 }
