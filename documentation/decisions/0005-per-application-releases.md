@@ -47,8 +47,10 @@ pattern so release-plz can find prior releases.
 
 Each package uses its own signing seed from the Actions secret
 `XILA_PACKAGE_SIGNING_SEED_<APPLICATION>_B64`, where `<APPLICATION>` is the
-uppercase matrix name, with underscores retained. The release job fails if
-the matching secret is absent. Format 4 registration uses the public key for
+uppercase matrix name, with underscores retained. On pushes to `main`, CI
+passes only that secret to the reusable packaging workflow. Packaging fails
+if the matching secret is absent. Other runs use a throwaway key. Format 4
+registration uses the public key for
 each package at generation 1 and proof of namespace ownership. The release
 workflow attaches the archives, digests and public keys. Registry
 registration is a separate maintainer step.
