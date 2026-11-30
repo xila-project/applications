@@ -190,7 +190,6 @@ pub struct Layout {
     window: *mut lvgl::lv_obj_t,
     saved_screen_style: ScreenStyleSnapshot,
     header: *mut lvgl::lv_obj_t,
-    overview_button: *mut lvgl::lv_obj_t,
     body: *mut lvgl::lv_obj_t,
     clock: *mut lvgl::lv_obj_t,
     clock_string: String,
@@ -411,10 +410,6 @@ impl Layout {
         self.body
     }
 
-    pub fn overview_button(&self) -> *mut lvgl::lv_obj_t {
-        self.overview_button
-    }
-
     pub fn get_windows_parent(&self) -> *mut lvgl::lv_obj_t {
         self.body
     }
@@ -507,9 +502,6 @@ impl Layout {
             theme::set_surface(header, theme::Surface::Muted);
         }
 
-        // SAFETY: the graphics lock is held and the header is live.
-        let overview_button = unsafe { create_overview_button(header)? };
-
         // - - Create a label for the clock
         let clock = create_widget(LayoutWidget::Clock, header);
         if clock.is_null() {
@@ -577,7 +569,6 @@ impl Layout {
             window,
             saved_screen_style,
             header,
-            overview_button,
             body,
             clock,
             clock_string: String::with_capacity(6),
@@ -585,45 +576,6 @@ impl Layout {
             network,
             last_update: None,
         })
-    }
-}
-
-unsafe fn create_overview_button(header: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
-    if !cfg!(any(
-        target_os = "linux",
-        target_os = "macos",
-        target_os = "windows",
-        target_arch = "wasm32"
-    )) {
-        return Ok(core::ptr::null_mut());
-    }
-    // SAFETY: the caller holds the graphics lock and keeps the header live.
-    unsafe {
-        let button = lvgl::lv_button_create(header);
-        if button.is_null() {
-            return Err(Error::FailedToCreateObject);
-        }
-        lvgl::lv_group_remove_obj(button);
-        lvgl::lv_obj_set_size(
-            button,
-            crate::home::Metrics::pixels(32),
-            graphics::fonts::get_font_medium().line_height,
-        );
-        lvgl::lv_obj_set_style_min_height(button, 0, lvgl::LV_STATE_DEFAULT);
-        lvgl::lv_obj_set_align(button, lvgl::lv_align_t_LV_ALIGN_LEFT_MID);
-        lvgl::lv_obj_set_style_pad_all(button, 0, lvgl::LV_STATE_DEFAULT);
-        lvgl::lv_theme_shadcn_set_variant(
-            button,
-            lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
-        );
-        let label = lvgl::lv_label_create(button);
-        if label.is_null() {
-            return Err(Error::FailedToCreateObject);
-        }
-        lvgl::lv_label_set_text_static(label, symbol::LIST.as_ptr());
-        lvgl::lv_obj_center(label);
-        lvgl::lv_obj_add_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-        Ok(button)
     }
 }
 

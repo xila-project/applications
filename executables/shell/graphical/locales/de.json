@@ -33,7 +33,7 @@
     }
   },
   "overview": {
-    "desk": "Startseite",
+    "title": "Geöffnete Anwendungen",
     "application": "Anwendung"
   }
 }

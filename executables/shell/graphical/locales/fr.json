@@ -33,7 +33,7 @@
     }
   },
   "overview": {
-    "desk": "Bureau",
+    "title": "Applications ouvertes",
     "application": "Application"
   }
 }
