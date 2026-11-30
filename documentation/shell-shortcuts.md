@@ -38,12 +38,18 @@ installed bundles. Platforms supplies native application shortcuts in
 
 ## Navigation
 
-Swipe up from the bottom edge to lift the application and open the desk.
-The application and the pill follow the finger. Swipe up again on the desk
-to pull the overview up. The desk shows a temporary strip with one icon for
-each open application. Tap an icon to switch to that application. In the
-overview, tap a card to open it or swipe it up to request that its application
-close. Swipe down to return to the previous panel.
+Swipe up from the bottom edge of an application to lift it. The window and
+the pill follow the finger. Release past a quarter of the height, or flick, to
+show the desk. Release earlier to return to the application. Hold the finger
+still for 300 milliseconds during the lift to go to the overview instead.
+
+The desk shows a strip with one icon for each open application. Tap an icon
+to switch to that application. Drag up anywhere on the desk to pull the
+overview of open applications up. Drag down on the overview to return to the
+desk. In the overview, tap a card to open it. Drag a card up to request that
+its application close: the card follows the finger and fades. If the
+application stays open, the card returns. Swipe along the bottom edge of an
+application to switch applications.
 
 Press Home for the desk and End for the overview. Page Down selects the
 previous application in most-recently-used order. Repeated presses toggle
@@ -60,11 +66,13 @@ On keypad-only devices, keys cannot reach the shell while a widget has focus.
 
 See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md).
 
-The strip and overview cards exist only while their panel is visible. The
-strip uses one icon widget per open application. The shell uses translation
-and object opacity during gestures. It does not allocate an LVGL layer for a
-window. Finger tracking can be disabled for slow displays with the
-`TRACK_WINDOW_DURING_GESTURE` shell option.
+The pages, the strip and the cards exist only while their panel is visible,
+also during a gesture. The shell moves objects and changes the opacity of the
+strip and of one card. It does not allocate an LVGL layer and does not keep
+snapshots. Panel tracking can be disabled for slow displays with the
+`TRACK_PANELS_DURING_GESTURE` shell constant. The mouse wheel does not move
+between the panels yet, because the pointer input has no wheel
+([Core issue #1014](https://github.com/xila-project/core/issues/1014)).
 
 **Scope:** The initial scanner supports one active directory directly beneath
 `/applications/bundles/<id>/`. Version selection / atomic activation / rollback
