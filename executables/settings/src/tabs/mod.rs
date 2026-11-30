@@ -88,6 +88,7 @@ pub enum Tab {
     Appearance(AppearanceTab),
     Password(PasswordTab),
     About(AboutTab),
+    #[cfg(feature = "network-settings")]
     Network(NetworkTab),
 }
 
@@ -98,6 +99,7 @@ impl Tab {
             Tab::Appearance(tab) => tab.create_ui(parent).await,
             Tab::Password(tab) => tab.create_ui(parent).await,
             Tab::About(tab) => tab.create_ui(parent).await,
+            #[cfg(feature = "network-settings")]
             Tab::Network(tab) => tab.create_ui(parent).await,
         }
     }
@@ -112,6 +114,7 @@ impl Tab {
             Tab::Appearance(tab) => tab.handle_event(event, guard).await,
             Tab::Password(tab) => tab.handle_event(event).await,
             Tab::About(tab) => tab.handle_event(event).await,
+            #[cfg(feature = "network-settings")]
             Tab::Network(tab) => tab.handle_event(event).await,
         }
     }
@@ -121,6 +124,7 @@ impl Tab {
 pub mod about;
 pub mod appearance;
 pub mod general;
+#[cfg(feature = "network-settings")]
 pub mod network;
 pub mod password;
 pub mod time_zone;
@@ -132,5 +136,6 @@ pub mod time_zone_names;
 pub use about::AboutTab;
 pub use appearance::AppearanceTab;
 pub use general::GeneralTab;
+#[cfg(feature = "network-settings")]
 pub use network::NetworkTab;
 pub use password::PasswordTab;
