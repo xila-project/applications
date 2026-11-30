@@ -173,7 +173,8 @@ impl Stack {
                 let visible = window == moving
                     || (application && (window == self.active || window == self.departing));
                 views::show(window, visible);
-                if !visible && lvgl::lv_obj_get_y(window) != 0 {
+                // Read no coordinate here: LVGL has not laid out the windows yet.
+                if window != moving {
                     lvgl::lv_obj_set_y(window, 0);
                 }
             }
@@ -263,7 +264,12 @@ impl Stack {
                 let panels = &mut *stack.panels;
                 let moving = panels.window;
                 if !moving.is_null() && !stack.windows().any(|window| window == moving) {
+                    // The lifted window closed: end the gesture, so that the
+                    // panels follow the view and no longer the finger.
                     panels.window = null_mut();
+                    panels.stop();
+                    panels.hint = 0;
+                    panels.cancel = true;
                 }
                 stack.finish_slide();
                 let active = stack.active;
@@ -544,7 +550,10 @@ impl Desk {
                 }
                 return false;
             }
-            if (changed || lvgl::lv_obj_get_child_count(panels.strip) == 0)
+            // The grid hides the strip on small displays: then build no icon.
+            if !views::visible(panels.strip) {
+                self.views.clear_strip();
+            } else if (changed || lvgl::lv_obj_get_child_count(panels.strip) == 0)
                 && let Err(error) = self.build_strip(guard)
             {
                 warning!("Failed to build application strip: {error:?}");

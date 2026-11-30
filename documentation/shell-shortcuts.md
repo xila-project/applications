@@ -48,8 +48,8 @@ to switch to that application. Drag up anywhere on the desk to pull the
 overview of open applications up. Drag down on the overview to return to the
 desk. In the overview, tap a card to open it. Drag a card up to request that
 its application close: the card follows the finger and fades. If the
-application stays open, the card returns. Swipe along the bottom edge of an
-application to switch applications.
+application stays open, the card returns. Swipe along the bottom edge to
+switch applications, in an application, on the desk or in the overview.
 
 Press Home for the desk and End for the overview. Page Down selects the
 previous application in most-recently-used order. Repeated presses toggle

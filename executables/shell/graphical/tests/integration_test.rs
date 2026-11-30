@@ -279,6 +279,9 @@ async fn desktop_pages_open_windows_and_close_requests() {
                             object == window,
                             "{phase}: window {object:p}, expected {window:p}"
                         );
+                        // A window that the desk hid while it slid in
+                        // must not stay above the screen.
+                        assert_eq!(lvgl::lv_obj_get_y(object), 0, "{phase}: window {object:p}");
                         assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
                         assert_eq!(
                             lvgl::lv_obj_get_height(object),
@@ -291,6 +294,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     };
 
+    settle_motion().await;
     active(third.as_object(), "initial window");
     let input = manager
         .lock_function_sync(|| {
@@ -509,4 +513,73 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .unwrap();
     task::sleep(Duration::from_millis(280)).await;
     active(first.as_object(), "gesture started during slide");
+
+    // The lifted window closes while the finger is down: the gesture ends,
+    // so a hold does not open the overview and the next window returns.
+    let fifth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    settle_motion().await;
+    manager
+        .inject_pointer_move(Point::new(150, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager
+        .inject_pointer_move(Point::new(150, 170))
+        .await
+        .unwrap();
+    settle().await;
+    drop(fifth);
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_move(Point::new(150, 235))
+        .await
+        .unwrap();
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    settle_motion().await;
+    overview(false, "window closed during a lift");
+    active(first.as_object(), "window closed during a lift");
+
+    // A display too small for the strip: the strip has no icon, and the
+    // keys reach only visible shortcuts.
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager owns the display and the lock covers resize.
+            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 160, 120) };
+            Ok(())
+        })
+        .unwrap();
+    manager.inject_key_press(Key::Home).await.unwrap();
+    settle_motion().await;
+    settle_motion().await;
+    manager.inject_key_press(Key::Right).await.unwrap();
+    settle().await;
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the desk owns its panel, the strip and the keyboard group.
+            unsafe {
+                let panel = lvgl::lv_obj_get_child(desk, 0);
+                let pages = carousel(panel);
+                let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
+                assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
+                assert_eq!(lvgl::lv_obj_get_child_count(strip), 0);
+                let mut device = lvgl::lv_indev_get_next(null_mut());
+                while !device.is_null() {
+                    let group = lvgl::lv_indev_get_group(device);
+                    if !group.is_null() {
+                        let focused = lvgl::lv_group_get_focused(group);
+                        assert!(focused.is_null() || lvgl::lv_obj_is_visible(focused));
+                    }
+                    device = lvgl::lv_indev_get_next(device);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
 }

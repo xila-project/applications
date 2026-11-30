@@ -331,6 +331,7 @@ impl State {
                 return;
             }
             let panels = &mut *(*this).panels;
+            panels.cancel = false;
             let point = Self::point(device);
             let metrics = Metrics::new(Metrics::pixels);
             let now = lvgl::lv_tick_get();
@@ -373,6 +374,10 @@ impl State {
             let Some(gesture) = &mut (*this).gesture else {
                 return;
             };
+            if core::mem::take(&mut (*(*this).panels).cancel) {
+                Self::stop(this);
+                return;
+            }
             let claim = gesture.update(point, now);
             if claim == Claim::Abandoned {
                 Self::stop(this);

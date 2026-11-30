@@ -198,6 +198,8 @@ pub(crate) struct Panels {
     pub(crate) pull: i32,
     /// The pill rise in pixels when the window does not follow the finger.
     pub(crate) hint: i32,
+    /// Set when the lifted window closes: the gesture must end.
+    pub(crate) cancel: bool,
     /// The rise of the pill, in pixels, when it rests in the strip.
     dock: i32,
     targets: [i32; 2],
@@ -216,6 +218,11 @@ impl Panels {
     pub(crate) unsafe fn place(&mut self) {
         // SAFETY: the caller holds the lock. Desk clears `window` when it closes.
         unsafe {
+            // Without an application in front or a window to move, the desk
+            // is up: the pill rests in the strip.
+            if !self.application && self.window.is_null() {
+                self.lift = FULL;
+            }
             self.lift = self.lift.clamp(0, FULL);
             self.pull = self.pull.clamp(0, FULL);
             let height = self.height();
@@ -530,6 +537,7 @@ impl Views {
                 lift: FULL,
                 pull: 0,
                 hint: 0,
+                cancel: false,
                 dock: 0,
                 targets: [FULL, 0],
                 logo: Cell::new(null_mut()),
@@ -628,6 +636,9 @@ impl Views {
     ) -> Result<()> {
         // SAFETY: the graphics lock is held and all widgets belong to Desk.
         unsafe {
+            if grid.strip == 0 {
+                self.clear_strip();
+            }
             let panels = &mut *self.panels;
             let pages = panels.pages;
             show(panels.strip, grid.strip > 0);
@@ -771,6 +782,9 @@ impl Views {
                 return None;
             }
             let parent = lvgl::lv_obj_get_parent(button);
+            if !visible(parent) {
+                return None;
+            }
             Some(if overview || parent == self.panels.strip {
                 Action::Open(identifier(button))
             } else {
@@ -831,7 +845,10 @@ impl Views {
             };
             let focused = lvgl::lv_group_get_focused(self.keyboard);
             let members: Vec<i32> = (0..count)
-                .filter(|&index| self.in_overview(member(index)) == overview)
+                .filter(|&index| {
+                    let button = member(index);
+                    self.in_overview(button) == overview && visible(lvgl::lv_obj_get_parent(button))
+                })
                 .collect();
             if members.is_empty() {
                 return;
