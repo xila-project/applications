@@ -311,6 +311,8 @@ jobs:
           done
   release-pr:
     name: "Release / Version pull request"
+    # Version detection needs the tags published by this run.
+    needs: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
