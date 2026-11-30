@@ -14,7 +14,12 @@ pub struct FileManager {
 }
 
 impl FileManager {
-    pub async fn new(context: &'static xila::executable::ExecutableContext) -> Result<Self> {
+    /// Open the file manager at `directory`, an absolute path. When the browser cannot be
+    /// created, for example for a relative path, the window is deleted again.
+    pub async fn new(
+        context: &'static xila::executable::ExecutableContext,
+        directory: &str,
+    ) -> Result<Self> {
         let graphics_manager = context
             .graphics_manager
             .ok_or(Error::FailedToCreateObject)?;
@@ -32,7 +37,7 @@ impl FileManager {
                 context.virtual_file_system,
                 task,
                 FileBrowserMode::Browse,
-                "/",
+                directory,
             )
         }) {
             Ok(Ok(browser)) => browser,

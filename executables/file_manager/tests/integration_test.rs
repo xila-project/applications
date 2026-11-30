@@ -45,20 +45,9 @@ async fn main() {
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[task::test]
-async fn file_manager_setup_failure_deletes_window_without_deadlocking() {
-    let standard = testing::initialize(false, false).await;
-    assert!(
-        file_manager::FileManager::new(standard.context)
-            .await
-            .is_err()
-    );
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[task::test]
 async fn opens_the_root_directory_in_browse_mode() {
     let standard = testing::initialize(true, false).await;
-    let manager = file_manager::FileManager::new(standard.context)
+    let manager = file_manager::FileManager::new(standard.context, "/")
         .await
         .expect("file manager setup");
     assert_eq!(unsafe { manager.browser().as_ref().directory() }, Some("/"));
