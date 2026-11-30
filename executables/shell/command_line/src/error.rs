@@ -147,7 +147,10 @@ impl Error<'_> {
     pub(crate) fn command_status(&self) -> usize {
         match self {
             Error::CommandNotFound => 127,
-            Error::PermissionDenied | Error::NotExecutable | Error::CommandFailedToStart(_) => 126,
+            Error::PermissionDenied
+            | Error::NotExecutable
+            | Error::CommandFailedToStart(_)
+            | Error::SudoFailedToExecute(_) => 126,
             _ => 1,
         }
     }

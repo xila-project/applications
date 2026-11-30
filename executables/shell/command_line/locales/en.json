@@ -100,7 +100,7 @@
     }
   },
   "help": {
-    "available_executables_title": "Executables in Paths:",
+    "available_executables_title": "Executables in PATH:",
     "built_in_commands_title": "Built-in commands:",
     "execute_command_usage": "Usage: shell -c COMMAND",
     "external_executable_description": "external executable; usage is provided by the executable.",

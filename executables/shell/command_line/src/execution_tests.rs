@@ -587,7 +587,7 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
 }
 
 #[task::test]
-async fn shell_startup_migrates_the_inherited_search_path() {
+async fn shell_startup_leaves_the_old_search_variable_untouched() {
     let standard = testing::initialize(false, false).await;
     let manager = standard.context.task_manager;
     let task = manager.get_current_task_identifier().await;
@@ -596,39 +596,18 @@ async fn shell_startup_migrates_the_inherited_search_path() {
         .await
         .unwrap();
 
-    let shell = Shell::new(standard).await;
-    let path = manager
-        .get_environment_variable(task, "PATH")
-        .await
-        .unwrap();
-    assert_eq!(path.get_value(), "/system/executables");
+    let _shell = Shell::new(standard).await;
     assert!(
         manager
-            .get_environment_variable(task, "Paths")
+            .get_environment_variable(task, "PATH")
             .await
             .is_err()
     );
-
-    manager
-        .set_environment_variable(task, "PATH", "")
+    let old_variable = manager
+        .get_environment_variable(task, "Paths")
         .await
         .unwrap();
-    manager
-        .set_environment_variable(task, "Paths", "/applications/executables")
-        .await
-        .unwrap();
-    let _ = Shell::new(shell.standard).await;
-    let path = manager
-        .get_environment_variable(task, "PATH")
-        .await
-        .unwrap();
-    assert!(path.get_value().is_empty());
-    assert!(
-        manager
-            .get_environment_variable(task, "Paths")
-            .await
-            .is_err()
-    );
+    assert_eq!(old_variable.get_value(), "/system/executables");
 }
 
 #[task::test]
@@ -2100,6 +2079,8 @@ async fn sudo_shell_with(
 ) {
     use xila::{file_system::Permissions, users::names::ADMINISTRATOR_GROUP_NAME};
 
+    // The task harness serializes tests and reuses user identifiers.
+    crate::sudo::reset_test_rate_limiter();
     let (mut shell, state) = shell_with_scripted_terminal(&format!("/devices/{name}"), state).await;
     let context = shell.context;
     let task = shell.task;
@@ -2563,6 +2544,58 @@ async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
             ),
             crate::Error::SudoUsage
         )
+    );
+}
+
+#[task::test]
+async fn sudo_requires_the_caller_to_read_the_secure_directory() {
+    use xila::file_system::Permissions;
+
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_directory_read", true, b"secret\n").await;
+    let manager = shell.context.task_manager;
+    become_root(&shell).await;
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(
+            shell.task,
+            crate::sudo::SECURE_PATH,
+            Permissions::from_octal(0o711).unwrap(),
+        )
+        .await
+        .unwrap();
+    manager.set_user(shell.task, user).await.unwrap();
+    manager.set_group(shell.task, group).await.unwrap();
+
+    assert_eq!(shell.execute_line("which identify").await.unwrap(), 0);
+    for command in [
+        "sudo identify sudo_directory_read",
+        "sudo /applications/executables/identify sudo_directory_read",
+    ] {
+        assert_eq!(shell.execute_line(command).await.unwrap(), 127);
+    }
+    assert!(terminal.echo_per_byte().is_empty());
+    assert!(identify_runs("sudo_directory_read").is_empty());
+}
+
+#[task::test]
+async fn sudo_returns_126_when_the_loader_rejects_the_command() {
+    use xila::file_system::Permissions;
+
+    let mut shell = shell().await;
+    let path = "/applications/executables/invalid_format";
+    write_file(&shell, path, b"invalid executable").await;
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(shell.task, path, Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        shell.execute_line("sudo invalid_format").await.unwrap(),
+        126
     );
 }
 

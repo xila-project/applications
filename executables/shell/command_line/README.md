@@ -65,10 +65,8 @@ and browser examples use `/applications/executables`. The Nano 33 BLE uses
 `/system/executables` and adds `/applications/executables` when it enables `native-dev` or
 `native-linked`.
 
-Use `PATH` in scripts and platform startup code. At startup, the shell copies
-an inherited `Paths` value to `PATH` if `PATH` is absent. An existing `PATH`,
-including an empty value, takes precedence. The shell then removes `Paths`
-from its task environment.
+Rename the `Paths` environment variable to `PATH` in scripts and platform
+startup code. The shell reads `PATH` from its task environment.
 
 - A command name without a slash uses the directories in `PATH` in order.
   Empty, invalid and relative entries are ignored. Duplicate directories
@@ -97,7 +95,9 @@ from its task environment.
 
 Lookup borrows the entries from the environment value and builds one
 candidate path at a time. It checks metadata directly. `help` without an
-argument and Tab completion list directory entries to discover names.
+argument and Tab completion list directory entries to discover names. Both
+omit commands in directories that allow traversal but deny listing. A known
+command name can still resolve in such a directory.
 
 See the [executable search design decision](../../../documentation/decisions/0022-look-up-executables-directly.md).
 
@@ -170,8 +170,8 @@ Duplicated file streams share their position and LittleFS context. Position stor
 
 ## Command discovery and utilities
 
-Use `help` to list built-ins and executable entries in the task's `Paths` search
-locations, or `help COMMAND` for built-in usage. Help does not launch commands.
+Use `help` to list built-ins and executable entries in `PATH`, or
+`help COMMAND` for built-in usage. Help does not launch commands.
 External commands supply their own usage; names present in multiple search
 locations may appear more than once. Built-in names and help use one registry.
 
@@ -281,7 +281,11 @@ as `USER`, for example
 - The command is an entry of `/applications/executables`, given by name or by
   absolute path (`/applications/executables/NAME`). Relative paths, other
   directories, `..` components and built-ins are refused before the prompt. The
-  caller's `PATH` and working directory are not used.
+  caller must have permission to list `/applications/executables`. If the
+  directory cannot be opened by the caller, `sudo` returns 127 before prompting.
+  `sudo` uses its fixed directory regardless of the caller's environment or
+  working directory. If the loader cannot start the command, `sudo` returns
+  126.
 - The command runs in its own task with the target user and its primary group.
   Its environment is fixed: `User` and `HOME` from the target's account, `Host`
   set to `xila`, `PATH` set to `/applications/executables`, `Sudo_user` set to

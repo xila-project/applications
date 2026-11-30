@@ -19,16 +19,17 @@ Borrow the colon-separated entries of `PATH` and check one candidate per
 entry. Ignore relative entries. Keep the first eligible executable in
 directory order.
 
-When the shell starts, migrate an inherited `Paths` value and remove the
-old variable. This allows Platforms to change its defaults when it updates
-its Applications dependency. Only `PATH` controls lookup during a session.
+Rename the search variable from `Paths` to `PATH` in startup code and
+scripts. Platforms renames the variable at all four startup sites when it
+relocks Applications (xila-project/platforms#302).
 
 ## Impact on the design priorities
 
 The shell keeps one candidate path in memory and does not allocate a list
 of search directories. Each directory requires one candidate metadata
 lookup. Core checks the executable format and launch permissions at start.
-`sudo` supplies its fixed search directory and target identity.
+`sudo` requires the caller to be able to list the fixed search directory.
+It checks executable permissions for the target user.
 
 ## Alternatives that were rejected
 

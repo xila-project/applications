@@ -41,10 +41,11 @@ use xila::{
     internationalization::t,
     task::EnvironmentVariable,
     users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME},
+    virtual_file_system::Directory,
 };
 
 /// The only directory that commands run by `sudo` come from. The caller's
-/// `Paths` and working directory are not used, so they cannot change which
+/// `PATH` and working directory are not used, so they cannot change which
 /// program runs. Only root can add entries to it.
 pub(crate) const SECURE_PATH: &str = "/applications/executables";
 
@@ -165,6 +166,11 @@ fn lockout_after(failures: u32) -> Option<Duration> {
 /// Shared by every Shell, so opening another terminal does not reset it.
 static RATE_LIMITER: Mutex<CriticalSectionRawMutex, RefCell<RateLimiter>> =
     Mutex::new(RefCell::new(RateLimiter::new()));
+
+#[cfg(test)]
+pub(crate) fn reset_test_rate_limiter() {
+    RATE_LIMITER.lock(|limiter| *limiter.borrow_mut() = RateLimiter::new());
+}
 
 /// An attempt admitted by [`RATE_LIMITER`], ended when dropped, including
 /// when the Shell is stopped in the middle of it.
@@ -472,6 +478,15 @@ impl Shell {
             audit(Outcome::CommandNotAllowed);
             return Err(Error::SudoCommandNotAllowed(name.clone()));
         };
+        // Require the caller to be able to list the secure directory.
+        let virtual_file_system = context.virtual_file_system;
+        let Ok(directory) = Directory::open(virtual_file_system, self.task, SECURE_PATH).await
+        else {
+            audit(Outcome::CommandNotFound);
+            return Err(Error::CommandNotFound);
+        };
+        let _ = directory.close(virtual_file_system).await;
+
         // Resolved with the target identity, since the command runs as it, not
         // as the caller.
         let path = match resolve(context, self.task, target, Path::ROOT, entry, SECURE_PATH).await {

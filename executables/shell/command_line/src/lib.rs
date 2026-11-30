@@ -136,25 +136,6 @@ impl Shell {
     pub async fn new(standard: Standard<'static>) -> Self {
         let context = standard.context;
         let task = context.task_manager.get_current_task_identifier().await;
-        // Migrate the default set by platforms that still use the old name.
-        // Children inherit PATH without inheriting a fallback after unset.
-        let manager = context.task_manager;
-        if let Ok(legacy) = manager.get_environment_variable(task, "Paths").await
-            && (manager
-                .get_environment_variable(task, resolver::SEARCH_PATH_VARIABLE)
-                .await
-                .is_ok()
-                || manager
-                    .set_environment_variable(
-                        task,
-                        resolver::SEARCH_PATH_VARIABLE,
-                        legacy.get_value(),
-                    )
-                    .await
-                    .is_ok())
-        {
-            let _ = manager.remove_environment_variable(task, "Paths").await;
-        }
         let current_directory = context
             .task_manager
             .get_environment_variable(task, "Current_directory")

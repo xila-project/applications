@@ -100,7 +100,7 @@
     }
   },
   "help": {
-    "available_executables_title": "Exécutables présents dans Paths :",
+    "available_executables_title": "Exécutables présents dans PATH :",
     "built_in_commands_title": "Commandes intégrées :",
     "execute_command_usage": "Utilisation : shell -c COMMANDE",
     "external_executable_description": "exécutable externe ; l’aide est fournie par l’exécutable.",
