@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "xila-calculator"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "embedded-i18n",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "xila-clock"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "xila-dashboard"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "xila-digits"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "xila-home-assistant"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2626,7 +2626,7 @@ dependencies = [
 
 [[package]]
 name = "xila-pixel-painter"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -2661,7 +2661,7 @@ dependencies = [
 
 [[package]]
 name = "xila-shortcuts"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2683,7 +2683,7 @@ dependencies = [
 
 [[package]]
 name = "xila-synth"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "embedded-i18n",
  "nanoaudio",
@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "xila-text-editor"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -2897,7 +2897,7 @@ version = "0.1.0"
 
 [[package]]
 name = "xila-weather"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "critical-section",
  "embedded-i18n",
