@@ -167,11 +167,14 @@ settings show "Token set"), to logs or to error messages, and the token file
 sits in the owner-only configuration directory. A URL that starts with
 `http://` sends the token unencrypted: use it only on a network you trust.
 
-HTTPS server certificate verification is not done yet on Espressif boards
-(xila-project/platforms#186): the connection is encrypted, but an active
-attacker on the network path could impersonate Grafana and read the token.
-Until that is fixed, use the application on a trusted network, prefer a
-token that can be revoked quickly, and give it the Viewer role only.
+Use an HTTPS endpoint and a platform build that verifies server
+certificates. The network device checks the name from the Grafana URL.
+For a private certificate authority, ask the system administrator to
+install its trust anchor. The configured trust store publisher must sign
+the anchor file. The browser uses its own certificate trust store.
+Older builds affected by
+[Platforms #186](https://github.com/xila-project/platforms/issues/186)
+can expose the token to a server that impersonates Grafana.
 
 ## Memory
 

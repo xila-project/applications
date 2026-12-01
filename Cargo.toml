@@ -122,6 +122,7 @@ resolver = "3"
 members = [
   "executables/c_demo",
   "executables/hexdump",
+  "executables/format",
   "executables/wasm",
   "executables/wasm/tests/wasm_test",
   "executables/package",
