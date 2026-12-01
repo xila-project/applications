@@ -1183,14 +1183,14 @@ async fn realpath_resolves_relative_and_multiple_existing_operands() {
     let mut shell = shell().await;
     assert_eq!(
         shell
-            .execute_line("mkdir /realpath; echo value > /realpath/file; cd /realpath; realpath . file /realpath/../realpath/file")
+            .execute_line("mkdir /realpath; echo value > /realpath/file; cd /realpath; realpath . file /realpath/../realpath/file /../realpath")
             .await
             .unwrap(),
         0
     );
     assert_eq!(
         contents(&shell, "/shell-output").await,
-        "/realpath\n/realpath/file\n/realpath/file\n"
+        "/realpath\n/realpath/file\n/realpath/file\n/realpath\n"
     );
     assert_eq!(shell.execute_line("help realpath").await.unwrap(), 0);
     assert!(
