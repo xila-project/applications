@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "Definir la contraseña",
-      "submit": "Iniciar sesión"
+      "submit": "Iniciar sesión",
+      "create_account": "Crear cuenta"
     },
     "fields": {
       "confirm_password": "Confirme la contraseña nueva",

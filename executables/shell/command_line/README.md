@@ -250,11 +250,15 @@ the clock (recorded with the real-time clock source); both are root only.
 
 ## Running a command as root
 
+When the device has no account, login first prints an account setup prompt.
+Enter a user name, a password, and the password confirmation. The new account
+is added to the `sudo` group and the Shell starts its session after creation.
+
 `sudo [-u USER] COMMAND [ARGUMENT]...` runs one external command as root, or
 as `USER`, for example
 `sudo /applications/executables/package install dev.xila.text-editor`.
 
-- Only members of the `administrator` group may use it. Anyone else is refused
+- Only members of the `sudo` group may use it. Anyone else is refused
   before any prompt. A root caller is not prompted.
 - A target account with login disabled is refused before any prompt. This
   includes requests from root.

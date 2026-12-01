@@ -4,7 +4,8 @@
       "confirm_password": "Confirme a nova senha: ",
       "new_password": "Nova senha: ",
       "password": "Senha: ",
-      "username": "Nome de usuário: "
+      "username": "Nome de usuário: ",
+      "create_account": "Nenhuma conta existe. Crie uma conta."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "Não é possível pedir a senha: a entrada padrão não consegue desativar o eco ({arg0})",
       "failed_to_execute": "Não foi possível executar o comando: {arg0}",
       "locked_out": "Muitas tentativas malsucedidas: tente novamente em {arg0} segundos",
-      "not_allowed": "Não permitido: somente membros do grupo administrator podem usar sudo",
+      "not_allowed": "Não permitido: somente membros do grupo sudo podem usar sudo",
       "password_too_long": "A senha é longa demais",
       "unknown_user": "Usuário desconhecido: {arg0}",
       "usage": "Uso: sudo [-u USUÁRIO] COMANDO [ARGUMENTO]..."

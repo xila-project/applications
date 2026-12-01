@@ -4,7 +4,8 @@
       "confirm_password": "Potwierdź nowe hasło: ",
       "new_password": "Nowe hasło: ",
       "password": "Hasło: ",
-      "username": "Nazwa użytkownika: "
+      "username": "Nazwa użytkownika: ",
+      "create_account": "Brak konta. Utwórz konto."
     }
   },
   "completion": {
@@ -159,7 +160,7 @@
       "echo_not_suppressed": "Nie można zapytać o hasło: wejście standardowe nie może wyłączyć echa ({arg0})",
       "failed_to_execute": "Nie udało się uruchomić polecenia: {arg0}",
       "locked_out": "Zbyt wiele nieudanych prób: spróbuj ponownie za {arg0} s",
-      "not_allowed": "Brak uprawnień: tylko członkowie grupy administrator mogą używać sudo",
+      "not_allowed": "Brak uprawnień: tylko członkowie grupy sudo mogą używać sudo",
       "password_too_long": "Hasło jest za długie",
       "unknown_user": "Nieznany użytkownik: {arg0}",
       "usage": "Użycie: sudo [-u UŻYTKOWNIK] POLECENIE [ARGUMENT]..."

@@ -833,6 +833,51 @@ mod tests {
         }
 
         #[task::test]
+        async fn login_creates_the_first_graphical_account() {
+            let standard = testing::initialize(false, false).await;
+            let old_context = standard.context;
+            let manager = headless_graphics_manager().await;
+            let task = old_context.task_manager.get_current_task_identifier().await;
+            old_context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .await
+                .unwrap();
+            old_context
+                .virtual_file_system
+                .remove(task, "/system/accounts/users/administrator")
+                .await
+                .unwrap();
+            let users = Box::leak(Box::new(xila::users::Manager::new()));
+            users
+                .add_group(
+                    xila::users::names::SUDO_GROUP_IDENTIFIER,
+                    xila::users::names::SUDO_GROUP_NAME,
+                    &[],
+                )
+                .await
+                .unwrap();
+            let mut context = xila::executable::ExecutableContext::new(
+                old_context.task_manager,
+                users,
+                old_context.virtual_file_system,
+                old_context.time_manager,
+            );
+            context.graphics_manager = Some(manager);
+            let context = Box::leak(Box::new(context));
+            let mut login = Login::new(context).await.unwrap();
+            let guard = manager.lock().await;
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            login.set_fields(c"alice", &password, &password);
+            login.authenticate().await.unwrap();
+            assert_eq!(
+                login.get_logged_user(),
+                Some(users.get_user_identifier("alice").await.unwrap())
+            );
+            drop(guard);
+        }
+
+        #[task::test]
         async fn login_sets_a_first_password_before_the_session_starts() {
             let standard = testing::initialize(false, false).await;
             let manager = headless_graphics_manager().await;

@@ -3,7 +3,7 @@
 The optional `storage-format` feature enables the native `format` command.
 Firmware supplies the list of devices that the command can format.
 
-Run `format DEVICE` as root or as a member of the administrator group. Use
+Run `format DEVICE` as root, reached through `sudo`. Use
 the absolute device path. Type that path again when prompted to confirm
 that all files on the device can be erased. Pass `--yes` to confirm from a
 script.
