@@ -867,7 +867,8 @@ mod tests {
             let context = Box::leak(Box::new(context));
             let mut login = Login::new(context).await.unwrap();
             let guard = manager.lock().await;
-            login.set_fields(c"alice", c"first-password", c"first-password");
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            login.set_fields(c"alice", &password, &password);
             login.authenticate().await.unwrap();
             assert_eq!(
                 login.get_logged_user(),
