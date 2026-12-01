@@ -24,7 +24,7 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
     let virtual_file_system = context.virtual_file_system;
     let group = context
         .users_manager
-        .get_group_identifier("administrator")
+        .get_group_identifier(users::names::SUDO_GROUP_NAME)
         .await
         .unwrap();
     let authentication_context = authentication::Context {
@@ -42,11 +42,15 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
         &authentication_context,
         "second",
         "second-password",
-        group,
         None,
     )
     .await
     .unwrap();
+    context
+        .users_manager
+        .add_to_group(second, group)
+        .await
+        .unwrap();
     for user in [administrator, second] {
         virtual_file_system
             .ensure_user_home(task, user)

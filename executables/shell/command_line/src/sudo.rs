@@ -1,7 +1,7 @@
 //! `sudo [-u USER] COMMAND [ARGUMENT]...`: run one external command as another
 //! user (`root` by default) after authenticating the calling user again.
 //!
-//! - Only members of the administrator group may use it. Anyone else is
+//! - Only members of the sudo group may use it. Anyone else is
 //!   refused before any prompt. Accounts with login disabled cannot be targets.
 //! - The caller's own password is read from a terminal whose echo was turned
 //!   off and checked to be off; any other standard input is refused before the
@@ -40,7 +40,7 @@ use xila::{
     },
     internationalization::t,
     task::EnvironmentVariable,
-    users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME},
+    users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_NAME},
     virtual_file_system::Directory,
 };
 
@@ -294,7 +294,7 @@ impl fmt::Display for AuditRecord<'_> {
         formatter.write_str("\": ")?;
         match self.outcome {
             Outcome::InvalidUsage => formatter.write_str("refused, invalid usage"),
-            Outcome::NotAllowed => formatter.write_str("refused, not an administrator"),
+            Outcome::NotAllowed => formatter.write_str("refused, not in sudo"),
             Outcome::UnknownTargetUser => formatter.write_str("refused, unknown target user"),
             Outcome::TargetLoginDisabled => formatter.write_str("refused, target login disabled"),
             Outcome::BuiltIn => formatter.write_str("refused, built-in command"),
@@ -436,10 +436,7 @@ impl Shell {
         // - Authorization comes first, so that a refused caller learns nothing
         //   about users or commands and is never prompted.
         if caller != UserIdentifier::ROOT {
-            let allowed = match users_manager
-                .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
-                .await
-            {
+            let allowed = match users_manager.get_group_identifier(SUDO_GROUP_NAME).await {
                 Ok(group) => users_manager.is_in_group(caller, group).await,
                 Err(_) => false,
             };

@@ -46,6 +46,8 @@ pub struct Login {
     /// The account in the user name field has no password: the password
     /// field takes the new password, and no session starts until it is set.
     setting_first_password: bool,
+    /// The device has no account and this form creates the first one.
+    creating_first_account: bool,
     /// The password that the login gave to `authenticate_user` before it
     /// asked for a first password. `set_first_password` needs it.
     typed_password: String,
@@ -87,7 +89,18 @@ impl Login {
             }
         };
 
-        Ok(Login {
+        let task = context.task_manager.get_current_task_identifier().await;
+        let authentication_context = authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let creating_first_account = !authentication::has_accounts(&authentication_context)
+            .await
+            .map_err(Error::AuthenticationFailed)?;
+
+        let mut login = Login {
             context,
             graphics_manager,
             window,
@@ -98,9 +111,14 @@ impl Login {
             button_label: widgets.button_label,
             error_label: widgets.error_label,
             setting_first_password: false,
+            creating_first_account: false,
             typed_password: String::new(),
             user: None,
-        })
+        };
+        if creating_first_account {
+            login.start_first_account();
+        }
+        Ok(login)
     }
 
     fn build_widgets(
@@ -340,10 +358,47 @@ impl Login {
         self.clear_error();
     }
 
+    fn start_first_account(&mut self) {
+        self.creating_first_account = true;
+        unsafe {
+            lvgl::lv_textarea_set_placeholder_text(
+                self.password_text_area,
+                t!(c"login.fields.new_password").as_ptr(),
+            );
+            lvgl::lv_obj_remove_flag(
+                self.confirmation_text_area,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+            );
+            lvgl::lv_label_set_text(
+                self.button_label,
+                t!(c"login.actions.create_account").as_ptr(),
+            );
+        }
+        self.clear_error();
+    }
+
     /// Go back to the normal login, for example when the user name changes.
     fn stop_first_password(&mut self) {
         self.setting_first_password = false;
         wipe(&mut self.typed_password);
+        unsafe {
+            lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
+            lvgl::lv_textarea_set_placeholder_text(
+                self.password_text_area,
+                t!(c"login.fields.password").as_ptr(),
+            );
+            lvgl::lv_textarea_set_text(self.confirmation_text_area, c"".as_ptr());
+            lvgl::lv_obj_add_flag(
+                self.confirmation_text_area,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+            );
+            lvgl::lv_label_set_text(self.button_label, t!(c"login.actions.submit").as_ptr());
+        }
+        self.clear_error();
+    }
+
+    fn stop_first_account(&mut self) {
+        self.creating_first_account = false;
         unsafe {
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
@@ -387,7 +442,37 @@ impl Login {
             users_manager: self.context.users_manager,
             task,
         };
-        let user_identifier = if self.setting_first_password {
+        let user_identifier = if self.creating_first_account {
+            if user_name.is_empty() {
+                return Err(Error::AuthenticationFailed(
+                    authentication::Error::InvalidUserName,
+                ));
+            }
+            if password.is_empty() {
+                return Err(Error::AuthenticationFailed(
+                    authentication::Error::EmptyPassword,
+                ));
+            }
+            if password != confirmation {
+                return Err(Error::PasswordsDoNotMatch);
+            }
+            match authentication::user::create_first_user(
+                &authentication_context,
+                user_name,
+                password,
+            )
+            .await
+            {
+                Ok(user_identifier) => user_identifier,
+                Err(authentication::Error::AccountAlreadyExists) => {
+                    self.stop_first_account();
+                    return Err(Error::AuthenticationFailed(
+                        authentication::Error::AccountAlreadyExists,
+                    ));
+                }
+                Err(error) => return Err(Error::AuthenticationFailed(error)),
+            }
+        } else if self.setting_first_password {
             if password.is_empty() {
                 return Err(Error::AuthenticationFailed(
                     authentication::Error::EmptyPassword,

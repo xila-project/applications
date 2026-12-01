@@ -4,7 +4,8 @@
       "confirm_password": "Neues Passwort bestätigen: ",
       "new_password": "Neues Passwort: ",
       "password": "Passwort: ",
-      "username": "Benutzername: "
+      "username": "Benutzername: ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "Passwortabfrage nicht möglich: Die Standardeingabe kann das Echo nicht abschalten ({arg0})",
       "failed_to_execute": "Befehl konnte nicht ausgeführt werden: {arg0}",
       "locked_out": "Zu viele fehlgeschlagene Versuche: in {arg0} Sekunden erneut versuchen",
-      "not_allowed": "Nicht erlaubt: Nur Mitglieder der Gruppe administrator dürfen sudo verwenden",
+      "not_allowed": "Nicht erlaubt: Nur Mitglieder der Gruppe sudo dürfen sudo verwenden",
       "password_too_long": "Passwort ist zu lang",
       "unknown_user": "Unbekannter Benutzer: {arg0}",
       "usage": "Verwendung: sudo [-u BENUTZER] BEFEHL [ARGUMENT]..."

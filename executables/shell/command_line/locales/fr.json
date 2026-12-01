@@ -4,7 +4,8 @@
       "confirm_password": "Confirmez le nouveau mot de passe : ",
       "new_password": "Nouveau mot de passe : ",
       "password": "Mot de passe : ",
-      "username": "Nom d’utilisateur : "
+      "username": "Nom d’utilisateur : ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "Impossible de demander le mot de passe : l’entrée standard ne peut pas désactiver l’écho ({arg0})",
       "failed_to_execute": "Impossible d’exécuter la commande : {arg0}",
       "locked_out": "Trop de tentatives échouées : réessayez dans {arg0} secondes",
-      "not_allowed": "Non autorisé : seuls les membres du groupe administrator peuvent utiliser sudo",
+      "not_allowed": "Non autorisé : seuls les membres du groupe sudo peuvent utiliser sudo",
       "password_too_long": "Mot de passe trop long",
       "unknown_user": "Utilisateur inconnu : {arg0}",
       "usage": "Utilisation : sudo [-u UTILISATEUR] COMMANDE [ARGUMENT]..."

@@ -4,7 +4,8 @@
       "confirm_password": "确认新密码：",
       "new_password": "新密码：",
       "password": "密码： ",
-      "username": "用户名： "
+      "username": "用户名： ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -150,7 +151,7 @@
       "echo_not_suppressed": "无法询问密码：标准输入无法关闭回显（{arg0}）",
       "failed_to_execute": "无法运行命令：{arg0}",
       "locked_out": "失败次数过多：请在 {arg0} 秒后重试",
-      "not_allowed": "不允许：只有 administrator 组的成员可以使用 sudo",
+      "not_allowed": "不允许：只有 sudo 组的成员可以使用 sudo",
       "password_too_long": "密码过长",
       "unknown_user": "未知用户：{arg0}",
       "usage": "用法：sudo [-u 用户] 命令 [参数]..."

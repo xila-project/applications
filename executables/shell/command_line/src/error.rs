@@ -68,7 +68,7 @@ pub enum Error<'a> {
     NetworkUnavailable,
     /// `sudo` was given no command, an unknown option or `-u` without a user.
     SudoUsage,
-    /// The caller is not a member of the administrator group.
+    /// The caller is not a member of the sudo group.
     SudoNotAllowed,
     SudoUnknownUser(alloc::string::String),
     /// `sudo` runs external commands only.

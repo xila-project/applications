@@ -4,7 +4,8 @@
       "confirm_password": "Confirm the new password: ",
       "new_password": "New password: ",
       "password": "Password: ",
-      "username": "User name: "
+      "username": "User name: ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "Cannot ask for the password: standard input cannot turn echo off ({arg0})",
       "failed_to_execute": "Failed to run the command: {arg0}",
       "locked_out": "Too many failed attempts: try again in {arg0} seconds",
-      "not_allowed": "Not allowed: only members of the administrator group can use sudo",
+      "not_allowed": "Not allowed: only members of the sudo group can use sudo",
       "password_too_long": "Password is too long",
       "unknown_user": "Unknown user: {arg0}",
       "usage": "Usage: sudo [-u USER] COMMAND [ARGUMENT]..."

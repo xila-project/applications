@@ -80,7 +80,6 @@ impl UserCommand for TimeZoneCommand {
                 setting_for(arguments.value).map_err(|_| Error::InvalidTimeZoneSetting)?;
             local_time::set(
                 executable.task_manager,
-                executable.users_manager,
                 executable.virtual_file_system,
                 task,
                 &setting,

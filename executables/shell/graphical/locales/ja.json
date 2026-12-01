@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "パスワードを設定",
-      "submit": "ログイン"
+      "submit": "ログイン",
+      "create_account": "Create account"
     },
     "fields": {
       "confirm_password": "新しいパスワードの確認",

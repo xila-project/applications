@@ -4,7 +4,8 @@
       "confirm_password": "Confirme la contraseña nueva: ",
       "new_password": "Contraseña nueva: ",
       "password": "Contraseña: ",
-      "username": "Nombre de usuario: "
+      "username": "Nombre de usuario: ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "No se puede pedir la contraseña: la entrada estándar no puede desactivar el eco ({arg0})",
       "failed_to_execute": "No se pudo ejecutar el comando: {arg0}",
       "locked_out": "Demasiados intentos fallidos: vuelva a intentarlo en {arg0} segundos",
-      "not_allowed": "No permitido: solo los miembros del grupo administrator pueden usar sudo",
+      "not_allowed": "No permitido: solo los miembros del grupo sudo pueden usar sudo",
       "password_too_long": "La contraseña es demasiado larga",
       "unknown_user": "Usuario desconocido: {arg0}",
       "usage": "Uso: sudo [-u USUARIO] COMANDO [ARGUMENTO]..."

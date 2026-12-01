@@ -1,7 +1,7 @@
 //! Who may change the installed packages, and how they get the rights to.
 //!
 //! The system package directories stay writable by root only. Root and the
-//! members of the `administrator` group may still install, upgrade and remove
+//! members of the `sudo` group may still install, upgrade and remove
 //! packages: after checking the invoking user, the `package` task becomes root
 //! for the duration of the operation, then gets its identity back.
 //!
@@ -16,7 +16,7 @@ use xila::{
 };
 
 /// Name of the group whose members may administer packages.
-pub const ADMINISTRATOR_GROUP: &str = "administrator";
+pub const ADMINISTRATOR_GROUP: &str = xila::users::names::SUDO_GROUP_NAME;
 
 /// Whether `user` is root or a member of [`ADMINISTRATOR_GROUP`].
 pub async fn is_privileged(users: &xila::users::Manager, user: UserIdentifier) -> bool {

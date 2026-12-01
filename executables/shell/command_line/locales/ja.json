@@ -4,7 +4,8 @@
       "confirm_password": "新しいパスワードの確認: ",
       "new_password": "新しいパスワード: ",
       "password": "パスワード: ",
-      "username": "ユーザー名: "
+      "username": "ユーザー名: ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -153,7 +154,7 @@
       "echo_not_suppressed": "パスワードを要求できません: 標準入力でエコーをオフにできません ({arg0})",
       "failed_to_execute": "コマンドを実行できませんでした: {arg0}",
       "locked_out": "失敗した試行が多すぎます: {arg0} 秒後に再試行してください",
-      "not_allowed": "許可されていません: sudo を使用できるのは administrator グループのメンバーだけです",
+      "not_allowed": "許可されていません: sudo を使用できるのは sudo グループのメンバーだけです",
       "password_too_long": "パスワードが長すぎます",
       "unknown_user": "不明なユーザーです: {arg0}",
       "usage": "使い方: sudo [-u ユーザー] コマンド [引数]..."

@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "Imposta la password",
-      "submit": "Accedi"
+      "submit": "Accedi",
+      "create_account": "Create account"
     },
     "fields": {
       "confirm_password": "Conferma la nuova password",

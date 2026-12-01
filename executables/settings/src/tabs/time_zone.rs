@@ -45,7 +45,6 @@ pub(crate) async fn save(
     let task = context.task_manager.get_current_task_identifier().await;
     local_time::set(
         context.task_manager,
-        context.users_manager,
         context.virtual_file_system,
         task,
         &setting,
