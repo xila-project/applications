@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.digits",
+  "format_version": 3,
+  "name": "dev.xila.digits",
   "version": "0.2.2",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/digits.wasm",
-    "display_name": "Digits",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Recognizes handwritten digits from 0 to 9 with a neural network.",
     "license": "Apache-2.0",

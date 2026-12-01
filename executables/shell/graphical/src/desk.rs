@@ -1,5 +1,5 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{ffi::c_void, ptr::null_mut};
+use core::{cmp::Ordering, ffi::c_void, ptr::null_mut};
 
 use crate::{
     error::{Error, Result, ShortcutDirectoryFailure},
@@ -329,6 +329,9 @@ unsafe fn animate_window(window: Object, start: i32, end: i32) {
     }
 }
 
+// Each entry on the desk gets a button, icon and label.
+const MAXIMUM_DESK_SHORTCUTS: usize = 32;
+
 pub(crate) struct ShortcutEntry {
     pub(crate) path: String,
     pub(crate) name: String,
@@ -345,6 +348,29 @@ impl ShortcutEntry {
             icon: shortcut.icon_string,
             color,
         }
+    }
+
+    fn order(&self, other: &Self) -> Ordering {
+        self.name
+            .cmp(&other.name)
+            .then_with(|| self.path.cmp(&other.path))
+    }
+
+    /// Keep the first entries in display order, regardless of directory order.
+    fn retain(self, entries: &mut Vec<Self>) -> bool {
+        if entries.len() < MAXIMUM_DESK_SHORTCUTS {
+            entries.push(self);
+            return true;
+        }
+
+        if let Some(last) = entries
+            .iter_mut()
+            .max_by(|first, second| first.order(second))
+            && self.order(last).is_lt()
+        {
+            *last = self;
+        }
+        false
     }
 }
 
@@ -620,7 +646,7 @@ impl Desk {
 
     async fn load_desk(&mut self) {
         let mut entries = self.read_shortcuts().await;
-        entries.sort_unstable_by(|first, second| first.name.cmp(&second.name));
+        entries.sort_unstable_by(ShortcutEntry::order);
         graphics::lock!(self.manager, {
             // SAFETY: the lock protects the view tree. A window can open while
             // the shortcut directory is read, so check the view again.
@@ -648,6 +674,7 @@ impl Desk {
             .await;
         let file_system = self.context.virtual_file_system;
         let mut entries = Vec::new();
+        let mut all_fit = true;
         let mut buffer = Vec::new();
 
         let creation = file_system.create_directory(task, &SHORTCUT_PATH).await;
@@ -658,7 +685,10 @@ impl Desk {
                     .filter(|entry| entry.kind == Kind::File && entry.name.ends_with(".json"))
                 {
                     match Shortcut::read(self.context, &entry.name, &mut buffer).await {
-                        Ok(shortcut) => entries.push(ShortcutEntry::new(entry.name, shortcut)),
+                        Ok(shortcut) => {
+                            all_fit &=
+                                ShortcutEntry::new(entry.name, shortcut).retain(&mut entries);
+                        }
                         Err(error) => warning!("Failed to read shortcut {}: {error:?}", entry.name),
                     }
                 }
@@ -681,18 +711,34 @@ impl Desk {
                 for bundle in directory
                     .filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
                 {
-                    let Some(path) = bundles
+                    let Some(shortcuts) = bundles
                         .append(&bundle.name)
-                        .and_then(|directory| directory.append("shortcut.json"))
+                        .and_then(|directory| directory.append("shortcuts"))
                     else {
                         continue;
                     };
-                    match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
-                        Ok(shortcut) => {
-                            entries.push(ShortcutEntry::new(String::from(path.as_str()), shortcut))
-                        }
+                    let directory = match Directory::open(file_system, task, &shortcuts).await {
+                        Ok(directory) => directory,
+                        Err(xila::io_error::Kind::NotFound) => continue,
                         Err(error) => {
-                            warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            warning!("Failed to open shortcuts for {}: {error:?}", bundle.name);
+                            continue;
+                        }
+                    };
+                    for entry in directory.filter(|entry| {
+                        entry.kind == Kind::File && crate::shortcut::is_bundle_shortcut(&entry.name)
+                    }) {
+                        let Some(path) = Path::append(&shortcuts, &entry.name) else {
+                            continue;
+                        };
+                        match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
+                            Ok(shortcut) => {
+                                all_fit &= ShortcutEntry::new(path.as_str().into(), shortcut)
+                                    .retain(&mut entries);
+                            }
+                            Err(error) => {
+                                warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            }
                         }
                     }
                 }
@@ -700,8 +746,14 @@ impl Desk {
             Err(xila::io_error::Kind::NotFound) => {}
             Err(error) => warning!("Failed to open application bundles: {error:?}"),
         }
+        if !all_fit {
+            warning!(
+                "The desk displays the first {MAXIMUM_DESK_SHORTCUTS} shortcuts in display order"
+            );
+        }
         entries
     }
+
     async fn execute_shortcut(&self, shortcut_name: &str) -> Result<()> {
         let task = self
             .context
@@ -722,9 +774,7 @@ impl Desk {
             Shortcut::read(self.context, shortcut_name, &mut buffer).await?
         };
         if shortcut_name.starts_with('/') {
-            let bundle = xila::file_system::Path::from_str(shortcut_name)
-                .go_parent()
-                .ok_or(Error::FailedToGetShortcutFilePath)?;
+            let bundle = crate::shortcut::bundle_root(Path::from_str(shortcut_name))?;
             shortcut.resolve_bundle_paths(bundle)?;
         }
 

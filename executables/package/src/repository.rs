@@ -3,7 +3,7 @@
 //! Each repository is pinned to a root key chosen by the user (passed with
 //! `--root-key`, or accepted on first use after comparing its fingerprint).
 //! Everything else is verified from that key with `xila_package_manager::trust`:
-//! root → repository key → index, entry and developer key → archive.
+//! root key, repository key, signed entry, then package key.
 
 use alloc::{
     format,
@@ -16,13 +16,14 @@ use xila::{
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_package_manager::installation::{self, Mode, Storage};
-use xila_package_manager::trust::{self, TrustedRoot};
+use xila_package_manager::trust::{self, SignedRotation, TrustedRoot};
 use xila_package_manifest::{
-    INDEX_PATH, Index, MAX_MANIFEST_BYTES, ORIGIN_SCHEMA_URL, Origin, REPOSITORY_FORMAT_VERSION,
-    ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, decode_repository, decode_sha256,
-    encode_public_key, encode_repository, index_packages, index_versions,
+    INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION,
+    ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX,
+    decode_repository, decode_sha256, encode_public_key, encode_repository, index_packages,
+    index_versions,
 };
-use xila_package_verification::{ContentVerifier, PublicKey};
+use xila_package_verification::ContentVerifier;
 
 use crate::{
     http::{self, Sink},
@@ -306,7 +307,6 @@ async fn synchronize(
 
 struct Match {
     repository: Repository,
-    trusted: TrustedRoot,
     index: Index,
     entry: RegistryEntry,
 }
@@ -345,10 +345,12 @@ async fn find(
         let entry = trusted
             .verify_entry(&bytes, &signature)
             .map_err(|e| rejected(&repository.name, &path, e))?;
+        if entry.name != name || trust::entry_path(&entry.name, &entry.version) != path {
+            return Err(rejected(&repository.name, &path, trust::Error::NotListed));
+        }
         if trust::compatible(&entry, TARGET, install::running_xila_version()) {
             return Ok(Some(Match {
                 repository,
-                trusted,
                 index,
                 entry,
             }));
@@ -357,21 +359,31 @@ async fn find(
     Ok(None)
 }
 
-async fn publisher(
+async fn rotation_records(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     found: &Match,
-) -> Result<PublicKey, String> {
-    let path = trust::developer_key_path(&found.entry.publisher);
-    let name = &found.repository.name;
-    let (bytes, signature) =
-        fetch_signed(vfs, task, &found.repository, &path, MAX_MANIFEST_BYTES).await?;
-    trust::check_listed(&found.index, &path, &bytes).map_err(|e| rejected(name, &path, e))?;
-    let key = found
-        .trusted
-        .verify_developer_key(&bytes, &signature)
-        .map_err(|e| rejected(name, &path, e))?;
-    trust::publisher_key(&found.entry, &key).map_err(|e| rejected(name, &path, e))
+    installed: Option<&Origin>,
+) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    let mut records = Vec::new();
+    if let Some(key) = installed.and_then(|origin| origin.package_key.as_ref()) {
+        for generation in key.generation + 1..=found.entry.package_key.generation {
+            let path = trust::rotation_path(&found.entry.name, generation);
+            let (bytes, signature) =
+                fetch_signed(vfs, task, &found.repository, &path, MAX_ROTATION_BYTES).await?;
+            trust::check_listed(&found.index, &path, &bytes)
+                .map_err(|problem| rejected(&found.repository.name, &path, problem))?;
+            records.push((bytes, signature));
+        }
+    }
+    Ok(records)
+}
+
+fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRotation<'_>> {
+    records
+        .iter()
+        .map(|(bytes, signature)| SignedRotation { bytes, signature })
+        .collect()
 }
 
 /// Streams the archive to a file while checking its exact size and SHA-256.
@@ -541,11 +553,12 @@ async fn resolve(
 fn origin_of(found: &Match) -> Origin {
     Origin {
         schema: Some(ORIGIN_SCHEMA_URL.into()),
-        format_version: REPOSITORY_FORMAT_VERSION,
+        format_version: ORIGIN_FORMAT_VERSION,
         repository: Some(found.repository.name.clone()),
         name: found.entry.name.clone(),
         version: found.entry.version.clone(),
         archive_sha256: found.entry.archive.sha256.clone(),
+        package_key: Some(found.entry.package_key.clone()),
     }
 }
 
@@ -563,11 +576,14 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(vfs, task, repositories, name, version).await?;
+    let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
+    let rotations = signed_rotations(&records);
     if mode == Mode::Upgrade {
-        installation::check_upgrade::<String>(installed.as_ref(), &origin_of(&found))
-            .map_err(|e| format!("{name} is up to date: {e}"))?;
+        installation::check_upgrade::<String>(installed.as_ref(), &origin_of(&found), &rotations)
+            .map_err(|problem| error("cannot upgrade package", problem))?;
     }
-    let key = publisher(vfs, task, &found).await?;
+    let key = trust::package_key(&found.entry)
+        .map_err(|problem| rejected(&found.repository.name, name, problem))?;
     let path = install::new_download_path();
     let result = async {
         download(vfs, task, &found.entry, &path).await?;
@@ -581,6 +597,7 @@ pub async fn install(
             Some(&found.repository.name),
             &found.entry.archive.sha256,
             mode,
+            &rotations,
         )
         .await
     }
@@ -704,7 +721,7 @@ pub async fn search(
 
 /// Install or upgrade a local archive, trusted through the configured
 /// repositories: its registry entry, signed by a repository key, must pin
-/// this exact archive (SHA-256 and size), and the developer key that entry
+/// this exact archive (SHA-256 and size), and the package key that entry
 /// authorizes must have signed its manifest. Only registry metadata is
 /// fetched; the archive itself never leaves the device.
 pub async fn install_archive(
@@ -716,7 +733,7 @@ pub async fn install_archive(
     mode: Mode,
 ) -> Result<Installed, String> {
     let manifest = install::read_manifest(vfs, task, archive).await?;
-    let (_, repositories) = sources(vfs, task, &manifest.name, only, mode).await?;
+    let (installed, repositories) = sources(vfs, task, &manifest.name, only, mode).await?;
     let found = resolve(
         vfs,
         task,
@@ -737,7 +754,10 @@ pub async fn install_archive(
             manifest.name, manifest.version, found.repository.name
         ));
     }
-    let key = publisher(vfs, task, &found).await?;
+    let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
+    let rotations = signed_rotations(&records);
+    let key = trust::package_key(&found.entry)
+        .map_err(|problem| rejected(&found.repository.name, &manifest.name, problem))?;
     let installed = install::install_verified(
         session,
         vfs,
@@ -748,6 +768,7 @@ pub async fn install_archive(
         Some(&found.repository.name),
         &digest,
         mode,
+        &rotations,
     )
     .await?;
     Ok(Installed {
@@ -786,24 +807,23 @@ mod tests {
 
     #[test]
     fn searches_names_in_the_signed_index() {
-        use xila_package_manifest::{INDEX_SCHEMA_URL, IndexFile, TRUST_FORMAT_VERSION};
+        use xila_package_manifest::{INDEX_FORMAT_VERSION, INDEX_SCHEMA_URL, IndexFile};
         let file = |path: &str| IndexFile {
             path: path.into(),
             sha256: "a".repeat(64),
             size: 1,
         };
         let mut files = alloc::vec![
-            file("keys/developers/xila.json"),
-            file("packages/xila/clock/0.1.0.json"),
-            file("packages/xila/clock/0.2.0.json"),
-            file("packages/xila/clock/0.3.0-rc.1.json"),
-            file("packages/xila/clockwork/1.0.0-rc.1.json"),
+            file("packages/dev/xila/clock/0.1.0.json"),
+            file("packages/dev/xila/clock/0.2.0.json"),
+            file("packages/dev/xila/clock/0.3.0-rc.1.json"),
+            file("packages/dev/xila/clockwork/1.0.0-rc.1.json"),
             file("packages/example/xila/weather/2.0.0.json"),
         ];
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let index = Index {
             schema: Some(INDEX_SCHEMA_URL.into()),
-            format_version: TRUST_FORMAT_VERSION,
+            format_version: INDEX_FORMAT_VERSION,
             version: 1,
             expires: 2,
             files,
@@ -815,8 +835,8 @@ mod tests {
         assert_eq!(
             matching(&index, Some("CLOCK")),
             [
-                listed("xila.clock", "0.2.0"),
-                listed("xila.clockwork", "1.0.0-rc.1")
+                listed("dev.xila.clock", "0.2.0"),
+                listed("dev.xila.clockwork", "1.0.0-rc.1")
             ]
         );
         assert_eq!(matching(&index, None).len(), 3);

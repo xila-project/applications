@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Validate each editable version 2 package manifest against its Rust application.
+"""Validate each editable version 3 package manifest against its Rust application.
 
 With --sync, first copy each application's Cargo.toml version into its
 packaging/<app>.json (used on release-plz version pull requests).
 """
 import json
+import re
 from pathlib import Path
 import sys
 import tomllib
@@ -23,7 +24,6 @@ ALLOWED_MANIFEST_KEYS = {
     "target",
     "xila_version",
     "capabilities",
-    "application",
     "metadata",
 }
 
@@ -102,7 +102,7 @@ def validate_catalog_metadata(application: str, metadata: object, expected_licen
         raise SystemExit(f"invalid catalog homepage for {application}")
 
 
-def validate_application(root: Path, application: str, sync: bool = False) -> None:
+def validate_application(root: Path, application: str, sync: bool = False) -> list[Path]:
     """Validate one application's packaging manifest and graphical Shell shortcut."""
     cargo = tomllib.loads((root / "executables" / application / "Cargo.toml").read_text(encoding="utf-8"))
     manifest_file = root / "packaging" / f"{application}.json"
@@ -117,9 +117,9 @@ def validate_application(root: Path, application: str, sync: bool = False) -> No
     if not metadata.keys() <= ALLOWED_MANIFEST_KEYS:
         raise SystemExit(f"unexpected field in developer manifest for {application}")
     format_version = metadata.get("format_version")
-    if type(format_version) is not int or format_version != 2 or metadata.get("$schema") != SCHEMA:
+    if type(format_version) is not int or format_version != 3 or metadata.get("$schema") != SCHEMA:
         raise SystemExit(f"unexpected developer manifest version/schema for {application}")
-    expected = (f"xila.{application.replace('_', '-')}", cargo["package"]["version"], "wasm32-wasip1")
+    expected = (f"dev.xila.{application.replace('_', '-')}", cargo["package"]["version"], "wasm32-wasip1")
     actual = tuple(metadata.get(key) for key in ("name", "version", "target"))
     if actual != expected:
         raise SystemExit(f"invalid package identity/version/target for {application}")
@@ -128,31 +128,43 @@ def validate_application(root: Path, application: str, sync: bool = False) -> No
         raise SystemExit(f"invalid xila_version for {application}")
     if metadata.get("capabilities") != []:
         raise SystemExit(f"review package capability request for {application}")
-    application_metadata = metadata.get("application")
-    if (
-        not isinstance(application_metadata, dict)
-        or application_metadata.get("entrypoint") != f"executables/{application}.wasm"
-    ):
-        raise SystemExit(f"invalid bundle entrypoint for {application}")
-    if not isinstance(application_metadata.get("display_name"), str) or not application_metadata["display_name"]:
-        raise SystemExit(f"missing display name for {application}")
-    if application_metadata.get("icon") != "" or application_metadata.get("show_in_launcher") is not True:
-        raise SystemExit(f"unexpected application presentation metadata for {application}")
+    directory = root / "executables" / application / "shortcuts"
+    shortcuts = sorted(directory.iterdir()) if directory.exists() else []
+    names = set()
+    for path in shortcuts:
+        if (
+            directory.is_symlink()
+            or path.is_symlink()
+            or not path.is_file()
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,83}\.json", path.name)
+        ):
+            raise SystemExit(f"invalid shortcut filename for {application}: {path.name}")
+        if path.name.lower() in names:
+            raise SystemExit(f"duplicate shortcut filename for {application}: {path.name}")
+        names.add(path.name.lower())
+        validate_shortcut(path, application)
+    return shortcuts
 
-    # The application owns its graphical Shell shortcut. It travels in the
-    # signed bundle as shortcut.json, never as a field in packaging/*.json.
-    shortcut_file = root / "executables" / application / "shortcut.json"
+
+def validate_shortcut(shortcut_file: Path, application: str) -> None:
     shortcut = json.loads(shortcut_file.read_text(encoding="utf-8"))
     required = {"$schema", "name", "command", "arguments", "terminal", "icon_string", "icon_color"}
     if not isinstance(shortcut, dict) or set(shortcut) != required:
         raise SystemExit(f"invalid shortcut fields for {application}")
     if shortcut.get("$schema") != SHORTCUT_SCHEMA:
         raise SystemExit(f"invalid graphical Shell shortcut schema for {application}")
-    if shortcut.get("name") != application_metadata["display_name"]:
-        raise SystemExit(f"shortcut name disagrees with package display name for {application}")
+    name = shortcut.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 128:
+        raise SystemExit(f"invalid shortcut name for {application}")
     if shortcut.get("command") != "/applications/executables/wasm":
         raise SystemExit(f"shortcut must invoke Xila's Wasm runtime for {application}")
-    if shortcut.get("arguments") != [f"@bundle/executables/{application}.wasm"]:
+    arguments = shortcut.get("arguments")
+    if (
+        not isinstance(arguments, list)
+        or arguments[:1] != [f"@bundle/executables/{application}.wasm"]
+        or len(arguments) > 24
+        or any(not isinstance(argument, str) or len(argument) > 256 for argument in arguments)
+    ):
         raise SystemExit(f"shortcut must refer to its own bundle entrypoint for {application}")
     if type(shortcut.get("terminal")) is not bool:
         raise SystemExit(f"invalid terminal shortcut flag for {application}")
@@ -181,7 +193,7 @@ def main(arguments: list[str] | None = None) -> None:
         raise SystemExit("usage: validate_manifests.py [--sync]")
     validate_all(ROOT, sync=sync)
     print(
-        f"All {len(APPS)} version 2 package manifests and application-owned graphical Shell shortcuts "
+        f"All {len(APPS)} version 3 package manifests and application-owned graphical Shell shortcuts "
         "match Cargo identities, versions, Xila version declarations and entrypoints."
     )
 

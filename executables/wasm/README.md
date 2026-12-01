@@ -356,7 +356,7 @@ suspension is not supported; WASI command guests should use exported `_start`.
 The former `--install` option and the guest `__install` export are removed:
 the host rejects `--install` and never runs an `__install` export, so installing
 or discovering an application never executes guest code. Applications supply
-their launcher metadata in a bundle-local `shortcut.json`.
+their launcher metadata in a bundle-local `shortcuts/main.json`.
 The command-line stack-size option remains unimplemented.
 
 The current graphics ABI audit and staged delivery roadmap are tracked in

@@ -188,21 +188,25 @@ mod tests {
     use xila::{file_system::Permissions, users::UserIdentifier};
     use xila_package_manager::installation::{Activated, Mode, Outcome};
     use xila_package_manifest::{
-        ORIGIN_SCHEMA_URL, Operation, Origin, REPOSITORY_FORMAT_VERSION,
+        ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Operation, Origin, PackageKey,
         TRANSACTION_FORMAT_VERSION, TRANSACTION_SCHEMA_URL, Transaction, encode_transaction,
     };
 
-    const NAME: &str = "xila.clock";
-    const DATA: &str = "/configuration/applications/xila.clock.json";
+    const NAME: &str = "dev.xila.clock";
+    const DATA: &str = "/configuration/applications/dev.xila.clock.json";
 
     fn origin(version: &str) -> Origin {
         Origin {
             schema: Some(ORIGIN_SCHEMA_URL.into()),
-            format_version: REPOSITORY_FORMAT_VERSION,
+            format_version: ORIGIN_FORMAT_VERSION,
             repository: Some("xila".into()),
             name: NAME.into(),
             version: version.into(),
             archive_sha256: "a".repeat(64),
+            package_key: Some(PackageKey {
+                generation: 1,
+                public_key: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
+            }),
         }
     }
 
@@ -306,7 +310,8 @@ mod tests {
                 &LAYOUT,
                 ".incoming-a",
                 origin("0.1.0"),
-                Mode::Install
+                Mode::Install,
+                &[],
             )
             .await,
             Ok(Activated::Installed)
@@ -350,7 +355,7 @@ mod tests {
         let mut session = begin(vfs, task).await.unwrap();
         assert_eq!(
             describe(&session.recovery).as_deref(),
-            Some("Recovered the interrupted upgrade of xila.clock: completed.")
+            Some("Recovered the interrupted upgrade of dev.xila.clock: completed.")
         );
         assert_eq!(
             session.recovery.transaction.as_ref().unwrap().1,

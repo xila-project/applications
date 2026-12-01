@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.dashboard",
+  "format_version": 3,
+  "name": "dev.xila.dashboard",
   "version": "0.1.2",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/dashboard.wasm",
-    "display_name": "Dashboard",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Shows Grafana panel values and charts.",
     "license": "Apache-2.0",

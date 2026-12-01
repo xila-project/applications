@@ -5,18 +5,18 @@ builder. It deliberately has no graphical interface, host filesystem access
 or launcher registration.
 
 ```text
-package install xila.clock
-package install xila.clock@0.1.0 --repository xila
+package install dev.xila.clock
+package install dev.xila.clock@0.1.0 --repository xila
 package install /temporary/clock.xpk
 package install /temporary/clock.xpk --public-key /temporary/developer.pub
 package install /temporary/clock.xpk --allow-untrusted
-package upgrade xila.clock
+package upgrade dev.xila.clock
 package upgrade /temporary/clock-0.2.0.xpk
-package remove xila.clock
+package remove dev.xila.clock
 package recover
 package list
-package info xila.clock
-package info xila.clock@0.2.0 --repository xila
+package info dev.xila.clock
+package info dev.xila.clock@0.2.0 --repository xila
 package search clock
 package repository add community https://registry.xila.example
 package repository list
@@ -32,9 +32,11 @@ the server that hosts the release archive.
 
 The device trusts the **root keys of its configured repositories**, never a
 developer key on its own. Installing checks, in order: the repository's root
-key, then its repository key, then the registry entry and the developer key
-that entry authorizes, then the package's manifest signature, then every file
-hash.
+key, then its repository key and signed registry entry. The entry supplies the
+package key for manifest verification. The manifest supplies each file hash.
+The installer stores the package key in the installed origin. To upgrade to a
+new key, it requires every signed rotation from the installed generation to
+the offered generation.
 
 - `package install NAME` resolves the package in the configured repositories
   and downloads the archive the registry entry pins (SHA-256 and size).
@@ -82,6 +84,46 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Move installed packages from format 2 to format 3
+
+Before you update the system, record each affected package identifier, its
+repository or local archive, and the key you used to verify it. Make sure a
+trusted format 3 release is available for each package. Record the replacement
+identifier if it differs from the installed one.
+
+1. Close the application. Back up its user data outside
+   `/applications/bundles/`.
+2. Run `package remove <old-package-id>` while the installer still accepts
+   that identifier. Removal deletes the bundle and its recorded origin.
+3. Update the system and install the format 3 release from the same trusted
+   repository with `package install <package-id> --repository <repository>`.
+   The configured repository root stays in place. For an offline install,
+   use `package install <archive.xpk> --public-key <trusted-key-file>`.
+   Keep the previously trusted key file. If a signing key changed, verify the
+   new key through the repository's approved rotation or another trusted
+   channel before installing.
+4. Restore the user data before you launch the replacement. Official package
+   identifiers change from `xila.<name>` to `dev.xila.<name>`. For each user,
+   copy the backed-up files from `<home>/applications/xila.<name>/` into
+   `<home>/applications/dev.xila.<name>/`. Keep the same relative paths,
+   owner, group and permissions. Use the home directory of the account that
+   runs the application.
+5. Launch the application from its new shortcut. Check that it reads the
+   restored data.
+
+For Dashboard and Home Assistant, restore `configuration/configuration.json`
+and `configuration/token` in the new application directory. For example, copy
+the Dashboard token from `<home>/applications/xila.dashboard/configuration/token`
+to `<home>/applications/dev.xila.dashboard/configuration/token`. Keep the
+configuration directory private to its owner (`0700`) and restrict the token
+to its owner (`0600`).
+
+The installer preserves data outside the bundle. If you leave a format 2
+bundle installed during the system update, its files stay on disk. The
+Shell ignores its bundle-root `shortcut.json`, and the Wasm loader
+refuses to run its executables.
+Keep the original archives until you verify the replacement.
+
 ## Information and search
 
 `package info NAME` describes an installed package offline, from the manifest
@@ -119,7 +161,7 @@ world-writable. `package list` and `package repository list` need no
 privilege.
 
 Application entrypoints are installed at e.g.
-`/applications/bundles/xila.clock/executables/clock.wasm` and can be run
+`/applications/bundles/dev.xila.clock/executables/clock.wasm` and can be run
 through the existing Xila Wasm executable. There is no dependency solver,
 capability grant prompt or launcher shortcut registration yet.
 

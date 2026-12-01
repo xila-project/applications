@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.pixel-painter",
+  "format_version": 3,
+  "name": "dev.xila.pixel-painter",
   "version": "0.2.2",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/pixel_painter.wasm",
-    "display_name": "Pixel Painter",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Draws pictures with a brush and a color palette.",
     "license": "Apache-2.0",

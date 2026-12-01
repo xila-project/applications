@@ -1,4 +1,5 @@
 """Application package identity, guest feature and publication policy checks."""
+import json
 import os
 from pathlib import Path
 import re
@@ -81,17 +82,35 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertFalse((ROOT / '.github/workflows/release.yml').exists())
         self.assertNotIn('NETBIRD_SETUP_KEY:', ci)
         self.assertNotIn('package-wasm.yml', ci)
-        # The repository signing secret only reaches packages built on a push to main.
-        self.assertIn("SIGN_WITH_SECRET: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}", ci)
-        self.assertIn("env.SIGN_WITH_SECRET == 'true' && secrets.XILA_DEV_SIGNING_SEED_B64", ci)
-        self.assertEqual(ci.count('secrets.XILA_DEV_SIGNING_SEED_B64'), 1)
-        self.assertIn('Throwaway signing key', ci)
-        reference = re.search(r'uses: xila-project/package-action@([0-9a-f]{40})\n', ci)
-        self.assertIsNotNone(reference, "package action must be pinned by full commit SHA")
+        main_push = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
         package_job = ci.split('\n  package:\n', 1)[1].split('\n  required:\n', 1)[0]
-        self.assertIn('permissions:\n      contents: read', package_job)
-        self.assertNotIn('contents: write', package_job)
-        self.assertIn('mise run ci:verify-package', package_job)
+        self.assertIn('uses: ./.github/workflows/package-application.yml', package_job)
+        self.assertNotIn('runs-on:', package_job)
+        self.assertNotIn('secrets: inherit', package_job)
+        self.assertIn('${{ ' + main_push + ' &&', package_job)
+        keys = re.findall(r"matrix\.app == '([a-z_]+)' && secrets\.(XILA_PACKAGE_SIGNING_SEED_[A-Z_]+_B64)", package_job)
+        self.assertCountEqual(keys, [(app, f'XILA_PACKAGE_SIGNING_SEED_{app.upper()}_B64') for app in GUESTS])
+        self.assertNotIn('secrets[', package_job)
+
+        packaging = (ROOT / '.github/workflows/package-application.yml').read_text()
+        self.assertIn('SIGN_WITH_SECRET: ${{ ' + main_push + ' }}', packaging)
+        self.assertEqual(set(re.findall(r'secrets\.([a-z_]+)', packaging)), {'signing_seed'})
+        self.assertNotIn('secrets[', packaging)
+        self.assertIn("env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed", packaging)
+        check_step = packaging.split('Validate | Package signing key', 1)[1].split('Package | Build and sign', 1)[0]
+        self.assertIn("if: env.SIGN_WITH_SECRET == 'true'", check_step)
+        self.assertIn('PACKAGE_SIGNING_KEY: ${{ secrets.signing_seed }}', check_step)
+        self.assertIn('mise run ci:check-package-signing-key', check_step)
+        keys = json.loads((ROOT / 'packaging/public-keys.json').read_text())
+        identifiers = [json.loads((ROOT / f'packaging/{app}.json').read_text())['name'] for app in GUESTS]
+        self.assertCountEqual(keys, identifiers)
+        configured = [key for key in keys.values() if key is not None]
+        self.assertCountEqual(configured, set(configured))
+        self.assertIn('Throwaway signing key', packaging)
+        self.assertRegex(packaging, r'uses: xila-project/package-action@[0-9a-f]{40}\n')
+        self.assertIn('permissions:\n  contents: read', packaging)
+        self.assertNotIn('contents: write', packaging)
+        self.assertIn('mise run ci:verify-package', packaging)
         # Only the release jobs write, and only on pushes to main.
         release = ci.split('\n  release:\n', 1)[1]
         release_job, release_pr_job = release.split('\n  release-pr:\n', 1)
@@ -99,6 +118,8 @@ class ApplicationPolicy(unittest.TestCase):
             self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", body)
             self.assertIn('contents: write', body)
         self.assertEqual(ci.count('contents: write'), 2)
+        self.assertIn('/dev.xila.$name-$version-wasm32-wasip1.xpk', release_job)
+        self.assertNotIn('gh workflow run', release_job)
 
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
@@ -196,8 +217,9 @@ class ApplicationPolicy(unittest.TestCase):
 
     def test_workspace_actions_share_one_pinned_revision(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        packaging = (ROOT / '.github/workflows/package-application.yml').read_text()
         revisions = set(re.findall(
-            r'xila-project/workspace/\.github/(?:actions/setup-rust|workflows/quality\.yml)@([0-9a-f]{40})', ci))
+            r'xila-project/workspace/\.github/(?:actions/setup-rust|workflows/quality\.yml)@([0-9a-f]{40})', ci + packaging))
         self.assertEqual(len(revisions), 1, revisions)
 
 
