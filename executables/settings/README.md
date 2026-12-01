@@ -83,8 +83,7 @@ previous editor and builds the next one.
   offer.
 
 The setting is stored by `xila::local_time::set` in
-`/configuration/system/time_zone.json`: only root and members of the
-administrator group can change it, and Settings says so otherwise. An editor
+`/configuration/system/time_zone.json`: only root, reached through `sudo` can change it, and Settings says so otherwise. An editor
 only records the request; Settings writes the file after it releases the
 graphics lock, then shows the result. Settings reads the setting in use from
 Core (`local_time::stored`), not from the file. Programs started after the

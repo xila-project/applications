@@ -5,7 +5,7 @@
       "new_password": "新密码：",
       "password": "密码： ",
       "username": "用户名： ",
-      "create_account": "No account exists. Create an account."
+      "create_account": "不存在账户。请创建账户。"
     }
   },
   "completion": {

@@ -4,7 +4,7 @@
 //!
 //! VALUE is a POSIX TZ string (`CET-1CEST,M3.5.0,M10.5.0/3`), or an IANA zone
 //! name (`Europe/Paris`) when the build links the table of its region; a name
-//! is stored with its TZ string. Setting needs root or the administrator group
+//! is stored with its TZ string. Setting needs root, reached through sudo
 //! and goes through `xila::local_time::set`: programs started afterwards get
 //! the new `TZ`, and this Shell too when it still follows the system value.
 //!
@@ -25,7 +25,7 @@ pub struct TimeZoneCommand;
 #[derive(GetArgs)]
 #[command(
     name = "time_zone",
-    about = "Show the time zone, or set it to a POSIX TZ string (for example CET-1CEST,M3.5.0,M10.5.0/3) or to a zone name that this build has (see -l). Setting needs root or the administrator group."
+    about = "Show the time zone, or set it to a POSIX TZ string (for example CET-1CEST,M3.5.0,M10.5.0/3) or to a zone name that this build has (see -l). Setting needs root, reached through sudo."
 )]
 pub(super) struct TimeZoneArguments<'a> {
     #[arg(default_value = "")]

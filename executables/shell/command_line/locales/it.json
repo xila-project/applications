@@ -5,7 +5,7 @@
       "new_password": "Nuova password: ",
       "password": "Password: ",
       "username": "Nome utente: ",
-      "create_account": "No account exists. Create an account."
+      "create_account": "Nessun account esistente. Crea un account."
     }
   },
   "completion": {

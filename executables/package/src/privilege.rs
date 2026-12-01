@@ -16,9 +16,9 @@ use xila::{
 };
 
 /// Name of the group whose members may administer packages.
-pub const ADMINISTRATOR_GROUP: &str = xila::users::names::SUDO_GROUP_NAME;
+pub const SUDO_GROUP_NAME: &str = xila::users::names::SUDO_GROUP_NAME;
 
-/// Whether `user` is root or a member of [`ADMINISTRATOR_GROUP`].
+/// Whether `user` is root or a member of [`SUDO_GROUP_NAME`].
 pub async fn is_privileged(users: &xila::users::Manager, user: UserIdentifier) -> bool {
     if user == UserIdentifier::ROOT {
         return true;
@@ -30,7 +30,7 @@ pub async fn is_privileged(users: &xila::users::Manager, user: UserIdentifier) -
         if users
             .get_group_name(group)
             .await
-            .is_ok_and(|name| name == ADMINISTRATOR_GROUP)
+            .is_ok_and(|name| name == SUDO_GROUP_NAME)
         {
             return true;
         }
@@ -76,7 +76,7 @@ pub async fn elevate(standard: &Standard<'static>) -> Result<Elevation, String> 
     for invoker in invokers {
         if !is_privileged(context.users_manager, invoker).await {
             return Err(format!(
-                "changing packages requires root or the {ADMINISTRATOR_GROUP} group"
+                "changing packages requires root or the {SUDO_GROUP_NAME} group"
             ));
         }
     }

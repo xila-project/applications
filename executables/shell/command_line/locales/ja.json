@@ -5,7 +5,7 @@
       "new_password": "新しいパスワード: ",
       "password": "パスワード: ",
       "username": "ユーザー名: ",
-      "create_account": "No account exists. Create an account."
+      "create_account": "アカウントがありません。アカウントを作成してください。"
     }
   },
   "completion": {

@@ -24,7 +24,7 @@
     "actions": {
       "set_password": "パスワードを設定",
       "submit": "ログイン",
-      "create_account": "Create account"
+      "create_account": "アカウントを作成"
     },
     "fields": {
       "confirm_password": "新しいパスワードの確認",

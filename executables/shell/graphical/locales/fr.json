@@ -24,7 +24,7 @@
     "actions": {
       "set_password": "Définir le mot de passe",
       "submit": "Se connecter",
-      "create_account": "Create account"
+      "create_account": "Créer un compte"
     },
     "fields": {
       "confirm_password": "Confirmez le nouveau mot de passe",

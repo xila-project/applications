@@ -24,7 +24,7 @@
     "actions": {
       "set_password": "Definir senha",
       "submit": "Entrar",
-      "create_account": "Create account"
+      "create_account": "Criar conta"
     },
     "fields": {
       "confirm_password": "Confirme a nova senha",

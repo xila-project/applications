@@ -76,13 +76,8 @@ async fn guests_receive_the_system_time_zone() {
     // A change applies to the next guest.
     let paris =
         xila::local_time::Setting::new(Some("Europe/Paris"), "CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
-    xila::local_time::set(
-        context.task_manager,
-        virtual_file_system,
-        task,
-        &paris,
-    )
-    .await
-    .unwrap();
+    xila::local_time::set(context.task_manager, virtual_file_system, task, &paris)
+        .await
+        .unwrap();
     assert_eq!(run_guest(second).await, b"CET-1CEST,M3.5.0,M10.5.0/3");
 }

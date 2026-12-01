@@ -1591,6 +1591,79 @@ async fn shell_with_login_terminal(
     shell_with_scripted_terminal(path, LoginTerminalState::new(input)).await
 }
 
+/// Replace the seeded account manager with an empty manager for first-login tests.
+async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalState) {
+    let (mut shell, state) = shell_with_login_terminal("/devices/first_login", input).await;
+    let old_context = shell.context;
+    shell
+        .context
+        .task_manager
+        .set_user(shell.task, xila::users::UserIdentifier::ROOT)
+        .await
+        .unwrap();
+    old_context
+        .virtual_file_system
+        .remove(shell.task, "/system/accounts/users/administrator")
+        .await
+        .unwrap();
+    let users = Box::leak(Box::new(xila::users::Manager::new()));
+    let context = Box::leak(Box::new(xila::executable::ExecutableContext::new(
+        old_context.task_manager,
+        users,
+        old_context.virtual_file_system,
+        old_context.time_manager,
+    )));
+    users
+        .add_group(
+            xila::users::names::SUDO_GROUP_IDENTIFIER,
+            xila::users::names::SUDO_GROUP_NAME,
+            &[],
+        )
+        .await
+        .unwrap();
+    shell.context = context;
+    (shell, state)
+}
+
+#[task::test]
+async fn login_creates_the_first_account_and_starts_its_session() {
+    let password = "first-password";
+    let input = format!("alice\n{password}\n{password}\n");
+    let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+    assert_eq!(
+        shell.authenticate().await.unwrap().as_deref(),
+        Some("alice")
+    );
+    let user = shell
+        .context
+        .users_manager
+        .get_user_identifier("alice")
+        .await
+        .unwrap();
+    assert_eq!(
+        shell
+            .context
+            .task_manager
+            .get_user(shell.task)
+            .await
+            .unwrap(),
+        user
+    );
+}
+
+#[task::test]
+async fn login_refuses_invalid_first_account_fields() {
+    for input in [
+        "\npassword\npassword\n",
+        "alice\n\n\n",
+        "alice\npassword\nother\n",
+        "1alice\npassword\npassword\n",
+    ] {
+        let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+        assert!(shell.authenticate().await.is_err(), "input: {input:?}");
+    }
+}
+
 async fn shell_with_scripted_terminal(
     path: &str,
     state: &'static LoginTerminalState,
@@ -2365,7 +2438,7 @@ async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
 }
 
 #[task::test]
-async fn sudo_refuses_a_caller_outside_the_administrator_group_without_prompting() {
+async fn sudo_refuses_a_caller_outside_the_sudo_group_without_prompting() {
     let (mut shell, state, user, group) = sudo_shell("sudo_outsider", false, b"secret\n").await;
 
     assert_eq!(

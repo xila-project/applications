@@ -24,7 +24,7 @@
     "actions": {
       "set_password": "设置密码",
       "submit": "登录",
-      "create_account": "Create account"
+      "create_account": "创建账户"
     },
     "fields": {
       "confirm_password": "确认新密码",
