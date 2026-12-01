@@ -1,8 +1,6 @@
 use core::{ffi::CStr, time::Duration};
 use std::ffi::CString;
-use xila::graphics::{
-    FileBrowser, FileBrowserStatus, Manager, get_file_browser_class, lvgl, symbol,
-};
+use xila::graphics::{FileBrowser, FileBrowserStatus, Manager, get_file_browser_class, lvgl};
 
 pub enum Selection<'a> {
     Confirm(&'a str),
@@ -57,16 +55,23 @@ pub async fn select(manager: &Manager, initial: &str, selection: Selection<'_>) 
                     };
                     lvgl::lv_textarea_set_text(path, input.as_ptr());
                     let expected = if matches!(selection, Selection::Cancel(_)) {
-                        let cancel = find(picker, &|object| {
-                            lvgl::lv_obj_has_class(object, &lvgl::lv_label_class)
-                                && matches!(
-                                    CStr::from_ptr(lvgl::lv_label_get_text(object)),
-                                    text if text == symbol::CLOSE || text == c"Cancel"
-                                )
-                        });
+                        // Select the Cancel control by structure, not by its translated
+                        // label: the bottom bar is the last plain container child of the
+                        // browser, and Cancel is the first button in it (Core builds the
+                        // bar with Cancel before the confirm button, in both layouts).
+                        let mut cancel = core::ptr::null_mut();
+                        for index in (0..lvgl::lv_obj_get_child_count(picker)).rev() {
+                            let child = lvgl::lv_obj_get_child(picker, index as i32);
+                            if core::ptr::eq(lvgl::lv_obj_get_class(child), &lvgl::lv_obj_class) {
+                                cancel = find(child, &|object| {
+                                    lvgl::lv_obj_has_class(object, &lvgl::lv_button_class)
+                                });
+                                break;
+                            }
+                        }
                         assert!(!cancel.is_null(), "Missing the picker Cancel button");
                         lvgl::lv_obj_send_event(
-                            lvgl::lv_obj_get_parent(cancel),
+                            cancel,
                             lvgl::lv_event_code_t_LV_EVENT_CLICKED,
                             core::ptr::null_mut(),
                         );
