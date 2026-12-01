@@ -54,7 +54,6 @@
     "entity_id": "Identyfikator encji",
     "hide": "Ukryj",
     "import": "Importuj z pliku",
-    "import_path": "Ścieżka pliku tokenu",
     "imported": "Token zaimportowany",
     "list_truncated": "Lista jest obcięta: pokazane są tylko pierwsze 256 wpisów",
     "loading": "Wczytywanie...",

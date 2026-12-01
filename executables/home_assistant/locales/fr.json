@@ -54,7 +54,6 @@
     "entity_id": "Identifiant d’entité",
     "hide": "Masquer",
     "import": "Importer depuis un fichier",
-    "import_path": "Chemin du fichier de jeton",
     "imported": "Jeton importé",
     "list_truncated": "La liste est tronquée : seules les 256 premières entrées sont affichées",
     "loading": "Chargement…",

@@ -9,6 +9,8 @@
 #[path = "support/applications.rs"]
 mod applications;
 testing_support::instantiate_global_allocator!();
+#[path = "support/file_browser.rs"]
+mod file_browser;
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]
@@ -753,7 +755,6 @@ async fn cancelling_settings_without_token_shows_configured_cards() {
 
 #[task::test]
 async fn imports_token_and_displays_configured_entities() {
-    // Use short paths to keep text entry within the window event queue limit.
     let fixture = Fixture::with_files(&[
         ("/b.txt", b"two words\n"),
         ("/e.txt", b"\n"),
@@ -766,18 +767,28 @@ async fn imports_token_and_displays_configured_entities() {
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
 
-    let import_path = text("settings.import_path");
+    use file_browser::{Selection, select};
+
+    let import_path = "/";
     let import = text("settings.import");
+    tap(manager, &import).await;
+    select(manager, import_path, Selection::Reject("/x.txt")).await;
+    select(manager, "/x.txt", Selection::Cancel("/t.txt")).await;
+    xila::task::sleep(Duration::from_millis(60)).await;
+    wait_field_text(manager, &text("settings.token"), "").await;
     for (path, message) in [
         ("/b.txt", "errors.import_invalid"),
         ("/e.txt", "errors.import_empty"),
-        ("/x.txt", "errors.import_missing"),
         ("/t.txt", "settings.imported"),
     ] {
-        type_into(manager, &import_path, path).await;
         tap(manager, &import).await;
+        select(manager, import_path, Selection::Confirm(path)).await;
         wait_label(manager, &text(message)).await;
     }
+    wait_field_text(manager, &text("settings.token"), "imported-token").await;
+    tap(manager, &import).await;
+    select(manager, import_path, Selection::Cancel("/b.txt")).await;
+    xila::task::sleep(Duration::from_millis(60)).await;
     wait_field_text(manager, &text("settings.token"), "imported-token").await;
     assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
 

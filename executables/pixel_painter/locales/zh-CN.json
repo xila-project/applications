@@ -5,7 +5,7 @@
   "controls": {
     "clear": "清空",
     "open": "打开",
-    "save": "保存",
+    "save_as": "另存为",
     "undo": "撤销",
     "paint": "绘画",
     "tools": "工具",
@@ -16,9 +16,6 @@
     "invalid_file_drawing_preserved": "无效的像素画板文件 - 已保留当前画作",
     "open_failed": "打开失败 - 请检查路径和存储空间",
     "save_failed_drawing_preserved": "保存失败 - 已保留画作；请检查路径和存储空间"
-  },
-  "file_path": {
-    "placeholder": "请输入文件的绝对路径"
   },
   "status": {
     "opened": "已打开",

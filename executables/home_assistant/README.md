@@ -48,13 +48,13 @@ holds:
 - **Connection:** the base URL of the Home Assistant server and the refresh
   period in seconds;
 - **Advanced:** the long-lived access token in a field hidden behind a mask,
-  with a Show button to reveal it (the token is never logged), an "Import
-  from file" action, and a help text. The import reads the first non-empty
-  line of a file the user points at (by default
-  `/media/sd_card/home_assistant_token.txt`, the SD card mount), trims it,
-  checks it with the same rules as the token file, and stores it. The source
-  file is only read, never changed. A missing, empty, unreadable, invalid or
-  too long file shows its own error;
+  with a Show button to reveal it (the token is never logged). **Import from
+  file** opens the system file browser. It starts at
+  `/media/sd_card/home_assistant_token.txt` if the SD card directory exists,
+  or at the root of the filesystem. Import trims and validates the
+  first non-empty line of the selected file. Choose **Save** to store the
+  imported token. The source file stays unchanged. Cancelling the file browser
+  keeps the token and the other settings unchanged;
 - **Entities:** the ordered list of entity identifiers, with buttons to add
   an identifier by hand, remove an entry, and move an entry up or down. An
   "add from the server" button opens a picker that lists the areas of the
@@ -131,7 +131,7 @@ device. The card must be formatted as LittleFS by Xila; see the board
 documentation in xila-project/platforms for how to format it. Then put the
 token in
 `/media/sd_card/home_assistant_token.txt` on the card, for example from a
-computer, and use **Import from file** in the settings with that path.
+computer. In the settings, choose **Import from file** and select that file.
 
 ### Writing the files over the serial shell
 

@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Elige una ruta y crea o abre un archivo de texto",
-    "placeholder": "Introduce una ruta de archivo absoluta",
     "new_file_default_name": "Nuevo archivo de texto",
     "picker_instructions": "Elige Abrir, Guardar o Carpeta para explorar archivos"
   },

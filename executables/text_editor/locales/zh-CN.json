@@ -21,7 +21,6 @@
   "file_path": {
     "instructions": "请选择路径，然后新建或打开文本文件",
     "new_file_default_name": "新建文本文件",
-    "placeholder": "请输入文件的绝对路径",
     "picker_instructions": "选择打开、保存或文件夹来浏览文件"
   },
   "navigation": {

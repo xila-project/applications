@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Choisissez un chemin, puis créez ou ouvrez un fichier texte",
-    "placeholder": "Saisir un chemin absolu",
     "new_file_default_name": "Nouveau fichier texte",
     "picker_instructions": "Choisissez Ouvrir, Enregistrer ou Dossier pour parcourir les fichiers"
   },

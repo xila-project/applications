@@ -5,7 +5,7 @@
   "controls": {
     "undo": "元に戻す",
     "clear": "消去",
-    "save": "保存",
+    "save_as": "名前を付けて保存",
     "open": "開く",
     "paint": "描画",
     "tools": "ツール",
@@ -20,9 +20,6 @@
   "warnings": {
     "unsaved_close_again": "未保存の絵があります。破棄するにはもう一度閉じてください",
     "unsaved_open_again": "未保存の絵があります。破棄するにはもう一度「開く」を選択してください"
-  },
-  "file_path": {
-    "placeholder": "絶対ファイルパスを入力してください"
   },
   "errors": {
     "invalid_file_drawing_preserved": "無効なピクセルペインターファイルです。絵は保持されています",

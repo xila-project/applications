@@ -54,7 +54,6 @@
     "entity_id": "Entitäts-ID",
     "hide": "Verbergen",
     "import": "Aus Datei importieren",
-    "import_path": "Pfad der Token-Datei",
     "imported": "Token importiert",
     "list_truncated": "Die Liste ist abgeschnitten: nur die ersten 256 Einträge werden angezeigt",
     "loading": "Laden...",

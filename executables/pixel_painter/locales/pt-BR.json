@@ -5,7 +5,7 @@
   "controls": {
     "undo": "Desfazer",
     "clear": "Limpar",
-    "save": "Salvar",
+    "save_as": "Salvar como",
     "open": "Abrir",
     "paint": "Pintar",
     "tools": "Ferramentas",
@@ -20,9 +20,6 @@
   "warnings": {
     "unsaved_close_again": "Desenho não salvo - feche novamente para descartar",
     "unsaved_open_again": "Desenho não salvo - clique em Abrir novamente para descartar"
-  },
-  "file_path": {
-    "placeholder": "Informe um caminho absoluto de arquivo"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Arquivo do Editor de pixels inválido - desenho preservado",

@@ -10,7 +10,6 @@
     "Choose a path, then create or open a text file": "file_path.instructions",
     "Unsaved changes - close again to discard": "warnings.unsaved_close_again",
     "Unsaved changes - choose New or Open again to discard": "warnings.unsaved_new_or_open_again",
-    "Enter an absolute file path": "file_path.placeholder",
     "Open or create a file first": "status.open_or_create_first",
     "Could not create a working copy in this directory": "errors.working_copy_creation_failed",
     "New text file": "file_path.new_file_default_name",

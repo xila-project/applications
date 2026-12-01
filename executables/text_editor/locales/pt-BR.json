@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Escolha um caminho e crie ou abra um arquivo de texto",
-    "placeholder": "Informe um caminho absoluto de arquivo",
     "new_file_default_name": "Novo arquivo de texto",
     "picker_instructions": "Escolha Abrir, Salvar ou Pasta para procurar arquivos"
   },

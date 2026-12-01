@@ -21,7 +21,9 @@ struct Interface {
     navigation: Vec<*mut Object>,
     slider: *mut Object,
     brush_label: *mut Object,
-    path: *mut Object,
+    path: String,
+    picker: Option<*mut Object>,
+    picker_mode: Option<FilePickerMode>,
     status: *mut Object,
     drawing: Drawing,
     color: u8,
@@ -34,7 +36,7 @@ struct Interface {
 pub fn run() -> wasm::Result<()> {
     let mut ui = unsafe { Interface::new()? };
     loop {
-        let mut repaint = false;
+        let mut repaint = ui.poll_picker()?;
         for _ in 0..32 {
             let mut code = 0u32;
             let mut target: *mut Object = null_mut();
@@ -62,6 +64,8 @@ pub fn run() -> wasm::Result<()> {
                 }
                 ui.status(t!("warnings.unsaved_close_again"))?;
                 ui.confirm_close = Some(ui.revision);
+            } else if ui.picker_mode.is_some() {
+                continue;
             } else if target == ui.canvas {
                 if code == EventCode::Pressed as u32 || code == EventCode::Pressing as u32 {
                     if let Some((x, y)) = Viewport::new(0, 0, width, height).map(x, y) {
@@ -106,7 +110,8 @@ pub fn run() -> wasm::Result<()> {
                             ui.revision = ui.revision.wrapping_add(1);
                             repaint = true;
                         }
-                        2 | 3 => repaint |= ui.file_action(action == 3)?,
+                        2 => ui.choose_path(FilePickerMode::SaveFile)?,
+                        3 => ui.choose_path(FilePickerMode::OpenFile)?,
                         10..=12 => unsafe { ui.show_page((action - 10) as usize)? },
                         _ => (),
                     }
@@ -262,24 +267,17 @@ impl Interface {
                 object_add_flag(files, ObjectFlag::Hidden)?;
             }
             Self::label(files, t!(c"controls.file"))?;
-            let path = textarea_create(files)?;
-            textarea_set_one_line(path, true)?;
-            textarea_set_max_length(path, 240)?;
-            let initial = std::env::args()
+            let path = std::env::args()
                 .nth(1)
+                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024)
                 .or_else(storage::default_path)
-                .unwrap_or_default();
-            let initial = CString::new(initial).map_err(|_| -1)?;
-            textarea_set_text(path, initial.as_ptr())?;
-            object_set_width(path, percentage(100)?)?;
-            object_set_height(path, 36)?;
-            let file_actions = Self::container(files, FlexFlow::Row, 4)?;
-            object_set_height(file_actions, 40)?;
-            for (text, action, variant) in
-                [(t!(c"controls.open"), 3, 2), (t!(c"controls.save"), 2, 0)]
-            {
-                let button = Self::button(file_actions, text, variant)?;
-                object_set_flex_grow(button, 1)?;
+                .unwrap_or_else(|| "/drawing.xpnt".into());
+            for (text, action, variant) in [
+                (t!(c"controls.open"), 3, 2),
+                (t!(c"controls.save_as"), 2, 0),
+            ] {
+                let button = Self::button(files, text, variant)?;
+                object_set_width(button, percentage(100)?)?;
                 controls.push((button, action));
             }
             let canvas = indexed_canvas_create(body, WIDTH as u16, HEIGHT as u16)?;
@@ -307,6 +305,8 @@ impl Interface {
                 slider,
                 brush_label,
                 path,
+                picker: None,
+                picker_mode: None,
                 status,
                 drawing: Drawing::new(),
                 color: 1,
@@ -408,28 +408,52 @@ impl Interface {
         }
     }
 
-    fn file_action(&mut self, opening: bool) -> wasm::Result<bool> {
-        if opening && self.drawing.is_dirty() && self.confirm_open != Some(self.revision) {
+    fn choose_path(&mut self, mode: FilePickerMode) -> wasm::Result<()> {
+        if mode == FilePickerMode::OpenFile
+            && self.drawing.is_dirty()
+            && self.confirm_open != Some(self.revision)
+        {
             self.confirm_open = Some(self.revision);
-            self.status(t!("warnings.unsaved_open_again"))?;
-            return Ok(false);
+            return self.status(t!("warnings.unsaved_open_again"));
         }
         self.confirm_open = None;
-        // LVGL limits characters, not UTF-8 bytes: allow four bytes per character.
-        let mut bytes = [0i8; 240 * 4 + 1];
+        let initial = CString::new(self.path.as_str()).map_err(|_| -1)?;
         unsafe {
-            textarea_get_text(self.path, bytes.as_mut_ptr(), bytes.len())?;
+            if let Some(picker) = self.picker {
+                file_picker_reset(picker, mode as u32, initial.as_ptr())?;
+            } else {
+                self.picker = Some(file_picker_create(
+                    self.window,
+                    mode as u32,
+                    initial.as_ptr(),
+                )?);
+            }
         }
-        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .unwrap_or("");
-        if !path.starts_with('/') || path.ends_with('/') {
-            self.status(t!("file_path.placeholder"))?;
+        self.picker_mode = Some(mode);
+        Ok(())
+    }
+
+    fn poll_picker(&mut self) -> wasm::Result<bool> {
+        let (Some(picker), Some(mode)) = (self.picker, self.picker_mode) else {
+            return Ok(false);
+        };
+        let status = unsafe { file_picker_get_status(picker)? };
+        if status == FilePickerStatus::Pending as u32 {
             return Ok(false);
         }
-        if opening {
+        self.picker_mode = None;
+        if status != FilePickerStatus::Selected as u32 {
+            return Ok(false);
+        }
+        let mut bytes = [0i8; 1024];
+        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
+        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
+            .to_str()
+            .map_err(|_| -1)?;
+        if mode == FilePickerMode::OpenFile {
             match storage::read(path) {
                 Ok(bytes) if self.drawing.replace_from_bytes(&bytes).is_ok() => {
+                    self.path = path.into();
                     self.revision = self.revision.wrapping_add(1);
                     self.status(t!("status.opened"))?;
                     return Ok(true);
@@ -438,6 +462,7 @@ impl Interface {
                 Err(_) => self.status(t!("errors.open_failed"))?,
             }
         } else if storage::write(path, &self.drawing.encode()).is_ok() {
+            self.path = path.into();
             self.drawing.mark_saved();
             self.status(t!("status.saved"))?;
         } else {

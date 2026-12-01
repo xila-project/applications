@@ -28,7 +28,8 @@ struct Interface {
     secondary: *mut Object,
     navigation: *mut Object,
     compact: bool,
-    path: *mut Object,
+    path: String,
+    path_label: *mut Object,
     text: *mut Object,
     status: *mut Object,
     page_label: *mut Object,
@@ -118,7 +119,7 @@ pub fn run() -> wasm::Result<()> {
                     3 => ui.choose_path(FilePickerMode::OpenFile)?,
                     4 => ui.choose_path(FilePickerMode::SaveFile)?,
                     5 => ui.choose_path(FilePickerMode::Directory)?,
-                    6 => ui.save_document()?,
+                    6 => ui.save_document(None)?,
                     _ => (),
                 }
             } else if code == EventCode::ValueChanged as u32 && target == ui.text {
@@ -210,16 +211,15 @@ impl Interface {
                 t!(c"controls.choose_folder"),
                 3,
             )?;
-            let path = textarea_create(details)?;
-            textarea_set_one_line(path, true)?;
-            textarea_set_max_length(path, 1023)?;
-            let initial = std::env::args()
+            let path = std::env::args()
                 .nth(1)
+                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024)
                 .or_else(storage::default_path)
-                .unwrap_or_default();
-            let initial = CString::new(initial).map_err(|_| -1)?;
-            textarea_set_text(path, initial.as_ptr())?;
-            object_set_size(path, percentage(100)?, 30)?;
+                .unwrap_or_else(|| "/untitled.txt".into());
+            let path_label = label_create(details)?;
+            object_set_size(path_label, percentage(100)?, 30)?;
+            let initial = CString::new(path.as_str()).map_err(|_| -1)?;
+            label_set_text(path_label, initial.as_ptr())?;
             let text = textarea_create(window)?;
             textarea_set_max_length(text, PAGE_BYTES as u32)?;
             object_set_width(text, percentage(100)?)?;
@@ -242,7 +242,7 @@ impl Interface {
             object_set_width(status, percentage(100)?)?;
             // Leave room for the shell's home swipe band below the status.
             row(window, HOME_BAND)?;
-            for object in actions.into_iter().chain([more, path, text]) {
+            for object in actions.into_iter().chain([more, text]) {
                 object_add_flag(object, ObjectFlag::EventBubble)?;
             }
             let mut ui = Self {
@@ -257,6 +257,7 @@ impl Interface {
                 navigation,
                 compact,
                 path,
+                path_label,
                 text,
                 status,
                 page_label,
@@ -280,16 +281,14 @@ impl Interface {
     }
 
     fn refresh_title(&mut self) -> wasm::Result<()> {
-        let path = self.path().unwrap_or_default();
-        let name = Path::new(&path)
+        let name = Path::new(&self.path)
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("");
         let modified = self.dirty
             || (self.working.is_some()
                 && self.edited_text()?.as_deref() != Some(&self.original_page));
-        // Keep long filenames on one line; the complete path remains editable
-        // in file details. Truncate at a character boundary, never inside UTF-8.
+        // Keep long filenames on one line. Truncate at a character boundary.
         let limit = if self.compact { 24 } else { 48 };
         let mut name_text: String = name.chars().take(limit).collect();
         if name.chars().count() > limit {
@@ -306,18 +305,11 @@ impl Interface {
         Ok(())
     }
 
-    fn path(&self) -> wasm::Result<String> {
-        let mut bytes = [0i8; 1024];
-        unsafe {
-            textarea_get_text(self.path, bytes.as_mut_ptr(), bytes.len())?;
-        }
-        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .unwrap_or("");
-        if !path.starts_with('/') || path.ends_with('/') {
-            return Err(-1);
-        }
-        Ok(path.to_owned())
+    fn set_path(&mut self, path: String) -> wasm::Result<()> {
+        let text = CString::new(path.as_str()).map_err(|_| -1)?;
+        unsafe { label_set_text(self.path_label, text.as_ptr())? };
+        self.path = path;
+        Ok(())
     }
 
     fn edited_text(&self) -> wasm::Result<Option<String>> {
@@ -391,14 +383,7 @@ impl Interface {
         if (!self.working_unusable && !self.commit_page()?) || !self.allow_discard()? {
             return Ok(());
         }
-        let path = match self.path() {
-            Ok(path) => path,
-            Err(_) => {
-                self.status(t!("file_path.placeholder"))?;
-                return Ok(());
-            }
-        };
-        let parent = Path::new(&path).parent().ok_or(-1)?;
+        let parent = Path::new(&self.path).parent().ok_or(-1)?;
         match WorkingCopy::create(parent) {
             Ok(working) => {
                 self.working = Some(working);
@@ -435,14 +420,14 @@ impl Interface {
                 return self.status(t!("status.open_or_create_first"));
             }
         }
-        let mut initial = self.path().unwrap_or_else(|_| "/".into());
-        if mode == FilePickerMode::Directory {
-            initial = Path::new(&initial)
+        let initial = if mode == FilePickerMode::Directory {
+            Path::new(&self.path)
                 .parent()
                 .and_then(Path::to_str)
                 .unwrap_or("/")
-                .into();
-        }
+        } else {
+            &self.path
+        };
         let initial = CString::new(initial).map_err(|_| -1)?;
         unsafe {
             let picker = if let Some(picker) = self.retained_picker {
@@ -466,50 +451,33 @@ impl Interface {
         if status == FilePickerStatus::Pending as u32 {
             return Ok(());
         }
-        if status == FilePickerStatus::Selected as u32 {
-            let mut bytes = [0i8; 1024];
-            unsafe {
-                file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())?;
-            }
-            let selected = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-                .to_str()
-                .map_err(|_| -1)?;
-            let selected = if mode == FilePickerMode::Directory {
+        self.picker = None;
+        if status != FilePickerStatus::Selected as u32 {
+            return Ok(());
+        }
+        let mut bytes = [0i8; 1024];
+        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
+        let selected = unsafe { CStr::from_ptr(bytes.as_ptr()) }
+            .to_str()
+            .map_err(|_| -1)?;
+        match mode {
+            FilePickerMode::OpenFile => self.open_document(selected),
+            FilePickerMode::SaveFile => self.save_document(Some(selected.into())),
+            FilePickerMode::Directory => {
                 let Some(destination) = storage::new_path(selected) else {
-                    self.picker = None;
                     return self.status(t!("errors.folder_path_too_long"));
                 };
-                destination
-            } else {
-                selected.to_owned()
-            };
-            let selected = CString::new(selected).map_err(|_| -1)?;
-            unsafe {
-                textarea_set_text(self.path, selected.as_ptr())?;
+                self.set_path(destination)?;
+                self.status(t!("status.folder_selected"))
             }
         }
-        self.picker = None;
-        if status == FilePickerStatus::Selected as u32 {
-            match mode {
-                FilePickerMode::OpenFile => self.open_document()?,
-                FilePickerMode::SaveFile => self.save_document()?,
-                FilePickerMode::Directory => self.status(t!("status.folder_selected"))?,
-            }
-        }
-        Ok(())
     }
 
-    fn open_document(&mut self) -> wasm::Result<()> {
+    fn open_document(&mut self, path: &str) -> wasm::Result<()> {
         // choose_path checked dirty-document consent before opening the picker.
-        let path = match self.path() {
-            Ok(path) => path,
-            Err(_) => {
-                self.status(t!("file_path.placeholder"))?;
-                return Ok(());
-            }
-        };
-        match WorkingCopy::open(&path) {
+        match WorkingCopy::open(path) {
             Ok(working) => {
+                self.set_path(path.into())?;
                 self.working = Some(working);
                 self.page_start = 0;
                 self.page_length = 0;
@@ -525,7 +493,7 @@ impl Interface {
         Ok(())
     }
 
-    fn save_document(&mut self) -> wasm::Result<()> {
+    fn save_document(&mut self, destination: Option<String>) -> wasm::Result<()> {
         if self.working_unusable {
             self.status(t!("errors.edit_failed_reopen_source"))?;
             return Ok(());
@@ -533,18 +501,15 @@ impl Interface {
         if !self.commit_page()? {
             return Ok(());
         }
-        let path = match self.path() {
-            Ok(path) => path,
-            Err(_) => {
-                self.status(t!("file_path.placeholder"))?;
-                return Ok(());
-            }
-        };
+        let path = destination.as_deref().unwrap_or(&self.path);
         let save_result = match self.working.as_mut() {
-            Some(working) => working.save_to(&path),
+            Some(working) => working.save_to(path),
             None => return self.status(t!("status.open_or_create_first")),
         };
         if save_result.is_ok() {
+            if let Some(path) = destination {
+                self.set_path(path)?;
+            }
             self.dirty = false;
             self.revision = self.revision.wrapping_add(1);
             self.status(t!("status.saved"))?;

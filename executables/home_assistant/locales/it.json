@@ -54,7 +54,6 @@
     "entity_id": "Identificativo entità",
     "hide": "Nascondi",
     "import": "Importa da file",
-    "import_path": "Percorso del file del token",
     "imported": "Token importato",
     "list_truncated": "L’elenco è troncato: vengono mostrate solo le prime 256 voci",
     "loading": "Caricamento...",
