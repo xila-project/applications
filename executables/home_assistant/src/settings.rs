@@ -16,7 +16,7 @@ use home_assistant::{
     storage::{MAXIMUM_TOKEN_LENGTH, Storage, validate_token},
     text::{error_message, invalid_message},
 };
-use std::{string::String, thread::sleep, time::Duration, vec::Vec};
+use std::{ffi::CStr, path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
 use wasm::*;
 
 use crate::widgets::*;
@@ -24,10 +24,6 @@ use crate::widgets::*;
 const ERROR_COLOR: u32 = 0xEF4444;
 const SUCCESS_COLOR: u32 = 0x22C55E;
 const MUTED_COLOR: u32 = 0x71717A;
-
-/// Default path of the import file: the SD card mount of the boards that have
-/// one, such as the WT32-SC01 Plus.
-const DEFAULT_IMPORT_PATH: &str = "/media/sd_card/home_assistant_token.txt";
 
 pub struct Context<'a> {
     pub storage: Option<&'a Storage>,
@@ -88,7 +84,8 @@ pub struct Settings {
     token_visible: bool,
     /// Hint under the token field, shown while the field is hidden.
     token_hint: *mut Object,
-    import_field: *mut Object,
+    import_picker: Option<*mut Object>,
+    import_pending: bool,
     entities_section: *mut Object,
     entities_content: *mut Object,
     manual_field: *mut Object,
@@ -187,8 +184,6 @@ impl Settings {
             let (token_toggle, token_toggle_label) =
                 labelled_button(token_row, t!("settings.show"), OUTLINE)?;
             let token_hint = caption(root, t!("settings.token_hint"))?;
-            caption(root, t!("settings.import_path"))?;
-            let import_field = field(root, DEFAULT_IMPORT_PATH, 256)?;
             let import_row = flex(root, FlexFlow::Row)?;
             paragraph(root, t!("settings.token_help_create"), FONT_SMALL)?;
             paragraph(root, t!("settings.token_help_terminal"), FONT_SMALL)?;
@@ -213,7 +208,8 @@ impl Settings {
                 // An empty token starts visible, so it can be typed directly.
                 token_visible: token.is_empty(),
                 token_hint,
-                import_field,
+                import_picker: None,
+                import_pending: false,
                 entities_section,
                 entities_content,
                 manual_field,
@@ -388,18 +384,43 @@ impl Settings {
         }
     }
 
-    /// Imports the token from the file of the import field into the token
-    /// field. The source file is only read.
-    unsafe fn import_token(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
-        let path = unsafe { field_text(self.import_field)? };
-        let path = path.trim();
-        let result = if path.is_empty() {
-            Err(Error::ImportMissing)
+    unsafe fn choose_import_file(&mut self) -> wasm::Result<()> {
+        let mode = FilePickerMode::OpenFile as u32;
+        let initial = if Path::new("/media/sd_card").is_dir() {
+            c"/media/sd_card/home_assistant_token.txt"
         } else {
-            let result = Storage::read_token_file(path);
-            unsafe { self.drain_events(context)? };
-            result
+            c"/"
         };
+        unsafe {
+            if let Some(picker) = self.import_picker {
+                file_picker_reset(picker, mode, initial.as_ptr())?;
+            } else {
+                self.import_picker = Some(file_picker_create(self.root, mode, initial.as_ptr())?);
+            }
+        }
+        self.import_pending = true;
+        Ok(())
+    }
+
+    pub unsafe fn poll_import(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
+        let Some(picker) = self.import_picker.filter(|_| self.import_pending) else {
+            return Ok(());
+        };
+        let status = unsafe { file_picker_get_status(picker)? };
+        if status == FilePickerStatus::Pending as u32 {
+            return Ok(());
+        }
+        self.import_pending = false;
+        if status != FilePickerStatus::Selected as u32 {
+            return Ok(());
+        }
+        let mut bytes = [0i8; 1024];
+        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
+        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
+            .to_str()
+            .map_err(|_| -1)?;
+        let result = Storage::read_token_file(path);
+        unsafe { self.drain_events(context)? };
         match result {
             Ok(token) => {
                 self.token = token;
@@ -650,6 +671,9 @@ impl Settings {
         target: *mut Object,
         context: &mut Context<'_>,
     ) -> wasm::Result<Outcome> {
+        if self.import_pending {
+            return Ok(Outcome::Stay);
+        }
         unsafe {
             if code == EventCode::ValueChanged as u32 {
                 if target == self.token_field {
@@ -700,7 +724,7 @@ impl Settings {
                     textarea_set_password_mode(self.token_field, !self.token_visible)?;
                     set_hidden(self.token_hint, self.token_visible)?;
                 }
-                Action::Import => self.import_token(context)?,
+                Action::Import => self.choose_import_file()?,
                 Action::AddManual => {
                     let text = field_text(self.manual_field)?.trim().to_string();
                     if is_valid_entity_id(&text)

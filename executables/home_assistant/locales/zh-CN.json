@@ -54,7 +54,6 @@
     "entity_id": "实体标识符",
     "hide": "隐藏",
     "import": "从文件导入",
-    "import_path": "令牌文件路径",
     "imported": "令牌已导入",
     "list_truncated": "列表已截断：仅显示前 256 项",
     "loading": "正在加载...",

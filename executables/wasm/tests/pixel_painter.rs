@@ -7,6 +7,8 @@
 #[path = "support/applications.rs"]
 mod applications;
 testing_support::instantiate_global_allocator!();
+#[path = "support/file_browser.rs"]
+mod file_browser;
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]
@@ -17,6 +19,7 @@ use core::{
     task::Poll,
     time::Duration,
 };
+use file_browser::{Selection, select};
 use xila::task;
 use xila::{
     graphics::{Manager, lvgl},
@@ -50,13 +53,6 @@ unsafe fn label(root: *mut lvgl::lv_obj_t, text: &str) -> *mut lvgl::lv_obj_t {
                     == text
         })
     }
-}
-
-unsafe fn class(
-    root: *mut lvgl::lv_obj_t,
-    class: *const lvgl::lv_obj_class_t,
-) -> *mut lvgl::lv_obj_t {
-    unsafe { find(root, &|object| lvgl::lv_obj_has_class(object, class)) }
 }
 
 async fn status(manager: &Manager, expected: &str) {
@@ -134,7 +130,7 @@ async fn action(manager: &Manager, button: u32) {
         [
             "controls.undo",
             "controls.clear",
-            "controls.save",
+            "controls.save_as",
             "controls.open",
         ][button as usize],
     )
@@ -228,9 +224,15 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
         .await
         .unwrap();
     xila::task::sleep(Duration::from_millis(50)).await;
-    action(manager, 2).await;
-    status(manager, "status.saved").await;
     let path = "/users/root/applications/pixel_painter/data/drawing.xpnt";
+    let other_path = "/users/root/applications/pixel_painter/data/other.xpnt";
+    action(manager, 2).await;
+    select(manager, path, Selection::Cancel(other_path)).await;
+    // The dirty drawing survives cancellation and the next picker still
+    // starts at the old path. Saving a new file requires SaveFile mode.
+    action(manager, 2).await;
+    select(manager, path, Selection::Confirm(path)).await;
+    status(manager, "status.saved").await;
     let mut saved = Vec::new();
     File::read_from_path(vfs, task, path, &mut saved)
         .await
@@ -245,22 +247,32 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     action(manager, 0).await; // Undo clear.
     xila::task::sleep(Duration::from_millis(30)).await;
     action(manager, 2).await;
-    status(manager, "status.saved").await;
+    select(manager, path, Selection::Confirm(other_path)).await;
+    let missing_path = "/users/root/applications/pixel_painter/data/missing.xpnt";
+    action(manager, 3).await;
+    select(manager, other_path, Selection::Reject(missing_path)).await;
+    // The next picker starts at the new file only after the save succeeds.
     let mut after_undo = Vec::new();
-    File::read_from_path(vfs, task, path, &mut after_undo)
+    File::read_from_path(vfs, task, other_path, &mut after_undo)
         .await
         .unwrap();
     assert_eq!(after_undo, saved);
+    select(manager, missing_path, Selection::Cancel(path)).await;
+
     action(manager, 3).await;
+    select(manager, other_path, Selection::Confirm(path)).await;
     status(manager, "status.opened").await;
-    File::write_to_path(vfs, task, path, b"broken")
+    File::write_to_path(vfs, task, other_path, b"broken")
         .await
         .unwrap();
     action(manager, 3).await;
+    select(manager, path, Selection::Confirm(other_path)).await;
     status(manager, "errors.invalid_file_drawing_preserved").await;
+
     action(manager, 2).await;
+    select(manager, path, Selection::Confirm(other_path)).await;
     status(manager, "status.saved").await;
-    File::read_from_path(vfs, task, path, &mut after_undo)
+    File::read_from_path(vfs, task, other_path, &mut after_undo)
         .await
         .unwrap();
     assert_eq!(after_undo, saved);
@@ -269,35 +281,12 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     action(manager, 3).await;
     status(manager, "warnings.unsaved_open_again").await;
     action(manager, 3).await;
+    select(manager, other_path, Selection::Confirm(path)).await;
     status(manager, "status.opened").await;
     let root = manager
         .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
         .await
         .unwrap();
-    {
-        let _lock = manager.synchronous_lock();
-        let long_path = std::ffi::CString::new(format!("/{}", "é".repeat(130))).unwrap();
-        unsafe {
-            let input = class(root as *mut lvgl::lv_obj_t, &lvgl::lv_textarea_class);
-            lvgl::lv_textarea_set_text(input, long_path.as_ptr());
-        }
-    }
-    action(manager, 2).await;
-    status(manager, "errors.save_failed_drawing_preserved").await;
-    {
-        let _lock = manager.synchronous_lock();
-        let path = std::ffi::CString::new(path).unwrap();
-        unsafe {
-            let input = class(root as *mut lvgl::lv_obj_t, &lvgl::lv_textarea_class);
-            lvgl::lv_textarea_set_text(input, path.as_ptr());
-        }
-    }
-    action(manager, 2).await;
-    status(manager, "status.saved").await;
-    File::read_from_path(vfs, task, path, &mut after_undo)
-        .await
-        .unwrap();
-    assert_eq!(after_undo, saved);
     action(manager, 1).await;
     xila::task::sleep(Duration::from_millis(30)).await;
     manager

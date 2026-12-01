@@ -652,6 +652,15 @@ impl Interface {
                     break;
                 }
             }
+            if !self.close_requested
+                && let Some(settings) = &mut self.settings
+            {
+                let mut context = Context {
+                    storage: self.storage.as_ref(),
+                    close_requested: &mut self.close_requested,
+                };
+                unsafe { settings.poll_import(&mut context)? };
+            }
             // Do not start a refresh, which can block until the network
             // timeout, once the window must close.
             if self.close_requested {

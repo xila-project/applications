@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "パスを選択して、テキストファイルを作成または開いてください",
-    "placeholder": "絶対ファイルパスを入力してください",
     "new_file_default_name": "新しいテキストファイル",
     "picker_instructions": "開く、保存、またはフォルダーを選択してください"
   },

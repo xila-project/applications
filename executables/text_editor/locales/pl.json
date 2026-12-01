@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Wybierz ścieżkę, a następnie utwórz lub otwórz plik tekstowy",
-    "placeholder": "Wpisz bezwzględną ścieżkę pliku",
     "new_file_default_name": "Nowy plik tekstowy",
     "picker_instructions": "Wybierz Otwórz, Zapisz lub Folder, aby przeglądać pliki"
   },

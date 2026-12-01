@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Pfad wählen und eine Textdatei erstellen oder öffnen",
-    "placeholder": "Absoluten Dateipfad eingeben",
     "new_file_default_name": "Neue Textdatei",
     "picker_instructions": "Öffnen, Speichern oder Ordner wählen, um Dateien zu durchsuchen"
   },

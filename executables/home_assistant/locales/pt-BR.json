@@ -54,7 +54,6 @@
     "entity_id": "Identificador da entidade",
     "hide": "Ocultar",
     "import": "Importar de arquivo",
-    "import_path": "Caminho do arquivo de token",
     "imported": "Token importado",
     "list_truncated": "A lista está truncada: apenas as primeiras 256 entradas são exibidas",
     "loading": "Carregando...",
