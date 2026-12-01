@@ -352,9 +352,11 @@ impl Interface {
         }
     }
 
-    /// Reads every entity state and updates the cards, then discards the
-    /// events queued while the guest waited on the network, so a tap made
-    /// during the refresh does not start another one right away.
+    /// Reads every entity state and updates the cards. The events queued
+    /// while the guest waited on the network are discarded at the end of
+    /// the request, before the cards change, so a tap made during the
+    /// refresh does not start another one right away and a click on an
+    /// updated card is kept.
     fn refresh(&mut self) -> wasm::Result<()> {
         self.refresh_inner(false)
     }
@@ -367,7 +369,6 @@ impl Interface {
 
     fn refresh_inner(&mut self, keep_action_error: bool) -> wasm::Result<()> {
         let result = self.fetch_and_update();
-        self.drain_events()?;
         if !keep_action_error && self.error.is_none() {
             // A successful periodic or manual refresh brings the
             // "updated" line back.
@@ -376,9 +377,11 @@ impl Interface {
         result
     }
 
-    /// Discards the window events queued while the guest was blocked. The
-    /// close request is the exception: the host sends it only once, so it is
-    /// kept as a flag for the run loop.
+    /// Discards the window events queued while the guest was blocked. Called
+    /// at the end of a blocking request, before its result changes the
+    /// screen, so input for the updated controls is kept. The close request
+    /// is the exception: the host sends it only once, so it is kept as a
+    /// flag for the run loop.
     fn drain_events(&mut self) -> wasm::Result<()> {
         loop {
             let mut code = EventCode::All as u32;
@@ -423,6 +426,10 @@ impl Interface {
             }
             None => return Ok(()),
         };
+        // The blocking request is over: discard the events queued while the
+        // guest waited on the network, before the cards change, so a click
+        // on an updated card is kept while Loading is still shown.
+        self.drain_events()?;
         let results = match results {
             Ok(results) => results,
             Err(error) => {
