@@ -12,24 +12,15 @@
     "unsupported": "不可用"
   },
   "actions": {
-    "interval": "刷新间隔：{arg0} 毫秒（更改）",
-    "start": "启动演示（4 KiB / 10 秒）",
-    "stop": "停止演示"
-  },
-  "workload": {
-    "idle": "演示：已停止",
-    "running": "演示：运行中（512 字节 / 25 毫秒）",
-    "failed": "演示：不可用（内存分配失败）"
+    "interval": "刷新间隔：{arg0} 毫秒（更改）"
   },
   "cards": {
     "uptime": "运行时间",
     "processor_load": "CPU 负载",
-    "processor_executors": "各执行器: {arg0}",
+    "processor_executor": "执行器 {arg0}：{arg1}",
     "tasks": "任务",
     "memory": "内存",
     "memory_share": "{arg1} 的 {arg0} %",
-    "history": "内存历史",
-    "demo": "演示负载",
-    "demo_detail": "保留 4 KiB 共 10 秒"
+    "history": "内存历史"
   }
 }

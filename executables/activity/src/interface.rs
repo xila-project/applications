@@ -1,15 +1,15 @@
 use crate::{
-    load::Load,
+    load::{ExecutorLoad, Load},
     model::{self, MemorySample},
+    processor_history::{HISTORY, History, MAXIMUM_PERCENT, MAXIMUM_SERIES, MISSING},
 };
-use alloc::{collections::VecDeque, ffi::CString, format};
-use core::{ffi::c_char, num::NonZeroUsize};
+use alloc::{boxed::Box, collections::VecDeque, ffi::CString, format, string::String};
+use core::{ffi::c_char, fmt::Write, num::NonZeroUsize, ptr};
 use xila::graphics::{self, EventKind, OwnedWindow, fonts, lvgl, theme};
 use xila::internationalization::t;
 
 pub enum Action {
     Close,
-    Workload(bool),
     Interval(u64),
 }
 
@@ -26,11 +26,10 @@ static INTERVAL_MAP: ButtonMap = ButtonMap([
     c"".as_ptr(),
 ]);
 
-/// Samples kept for the memory chart.
-const HISTORY: usize = 60;
 /// Windows smaller than this use the dense layout.
 const COMPACT: (i32, i32) = (560, 360);
 const MUTED: u8 = 150;
+const SERIES_COLORS: [u32; MAXIMUM_SERIES] = [0x3679CC, 0xC46427, 0x12876B, 0xA861C5];
 
 pub struct View {
     graphics: &'static graphics::Manager,
@@ -40,14 +39,15 @@ pub struct View {
     memory: *mut lvgl::lv_obj_t,
     share: *mut lvgl::lv_obj_t,
     bar: *mut lvgl::lv_obj_t,
+    processor: *mut lvgl::lv_obj_t,
+    processor_chart: *mut lvgl::lv_obj_t,
+    processor_chart_height: i32,
     load: *mut lvgl::lv_obj_t,
     executors: *mut lvgl::lv_obj_t,
     chart: *mut lvgl::lv_obj_t,
     series: *mut lvgl::lv_chart_series_t,
     range: *mut lvgl::lv_obj_t,
     interval: *mut lvgl::lv_obj_t,
-    toggle: *mut lvgl::lv_obj_t,
-    status: *mut lvgl::lv_obj_t,
     history: VecDeque<usize>,
 }
 
@@ -155,15 +155,29 @@ impl View {
                 lvgl::lv_obj_set_height(card, height.unwrap_or(lvgl::LV_SIZE_CONTENT));
             }
 
-            let (load, executors) = if xila::task::metrics::ENABLED {
-                // A full row lets a list of executor loads wrap.
-                let (processor, executors) =
-                    row_card(root, compact, gap, t!("cards.processor_load"))?;
-                lvgl::lv_obj_add_flag(executors, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-                let load = label(processor, "")?;
+            let (processor, load, executors) = if xila::task::metrics::ENABLED {
+                let processor = card(root, compact)?;
+                let processor_heading = plain(processor)?;
+                lvgl::lv_obj_set_flex_flow(
+                    processor_heading,
+                    lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW,
+                );
+                lvgl::lv_obj_set_flex_align(
+                    processor_heading,
+                    lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
+                    lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+                    lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+                );
+                let title = caption(processor_heading, t!("cards.processor_load"))?;
+                lvgl::lv_obj_set_flex_grow(title, 1);
+                let load = label(processor_heading, "")?;
                 lvgl::lv_obj_set_width(load, lvgl::LV_SIZE_CONTENT);
                 lvgl::lv_obj_set_style_text_font(load, value_font, 0);
-                (load, executors)
+                let executors = label(processor, "")?;
+                lvgl::lv_obj_set_style_text_font(executors, fonts::get_font_small(), 0);
+                lvgl::lv_label_set_recolor(executors, true);
+                lvgl::lv_obj_add_flag(executors, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+                (processor, load, executors)
             } else {
                 caption(
                     root,
@@ -173,7 +187,11 @@ impl View {
                         t!("metrics.unsupported")
                     ),
                 )?;
-                (core::ptr::null_mut(), core::ptr::null_mut())
+                (
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                )
             };
 
             // Recent allocator usage, scaled to the visible samples.
@@ -186,24 +204,8 @@ impl View {
             lvgl::lv_obj_set_flex_grow(name, 1);
             let range = caption(heading, "")?;
             lvgl::lv_obj_set_width(range, lvgl::LV_SIZE_CONTENT);
-            let chart = lvgl::lv_chart_create(history);
-            if chart.is_null() {
-                return Err(crate::code(1));
-            }
-            lvgl::lv_obj_set_width(chart, lvgl::lv_pct(100));
+            let chart = line_chart(history)?;
             lvgl::lv_obj_set_flex_grow(chart, 1);
-            lvgl::lv_obj_set_style_border_width(chart, 0, 0);
-            lvgl::lv_obj_set_style_pad_all(chart, 0, 0);
-            lvgl::lv_obj_set_style_bg_opa(chart, lvgl::LV_OPA_TRANSP, 0);
-            lvgl::lv_obj_set_style_size(chart, 0, 0, lvgl::LV_PART_INDICATOR);
-            lvgl::lv_obj_set_style_line_width(chart, 2, lvgl::LV_PART_ITEMS);
-            lvgl::lv_chart_set_type(chart, lvgl::lv_chart_type_t_LV_CHART_TYPE_LINE);
-            lvgl::lv_chart_set_point_count(chart, HISTORY as u32);
-            lvgl::lv_chart_set_div_line_count(chart, 3, 0);
-            lvgl::lv_chart_set_update_mode(
-                chart,
-                lvgl::lv_chart_update_mode_t_LV_CHART_UPDATE_MODE_SHIFT,
-            );
             let series = lvgl::lv_chart_add_series(
                 chart,
                 primary(chart),
@@ -213,14 +215,6 @@ impl View {
                 return Err(crate::code(1));
             }
 
-            // The bounded demo workload is a state, so it gets a switch.
-            let (demo, status) = row_card(root, compact, gap, t!("cards.demo"))?;
-            let toggle = lvgl::lv_switch_create(demo);
-            if toggle.is_null() {
-                return Err(crate::code(1));
-            }
-            lvgl::lv_obj_add_flag(toggle, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
-
             Ok(Self {
                 graphics,
                 window,
@@ -229,14 +223,15 @@ impl View {
                 memory: values[2],
                 share,
                 bar,
+                processor,
+                processor_chart: ptr::null_mut(),
+                processor_chart_height: if compact { 42 } else { 80 },
                 load,
                 executors,
                 chart,
                 series,
                 range,
                 interval,
-                toggle,
-                status,
                 history: VecDeque::with_capacity(HISTORY),
             })
         }
@@ -252,23 +247,13 @@ impl View {
                     {
                         return Some(Action::Close);
                     }
-                    if event.code == EventKind::ValueChanged {
-                        if event.is_target(self.toggle) {
-                            // SAFETY: the session holds the graphics lock and the
-                            // widget pointer stays live in the window.
-                            let on = unsafe {
-                                lvgl::lv_obj_has_state(self.toggle, lvgl::LV_STATE_CHECKED)
-                            };
-                            return Some(Action::Workload(on));
-                        }
-                        if event.is_target(self.interval) {
-                            // SAFETY: the session holds the graphics lock and the
-                            // widget pointer stays live in the window.
-                            let index =
-                                unsafe { lvgl::lv_buttonmatrix_get_selected_button(self.interval) };
-                            if let Some(interval) = INTERVALS.get(index as usize) {
-                                return Some(Action::Interval(*interval));
-                            }
+                    if event.code == EventKind::ValueChanged && event.is_target(self.interval) {
+                        // SAFETY: the session holds the graphics lock and the
+                        // widget pointer stays live in the window.
+                        let index =
+                            unsafe { lvgl::lv_buttonmatrix_get_selected_button(self.interval) };
+                        if let Some(interval) = INTERVALS.get(index as usize) {
+                            return Some(Action::Interval(*interval));
                         }
                     }
                 }
@@ -295,30 +280,7 @@ impl View {
             text(self.tasks, &format!("{tasks}"));
             text(self.memory, &model::format_bytes(memory.used));
             if xila::task::metrics::ENABLED {
-                match load {
-                    Load::Unavailable => {
-                        text(self.load, "-");
-                        detail(self.executors, Some(t!("metrics.unsupported")));
-                    }
-                    Load::Measuring => {
-                        text(self.load, "...");
-                        detail(self.executors, None);
-                    }
-                    Load::Measured { total, executors } => {
-                        text(self.load, &model::format_load(total));
-                        // One executor is the total: do not repeat it.
-                        let list = (executors.len() > 1).then(|| {
-                            format!(
-                                "{}",
-                                t!(
-                                    "cards.processor_executors",
-                                    arg0 = model::format_executor_loads(executors)
-                                )
-                            )
-                        });
-                        detail(self.executors, list.as_deref());
-                    }
-                }
+                self.refresh_processor(load);
             }
             match memory.capacity {
                 Some(capacity) => {
@@ -362,7 +324,54 @@ impl View {
         }
     }
 
-    pub async fn controls(&mut self, interval: u64, running: bool, failed: bool) {
+    /// The caller holds the graphics lock. The chart owns its history.
+    unsafe fn refresh_processor(&mut self, load: Load<'_>) {
+        unsafe {
+            let (total, executors, fresh) = match load {
+                Load::Unavailable => (None, &[][..], false),
+                Load::Available {
+                    total,
+                    executors,
+                    fresh,
+                } => (total, executors, fresh),
+            };
+
+            let needs_chart = self.processor_chart.is_null();
+            if executors.is_empty() {
+                if !needs_chart {
+                    lvgl::lv_obj_delete(self.processor_chart);
+                    self.processor_chart = ptr::null_mut();
+                }
+            } else if needs_chart {
+                self.processor_chart = processor_chart(self.processor, self.processor_chart_height);
+            }
+
+            let history = if self.processor_chart.is_null() {
+                None
+            } else {
+                // The callback frees this allocation when LVGL deletes the chart.
+                let history =
+                    &mut *lvgl::lv_obj_get_user_data(self.processor_chart).cast::<History>();
+                if fresh || needs_chart {
+                    history.record(executors);
+                    lvgl::lv_chart_refresh(self.processor_chart);
+                }
+                Some(&*history)
+            };
+
+            if load == Load::Unavailable {
+                text(self.load, "-");
+                detail(self.executors, Some(t!("metrics.unsupported")));
+            } else {
+                let total = total.map(model::format_load);
+                text(self.load, total.as_deref().unwrap_or("..."));
+                let list = executor_labels(executors, history);
+                detail(self.executors, (!list.is_empty()).then_some(&list));
+            }
+        }
+    }
+
+    pub async fn controls(&mut self, interval: u64) {
         let _guard = self.graphics.lock().await;
         unsafe {
             for (index, value) in INTERVALS.iter().enumerate() {
@@ -373,18 +382,6 @@ impl View {
                     lvgl::lv_buttonmatrix_clear_button_ctrl(self.interval, index as u32, control);
                 }
             }
-            lvgl::lv_obj_set_state(self.toggle, lvgl::LV_STATE_CHECKED, running);
-            text(
-                self.status,
-                if failed {
-                    t!("workload.failed")
-                } else if running {
-                    t!("workload.running")
-                } else {
-                    t!("cards.demo_detail")
-                },
-            );
-            lvgl::lv_theme_shadcn_set_error(self.status, failed);
         }
     }
 
@@ -455,32 +452,142 @@ unsafe fn card(
     }
 }
 
-/// A card with a title above a caption, and room for one widget after them.
-/// Returns the card and the empty caption.
-unsafe fn row_card(
-    parent: *mut lvgl::lv_obj_t,
-    compact: bool,
-    gap: i32,
-    title: &str,
-) -> Result<(*mut lvgl::lv_obj_t, *mut lvgl::lv_obj_t), NonZeroUsize> {
+unsafe fn line_chart(parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t, NonZeroUsize> {
     unsafe {
-        let card = card(parent, compact)?;
-        lvgl::lv_obj_set_flex_flow(card, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
-        lvgl::lv_obj_set_flex_align(
-            card,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+        let chart = lvgl::lv_chart_create(parent);
+        if chart.is_null() {
+            return Err(crate::code(1));
+        }
+        lvgl::lv_obj_set_width(chart, lvgl::lv_pct(100));
+        lvgl::lv_obj_set_style_border_width(chart, 0, 0);
+        lvgl::lv_obj_set_style_pad_all(chart, 0, 0);
+        lvgl::lv_obj_set_style_bg_opa(chart, lvgl::LV_OPA_TRANSP, 0);
+        lvgl::lv_obj_set_style_size(chart, 0, 0, lvgl::LV_PART_INDICATOR);
+        lvgl::lv_obj_set_style_line_width(chart, 2, lvgl::LV_PART_ITEMS);
+        lvgl::lv_chart_set_type(chart, lvgl::lv_chart_type_t_LV_CHART_TYPE_LINE);
+        lvgl::lv_chart_set_point_count(chart, HISTORY as u32);
+        lvgl::lv_chart_set_div_line_count(chart, 3, 0);
+        lvgl::lv_chart_set_update_mode(
+            chart,
+            lvgl::lv_chart_update_mode_t_LV_CHART_UPDATE_MODE_SHIFT,
         );
-        lvgl::lv_obj_set_style_pad_column(card, gap, 0);
-        let texts = plain(card)?;
-        lvgl::lv_obj_set_flex_grow(texts, 1);
-        lvgl::lv_obj_set_flex_flow(texts, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
-        lvgl::lv_obj_set_style_pad_row(texts, 2, 0);
-        label(texts, title)?;
-        let detail = caption(texts, "")?;
-        Ok((card, detail))
+        Ok(chart)
     }
+}
+
+unsafe fn processor_chart(parent: *mut lvgl::lv_obj_t, height: i32) -> *mut lvgl::lv_obj_t {
+    unsafe {
+        let Ok(chart) = line_chart(parent) else {
+            return ptr::null_mut();
+        };
+        lvgl::lv_obj_set_height(chart, height);
+        lvgl::lv_chart_set_axis_range(
+            chart,
+            lvgl::lv_chart_axis_t_LV_CHART_AXIS_PRIMARY_Y,
+            0,
+            i32::from(MAXIMUM_PERCENT),
+        );
+        let history = Box::into_raw(Box::<History>::default()).cast();
+        let event = lvgl::lv_obj_add_event_cb(
+            chart,
+            Some(processor_chart_event),
+            lvgl::lv_event_code_t_LV_EVENT_ALL,
+            history,
+        );
+        if event.is_null() {
+            drop(Box::from_raw(history.cast::<History>()));
+            lvgl::lv_obj_delete(chart);
+            return ptr::null_mut();
+        }
+        lvgl::lv_obj_set_user_data(chart, history);
+        chart
+    }
+}
+
+unsafe extern "C" fn processor_chart_event(event: *mut lvgl::lv_event_t) {
+    unsafe {
+        let chart = lvgl::lv_event_get_current_target_obj(event);
+        if chart != lvgl::lv_event_get_target_obj(event) {
+            return;
+        }
+        let history = lvgl::lv_event_get_user_data(event).cast::<History>();
+        match lvgl::lv_event_get_code(event) {
+            lvgl::lv_event_code_t_LV_EVENT_DELETE => drop(Box::from_raw(history)),
+            lvgl::lv_event_code_t_LV_EVENT_DRAW_MAIN_END => {
+                draw_processor_series(chart, lvgl::lv_event_get_layer(event), &*history);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Draw from the byte rings. Native LVGL chart series keep an i32 per point.
+unsafe fn draw_processor_series(
+    chart: *mut lvgl::lv_obj_t,
+    layer: *mut lvgl::lv_layer_t,
+    history: &History,
+) {
+    unsafe {
+        let mut area = lvgl::lv_area_t::default();
+        lvgl::lv_obj_get_content_coords(chart, &mut area);
+        let width = area.x2 - area.x1;
+        let height = area.y2 - area.y1;
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let mut line = lvgl::lv_draw_line_dsc_t::default();
+        lvgl::lv_draw_line_dsc_init(&mut line);
+        line.base.layer = layer;
+        lvgl::lv_obj_init_draw_line_dsc(chart, lvgl::LV_PART_ITEMS, &mut line);
+        for (slot, series) in history.series.iter().enumerate() {
+            if let Some(series) = series {
+                line.color = lvgl::lv_color_hex(SERIES_COLORS[slot]);
+                let mut previous = None;
+                for (index, sample) in series.samples().enumerate() {
+                    if sample == MISSING {
+                        previous = None;
+                        continue;
+                    }
+                    let x = area.x1 + index as i32 * width / (HISTORY as i32 - 1);
+                    let y = area.y2 - i32::from(sample) * height / i32::from(MAXIMUM_PERCENT);
+                    let (left, top) = previous.unwrap_or(((x - 1).max(area.x1), y));
+                    line.p1.x = left;
+                    line.p1.y = top;
+                    line.p2.x = x;
+                    line.p2.y = y;
+                    lvgl::lv_draw_line(layer, &line);
+                    previous = Some((x, y));
+                }
+            }
+        }
+    }
+}
+
+fn executor_labels(executors: &[ExecutorLoad], history: Option<&History>) -> String {
+    let mut list = String::new();
+    for (index, executor) in executors.iter().enumerate() {
+        if index != 0 {
+            list.push_str("  ");
+        }
+        let load = executor.load.map(model::format_load);
+        let slot = history.and_then(|history| history.slot(executor.executor));
+        if let Some(slot) = slot {
+            let _ = write!(list, "#{:06X} ", SERIES_COLORS[slot]);
+        }
+        let _ = write!(
+            list,
+            "{}",
+            t!(
+                "cards.processor_executor",
+                arg0 = index + 1,
+                arg1 = load.as_deref().unwrap_or("-")
+            )
+        );
+        if slot.is_some() {
+            list.push('#');
+        }
+    }
+    list
 }
 
 unsafe fn label(

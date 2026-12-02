@@ -12,24 +12,15 @@
     "unsupported": "Nicht verfügbar"
   },
   "actions": {
-    "interval": "Aktualisierung: {arg0} ms (ändern)",
-    "start": "Demo starten (4 KiB / 10 s)",
-    "stop": "Demo stoppen"
-  },
-  "workload": {
-    "idle": "Demo: gestoppt",
-    "running": "Demo: läuft (512 Bytes / 25 ms)",
-    "failed": "Demo: nicht verfügbar (Speicherzuweisung fehlgeschlagen)"
+    "interval": "Aktualisierung: {arg0} ms (ändern)"
   },
   "cards": {
     "uptime": "Betriebszeit",
     "processor_load": "CPU-Last",
-    "processor_executors": "Je Executor: {arg0}",
+    "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tasks",
     "memory": "Speicher",
     "memory_share": "{arg0} % von {arg1}",
-    "history": "Speicherverlauf",
-    "demo": "Demo-Last",
-    "demo_detail": "Hält 4 KiB für 10 s"
+    "history": "Speicherverlauf"
   }
 }

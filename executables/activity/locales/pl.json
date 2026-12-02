@@ -12,24 +12,15 @@
     "unsupported": "Niedostępne"
   },
   "actions": {
-    "interval": "Odświeżanie: {arg0} ms (zmień)",
-    "start": "Uruchom demo (4 KiB / 10 s)",
-    "stop": "Zatrzymaj demo"
-  },
-  "workload": {
-    "idle": "Demo: zatrzymane",
-    "running": "Demo: działa (512 bajtów / 25 ms)",
-    "failed": "Demo: niedostępne (błąd alokacji)"
+    "interval": "Odświeżanie: {arg0} ms (zmień)"
   },
   "cards": {
     "uptime": "Czas działania",
     "processor_load": "Obciążenie CPU",
-    "processor_executors": "Według egzekutora: {arg0}",
+    "processor_executor": "Wykonawca {arg0}: {arg1}",
     "tasks": "Zadania",
     "memory": "Pamięć",
     "memory_share": "{arg0} % z {arg1}",
-    "history": "Historia pamięci",
-    "demo": "Obciążenie demonstracyjne",
-    "demo_detail": "Utrzymuje 4 KiB przez 10 s"
+    "history": "Historia pamięci"
   }
 }

@@ -12,24 +12,15 @@
     "unsupported": "Unavailable"
   },
   "actions": {
-    "interval": "Refresh: {arg0} ms (change)",
-    "start": "Start demo (4 KiB / 10 s)",
-    "stop": "Stop demo"
-  },
-  "workload": {
-    "idle": "Demo: stopped",
-    "running": "Demo: running (512 bytes / 25 ms)",
-    "failed": "Demo: unavailable (allocation failed)"
+    "interval": "Refresh: {arg0} ms (change)"
   },
   "cards": {
     "uptime": "Uptime",
     "processor_load": "CPU load",
-    "processor_executors": "Per executor: {arg0}",
+    "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tasks",
     "memory": "Memory",
     "memory_share": "{arg0} % of {arg1}",
-    "history": "Memory history",
-    "demo": "Demo workload",
-    "demo_detail": "Holds 4 KiB for 10 s"
+    "history": "Memory history"
   }
 }
