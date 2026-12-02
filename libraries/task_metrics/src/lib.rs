@@ -154,11 +154,12 @@ mod tests {
         }
     }
 
-    fn task(identifier: u32, generation: u32, executor: u64, busy: u64) -> TaskRecord {
+    fn task(identifier: u32, generation: u64, executor: u64, busy: u64) -> TaskRecord {
         TaskRecord {
             busy_nanoseconds: busy,
             identifier,
             generation,
+            reserved: 0,
             executor,
         }
     }

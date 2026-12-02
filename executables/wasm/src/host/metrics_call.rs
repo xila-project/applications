@@ -15,6 +15,8 @@ use super::store::GlobalStore;
 pub(super) use sampling::Request;
 #[cfg(feature = "task_metrics")]
 use sampling::call;
+#[cfg(feature = "task_metrics")]
+pub use sampling::{DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS, TaskMetricsState};
 
 #[cfg(not(feature = "task_metrics"))]
 fn call(

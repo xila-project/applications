@@ -100,11 +100,10 @@ Validators must enable the proposal too, for example
 
 ## Task metrics
 
-The host import `host.xila_task_metrics` gives a guest the activity counters of
-the executors and tasks of the system. Rust guests call the safe function
-`wasm::task_metrics::read` and compute loads with `executor_loads`,
-`total_load` and `task_shares` from the same module. The `guest` feature is
-enough; graphics is not needed.
+The host import `host.xila_task_metrics` gives every guest system executor
+totals. A trusted launcher can grant a guest access to per-task activity.
+Rust guests call `wasm::task_metrics::read` with the `guest` feature and
+compute loads with `executor_loads`, `total_load` and `task_shares`.
 
 ```rust,ignore
 fn read(executors: &mut [ExecutorRecord], tasks: &mut [TaskRecord])
@@ -112,40 +111,49 @@ fn read(executors: &mut [ExecutorRecord], tasks: &mut [TaskRecord])
 ```
 
 The import has the signature
-`(header, executors, executor_capacity, tasks, task_capacity) -> status`. All
-five parameters have the guest pointer width, and capacities count records.
-Every record is little-endian, has no padding and is defined in
-[`libraries/task_metrics`](../../libraries/task_metrics/src/lib.rs):
+`(header, executors, executor_capacity, tasks, task_capacity) -> status`.
+All five parameters have the guest pointer width. Capacities count records.
+The little-endian records have no padding. The current record version is 1.
 
-| Record | Size | Fields |
+| Record | Size | Fields in order |
 |---|---|---|
-| `SnapshotHeader` | 16 bytes | timestamp (u64), executor count (u32), task count (u32) |
+| `SnapshotHeader` | 24 bytes | timestamp (u64), executor count (u32), task count (u32), record version (u64) |
 | `ExecutorRecord` | 32 bytes | executor, busy, idle, timestamp (u64 each) |
-| `TaskRecord` | 24 bytes | busy (u64), identifier (u32), generation (u32), executor (u64) |
+| `TaskRecord` | 32 bytes | busy (u64), identifier (u32), reserved zero (u32), generation (u64), executor (u64) |
 
 | Status | Meaning |
 |---|---|
 | 0 | Sample written |
-| 2 | An output range is outside guest memory or overlaps another nonempty range |
+| 2 | An output range is invalid or overlaps another nonempty range |
 | 3 | Metrics are unavailable |
-| 4 | Sampling is busy. Retry later |
+| 4 | A rate limit or contention prevented the sample. Retry later. |
 
-The host validates the full output ranges before sampling. The buffer contents
-are unchanged on error. Empty record buffers are valid. The header counts all
-executors and tasks. Each record buffer receives the smallest of its capacity,
-the reported count and the host limit (4 executors or 32 tasks).
+The host validates the full output ranges before sampling. Empty record
+buffers are valid. Every output byte stays unchanged on any nonzero status,
+including `Busy`. On success each record buffer receives the smallest of its
+capacity, the header count and the host limit (4 executors or 32 tasks).
+Without a per-task grant, the task count is zero and the task buffer stays
+unchanged. A granted guest also sees zero if there are no registered tasks.
 
-Tasks are in identifier order. The host assigns opaque executor identifiers
-that stay stable across consecutive samples where the executor appears. A
-task with no executor in the host sample has `NO_EXECUTOR`. Records omit task
-names. Each guest can read the sampled task identifiers and counters.
+Match task records by identifier and generation. This pair identifies one
+Core task registration. Tasks appear in identifier order. Executor identifiers
+are opaque and stay stable while the same executor address and start time
+appear in consecutive host samples. If the executor stops appearing, a
+later sample can assign it a new identifier. A task whose executor has no
+record in the host sample has `NO_EXECUTOR`.
 
-The call suspends the guest and yields before accessing one cache shared by
-all guests. The host reuses samples younger than 50 ms and waits at least
-50 ms after a busy sampling attempt before sampling again. Sampling uses fixed
-storage with no allocation. Enable `xila-wasm/task_metrics` in the host build
-to include the sampler and enable Core task metrics. Without this feature,
-the host keeps the import and returns status 3 without reading guest memory.
+The minimum interval is one second per guest by default. A board can set
+`LaunchOptions::task_metrics_interval_milliseconds` in its native launcher. The board also
+permits at most one sampling attempt every 50 ms across all guests. The host
+uses a monotonic clock for both limits and fixed storage for sampling.
+
+Trusted native code can set `LaunchOptions::allow_per_task_metrics` when it
+calls `execute_with_options`. The default runner leaves the grant off. Runner
+and guest arguments, the guest environment and the module cannot grant access.
+
+Enable `xila-wasm/task_metrics` in the host build to include the sampler and
+enable Core task metrics. Without this feature, the import returns status 3
+without reading guest memory.
 
 ## WASI Preview 1
 

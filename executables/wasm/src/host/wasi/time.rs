@@ -176,6 +176,8 @@ mod tests {
                 control: Default::default(),
                 context,
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi: crate::host::wasi::WasiContext {
                     files: Default::default(),
                     next_fd: 3,

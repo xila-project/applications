@@ -2888,7 +2888,6 @@ dependencies = [
  "xila-testing",
  "xila-testing-support",
  "xila-virtual-file-system",
- "xila-wasm",
 ]
 
 [[package]]

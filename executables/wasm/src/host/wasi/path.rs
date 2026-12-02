@@ -1024,6 +1024,8 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
             },
         );
@@ -1186,6 +1188,8 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
             },
         );
@@ -1458,6 +1462,8 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
             },
         );
@@ -1673,6 +1679,8 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
             },
         );

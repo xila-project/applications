@@ -6,6 +6,8 @@ pub struct GlobalStore {
     pub control: portable_atomic_util::Arc<super::ExecutionControl>,
     pub context: &'static xila::executable::ExecutableContext,
     pub wasi: WasiContext,
+    #[cfg(feature = "task_metrics")]
+    pub task_metrics: super::TaskMetricsState,
     pub pending: Option<super::execution::PendingCall>,
     #[cfg(feature = "graphics")]
     pub graphics: super::graphics::GraphicsState,

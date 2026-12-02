@@ -161,27 +161,55 @@ struct WasmArguments<'a> {
     translation: Translation,
 }
 
+/// Options supplied by trusted native launchers for one guest.
+#[derive(Clone, Copy)]
+pub struct LaunchOptions {
+    /// Extra bytes for guests without a declared memory maximum.
+    pub memory_growth_allowance: usize,
+    /// Grant access to per-task counters.
+    #[cfg(feature = "task_metrics")]
+    pub allow_per_task_metrics: bool,
+    /// Minimum monotonic interval between successful samples for this guest.
+    #[cfg(feature = "task_metrics")]
+    pub task_metrics_interval_milliseconds: u32,
+}
+
+impl LaunchOptions {
+    /// Default options with the given memory growth allowance.
+    pub const fn with_memory_growth_allowance(memory_growth_allowance: usize) -> Self {
+        Self {
+            memory_growth_allowance,
+            #[cfg(feature = "task_metrics")]
+            allow_per_task_metrics: false,
+            #[cfg(feature = "task_metrics")]
+            task_metrics_interval_milliseconds: super::DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS,
+        }
+    }
+}
+
+impl Default for LaunchOptions {
+    fn default() -> Self {
+        Self::with_memory_growth_allowance(super::DEFAULT_MEMORY_GROWTH_ALLOWANCE)
+    }
+}
+
 /// Run one guest with an independently owned stop handle. Join this future
 /// before replacing its module or reclaiming its VFS and graphics resources.
-pub async fn execute_with_control(
+pub fn execute_with_control(
     standard: Standard<'static>,
     arguments: Vec<String>,
     control: portable_atomic_util::Arc<super::ExecutionControl>,
-) -> core::result::Result<(), NonZeroUsize> {
-    execute(
-        standard,
-        arguments,
-        control,
-        super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
-    )
-    .await
+) -> impl Future<Output = core::result::Result<(), NonZeroUsize>> {
+    execute_with_options(standard, arguments, control, LaunchOptions::default())
 }
 
-pub(super) async fn execute(
+/// Run one guest with options supplied by trusted native code.
+/// Runner arguments, guest arguments and environment cannot grant task metrics access.
+pub async fn execute_with_options(
     mut standard: Standard<'static>,
     arguments: Vec<String>,
     control: portable_atomic_util::Arc<super::ExecutionControl>,
-    memory_growth_allowance: usize,
+    options: LaunchOptions,
 ) -> core::result::Result<(), NonZeroUsize> {
     // - Admission: guests are untrusted, so they never run with an identity
     //   that a launcher granted, such as the Shell's `sudo`. Core marks the
@@ -220,7 +248,7 @@ pub(super) async fn execute(
         arguments,
         guest_arguments.to_vec(),
         control,
-        memory_growth_allowance,
+        options,
     )
     .await
     {
@@ -309,7 +337,7 @@ async fn main_inner(
     arguments: WasmArguments<'_>,
     guest_arguments: Vec<String>,
     control: portable_atomic_util::Arc<super::ExecutionControl>,
-    memory_growth_allowance: usize,
+    options: LaunchOptions,
 ) -> Result<()> {
     let context = standard.context;
     let WasmArguments {
@@ -326,7 +354,7 @@ async fn main_inner(
     let engine = Engine::new(&super::engine::configuration(translation));
     let source = read_executable(path, developer_mode, context).await?;
     let (module, memory_plan, initializer) =
-        linear_memory::compile(&engine, source, memory_growth_allowance)?;
+        linear_memory::compile(&engine, source, options.memory_growth_allowance)?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
     // not a VFS permission override. The filesystem enforces ordinary UID/GID
@@ -390,6 +418,8 @@ async fn main_inner(
             control,
             context,
             pending: None,
+            #[cfg(feature = "task_metrics")]
+            task_metrics: super::TaskMetricsState::new(options),
             #[cfg(feature = "graphics")]
             graphics: super::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {

@@ -13,8 +13,9 @@
 //! ```
 
 pub use xila_task_metrics::{
-    EXECUTOR_RECORD_LIMIT, ExecutorRecord, FULL_LOAD, IDLE_UNMEASURED, NO_EXECUTOR, SnapshotHeader,
-    TASK_RECORD_LIMIT, TaskRecord, executor_load, executor_loads, task_shares, total_load,
+    EXECUTOR_RECORD_LIMIT, ExecutorRecord, FULL_LOAD, IDLE_UNMEASURED, NO_EXECUTOR, RECORD_VERSION,
+    SnapshotHeader, TASK_RECORD_LIMIT, TaskRecord, executor_load, executor_loads, task_shares,
+    total_load,
 };
 use xila_task_metrics::{STATUS_BUSY, STATUS_SUCCESS, STATUS_UNAVAILABLE};
 
@@ -23,7 +24,7 @@ use xila_task_metrics::{STATUS_BUSY, STATUS_SUCCESS, STATUS_UNAVAILABLE};
 pub enum Error {
     /// This system does not collect task metrics.
     Unavailable,
-    /// A concurrent writer or reader prevented a sample. Retry later.
+    /// A rate limit or contention prevented a sample. Retry later.
     Busy,
     /// The host refused the call with this status.
     Host(i32),
@@ -31,11 +32,18 @@ pub enum Error {
 
 /// Samples the counters of the executors and tasks.
 ///
-/// The host reuses a sample less than 50 ms old across all guests. The header
-/// counts all executors and tasks. Each buffer receives the smallest of its
-/// length, the header count and its record limit ([`EXECUTOR_RECORD_LIMIT`] or
-/// [`TASK_RECORD_LIMIT`]). Tasks appear in identifier order. An empty buffer
-/// is valid. The host leaves all other entries unchanged, including on error.
+/// Every guest can read executor totals. A trusted launcher can grant access
+/// to per-task counters. Without the grant the host reports zero tasks and
+/// leaves the task buffer unchanged.
+///
+/// Each buffer receives the smallest of its length, the header count and its
+/// record limit ([`EXECUTOR_RECORD_LIMIT`] or [`TASK_RECORD_LIMIT`]). Tasks appear
+/// in identifier order. Empty buffers are valid. On success the header gives
+/// the record version. Check it before interpreting the records.
+///
+/// The default minimum interval is one second per guest. The board limits
+/// total sampling attempts across guests. On [`Error::Busy`] or any other
+/// host error, the host leaves every output unchanged.
 pub fn read(
     executors: &mut [ExecutorRecord],
     tasks: &mut [TaskRecord],

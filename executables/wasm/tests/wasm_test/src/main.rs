@@ -1,39 +1,29 @@
 use std::io::{Read, Write};
 
-/// Reads two samples through the safe guest API and computes loads from them.
+/// Reads executor totals through the safe guest API without a per-task grant.
 #[cfg(target_arch = "wasm32")]
 fn test_task_metrics() {
-    use wasm::task_metrics::{
-        self, EXECUTOR_RECORD_LIMIT, ExecutorRecord, TASK_RECORD_LIMIT, TaskRecord,
-    };
+    use wasm::task_metrics::{self, EXECUTOR_RECORD_LIMIT, ExecutorRecord, TaskRecord};
 
-    let mut executors = [[ExecutorRecord::default(); EXECUTOR_RECORD_LIMIT]; 2];
-    let mut tasks = [[TaskRecord::default(); TASK_RECORD_LIMIT]; 2];
-    let first = task_metrics::read(&mut executors[0], &mut tasks[0]).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(60));
-    let second = task_metrics::read(&mut executors[1], &mut tasks[1]).unwrap();
-    let count = |count: u32, capacity: usize| (count as usize).min(capacity);
-    let previous = &executors[0][..count(first.executor_count, EXECUTOR_RECORD_LIMIT)];
-    let current = &executors[1][..count(second.executor_count, EXECUTOR_RECORD_LIMIT)];
-    assert!(!current.is_empty());
-    assert!(task_metrics::total_load(task_metrics::executor_loads(previous, current)).is_some());
-
-    let previous = &tasks[0][..count(first.task_count, TASK_RECORD_LIMIT)];
-    let current = &tasks[1][..count(second.task_count, TASK_RECORD_LIMIT)];
-    assert!(
-        current
-            .iter()
-            .any(|task| task.executor == executors[1][0].executor)
+    let mut executors = [ExecutorRecord::default(); EXECUTOR_RECORD_LIMIT];
+    let mut tasks = [TaskRecord {
+        busy_nanoseconds: u64::MAX,
+        ..Default::default()
+    }];
+    let original_tasks = tasks;
+    let header = task_metrics::read(&mut executors, &mut tasks).unwrap();
+    assert_eq!(header.record_version, task_metrics::RECORD_VERSION);
+    assert!(header.executor_count >= 1);
+    assert_ne!(executors[0], ExecutorRecord::default());
+    assert_eq!(header.task_count, 0);
+    assert_eq!(tasks, original_tasks);
+    let original_executors = executors;
+    assert_eq!(
+        task_metrics::read(&mut executors, &mut tasks),
+        Err(task_metrics::Error::Busy)
     );
-    let mut shares = [0; TASK_RECORD_LIMIT];
-    let window = second.timestamp_nanoseconds - first.timestamp_nanoseconds;
-    assert!(window >= 50_000_000);
-    task_metrics::task_shares(previous, current, window, &mut shares);
-
-    // Empty buffers still give the counts.
-    let counts = task_metrics::read(&mut [], &mut []).unwrap();
-    assert_eq!(counts.executor_count, second.executor_count);
-    println!("Task metrics: {} tasks", counts.task_count);
+    assert_eq!(executors, original_executors);
+    assert_eq!(tasks, original_tasks);
 }
 
 #[unsafe(export_name = "gcd")]

@@ -506,6 +506,8 @@ mod tests {
                 control: Default::default(),
                 context,
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(context.graphics_manager),
@@ -881,6 +883,8 @@ mod tests {
                 control: Default::default(),
                 context,
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(context.graphics_manager),

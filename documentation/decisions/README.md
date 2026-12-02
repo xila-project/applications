@@ -28,3 +28,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0022](0022-look-up-executables-directly.md) | Look up executables directly | Accepted | 2026-11-30 |
 | [0023](0023-task-metrics-as-fixed-size-records.md) | Give guests task metrics as fixed-size records | Accepted | 2026-12-02 |
 | [0024](0024-draw-processor-history-from-byte-samples.md) | Draw processor history from byte samples | Accepted | 2026-12-02 |
+| [0025](0025-limit-guest-task-metrics.md) | Limit access to guest task metrics | Accepted | 2026-12-02 |

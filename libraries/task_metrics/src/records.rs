@@ -14,12 +14,15 @@ pub const STATUS_SUCCESS: i32 = 0;
 pub const STATUS_INVALID_MEMORY: i32 = 2;
 /// Host call status: this system does not collect task metrics.
 pub const STATUS_UNAVAILABLE: i32 = 3;
-/// Host call status: a sample is temporarily unavailable. Retry later.
+/// Host call status: a rate limit or contention prevented a sample. No output changed.
 pub const STATUS_BUSY: i32 = 4;
 /// Maximum number of executor records the host writes per call.
 pub const EXECUTOR_RECORD_LIMIT: usize = 4;
 /// Maximum number of task records the host writes per call.
 pub const TASK_RECORD_LIMIT: usize = 32;
+
+/// Version of the snapshot header and record layouts.
+pub const RECORD_VERSION: u64 = 1;
 
 /// Description of one sample.
 #[repr(C)]
@@ -30,14 +33,17 @@ pub struct SnapshotHeader {
     /// Number of executors of the system. It can exceed the buffer capacity.
     pub executor_count: u32,
     /// Number of registered tasks. It can exceed the buffer capacity.
+    /// Zero reports that per-task records are withheld or there are no tasks.
     pub task_count: u32,
+    /// Version of this header and the records. The current version is [`RECORD_VERSION`].
+    pub record_version: u64,
 }
 
 /// Cumulative counters of one executor.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExecutorRecord {
-    /// Identifies the executor from one sample to the next.
+    /// Opaque identifier stable while the executor appears in consecutive host samples.
     pub executor: u64,
     /// Time spent in task polls.
     pub busy_nanoseconds: u64,
@@ -53,16 +59,17 @@ pub struct ExecutorRecord {
 pub struct TaskRecord {
     /// Time spent in completed polls of the task.
     pub busy_nanoseconds: u64,
-    /// Task identifier.
+    /// Core task identifier. Pair it with the generation to identify one registration.
     pub identifier: u32,
-    /// Low 32 bits of the registration generation. It distinguishes tasks that
-    /// reuse the same identifier.
-    pub generation: u32,
+    /// Reserved. The host writes zero.
+    pub reserved: u32,
+    /// Registration generation. It distinguishes registrations that reuse an identifier.
+    pub generation: u64,
     /// [`ExecutorRecord::executor`] of the task, or [`NO_EXECUTOR`].
     pub executor: u64,
 }
 
 // The records are a binary interface: no padding, no change of size.
-const _: () = assert!(size_of::<SnapshotHeader>() == 16);
+const _: () = assert!(size_of::<SnapshotHeader>() == 24);
 const _: () = assert!(size_of::<ExecutorRecord>() == 32);
-const _: () = assert!(size_of::<TaskRecord>() == 24);
+const _: () = assert!(size_of::<TaskRecord>() == 32);
