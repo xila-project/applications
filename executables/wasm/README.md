@@ -143,8 +143,9 @@ names. Each guest can read the sampled task identifiers and counters.
 The call suspends the guest and yields before accessing one cache shared by
 all guests. The host reuses samples younger than 50 ms and waits at least
 50 ms after a busy sampling attempt before sampling again. Sampling uses fixed
-storage with no allocation. If `xila/task_metrics` is disabled, the call
-returns status 3 before it reads guest memory.
+storage with no allocation. Enable `xila-wasm/task_metrics` in the host build
+to include the sampler and enable Core task metrics. Without this feature,
+the host keeps the import and returns status 3 without reading guest memory.
 
 ## WASI Preview 1
 

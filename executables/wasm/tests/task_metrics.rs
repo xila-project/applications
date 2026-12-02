@@ -9,7 +9,7 @@ use wasmi::{Config, Engine, Linker, Module, Store};
 use xila::task;
 
 /// A guest that calls the import with raw offsets in 32-bit or 64-bit memory.
-/// The test dependencies enable `xila/task_metrics`.
+/// The test dependencies enable `xila-wasm/task_metrics`.
 #[task::test]
 async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
     let standard = testing::initialize(false, false).await;

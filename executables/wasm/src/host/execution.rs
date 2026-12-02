@@ -15,6 +15,7 @@ pub enum PendingCall {
         poll: ClockPoll,
         memory: wasmi::Memory,
     },
+    #[cfg(feature = "task_metrics")]
     TaskMetrics {
         request: super::metrics_call::Request,
         memory: wasmi::Memory,
@@ -149,9 +150,8 @@ pub async fn run(
                             xila::task::yield_throttled().await;
                             0
                         }
-                        PendingCall::TaskMetrics { request, memory }
-                            if xila::task::metrics::ENABLED =>
-                        {
+                        #[cfg(feature = "task_metrics")]
+                        PendingCall::TaskMetrics { request, memory } => {
                             // A sample costs more than the fuel of the call:
                             // let other tasks run however often the guest asks.
                             xila::task::yield_now().await;
@@ -161,7 +161,6 @@ pub async fn run(
                                 &mut GuestMemory::new(memory.data_mut(&mut *store)),
                             )
                         }
-                        PendingCall::TaskMetrics { .. } => xila_task_metrics::STATUS_UNAVAILABLE,
                         PendingCall::ClockPoll { poll, memory } => {
                             let required = poll.required_clocks();
                             loop {

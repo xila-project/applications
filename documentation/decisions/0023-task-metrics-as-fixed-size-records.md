@@ -36,9 +36,10 @@ in the sample. The per-task grant decision is pending in xila-project/core#1045.
 The host shares one fixed cache across guests and samples at most once per
 50 ms. The record limits bound the RAM cost of the cache and the work per
 call. Sampling needs no allocation. Guest buffers use 32 bytes per executor
-and 24 bytes per task. A host built without metrics returns before it reads
-guest memory. It reserves no sampling storage. Executor addresses stay on
-the host.
+and 24 bytes per task. The `xila-wasm/task_metrics` feature includes the
+sampler and its cache and enables Core task metrics. Without this feature,
+the Wasm host archive excludes the cache. The import returns status 3
+without reading guest memory. Executor addresses stay on the host.
 
 ## Alternatives that were rejected
 

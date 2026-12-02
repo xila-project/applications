@@ -44,13 +44,13 @@ host = [
   "dep:getargs-derive",
   "dep:getargs",
   "dep:embassy-time",
-  "dep:embassy-sync",
   "dep:portable-atomic",
   "dep:manifest",
   "dep:verification",
 ]
 default = ["host", "memory_32"]
 memory_32 = []
+task_metrics = ["xila?/task_metrics", "dep:embassy-sync"]
 # Translate guest functions at their first call by default (`--translation`
 # still overrides it), for targets where the load peak matters most.
 lazy_translation = []
@@ -84,9 +84,12 @@ device = { workspace = true }
 wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
-# The time zone test uses `xila::local_time`; the task metrics test samples
-# real counters.
-xila = { workspace = true, features = ["task_metrics", "time_zone"] }
+# The time zone test uses `xila::local_time`.
+xila = { workspace = true, features = ["time_zone"] }
+# Enable the sampling path in host integration tests.
+xila-wasm = { path = ".", default-features = false, features = [
+  "task_metrics",
+] }
 
 [[test]]
 name = "integration_test"

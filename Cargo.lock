@@ -2886,6 +2886,7 @@ dependencies = [
  "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",
+ "xila-wasm",
 ]
 
 [[package]]
