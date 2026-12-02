@@ -73,7 +73,6 @@ async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
             graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
                 files: Default::default(),
-                rights: Default::default(),
                 next_fd: 3,
                 arguments: vec![],
                 environment: vec![],
