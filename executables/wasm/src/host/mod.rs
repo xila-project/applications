@@ -15,8 +15,10 @@ mod wasi;
 
 pub use engine::{Translation, configuration as engine_configuration};
 pub use executable::*;
-pub use main::execute_with_control;
+pub use main::{LaunchOptions, execute_with_control, execute_with_options};
 pub use metrics_call::add_task_metrics_to_linker;
+#[cfg(feature = "task_metrics")]
+pub use metrics_call::{DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS, TaskMetricsState};
 pub use store::GlobalStore;
 pub use wasi::WasiContext;
 pub use wasi::register::add_wasi_to_linker;

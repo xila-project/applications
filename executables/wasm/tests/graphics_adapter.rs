@@ -37,6 +37,8 @@ async fn store(
             control: Default::default(),
             context,
             pending: None,
+            #[cfg(feature = "task_metrics")]
+            task_metrics: Default::default(),
             graphics: GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
                 files: Default::default(),

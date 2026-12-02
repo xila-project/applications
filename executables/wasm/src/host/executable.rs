@@ -1,7 +1,7 @@
 use alloc::boxed::Box;
 use xila::executable::ExecutableTrait;
 
-use crate::host::main::execute;
+use crate::host::{LaunchOptions, execute_with_options};
 
 /// Default extra bytes for guests without a declared memory maximum.
 pub const DEFAULT_MEMORY_GROWTH_ALLOWANCE: usize = 64 * 1024;
@@ -31,6 +31,14 @@ impl<const BYTES: usize> ExecutableTrait for ConfiguredWasmExecutable<BYTES> {
         standard: xila::executable::Standard<'static>,
         arguments: alloc::vec::Vec<alloc::string::String>,
     ) -> xila::executable::MainFuture {
-        Box::pin(execute(standard, arguments, Default::default(), BYTES))
+        Box::pin(execute_with_options(
+            standard,
+            arguments,
+            Default::default(),
+            LaunchOptions {
+                memory_growth_allowance: BYTES,
+                ..Default::default()
+            },
+        ))
     }
 }

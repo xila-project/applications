@@ -6,6 +6,9 @@
 - Crates: `xila-task-metrics`, `xila-wasm`, `xila-activity`
 - Review trigger: Guests need more records or task names, or a permission model must restrict which tasks a guest sees
 
+[0025](0025-limit-guest-task-metrics.md) updates the record layouts, access
+policy and sampling limit.
+
 ## Context
 
 Core collects cumulative counters for each executor and task behind its

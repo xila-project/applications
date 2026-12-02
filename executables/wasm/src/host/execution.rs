@@ -212,10 +212,11 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                             // A sample costs more than the fuel of the call:
                             // let other tasks run however often the guest asks.
                             xila::task::yield_now().await;
+                            let (bytes, data) = memory.data_and_store_mut(&mut *store);
                             request.complete(
+                                &mut data.task_metrics,
                                 context.task_manager,
-                                context.time_manager.uptime(),
-                                &mut GuestMemory::new(memory.data_mut(&mut *store)),
+                                &mut GuestMemory::new(bytes),
                             )
                         }
                         PendingCall::ClockPoll { poll, memory } => {
