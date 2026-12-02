@@ -116,9 +116,9 @@
     (i32.store (i32.const 616) (i32.const 700))
     (i32.store (i32.const 620) (i32.const 5))
 
-    ;; 1: create a.txt for reading and writing.
+    ;; 1: create a.txt with read, write, seek, tell and file status rights.
     (call $check (call $path_open (i32.const 3) (i32.const 0) (i32.const 512) (i32.const 5)
-        (i32.const 1) (i64.const 66) (i64.const 0) (i32.const 0) (i32.const 648)) (i32.const 0) (i32.const 1))
+        (i32.const 1) (i64.const 14680166) (i64.const 0) (i32.const 0) (i32.const 648)) (i32.const 0) (i32.const 1))
     (local.set $fd (i32.load (i32.const 648)))
     ;; 2-3: pwrite the whole text at offset 0.
     (call $check (call $fd_pwrite (local.get $fd) (i32.const 600) (i32.const 1) (i64.const 0) (i32.const 640)) (i32.const 0) (i32.const 2))

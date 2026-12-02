@@ -14,6 +14,19 @@ Guests are untrusted code. A Wasm guest could reach files outside its preopened 
 
 The host provides all 46 `wasi_snapshot_preview1` functions plus the Xila-specific `fd_control`. So any guest that links against the Preview 1 libc loads. Before pull request #92, a guest whose C library merely referenced a missing import failed to load under Wasmi. Every path operation resolves beneath its preopened directory through Core's confined `*_beneath` virtual file system operations. `..`, absolute link targets and chained links that leave the preopen return `ENOTCAPABLE`. A guest-created link with an absolute target is refused immediately. A directory the guest opens keeps its original preopen as its confinement root. So replacing it with a link later cannot widen access. Preopens are resolved once at startup. And `path_open` looks up the final component atomically. So a rename between check and open cannot change the outcome. Descriptors carry rights that only shrink.
 
+Each descriptor stores its base and inheriting rights alongside its handle.
+This keeps the rights with the handle when a guest renumbers it and removes the
+separate map for rights reductions. Each mask occupies four bytes.
+`path_open` drops bits outside the Preview 1 snapshot. It rejects requests
+that exceed the parent's inheriting rights before opening the path and drops
+file-only base rights on directories. The root preopen and standard streams
+retain their full launch rights while the launch policy is under review.
+
+The Xila `fd_control` import uses the command direction to require read or
+write rights. It requires both rights if the command has both direction flags
+or has no direction flag. The virtual file system still checks the open mode
+for write commands.
+
 ## Impact on the design priorities
 
 - RAM: one stored root path per opened directory. File reads and writes stay allocation-free. `fd_read`/`fd_write` copy directly between guest memory and the file.

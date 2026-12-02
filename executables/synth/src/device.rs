@@ -81,6 +81,7 @@ pub struct AudioOutput {
 impl AudioOutput {
     pub fn open() -> io::Result<Self> {
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .open("/devices/audio/playback")?;
 

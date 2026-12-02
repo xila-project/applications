@@ -24,7 +24,9 @@ fn positioned(
     fd: i32,
 ) -> Result<&mut xila::virtual_file_system::SynchronousFile<'static>, Error> {
     if matches!(
-        wasi.files.get(&(fd as u32)),
+        wasi.files
+            .get(&(fd as u32))
+            .map(|descriptor| &descriptor.item),
         Some(
             FileSystemItem::StandardInput(_)
                 | FileSystemItem::StandardOutput(_)

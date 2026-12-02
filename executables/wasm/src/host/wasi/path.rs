@@ -12,9 +12,10 @@ use crate::{
         translation::{GuestPointer, GuestSlice, WasmUsize, borrow_memory, get_memory},
         wasi::{
             Error,
-            context::{DirectoryVariant, FileSystemItem, FileVariant},
+            context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
+            descriptor::fdflags,
             error::{WasiResult, kind_error, wrap_function},
-            rights::right,
+            rights::{self, right},
             time::{realtime_nanoseconds, requested_times},
             types::Filestat,
         },
@@ -80,7 +81,7 @@ fn base_path(
         .files
         .get(&(fd as u32))
         .ok_or(Error::Badf)?;
-    let FileSystemItem::Directory(dir) = item else {
+    let FileSystemItem::Directory(dir) = &item.item else {
         return Err(Error::Notdir);
     };
     Ok((
@@ -162,7 +163,7 @@ fn confine(
     fd: i32,
     ptr: WasmUsize,
     len: WasmUsize,
-    needed: u64,
+    needed: u32,
 ) -> Result<Confined, Error> {
     caller.data().wasi.require_rights(fd, needed)?;
     let bytes = copy_guest_path(caller, ptr, len)?;
@@ -347,19 +348,23 @@ define_wasi_module! {
 
     fn path_open(caller: Caller<GlobalStore>, fd: i32, dirflags: i32, path_ptr: WasmUsize, path_len: WasmUsize, oflags: i32, rights_base: i64, rights_inheriting: i64, fdflags: i32, opened_fd_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
-            let wasi = &caller.data().wasi;
-            wasi.require_rights(fd, right::PATH_OPEN)?;
+            let mut needed = right::PATH_OPEN;
             if oflags & 1 != 0 {
-                wasi.require_rights(fd, right::PATH_CREATE_FILE)?;
+                needed |= right::PATH_CREATE_FILE;
             }
             if oflags & 8 != 0 {
-                wasi.require_rights(fd, right::PATH_FILESTAT_SET_SIZE)?;
+                needed |= right::PATH_FILESTAT_SET_SIZE;
             }
-            // Only a directory whose rights were reduced limits what it hands out.
-            let reduced = wasi.rights.contains_key(&(fd as u32));
-            if reduced && (rights_base as u64 | rights_inheriting as u64) & !wasi.rights_of(fd as u32).1 != 0 {
+            let (_, inheriting) = caller.data().wasi.require_rights(fd, needed)?;
+            let rights_base = rights::from_wasi(rights_base);
+            let rights_inheriting = rights::from_wasi(rights_inheriting);
+            if (rights_base | rights_inheriting) & !inheriting != 0 {
                 return Err(Error::Notcapable.into());
             }
+            if fdflags as u32 & fdflags::SYNCHRONIZATION != 0 {
+                return Err(Error::Inval.into());
+            }
+            let rights_base = if oflags & 2 != 0 { rights_base & rights::DIRECTORY_BASE } else { rights_base };
             let follow = follow_symlinks(dirflags)?;
             let mut caller = caller;
             let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
@@ -369,11 +374,11 @@ define_wasi_module! {
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let opened_fd_out = GuestPointer::<i32>::new(opened_fd_ptr);
             borrow_memory(&memory, &mut caller).validate_pointer(opened_fd_out).ok_or(Error::Fault)?;
-            let read = (rights_base & 2) != 0;
-            let write = (rights_base & 64) != 0;
+            let read = rights_base & right::FD_READ != 0;
+            let write = rights_base & right::FD_WRITE != 0;
             let access = match (read, write) { (true, true) => AccessFlags::READ_WRITE, (true, false) => AccessFlags::Read, (false, true) => AccessFlags::Write, (false, false) => AccessFlags::Read };
             let create = if oflags & 1 != 0 { Some(if oflags & 4 != 0 { CreateFlags::CREATE_EXCLUSIVE } else if oflags & 8 != 0 { CreateFlags::CREATE_TRUNCATE } else { CreateFlags::Create }) } else { None };
-            let state = if fdflags & 1 != 0 { Some(StateFlags::Append) } else { None };
+            let state = if fdflags as u32 & fdflags::APPEND != 0 { Some(StateFlags::Append) } else { None };
             let vfs = caller.data().context.virtual_file_system;
             let confined_relative = guest_relative(&root, &absolute_path)?;
             // The final component is looked up once, under the namespace lock:
@@ -387,10 +392,8 @@ define_wasi_module! {
                 let file = task::block_on(vfs.open_beneath_with_lookup(&confined_relative, Flags::new(access, create, state), task_id, &root, follow)).map(|file| file.into_synchronous_file()).map_err(kind_error)?;
                 FileSystemItem::File(FileVariant { file })
             };
-            let new_fd = caller.data_mut().wasi.insert_file_system_item(item).ok_or(Error::Mfile)?;
-            if reduced {
-                caller.data_mut().wasi.rights.insert(new_fd, (rights_base as u64, rights_inheriting as u64));
-            }
+            let descriptor = Descriptor { item, rights: (rights_base, rights_inheriting) };
+            let new_fd = caller.data_mut().wasi.insert_descriptor(descriptor).ok_or(Error::Mfile)?;
             borrow_memory(&memory, &mut caller)
                 .write(opened_fd_out, i32::try_from(new_fd).map_err(|_| Error::Overflow)?).ok_or(Error::Fault)?;
             Ok(())
@@ -544,7 +547,6 @@ mod tests {
         }));
         let mut wasi = WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 4,
             arguments: vec![],
             environment: vec![],
@@ -558,7 +560,8 @@ mod tests {
                 DirectoryVariant::preopen(vfs, task, "/sandbox")
                     .await
                     .unwrap(),
-            ),
+            )
+            .into(),
         );
         let engine = Engine::default();
         let mut linker = Linker::new(&engine);
@@ -579,7 +582,7 @@ mod tests {
             (func (export "link") (param {word} {word} {word} {word}) (result i32)
                 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $link)
             (func (export "open") (param {word} {word}) (result i32)
-                i32.const 3 i32.const 1 local.get 0 local.get 1 i32.const 2 i64.const 2 i64.const 0 i32.const 0 {word}.const 256 call $open)
+                i32.const 3 i32.const 1 local.get 0 local.get 1 i32.const 2 i64.const 262144 i64.const 0 i32.const 0 {word}.const 256 call $open)
             (func (export "nested_stat") (result i32)
                 i32.const 256 i32.load i32.const 1 {word}.const 38 {word}.const 1 {word}.const 128 call $stat)
         )"#)).unwrap();
@@ -631,11 +634,11 @@ mod tests {
     }
 
     #[task::test]
-    async fn path_open_honors_symlink_follow() {
+    async fn path_open_enforces_lookup_flags_and_descriptor_rights() {
         use super::*;
         use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
         use alloc::{boxed::Box, vec};
-        use wasmi::{Engine, Linker, Module, Store};
+        use wasmi::{Config, Engine, Linker, Module, Store};
 
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
@@ -682,7 +685,6 @@ mod tests {
         }));
         let mut wasi = WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 4,
             arguments: vec![],
             environment: vec![],
@@ -696,9 +698,17 @@ mod tests {
                 DirectoryVariant::preopen(vfs, task, "/sandbox")
                     .await
                     .unwrap(),
-            ),
+            )
+            .into(),
         );
-        let engine = Engine::default();
+        let configuration = Config::default();
+        #[cfg(feature = "memory_64")]
+        let configuration = {
+            let mut configuration = configuration;
+            configuration.wasm_memory64(true);
+            configuration
+        };
+        let engine = Engine::new(&configuration);
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
         let word = if cfg!(feature = "memory_64") {
@@ -706,18 +716,33 @@ mod tests {
         } else {
             "i32"
         };
+        let memory_type = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            ""
+        };
         let bytes = wat::parse_str(alloc::format!(
             r#"(module
                 (import "wasi_snapshot_preview1" "path_open"
                     (func $open (param i32 i32 {word} {word} i32 i64 i64 i32 {word}) (result i32)))
                 (import "wasi_snapshot_preview1" "fd_read"
                     (func $read (param i32 {word} {word} {word}) (result i32)))
-                (memory (export "memory") 1)
+                (import "wasi_snapshot_preview1" "fd_fdstat_get"
+                    (func $get_rights (param i32 {word}) (result i32)))
+                (import "wasi_snapshot_preview1" "fd_fdstat_set_rights"
+                    (func $set_rights (param i32 i64 i64) (result i32)))
+                (memory (export "memory") {memory_type} 1)
+                (func (export "open_with_rights") (param i32 i32 {word} {word} i32 i64 i64 i32 {word}) (result i32)
+                    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4
+                    local.get 5 local.get 6 local.get 7 local.get 8 call $open)
+                (func (export "get_rights") (param i32 {word}) (result i32)
+                    local.get 0 local.get 1 call $get_rights)
+                (export "set_rights" (func $set_rights))
                 (func (export "open") (param i32 {word} {word} i32) (result i32)
                     i32.const 3 local.get 0 local.get 1 local.get 2 local.get 3
                     i64.const 2 i64.const 0 i32.const 0 {word}.const 256 call $open)
                 (func (export "read_opened") (param {word} {word}) (result i32)
-                    i32.const 256 i32.load
+                    {word}.const 256 i32.load
                     local.get 0 local.get 1 {word}.const 384 call $read)
             )"#
         ))
@@ -749,6 +774,20 @@ mod tests {
             (offset as WasmUsize, path.len() as WasmUsize)
         };
 
+        let get_rights = instance
+            .get_typed_func::<(i32, WasmUsize), i32>(&store, "get_rights")
+            .unwrap();
+        let rights_at = |store: &mut Store<GlobalStore>| {
+            let fd = i32::from_le_bytes(memory.data(&*store)[256..260].try_into().unwrap());
+            assert_eq!(get_rights.call(&mut *store, (fd, 768)).unwrap(), 0);
+            let record = &memory.data(&*store)[768..792];
+            (
+                fd,
+                u64::from_le_bytes(record[8..16].try_into().unwrap()),
+                u64::from_le_bytes(record[16..24].try_into().unwrap()),
+            )
+        };
+
         // Final symlink to a file: ELOOP without SYMLINK_FOLLOW, succeeds with it.
         let (ptr, len) = write_path(&mut store, "file_link");
         assert_eq!(
@@ -764,6 +803,8 @@ mod tests {
             Error::Exist as i32
         );
         assert_eq!(open.call(&mut store, (1, ptr, len, 0)).unwrap(), 0);
+        let (_, base, inheriting) = rights_at(&mut store);
+        assert_eq!((base, inheriting), (u64::from(right::FD_READ), 0));
         let word_bytes = core::mem::size_of::<WasmUsize>();
         memory.data_mut(&mut store)[512..512 + word_bytes]
             .copy_from_slice(&(640 as WasmUsize).to_le_bytes());
@@ -839,6 +880,62 @@ mod tests {
         assert_eq!(
             open.call(&mut store, (2, ptr, len, 0)).unwrap(),
             Error::Inval as i32
+        );
+
+        let set_rights = instance
+            .get_typed_func::<(i32, i64, i64), i32>(&store, "set_rights")
+            .unwrap();
+        assert_eq!(
+            set_rights
+                .call(
+                    &mut store,
+                    (3, right::PATH_OPEN as i64, right::FD_READ as i64)
+                )
+                .unwrap(),
+            0
+        );
+        let open_with_rights = instance
+            .get_typed_func::<(
+                i32,
+                i32,
+                WasmUsize,
+                WasmUsize,
+                i32,
+                i64,
+                i64,
+                i32,
+                WasmUsize,
+            ), i32>(&store, "open_with_rights")
+            .unwrap();
+        let requested = (right::FD_READ | right::FD_WRITE) as i64;
+        assert_eq!(
+            open_with_rights
+                .call(
+                    &mut store,
+                    (3, 0, ptr, len, 0, requested, requested, 0, 256)
+                )
+                .unwrap(),
+            Error::Notcapable as i32
+        );
+        let read = i64::from(right::FD_READ);
+        assert_eq!(
+            open_with_rights
+                .call(&mut store, (3, 0, ptr, len, 0, read, read, 0, 256))
+                .unwrap(),
+            0
+        );
+        let (fd, base, inheriting) = rights_at(&mut store);
+        assert_eq!((base, inheriting), (read as u64, read as u64));
+        assert_eq!(set_rights.call(&mut store, (fd, 0, 0)).unwrap(), 0);
+        assert_eq!(
+            set_rights
+                .call(&mut store, (fd, right::FD_READ as i64, 0))
+                .unwrap(),
+            Error::Notcapable as i32
+        );
+        assert_eq!(
+            read_opened.call(&mut store, (512, 1)).unwrap(),
+            Error::Notcapable as i32
         );
     }
 }
