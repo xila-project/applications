@@ -98,6 +98,44 @@ Validators must enable the proposal too, for example
 `wasm-tools validate --features=wasm2,custom-page-sizes` or Wasmparser's
 `WasmFeatures::CUSTOM_PAGE_SIZES`.
 
+## Task metrics
+
+The host import `host.xila_task_metrics` gives a guest the activity counters of
+the executors and tasks of the system. Rust guests call the safe function
+`wasm::task_metrics::read` and compute loads with `executor_loads`,
+`total_load` and `task_shares` from the same module. The `guest` feature is
+enough; graphics is not needed.
+
+```rust,ignore
+fn read(executors: &mut [ExecutorRecord], tasks: &mut [TaskRecord])
+    -> Result<SnapshotHeader, Error>;
+```
+
+The import has the signature
+`(header, executors, executor_capacity, tasks, task_capacity) -> status`. All
+five parameters have the guest pointer width, and capacities count records.
+Every record is little-endian, has no padding and is defined in
+[`libraries/task_metrics`](../../libraries/task_metrics/src/lib.rs):
+
+| Record | Size | Fields |
+|---|---|---|
+| `SnapshotHeader` | 16 bytes | timestamp (u64), executor count (u32), task count (u32) |
+| `ExecutorRecord` | 32 bytes | executor, busy, idle, timestamp (u64 each) |
+| `TaskRecord` | 24 bytes | busy (u64), identifier (u32), generation (u32), executor (u64) |
+
+| Status | Meaning |
+|---|---|
+| 0 | The host wrote the header and as many records as each buffer holds |
+| 2 | An output range is not inside guest memory |
+| 3 | The host was built without `xila/task_metrics`: metrics are unavailable |
+
+The header counts every executor and task, also those that did not fit. Tasks
+are in identifier order. An executor identifier is a small number local to the
+guest, not a host address. Records contain no task names. The call suspends the
+guest and yields to the executor before it samples. Every guest can see the
+identifier and busy time of every task. The host allocates no transfer buffer,
+but Core's `get_metrics` allocates its snapshot for each call.
+
 ## WASI Preview 1
 
 All 46 `wasi_snapshot_preview1` functions are provided (plus the Xila-specific
@@ -433,3 +471,4 @@ such as fs-verity.
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)

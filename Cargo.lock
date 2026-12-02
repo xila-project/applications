@@ -2093,6 +2093,7 @@ dependencies = [
  "embassy-futures",
  "embedded-i18n",
  "xila",
+ "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",
 ]
@@ -2731,6 +2732,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-task-metrics"
+version = "0.1.0"
+
+[[package]]
 name = "xila-terminal"
 version = "0.1.0"
 dependencies = [
@@ -2877,6 +2882,7 @@ dependencies = [
  "xila-graphics-bindgen",
  "xila-package-manifest",
  "xila-package-verification",
+ "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",
 ]
@@ -2896,6 +2902,9 @@ version = "0.1.0"
 [[package]]
 name = "xila-wasm-wasm-test"
 version = "0.1.0"
+dependencies = [
+ "xila-wasm",
+]
 
 [[package]]
 name = "xila-weather"

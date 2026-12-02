@@ -20,6 +20,7 @@ async fn store(
             control: Default::default(),
             context,
             pending: None,
+            executor_identifiers: Default::default(),
             graphics: GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
                 files: Default::default(),

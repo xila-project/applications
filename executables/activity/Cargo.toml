@@ -9,6 +9,7 @@ license.workspace = true
 embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true, features = ["graphics"] }
 embassy-futures = { workspace = true }
+xila_task_metrics = { workspace = true }
 
 [dev-dependencies]
 testing_support = { workspace = true }

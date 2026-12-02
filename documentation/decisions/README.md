@@ -26,3 +26,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0020](0020-size-the-linked-hexdump-stack-from-measurements.md) | Size the linked hexdump stack from measurements | Accepted | 2026-11-29 |
 | [0021](0021-optional-settings-network-tab.md) | Make the Settings Network tab optional | Accepted | 2026-11-29 |
 | [0022](0022-look-up-executables-directly.md) | Look up executables directly | Accepted | 2026-11-30 |
+| [0023](0023-task-metrics-as-fixed-size-records.md) | Give guests task metrics as fixed-size records | Accepted | 2026-12-02 |

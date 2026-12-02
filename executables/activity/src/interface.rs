@@ -1,4 +1,7 @@
-use crate::model::{self, MemorySample};
+use crate::{
+    load::Load,
+    model::{self, MemorySample},
+};
 use alloc::{collections::VecDeque, ffi::CString, format};
 use core::{ffi::c_char, num::NonZeroUsize};
 use xila::graphics::{self, EventKind, OwnedWindow, fonts, lvgl, theme};
@@ -37,6 +40,8 @@ pub struct View {
     memory: *mut lvgl::lv_obj_t,
     share: *mut lvgl::lv_obj_t,
     bar: *mut lvgl::lv_obj_t,
+    load: *mut lvgl::lv_obj_t,
+    executors: *mut lvgl::lv_obj_t,
     chart: *mut lvgl::lv_obj_t,
     series: *mut lvgl::lv_chart_series_t,
     range: *mut lvgl::lv_obj_t,
@@ -150,10 +155,17 @@ impl View {
                 lvgl::lv_obj_set_height(card, height.unwrap_or(lvgl::LV_SIZE_CONTENT));
             }
 
+            // Processor load: a full row, so that a list of executor loads wraps.
+            let (processor, executors) = row_card(root, compact, gap, t!("cards.processor_load"))?;
+            lvgl::lv_obj_add_flag(executors, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+            let load = label(processor, "")?;
+            lvgl::lv_obj_set_width(load, lvgl::LV_SIZE_CONTENT);
+            lvgl::lv_obj_set_style_text_font(load, value_font, 0);
+
             // Recent allocator usage, scaled to the visible samples.
             let history = card(root, compact)?;
             lvgl::lv_obj_set_flex_grow(history, 1);
-            lvgl::lv_obj_set_style_min_height(history, if compact { 96 } else { 140 }, 0);
+            lvgl::lv_obj_set_style_min_height(history, if compact { 64 } else { 140 }, 0);
             let heading = plain(history)?;
             lvgl::lv_obj_set_flex_flow(heading, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
             let name = caption(heading, t!("cards.history"))?;
@@ -188,30 +200,13 @@ impl View {
             }
 
             // The bounded demo workload is a state, so it gets a switch.
-            let demo = card(root, compact)?;
-            lvgl::lv_obj_set_flex_flow(demo, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
-            lvgl::lv_obj_set_flex_align(
-                demo,
-                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
-                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
-                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
-            );
-            lvgl::lv_obj_set_style_pad_column(demo, gap, 0);
-            let texts = plain(demo)?;
-            lvgl::lv_obj_set_flex_grow(texts, 1);
-            lvgl::lv_obj_set_flex_flow(texts, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
-            lvgl::lv_obj_set_style_pad_row(texts, 2, 0);
-            label(texts, t!("cards.demo"))?;
-            let status = caption(texts, "")?;
+            let (demo, status) = row_card(root, compact, gap, t!("cards.demo"))?;
             let toggle = lvgl::lv_switch_create(demo);
             if toggle.is_null() {
                 return Err(crate::code(1));
             }
             lvgl::lv_obj_add_flag(toggle, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
 
-            if !compact {
-                caption(root, t!("metrics.unsupported"))?;
-            }
             Ok(Self {
                 graphics,
                 window,
@@ -220,6 +215,8 @@ impl View {
                 memory: values[2],
                 share,
                 bar,
+                load,
+                executors,
                 chart,
                 series,
                 range,
@@ -266,7 +263,13 @@ impl View {
             .unwrap_or(None)
     }
 
-    pub async fn refresh(&mut self, uptime: u64, tasks: usize, memory: MemorySample) {
+    pub async fn refresh(
+        &mut self,
+        uptime: u64,
+        tasks: usize,
+        memory: MemorySample,
+        load: Load<'_>,
+    ) {
         if self.history.len() == HISTORY {
             self.history.pop_front();
         }
@@ -277,6 +280,30 @@ impl View {
             text(self.uptime, &model::format_uptime(uptime));
             text(self.tasks, &format!("{tasks}"));
             text(self.memory, &model::format_bytes(memory.used));
+            match load {
+                Load::Unavailable => {
+                    text(self.load, "-");
+                    detail(self.executors, Some(t!("metrics.unsupported")));
+                }
+                Load::Measuring => {
+                    text(self.load, "...");
+                    detail(self.executors, None);
+                }
+                Load::Measured { total, executors } => {
+                    text(self.load, &model::format_load(total));
+                    // One executor is the total: do not repeat it.
+                    let list = (executors.len() > 1).then(|| {
+                        format!(
+                            "{}",
+                            t!(
+                                "cards.processor_executors",
+                                arg0 = model::format_executor_loads(executors)
+                            )
+                        )
+                    });
+                    detail(self.executors, list.as_deref());
+                }
+            }
             match memory.capacity {
                 Some(capacity) => {
                     let permille = model::permille(memory.used, capacity);
@@ -412,6 +439,34 @@ unsafe fn card(
     }
 }
 
+/// A card with a title above a caption, and room for one widget after them.
+/// Returns the card and the empty caption.
+unsafe fn row_card(
+    parent: *mut lvgl::lv_obj_t,
+    compact: bool,
+    gap: i32,
+    title: &str,
+) -> Result<(*mut lvgl::lv_obj_t, *mut lvgl::lv_obj_t), NonZeroUsize> {
+    unsafe {
+        let card = card(parent, compact)?;
+        lvgl::lv_obj_set_flex_flow(card, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+        lvgl::lv_obj_set_flex_align(
+            card,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+        );
+        lvgl::lv_obj_set_style_pad_column(card, gap, 0);
+        let texts = plain(card)?;
+        lvgl::lv_obj_set_flex_grow(texts, 1);
+        lvgl::lv_obj_set_flex_flow(texts, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
+        lvgl::lv_obj_set_style_pad_row(texts, 2, 0);
+        label(texts, title)?;
+        let detail = caption(texts, "")?;
+        Ok((card, detail))
+    }
+}
+
 unsafe fn label(
     parent: *mut lvgl::lv_obj_t,
     value: &str,
@@ -437,6 +492,19 @@ unsafe fn caption(
         lvgl::lv_obj_set_style_text_font(label, fonts::get_font_small(), 0);
         lvgl::lv_obj_set_style_text_opa(label, MUTED, 0);
         Ok(label)
+    }
+}
+
+/// Shows `value` in `label`, or hides the label without one.
+unsafe fn detail(label: *mut lvgl::lv_obj_t, value: Option<&str>) {
+    unsafe {
+        match value {
+            Some(value) => {
+                text(label, value);
+                lvgl::lv_obj_remove_flag(label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+            }
+            None => lvgl::lv_obj_add_flag(label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN),
+        }
     }
 }
 

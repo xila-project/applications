@@ -1,5 +1,39 @@
 use std::io::{Read, Write};
 
+/// Reads two samples through the safe guest API and computes loads from them.
+#[cfg(target_arch = "wasm32")]
+fn test_task_metrics() {
+    use wasm::task_metrics::{self, ExecutorRecord, TaskRecord};
+
+    let mut executors = [[ExecutorRecord::default(); 4]; 2];
+    let mut tasks = [[TaskRecord::default(); 32]; 2];
+    let first = task_metrics::read(&mut executors[0], &mut tasks[0]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let second = task_metrics::read(&mut executors[1], &mut tasks[1]).unwrap();
+    let count = |count: u32, capacity: usize| (count as usize).min(capacity);
+    let previous = &executors[0][..count(first.executor_count, 4)];
+    let current = &executors[1][..count(second.executor_count, 4)];
+    assert!(!current.is_empty());
+    assert!(task_metrics::total_load(task_metrics::executor_loads(previous, current)).is_some());
+
+    let previous = &tasks[0][..count(first.task_count, 32)];
+    let current = &tasks[1][..count(second.task_count, 32)];
+    assert!(
+        current
+            .iter()
+            .any(|task| task.executor == executors[1][0].executor)
+    );
+    let mut shares = [0; 32];
+    let window = second.timestamp_nanoseconds - first.timestamp_nanoseconds;
+    assert!(window >= 20_000_000);
+    task_metrics::task_shares(previous, current, window, &mut shares);
+
+    // Empty buffers still give the counts.
+    let counts = task_metrics::read(&mut [], &mut []).unwrap();
+    assert_eq!(counts.executor_count, second.executor_count);
+    println!("Task metrics: {} tasks", counts.task_count);
+}
+
 #[unsafe(export_name = "gcd")]
 pub fn gcd(mut a: i32, mut b: i32) -> i32 {
     while b != 0 {
@@ -70,6 +104,12 @@ fn main() -> Result<(), ()> {
     let mut arguments = std::env::args().skip_while(|argument| argument != "--write-time-zone");
     if let Some(path) = arguments.nth(1) {
         std::fs::write(path, std::env::var("TZ").unwrap_or_default()).unwrap();
+        return Ok(());
+    }
+    // `--task-metrics`: check the task metrics host call, then exit.
+    #[cfg(target_arch = "wasm32")]
+    if std::env::args().any(|argument| argument == "--task-metrics") {
+        test_task_metrics();
         return Ok(());
     }
     test_stdio()?;

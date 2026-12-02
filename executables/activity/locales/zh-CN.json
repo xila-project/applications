@@ -9,7 +9,7 @@
     "memory_used": "分配器已用内存：{arg0} 字节",
     "memory_capacity": "分配器容量：{arg0} 字节",
     "capacity_unavailable": "分配器容量：不可用",
-    "unsupported": "CPU 负载 / 已注册设备：不可用"
+    "unsupported": "不可用"
   },
   "actions": {
     "interval": "刷新间隔：{arg0} 毫秒（更改）",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "运行时间",
+    "processor_load": "CPU 负载",
+    "processor_executors": "各执行器: {arg0}",
     "tasks": "任务",
     "memory": "内存",
     "memory_share": "{arg1} 的 {arg0} %",

@@ -176,6 +176,7 @@ mod tests {
                 control: Default::default(),
                 context,
                 pending: None,
+                executor_identifiers: Default::default(),
                 wasi: crate::host::wasi::WasiContext {
                     files: Default::default(),
                     rights: Default::default(),

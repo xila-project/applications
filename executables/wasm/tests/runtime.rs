@@ -84,6 +84,7 @@ async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
                 #[cfg(feature = "graphics")]
                 graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
                 pending: None,
+                executor_identifiers: Default::default(),
                 wasi: WasiContext {
                     files: Default::default(),
                     rights: Default::default(),
@@ -144,6 +145,7 @@ fn looping_guest(
             #[cfg(feature = "graphics")]
             graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
             pending: None,
+            executor_identifiers: Default::default(),
             wasi: WasiContext {
                 files: Default::default(),
                 rights: Default::default(),

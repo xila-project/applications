@@ -9,7 +9,7 @@
     "memory_used": "Memoria usada por el asignador: {arg0} bytes",
     "memory_capacity": "Capacidad del asignador: {arg0} bytes",
     "capacity_unavailable": "Capacidad del asignador: no disponible",
-    "unsupported": "Uso de CPU / dispositivos registrados: no disponible"
+    "unsupported": "No disponible"
   },
   "actions": {
     "interval": "Actualización: {arg0} ms (cambiar)",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "Tiempo activo",
+    "processor_load": "Carga de CPU",
+    "processor_executors": "Por ejecutor: {arg0}",
     "tasks": "Tareas",
     "memory": "Memoria",
     "memory_share": "{arg0} % de {arg1}",

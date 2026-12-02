@@ -8,6 +8,7 @@ build = "build/main.rs"
 
 [dependencies]
 portable-atomic-util = { workspace = true }
+xila_task_metrics = { workspace = true }
 leb128fmt = { version = "0.1", default-features = false, optional = true }
 wasmparser = { version = "0.228", default-features = false, optional = true }
 wasmi = { version = "2.0.2", default-features = false, features = [
@@ -72,8 +73,9 @@ device = { workspace = true }
 wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
-# The time zone test uses `xila::local_time`.
-xila = { workspace = true, features = ["time_zone"] }
+# The time zone test uses `xila::local_time`; the task metrics test samples
+# real counters.
+xila = { workspace = true, features = ["task_metrics", "time_zone"] }
 
 [[test]]
 name = "integration_test"

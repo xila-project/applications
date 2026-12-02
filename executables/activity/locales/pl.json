@@ -9,7 +9,7 @@
     "memory_used": "Użycie alokatora (bajty): {arg0}",
     "memory_capacity": "Pojemność alokatora (bajty): {arg0}",
     "capacity_unavailable": "Pojemność alokatora: niedostępna",
-    "unsupported": "Obciążenie CPU / zarejestrowane urządzenia: niedostępne"
+    "unsupported": "Niedostępne"
   },
   "actions": {
     "interval": "Odświeżanie: {arg0} ms (zmień)",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "Czas działania",
+    "processor_load": "Obciążenie CPU",
+    "processor_executors": "Według egzekutora: {arg0}",
     "tasks": "Zadania",
     "memory": "Pamięć",
     "memory_share": "{arg0} % z {arg1}",

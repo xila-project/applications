@@ -389,6 +389,7 @@ async fn main_inner(
             control,
             context,
             pending: None,
+            executor_identifiers: Default::default(),
             #[cfg(feature = "graphics")]
             graphics: super::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
@@ -462,6 +463,7 @@ async fn main_inner(
     let mut linker = Linker::<GlobalStore>::new(&engine);
 
     wasi::register::add_wasi_to_linker(&mut linker)?;
+    super::add_task_metrics_to_linker(&mut linker)?;
     #[cfg(feature = "graphics")]
     super::graphics::wasmi::add_to_linker(&mut linker)?;
 

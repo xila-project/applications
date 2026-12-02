@@ -7,6 +7,7 @@ extern crate std;
 xila::internationalization::i18n!("locales");
 
 mod interface;
+mod load;
 mod model;
 mod workload;
 
@@ -36,6 +37,7 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
     let mut failed = false;
     let mut shown_controls = None;
     let mut next_sample = Duration::ZERO;
+    let mut sampler = load::Sampler::default();
     loop {
         if workload
             .as_mut()
@@ -75,7 +77,9 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
             let count = context.task_manager.get_task_count().await;
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
-            view.refresh(now.as_secs(), count, memory).await;
+            // The snapshot copies every task name: release it before drawing.
+            let load = sampler.sample(context.task_manager.get_metrics().await.as_ref());
+            view.refresh(now.as_secs(), count, memory, load).await;
             next_sample = now + Duration::from_millis(config.interval_ms);
         }
         let controls = (config.interval_ms, workload.is_some(), failed);

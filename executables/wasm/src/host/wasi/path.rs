@@ -592,6 +592,7 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                executor_identifiers: Default::default(),
                 wasi,
             },
         );
@@ -731,6 +732,7 @@ mod tests {
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                executor_identifiers: Default::default(),
                 wasi,
             },
         );
