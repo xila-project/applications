@@ -1444,9 +1444,10 @@ mod tests {
     async fn cancelling_a_pending_path_call_applies_nothing() {
         use super::*;
         use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
-        use alloc::{boxed::Box, sync::Arc, vec};
+        use alloc::{boxed::Box, vec};
         use core::num::NonZeroU32;
         use portable_atomic::{AtomicBool, Ordering};
+        use portable_atomic_util::Arc;
         use wasmi::{Engine, Linker, Module, Store};
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
