@@ -15,6 +15,7 @@ use crate::{
             context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
             descriptor::fdflags,
             error::{WasiResult, kind_error, wrap_function},
+            limits::MAXIMUM_PATH_BYTES,
             rights::{self, right},
             time::{realtime_nanoseconds, requested_times},
             types::Filestat,
@@ -58,17 +59,37 @@ pub(crate) fn make_filestat(stats: &xila::file_system::Statistics, filetype: u8)
     }
 }
 
+// Not inlined: the fallible reservation below is shared by every caller, and
+// inlining it into each path operation would cost flash on every call site.
+#[inline(never)]
 fn copy_guest_path(
     caller: &mut Caller<'_, GlobalStore>,
     ptr: WasmUsize,
     len: WasmUsize,
 ) -> Result<Vec<u8>, Error> {
+    let length = usize::try_from(len).map_err(|_| Error::Nametoolong)?;
+    if length > MAXIMUM_PATH_BYTES {
+        return Err(Error::Nametoolong);
+    }
     let memory = get_memory(caller).ok_or(Error::Fault)?;
     let guest = borrow_memory(&memory, caller);
-    Ok(guest
-        .bytes(GuestSlice::new(ptr, len))
-        .ok_or(Error::Fault)?
-        .to_vec())
+    let bytes = guest.bytes(GuestSlice::new(ptr, len)).ok_or(Error::Fault)?;
+    // Reserve the copy fallibly: a failed reservation is ENOMEM, not a panic.
+    let mut path = Vec::new();
+    path.try_reserve_exact(length).map_err(|_| Error::Nomem)?;
+    path.extend_from_slice(bytes);
+    Ok(path)
+}
+
+/// Check that both guest paths of a two-path call fit the length limit, before
+/// either path is copied.
+fn check_path_lengths(first_len: WasmUsize, second_len: WasmUsize) -> Result<(), Error> {
+    let first = usize::try_from(first_len).map_err(|_| Error::Nametoolong)?;
+    let second = usize::try_from(second_len).map_err(|_| Error::Nametoolong)?;
+    if first > MAXIMUM_PATH_BYTES || second > MAXIMUM_PATH_BYTES {
+        return Err(Error::Nametoolong);
+    }
+    Ok(())
 }
 
 fn base_path(
@@ -228,6 +249,7 @@ define_wasi_module! {
     fn path_rename(caller: Caller<GlobalStore>, fd: i32, path_ptr: WasmUsize, path_len: WasmUsize, new_fd: i32, new_path_ptr: WasmUsize, new_path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             let mut caller = caller;
+            check_path_lengths(path_len, new_path_len)?;
             let source = confine(&mut caller, fd, path_ptr, path_len, right::PATH_RENAME_SOURCE)?;
             let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len, right::PATH_RENAME_TARGET)?;
             // A base directory is in use by its descriptor: it cannot be moved or replaced.
@@ -247,6 +269,7 @@ define_wasi_module! {
         wrap_function!({
             let mut caller = caller;
             let follow = follow_symlinks(lookup)?;
+            check_path_lengths(path_len, new_path_len)?;
             let source = confine(&mut caller, fd, path_ptr, path_len, right::PATH_LINK_SOURCE)?;
             let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len, right::PATH_LINK_TARGET)?;
             let vfs = caller.data().context.virtual_file_system;
@@ -294,6 +317,7 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_SYMLINK)?;
             let mut caller = caller;
+            check_path_lengths(old_path_len, new_path_len)?;
             let target = copy_guest_path(&mut caller, old_path_ptr, old_path_len)?;
             let link = copy_guest_path(&mut caller, new_path_ptr, new_path_len)?;
             let (task_id, directory, root) = base_path(&caller, fd)?;
@@ -937,5 +961,180 @@ mod tests {
             read_opened.call(&mut store, (512, 1)).unwrap(),
             Error::Notcapable as i32
         );
+    }
+
+    #[task::test]
+    async fn guest_path_length_is_bounded_before_any_copy() {
+        use super::*;
+        use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
+        use alloc::{boxed::Box, vec};
+        use wasmi::{Engine, Linker, Module, Store};
+        let task_manager = xila::task::test_manager();
+        let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let fs =
+            xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
+                .unwrap();
+        let vfs = Box::leak(Box::new(
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+                .unwrap(),
+        ));
+        let task = task_manager.get_current_task_identifier().await;
+        vfs.create_directory(task, &"/sandbox").await.unwrap();
+        vfs.create_directory(task, &"/sandbox/sub").await.unwrap();
+        xila::virtual_file_system::File::write_to_path(vfs, task, "/sandbox/sub/data", b"hello")
+            .await
+            .unwrap();
+        let context = Box::leak(Box::new(xila::executable::ExecutableContext {
+            task_manager,
+            users_manager,
+            virtual_file_system: vfs,
+            graphics_manager: None,
+            network_manager: None,
+            formats: &[],
+            time_manager,
+        }));
+        let mut wasi = WasiContext {
+            files: Default::default(),
+            next_fd: 4,
+            arguments: vec![],
+            environment: vec![],
+            task,
+            prestats: Default::default(),
+            exit_code: None,
+        };
+        wasi.files.insert(
+            3,
+            FileSystemItem::Directory(
+                DirectoryVariant::preopen(vfs, task, "/sandbox")
+                    .await
+                    .unwrap(),
+            )
+            .into(),
+        );
+        let engine = Engine::default();
+        let mut linker = Linker::new(&engine);
+        crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
+        let word = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            "i32"
+        };
+        let bytes = wat::parse_str(alloc::format!(r#"(module
+            (import "wasi_snapshot_preview1" "path_filestat_get" (func $stat (param i32 i32 {word} {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_rename" (func $rename (param i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_link" (func $link (param i32 i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_symlink" (func $symlink (param {word} {word} i32 {word} {word}) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "stat") (param {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 {word}.const 128 call $stat)
+            (func (export "rename") (param {word} {word} {word} {word}) (result i32)
+                i32.const 3 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $rename)
+            (func (export "link") (param {word} {word} {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $link)
+            (func (export "symlink") (param {word} {word} {word} {word}) (result i32)
+                local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $symlink)
+        )"#)).unwrap();
+        let module = Module::new(&engine, &bytes[..]).unwrap();
+        let mut store = Store::new(
+            &engine,
+            GlobalStore {
+                control: Default::default(),
+                context,
+                #[cfg(feature = "graphics")]
+                graphics: crate::host::graphics::GraphicsState::new(None),
+                pending: None,
+                wasi,
+            },
+        );
+        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        let stat = instance
+            .get_typed_func::<(WasmUsize, WasmUsize), i32>(&store, "stat")
+            .unwrap();
+        let rename = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "rename")
+            .unwrap();
+        let link = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "link")
+            .unwrap();
+        let symlink = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "symlink")
+            .unwrap();
+
+        // Below the limit, an existing path resolves.
+        memory.data_mut(&mut store)[1024..1032].copy_from_slice(b"sub/data");
+        assert_eq!(stat.call(&mut store, (1024, 8)).unwrap(), 0);
+
+        // At the limit with an out-of-bounds pointer the call reaches the memory
+        // access and fails with EFAULT, so the length check let it through.
+        assert_eq!(
+            stat.call(&mut store, (65_536, MAXIMUM_PATH_BYTES as WasmUsize))
+                .unwrap(),
+            Error::Fault as i32
+        );
+
+        // Above the limit the call fails with ENAMETOOLONG even with an
+        // out-of-bounds pointer: the check runs before any copy or allocation.
+        assert_eq!(
+            stat.call(&mut store, (65_536, (MAXIMUM_PATH_BYTES + 1) as WasmUsize))
+                .unwrap(),
+            Error::Nametoolong as i32
+        );
+        memory.data_mut(&mut store)[2048..2048 + MAXIMUM_PATH_BYTES + 1].fill(b'a');
+        assert_eq!(
+            stat.call(&mut store, (2048, (MAXIMUM_PATH_BYTES + 1) as WasmUsize))
+                .unwrap(),
+            Error::Nametoolong as i32
+        );
+
+        // A two-path call checks both lengths before copying either path: an
+        // over-limit path in either position fails with ENAMETOOLONG and the
+        // rename does not happen.
+        let over_limit = (MAXIMUM_PATH_BYTES + 1) as WasmUsize;
+        assert_eq!(
+            rename
+                .call(&mut store, (1024, 8, 2048, over_limit))
+                .unwrap(),
+            Error::Nametoolong as i32
+        );
+        assert_eq!(
+            rename
+                .call(&mut store, (2048, over_limit, 1024, 8))
+                .unwrap(),
+            Error::Nametoolong as i32
+        );
+        assert!(
+            vfs.get_statistics_for_task(task, &"/sandbox/sub/data")
+                .await
+                .is_ok()
+        );
+
+        // An invalid first path pointer together with an over-limit second
+        // length must still be ENAMETOOLONG, not EFAULT: both lengths are
+        // checked before either path is copied. Covers rename, link, symlink.
+        for call in [
+            rename
+                .call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            link.call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            symlink
+                .call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            rename
+                .call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+            link.call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+            symlink
+                .call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+        ] {
+            assert_eq!(call, Error::Nametoolong as i32);
+        }
     }
 }
