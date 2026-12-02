@@ -24,5 +24,6 @@
     "Folder selected - choose New to create a file here": "status.folder_selected",
     "Choose Open, Save, or Folder to browse files": "file_path.picker_instructions",
     "The selected folder leaves no room for a file name": "errors.folder_path_too_long"
-  }
+  },
+  "allow_unused": ["app.title", "file_path.instructions"]
 }

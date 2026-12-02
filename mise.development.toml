@@ -31,15 +31,3 @@ extends = "dev:rust-wasi"
 
 [tasks."localization:lint"]
 tools.node = "{{ vars.node_version }}"
-
-[tasks."translate:compare"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee compare"
-
-[tasks."translate:pull"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee pull && python3 tools/localization/relocate_shortcuts.py"
-
-[tasks."translate:push"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee push"

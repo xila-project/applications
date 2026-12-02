@@ -42,7 +42,7 @@ Each `packaging/<app>.json` also holds the catalog `metadata` of its application
 
 CI uses separate mr-boxington target caches for host and WASI builds. On the first host Clippy run, mr-boxington reported 0 hits, 953 compilations without usable prior inputs or predictions, 26 bypasses and 0 seconds of estimated compiler work saved. This was a cold run; it does not establish warm-build reuse. Check subsequent job diagnostics and Cargo's build output before drawing cache conclusions.
 
-`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs. Tolgee keeps the existing `libraries/application_metadata` namespace for the moved shortcuts catalog; use `mise run translate:pull` to place that namespace in `libraries/application_shortcuts/locales` after a pull. No translation synchronization is performed automatically by CI.
+`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs. The moved shortcuts catalog keeps the `libraries/application_metadata` namespace. Edit catalog files directly in pull requests. CI performs no synchronization step.
 
 Japanese (`ja`) catalogs are experimental and require native-speaker and
 on-device layout review. Use `EMBEDDED_I18N_LOCALE=ja` for the guest build; strict translation checking

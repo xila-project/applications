@@ -61,7 +61,7 @@ test("flat, nested and mixed catalogs resolve to the same dotted keys", () => {
   );
 });
 
-test("rejects ambiguous keys which Tolgee could silently merge", () => {
+test("rejects ambiguous keys which repository localization could silently merge", () => {
   assert.throws(
     () => flattenCatalog({ a: { b: "first" }, "a.b": "second" }),
     /duplicate translation key/,

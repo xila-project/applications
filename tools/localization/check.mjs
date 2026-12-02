@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Static localization consistency checks. No runtime dependencies and no
- * remote Tolgee access. Optionally compare against a pre-migration Git ref:
+ * remote repository localization access. Optionally compare against a pre-migration Git ref:
  *   node tools/localization/check.mjs --baseline <commit>
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { flattenCatalog, frenchTypographyIssues } from "./catalog.mjs";
 import { execFileSync } from "node:child_process";
-import extract from "../../tolgee.extractor.mjs";
+import extract from "../../translation.extractor.mjs";
 
 const ROOT = process.cwd();
 const APPLICATIONS_ROOT = process.env.XILA_APPLICATIONS_ROOT || ROOT;
@@ -21,6 +21,15 @@ if (baselineIndex >= 0 && !baseline)
 const failures = [];
 const CATEGORY = /\.(zero|one|two|few|many|other)$/;
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+const LOCALE_CATEGORIES = {
+  en: ["one", "other"], de: ["one", "other"], es: ["one", "other"],
+  fr: ["one", "many", "other"], it: ["one", "many", "other"],
+  ja: ["other"], "zh-CN": ["other"], "pt-BR": ["one", "many", "other"],
+  pl: ["one", "few", "many", "other"],
+};
+const placeholders = value => [...value.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
+const localeCategories = locale => LOCALE_CATEGORIES[locale] || ["other"];
+
 
 function visit(dir, suffix, output = []) {
   if (!existsSync(dir)) return output;
@@ -135,12 +144,21 @@ for (const file of readdirSync(mappingRoot)
   const english =
     [...values.entries()].find(([file]) => file.endsWith("/en.json"))?.[1] ||
     {};
+  const pluralCounts = new Map();
+  for (const key of Object.keys(english)) if (CATEGORY.test(key)) { const root = key.replace(CATEGORY, ""); pluralCounts.set(root, (pluralCounts.get(root) || 0) + 1); }
+  const pluralRoots = new Set([...pluralCounts].filter(([, count]) => count > 1).map(([root]) => root));
   for (const [file, data] of values) {
-    for (const key of Object.keys(english)) {
-      // CLDR plural coverage is locale-specific; compile-time strict checks
-      // validate the exact categories required by each locale.
-      if (!CATEGORY.test(key) && !Object.hasOwn(data, key)) {
-        failures.push(file + ": missing nonplural English key " + key);
+    const locale = path.basename(file, ".json");
+    const expected = new Set(Object.keys(english).filter(key => !CATEGORY.test(key)));
+    for (const key of expected) {
+      if (!Object.hasOwn(data, key)) failures.push(file + ": missing key " + key);
+    }
+    for (const key of Object.keys(data)) {
+      if (!expected.has(key) && !CATEGORY.test(key)) failures.push(file + ": extra key " + key);
+    }
+    for (const key of expected) {
+      if (Object.hasOwn(english, key) && Object.hasOwn(data, key) && JSON.stringify(placeholders(data[key])) !== JSON.stringify(placeholders(english[key]))) {
+        failures.push(file + ": placeholder mismatch for " + key);
       }
     }
     if (!baseline) continue;
@@ -160,7 +178,8 @@ for (const file of readdirSync(mappingRoot)
       }
     }
   }
-  const unused = [...allKeys].filter((k) => !used.has(k));
+  const allowUnused = new Set(mapping.allow_unused || []);
+  const unused = Object.keys(english).filter((key) => !used.has(key) && !allowUnused.has(key));
   console.log(
     namespace +
       ": " +
@@ -173,7 +192,7 @@ for (const file of readdirSync(mappingRoot)
       unused.length +
       " unused catalog keys",
   );
-  if (unused.length) console.log("  Review unused: " + unused.join(", "));
+  for (const key of unused) failures.push(namespace + ": unused catalog key " + key);
 }
 
 // Guest UI tests read JSON catalogs through a helper instead of translate! macros.
