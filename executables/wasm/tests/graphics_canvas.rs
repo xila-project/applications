@@ -24,7 +24,7 @@ fn call(
         GraphicsCall {
             function: function.id(),
             arguments,
-            count: args.len() as i32,
+            count: args.len() as u32,
             result: 1,
         },
     )?;
@@ -124,15 +124,15 @@ async fn indexed_canvas_and_text_entry_are_checked_and_reclaimed() {
             &mut state,
             &mut memory,
             Function::TextareaGetText,
-            &[textarea, 400, 3]
+            &[textarea, 400, 3, 500]
         ),
-        Err(GraphicsError::InvalidValue)
+        Err(GraphicsError::BufferTooSmall)
     );
     call(
         &mut state,
         &mut memory,
         Function::TextareaGetText,
-        &[textarea, 400, 4],
+        &[textarea, 400, 4, 500],
     )
     .unwrap();
     assert_eq!(memory.read::<u32>(GuestPointer::new(400)), Some(0x00636261));
@@ -158,8 +158,8 @@ async fn indexed_canvas_and_text_entry_are_checked_and_reclaimed() {
         call(
             &mut state,
             &mut memory,
-            Function::WindowPopPointerEvent,
-            &[root, 500, 520, 540, 560, 580, 1023]
+            Function::WindowPopEvent,
+            &[root, 1, 1023, 32, 700]
         ),
         Err(GraphicsError::InvalidMemory)
     );
@@ -181,17 +181,19 @@ async fn indexed_canvas_and_text_entry_are_checked_and_reclaimed() {
         call(
             &mut state,
             &mut memory,
-            Function::WindowPopPointerEvent,
-            &[root, 500, 520, 540, 560, 580, 600],
+            Function::WindowPopEvent,
+            &[root, 1, 600, 32, 700],
         )
         .unwrap();
-        if memory.read::<u32>(GuestPointer::new(500)) == Some(wasm::EventCode::ValueChanged as u32)
+        if memory.read::<u32>(GuestPointer::new(604)) == Some(wasm::EventCode::ValueChanged as u32)
         {
             break;
         }
     }
-    assert_eq!(memory.read::<i32>(GuestPointer::new(540)), Some(i32::MIN));
-    assert_eq!(memory.read::<i32>(GuestPointer::new(580)), Some(0));
+    let flags = memory.read::<u8>(GuestPointer::new(603)).unwrap();
+    assert_eq!(flags & 4, 0);
+    assert_eq!(memory.read::<i32>(GuestPointer::new(616)), Some(0));
+    assert_eq!(memory.read::<i32>(GuestPointer::new(620)), Some(0));
     let large = call(
         &mut state,
         &mut memory,

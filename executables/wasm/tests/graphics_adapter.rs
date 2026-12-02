@@ -133,7 +133,18 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         invoke_guest(
             invoke,
             &mut store,
-            (Function::WindowCreate.id(), 0, 0, 0, 0, 0, 0, 0, 0, 800)
+            (
+                Function::WindowCreate.id() as i32,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                800
+            )
         )
         .await,
         0
@@ -148,7 +159,18 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         invoke_guest(
             invoke,
             &mut store,
-            (Function::LabelCreate.id(), root, 0, 0, 0, 0, 0, 0, 1, 800)
+            (
+                Function::LabelCreate.id() as i32,
+                root,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                800
+            )
         )
         .await,
         0
@@ -164,7 +186,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             invoke,
             &mut store,
             (
-                Function::ButtonmatrixCreate.id(),
+                Function::ButtonmatrixCreate.id() as i32,
                 root,
                 0,
                 0,
@@ -207,7 +229,18 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         invoke_guest(
             invoke,
             &mut store,
-            (Function::LabelSetText.id(), label, 600, 0, 0, 0, 0, 0, 2, 0)
+            (
+                Function::LabelSetText.id() as i32,
+                label,
+                600,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+                0
+            )
         )
         .await,
         0
@@ -217,7 +250,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             invoke,
             &mut store,
             (
-                Function::ButtonmatrixSetMap.id(),
+                Function::ButtonmatrixSetMap.id() as i32,
                 matrix,
                 400,
                 0,
@@ -269,7 +302,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             invoke,
             &mut store,
             (
-                Function::FilePickerCreate.id(),
+                Function::FilePickerCreate.id() as i32,
                 root,
                 2,
                 700,
@@ -295,7 +328,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             invoke,
             &mut store,
             (
-                Function::FilePickerGetStatus.id(),
+                Function::FilePickerGetStatus.id() as i32,
                 picker,
                 0,
                 0,
@@ -423,4 +456,136 @@ async fn a_guest_waiting_for_graphics_allows_another_task_to_run() {
 #[task::test]
 async fn cancellation_discards_a_guest_call_waiting_for_graphics() {
     exercise_contended_graphics_call(true).await;
+}
+
+#[cfg(not(feature = "memory_64"))]
+#[task::test]
+async fn memory32_guest_uses_the_frozen_graphics_contract() {
+    use xila::graphics::lvgl;
+
+    let standard = testing::initialize(false, false).await;
+    let manager = support::manager().await;
+    let context = support::context(&standard, Some(manager));
+    let engine = Engine::new(Config::default().consume_fuel(true));
+    let mut linker = Linker::new(&engine);
+    add_to_linker(&mut linker).unwrap();
+    let module = Module::new(
+        &engine,
+        wat::parse_str(
+            r#"(module
+                (import "host" "xila_graphics_call"
+                    (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 128) "test\00")
+                (func (export "discover") (param i32) (result i32)
+                    i32.const 0xf032 i32.const 16 local.get 0 i32.const 4
+                    i32.const 0 i32.const 0 i32.const 0 i32.const 0 i32.const 3 i32.const 0 call $call)
+                (func (export "window") (result i32)
+                    i32.const 1037 i32.const 0 i32.const 0 i32.const 0
+                    i32.const 0 i32.const 0 i32.const 0 i32.const 0 i32.const 0 i32.const 8 call $call)
+                (func (export "textarea") (result i32)
+                    i32.const 994 i32.const 8 i32.load i32.const 0 i32.const 0
+                    i32.const 0 i32.const 0 i32.const 0 i32.const 0 i32.const 1 i32.const 12 call $call)
+                (func (export "set_text") (result i32)
+                    i32.const 1025 i32.const 12 i32.load i32.const 128 i32.const 0
+                    i32.const 0 i32.const 0 i32.const 0 i32.const 0 i32.const 2 i32.const 0 call $call)
+                (func (export "read_text") (param i32) (result i32)
+                    i32.const 1035 i32.const 12 i32.load i32.const 16 local.get 0
+                    i32.const 4 i32.const 0 i32.const 0 i32.const 0 i32.const 4 i32.const 0 call $call)
+                (func (export "pop") (param i32) (result i32)
+                    i32.const 0xf033 i32.const 8 i32.load i32.const 1 i32.const 16
+                    local.get 0 i32.const 4 i32.const 0 i32.const 0 i32.const 5 i32.const 0 call $call))"#,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut store = store(context, &engine).await;
+    let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+    let memory = instance.get_memory(&store, "memory").unwrap();
+    memory.data_mut(&mut store)[4..56].fill(0xa5);
+
+    let discover = instance
+        .get_typed_func::<u32, i32>(&store, "discover")
+        .unwrap();
+    store.set_fuel(100_000).unwrap();
+    assert_eq!(discover.call(&mut store, 15).unwrap(), 9);
+    assert_eq!(&memory.data(&store)[4..8], &16u32.to_le_bytes());
+    assert_eq!(&memory.data(&store)[16..32], &[0xa5; 16]);
+    // Discovery completes even when the display lock is busy or no display is present.
+    let guard = manager.synchronous_lock();
+    assert_eq!(discover.call(&mut store, 16).unwrap(), 0);
+    store.data_mut().graphics = GraphicsState::new(None);
+    assert_eq!(discover.call(&mut store, 16).unwrap(), 0);
+    store.data_mut().graphics = GraphicsState::new(Some(manager));
+    drop(guard);
+    let bytes = memory.data(&store);
+    assert_eq!(&bytes[16..24], &[16, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()) & 1, 1);
+
+    for name in ["window", "textarea", "set_text"] {
+        let function = instance.get_typed_func::<(), i32>(&store, name).unwrap();
+        assert_eq!(invoke_guest(function, &mut store, ()).await, 0, "{name}");
+    }
+    let read = instance
+        .get_typed_func::<u32, i32>(&store, "read_text")
+        .unwrap();
+    memory.data_mut(&mut store)[16..56].fill(0xa5);
+    assert_eq!(invoke_guest(read, &mut store, 4).await, 9);
+    assert_eq!(&memory.data(&store)[4..8], &5u32.to_le_bytes());
+    assert_eq!(&memory.data(&store)[16..24], &[0xa5; 8]);
+    assert_eq!(invoke_guest(read, &mut store, 8).await, 0);
+    assert_eq!(&memory.data(&store)[16..24], b"test\0\xa5\xa5\xa5");
+
+    let pop = instance.get_typed_func::<u32, i32>(&store, "pop").unwrap();
+    loop {
+        match invoke_guest(pop, &mut store, 40).await {
+            0 => (),
+            10 => break,
+            status => panic!("unexpected event status {status}"),
+        }
+    }
+    let window = manager
+        .with_lvgl(|access| manager.get_window_identifier(access, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    manager
+        .lock_function_sync(|| {
+            unsafe {
+                let textarea = lvgl::lv_obj_get_child(window, 0);
+                lvgl::lv_obj_add_flag(textarea, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+                let mut key = u32::from(b'A');
+                lvgl::lv_obj_send_event(
+                    textarea,
+                    lvgl::lv_event_code_t_LV_EVENT_KEY,
+                    (&raw mut key).cast(),
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    memory.data_mut(&mut store)[16..56].fill(0xa5);
+    assert_eq!(invoke_guest(pop, &mut store, 31).await, 9);
+    assert_eq!(&memory.data(&store)[4..8], &32u32.to_le_bytes());
+    assert_eq!(&memory.data(&store)[16..56], &[0xa5; 40]);
+    assert_eq!(invoke_guest(pop, &mut store, 40).await, 0);
+    // LVGL queues the textarea insert notification before the key event.
+    let bytes = memory.data(&store);
+    assert_eq!(&bytes[16..24], &[32, 0, 1, 1, 40, 0, 0, 0]);
+    assert_eq!(invoke_guest(pop, &mut store, 40).await, 0);
+    let bytes = memory.data(&store);
+    assert_eq!(&bytes[16..24], &[32, 0, 1, 1, 39, 0, 0, 0]);
+    assert_eq!(invoke_guest(pop, &mut store, 40).await, 0);
+    let bytes = memory.data(&store);
+    assert_eq!(&bytes[16..24], &[32, 0, 1, 3, 21, 0, 0, 0]);
+    assert_eq!(&bytes[24..28], &bytes[12..16]);
+    assert_eq!(&bytes[28..32], &0x100u32.to_le_bytes());
+    assert_eq!(&bytes[32..48], &[0; 16]);
+    assert_eq!(&bytes[48..56], &[0xa5; 8]);
+
+    memory.data_mut(&mut store)[4..8].fill(0xa5);
+    memory.data_mut(&mut store)[16..56].fill(0xa5);
+    assert_eq!(invoke_guest(pop, &mut store, 40).await, 10);
+    assert_eq!(&memory.data(&store)[4..8], &[0xa5; 4]);
+    assert_eq!(&memory.data(&store)[16..56], &[0xa5; 40]);
 }

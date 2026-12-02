@@ -7,7 +7,7 @@ mod interface;
 fn main() {
     let mut interface = interface::Interface::new().unwrap();
     unsafe {
-        interface.run();
+        interface.run().unwrap();
     }
 }
 

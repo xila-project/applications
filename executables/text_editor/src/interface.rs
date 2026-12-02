@@ -3,7 +3,6 @@ use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
     path::Path,
-    ptr::null_mut,
     thread::sleep,
     time::Duration,
 };
@@ -18,21 +17,21 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 const HOME_BAND: i32 = 20;
 
 struct Interface {
-    window: *mut Object,
-    actions: [*mut Object; 7],
-    more: *mut Object,
-    details: *mut Object,
+    window: ObjectHandle,
+    actions: [ObjectHandle; 7],
+    more: ObjectHandle,
+    details: ObjectHandle,
     details_open: bool,
-    title: *mut Object,
+    title: ObjectHandle,
     rendered_title: String,
-    secondary: *mut Object,
-    navigation: *mut Object,
+    secondary: ObjectHandle,
+    navigation: ObjectHandle,
     compact: bool,
     path: String,
-    path_label: *mut Object,
-    text: *mut Object,
-    status: *mut Object,
-    page_label: *mut Object,
+    path_label: ObjectHandle,
+    text: ObjectHandle,
+    status: ObjectHandle,
+    page_label: ObjectHandle,
     working: Option<WorkingCopy>,
     original_page: String,
     page_start: u64,
@@ -42,8 +41,8 @@ struct Interface {
     confirm_open: Option<u64>,
     confirm_close: Option<u64>,
     working_unusable: bool,
-    picker: Option<(*mut Object, FilePickerMode)>,
-    retained_picker: Option<*mut Object>,
+    picker: Option<(ObjectHandle, FilePickerMode)>,
+    retained_picker: Option<ObjectHandle>,
 }
 
 pub fn run() -> wasm::Result<()> {
@@ -51,23 +50,12 @@ pub fn run() -> wasm::Result<()> {
     loop {
         ui.poll_picker()?;
         for _ in 0..32 {
-            let mut code = 0u32;
-            let mut target: *mut Object = null_mut();
-            let (mut x, mut y, mut width, mut height) = (0, 0, 0, 0);
-            unsafe {
-                window_pop_pointer_event(
-                    ui.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                    &mut x,
-                    &mut y,
-                    &mut width,
-                    &mut height,
-                )?;
-            }
-            if code == EventCode::All as u32 {
+            let Some(EventRecord {
+                kind: code, target, ..
+            }) = next_window_event(ui.window)?
+            else {
                 break;
-            }
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 if ui.working_unusable {
                     if ui.confirm_close != Some(ui.revision) {
@@ -80,7 +68,7 @@ pub fn run() -> wasm::Result<()> {
                 }
                 if !ui.dirty || ui.confirm_close == Some(ui.revision) {
                     unsafe {
-                        object_delete(u32::try_from(ui.window as usize).map_err(|_| -1)?)?;
+                        object_delete(ui.window)?;
                     }
                     return Ok(());
                 }
@@ -136,7 +124,7 @@ pub fn run() -> wasm::Result<()> {
     }
 }
 
-unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
+unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
     unsafe {
         if hidden {
             object_add_flag(object, ObjectFlag::Hidden)
@@ -146,7 +134,7 @@ unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
     }
 }
 
-unsafe fn row(parent: *mut Object, height: i32) -> wasm::Result<*mut Object> {
+unsafe fn row(parent: ObjectHandle, height: i32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let row = object_create(parent)?;
         object_set_background(row, 0, 0, 0)?;
@@ -161,10 +149,10 @@ unsafe fn row(parent: *mut Object, height: i32) -> wasm::Result<*mut Object> {
 }
 
 unsafe fn action_button(
-    parent: *mut Object,
+    parent: ObjectHandle,
     title: &CStr,
     variant: u32,
-) -> wasm::Result<*mut Object> {
+) -> wasm::Result<ObjectHandle> {
     unsafe {
         let button = button_create(parent)?;
         object_set_theme_variant(button, variant)?;
@@ -181,6 +169,7 @@ unsafe fn action_button(
 impl Interface {
     unsafe fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(ABI_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
             object_set_flex_flow(window, FlexFlow::Column)?;
@@ -313,13 +302,12 @@ impl Interface {
     }
 
     fn edited_text(&self) -> wasm::Result<Option<String>> {
-        let mut bytes = vec![0i8; PAGE_BYTES * 4 + 1];
-        unsafe {
-            textarea_get_text(self.text, bytes.as_mut_ptr(), bytes.len())?;
-        }
-        let text = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .unwrap_or("");
+        let mut buffer = Vec::new();
+        let text = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            textarea_get_text(self.text, output, capacity, required)
+        })?
+        .to_str()
+        .unwrap_or("");
         if text.len() > PAGE_BYTES || text.contains('\0') {
             return Ok(None);
         }
@@ -455,11 +443,12 @@ impl Interface {
         if status != FilePickerStatus::Selected as u32 {
             return Ok(());
         }
-        let mut bytes = [0i8; 1024];
-        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
-        let selected = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .map_err(|_| -1)?;
+        let mut buffer = Vec::new();
+        let selected = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            file_picker_get_path(picker, output, capacity, required)
+        })?
+        .to_str()
+        .map_err(|_| -1)?;
         match mode {
             FilePickerMode::OpenFile => self.open_document(selected),
             FilePickerMode::SaveFile => self.save_document(Some(selected.into())),

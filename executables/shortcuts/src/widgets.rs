@@ -21,7 +21,7 @@ pub const SYMBOL_VOLUME_UP: &str = "\u{F028}";
 pub const SYMBOL_MUTE: &str = "\u{F026}";
 
 /// Plain container without the card styling `object_create` gets from the theme.
-pub unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
+pub unsafe fn container(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
@@ -33,7 +33,7 @@ pub unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
 }
 
 /// Full-width container laying its children out in a row or a column.
-pub unsafe fn flex(parent: *mut Object, flow: FlexFlow) -> wasm::Result<*mut Object> {
+pub unsafe fn flex(parent: ObjectHandle, flow: FlexFlow) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = container(parent)?;
         object_set_size(object, percentage(100)?, size_content())?;
@@ -48,7 +48,7 @@ pub unsafe fn flex(parent: *mut Object, flow: FlexFlow) -> wasm::Result<*mut Obj
     }
 }
 
-pub unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn label(parent: ObjectHandle, text: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label_create(parent)?;
         object_set_font(label, font, 0)?;
@@ -58,7 +58,7 @@ pub unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<
 }
 
 /// A label that takes the whole width and wraps.
-pub unsafe fn paragraph(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn paragraph(parent: ObjectHandle, text: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label(parent, text, font)?;
         object_set_width(label, percentage(100)?)?;
@@ -72,12 +72,12 @@ fn c_string(text: &str) -> wasm::Result<CString> {
     CString::new(text.replace('\0', "")).map_err(|_| -1)
 }
 
-pub unsafe fn set_text(label: *mut Object, text: &str) -> wasm::Result<()> {
+pub unsafe fn set_text(label: ObjectHandle, text: &str) -> wasm::Result<()> {
     let text = c_string(text)?;
     unsafe { label_set_text(label, text.as_ptr()) }
 }
 
-pub unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
+pub unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
     unsafe {
         if hidden {
             object_add_flag(object, ObjectFlag::Hidden)
@@ -89,10 +89,10 @@ pub unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> 
 
 /// A button and its caption label.
 pub unsafe fn labelled_button(
-    parent: *mut Object,
+    parent: ObjectHandle,
     text: &str,
     variant: u32,
-) -> wasm::Result<(*mut Object, *mut Object)> {
+) -> wasm::Result<(ObjectHandle, ObjectHandle)> {
     unsafe {
         let button = button_create(parent)?;
         object_set_theme_variant(button, variant)?;
@@ -103,6 +103,6 @@ pub unsafe fn labelled_button(
     }
 }
 
-pub unsafe fn delete(object: *mut Object) -> wasm::Result<()> {
-    unsafe { object_delete(u32::try_from(object as usize).map_err(|_| -1)?) }
+pub unsafe fn delete(object: ObjectHandle) -> wasm::Result<()> {
+    unsafe { object_delete(object) }
 }

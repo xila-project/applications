@@ -56,52 +56,52 @@ enum Action {
 }
 
 struct Editor {
-    root: *mut Object,
+    root: ObjectHandle,
     index: Option<usize>,
-    title: *mut Object,
-    expression: *mut Object,
-    unit: *mut Object,
-    decimals: *mut Object,
-    warning: *mut Object,
-    critical: *mut Object,
-    kind: *mut Object,
-    range_row: *mut Object,
-    range: *mut Object,
-    message: *mut Object,
+    title: ObjectHandle,
+    expression: ObjectHandle,
+    unit: ObjectHandle,
+    decimals: ObjectHandle,
+    warning: ObjectHandle,
+    critical: ObjectHandle,
+    kind: ObjectHandle,
+    range_row: ObjectHandle,
+    range: ObjectHandle,
+    message: ObjectHandle,
 }
 
 pub struct Settings {
-    window: *mut Object,
-    root: *mut Object,
+    window: ObjectHandle,
+    root: ObjectHandle,
     draft: Configuration,
-    message: *mut Object,
-    url: *mut Object,
-    data_source: *mut Object,
-    refresh: *mut Object,
-    dashboard: *mut Object,
+    message: ObjectHandle,
+    url: ObjectHandle,
+    data_source: ObjectHandle,
+    refresh: ObjectHandle,
+    dashboard: ObjectHandle,
     /// Holds `token_content`, which is rebuilt.
-    token_section: *mut Object,
-    token_content: *mut Object,
-    token_field: *mut Object,
-    token_toggle: *mut Object,
-    token_toggle_label: *mut Object,
+    token_section: ObjectHandle,
+    token_content: ObjectHandle,
+    token_field: ObjectHandle,
+    token_toggle: ObjectHandle,
+    token_toggle_label: ObjectHandle,
     /// Hint under the token field, shown while the field is hidden.
-    token_hint: *mut Object,
+    token_hint: ObjectHandle,
     /// Token typed in this session; it is never read back from the file.
     token: String,
     token_visible: bool,
     token_saved: bool,
     /// Holds `panels_content`, which is rebuilt.
-    panels_section: *mut Object,
-    panels_content: *mut Object,
+    panels_section: ObjectHandle,
+    panels_content: ObjectHandle,
     /// Switches showing imported panels, with their hiding key.
-    switches: Vec<(*mut Object, String)>,
-    actions: Vec<(*mut Object, Action)>,
+    switches: Vec<(ObjectHandle, String)>,
+    actions: Vec<(ObjectHandle, Action)>,
     editor: Option<Editor>,
 }
 
 /// Caption above a field.
-unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe {
         let caption = paragraph(parent, text, FONT_SMALL)?;
         object_set_text_color(caption, MUTED_COLOR, 0)?;
@@ -109,19 +109,19 @@ unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> 
     }
 }
 
-unsafe fn section(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe { paragraph(parent, text, FONT_MEDIUM) }
 }
 
 /// A page filling the window: a bar, a message line, then a scrolling body.
 struct Page {
-    root: *mut Object,
-    bar: *mut Object,
-    message: *mut Object,
-    body: *mut Object,
+    root: ObjectHandle,
+    bar: ObjectHandle,
+    message: ObjectHandle,
+    body: ObjectHandle,
 }
 
-unsafe fn page(window: *mut Object, title: &str) -> wasm::Result<Page> {
+unsafe fn page(window: ObjectHandle, title: &str) -> wasm::Result<Page> {
     unsafe {
         let root = container(window)?;
         object_set_width(root, percentage(100)?)?;
@@ -153,7 +153,7 @@ impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
     /// fields when there is none.
     pub unsafe fn open(
-        window: *mut Object,
+        window: ObjectHandle,
         configuration: Option<&Configuration>,
         token_saved: bool,
     ) -> wasm::Result<Self> {
@@ -204,10 +204,10 @@ impl Settings {
                 dashboard,
                 token_section,
                 token_content,
-                token_field: core::ptr::null_mut(),
-                token_toggle: core::ptr::null_mut(),
-                token_toggle_label: core::ptr::null_mut(),
-                token_hint: core::ptr::null_mut(),
+                token_field: 0,
+                token_toggle: 0,
+                token_toggle_label: 0,
+                token_hint: 0,
                 token: String::new(),
                 token_visible: false,
                 token_saved,
@@ -272,10 +272,10 @@ impl Settings {
                 object_set_width(text, 0)?;
                 object_set_flex_grow(text, 1)?;
                 let replace = button(row, t!("settings.replace"), OUTLINE)?;
-                self.token_field = core::ptr::null_mut();
-                self.token_toggle = core::ptr::null_mut();
-                self.token_toggle_label = core::ptr::null_mut();
-                self.token_hint = core::ptr::null_mut();
+                self.token_field = 0;
+                self.token_toggle = 0;
+                self.token_toggle_label = 0;
+                self.token_hint = 0;
                 self.actions.push((replace, Action::ReplaceToken));
             }
         }
@@ -292,7 +292,7 @@ impl Settings {
             };
             set_text(self.token_toggle_label, caption)?;
             textarea_set_password_mode(self.token_field, !self.token_visible)?;
-            if !self.token_hint.is_null() {
+            if self.token_hint != 0 {
                 set_hidden(self.token_hint, self.token_visible)?;
             }
         }
@@ -694,12 +694,12 @@ impl Settings {
     pub unsafe fn handle(
         &mut self,
         code: u32,
-        target: *mut Object,
+        target: ObjectHandle,
         context: &mut Context<'_>,
     ) -> wasm::Result<Outcome> {
         unsafe {
             if code == EventCode::ValueChanged as u32 {
-                if !self.token_field.is_null() && target == self.token_field {
+                if self.token_field != 0 && target == self.token_field {
                     self.token_changed()?;
                 } else if let Some((_, key)) =
                     self.switches.iter().find(|(switch, _)| *switch == target)
