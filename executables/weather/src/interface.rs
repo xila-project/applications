@@ -1,5 +1,4 @@
 use core::ffi::CStr;
-use core::ptr::null_mut;
 use std::{ffi::CString, string::ToString, thread::sleep};
 
 use embedded_i18n::t;
@@ -36,49 +35,49 @@ const RAIN_RGB: u32 = 0x3B82F6;
 
 /// One stat tile: caption and value.
 struct Tile {
-    value: *mut Object,
+    value: ObjectHandle,
 }
 
 pub struct Interface {
-    window: *mut Object,
-    city_input: *mut Object,
-    refresh_button: *mut Object,
-    spinner: *mut Object,
-    status_row: *mut Object,
-    status_label: *mut Object,
+    window: ObjectHandle,
+    city_input: ObjectHandle,
+    refresh_button: ObjectHandle,
+    spinner: ObjectHandle,
+    status_row: ObjectHandle,
+    status_label: ObjectHandle,
     compact: bool,
     // Now
-    empty_state: *mut Object,
-    hero: *mut Object,
-    location: *mut Object,
-    temperature: *mut Object,
-    condition: *mut Object,
-    feels_like: *mut Object,
-    tiles: *mut Object,
+    empty_state: ObjectHandle,
+    hero: ObjectHandle,
+    location: ObjectHandle,
+    temperature: ObjectHandle,
+    condition: ObjectHandle,
+    feels_like: ObjectHandle,
+    tiles: ObjectHandle,
     humidity: Tile,
-    humidity_bar: *mut Object,
+    humidity_bar: ObjectHandle,
     wind: Tile,
     gusts: Tile,
     precipitation: Tile,
-    details: *mut Object,
+    details: ObjectHandle,
     // Hourly
-    hourly_empty: *mut Object,
-    hourly_content: *mut Object,
-    hourly_range: *mut Object,
-    temperature_chart: *mut Object,
+    hourly_empty: ObjectHandle,
+    hourly_content: ObjectHandle,
+    hourly_range: ObjectHandle,
+    temperature_chart: ObjectHandle,
     temperature_series: u32,
-    rain_chart: *mut Object,
+    rain_chart: ObjectHandle,
     rain_series: u32,
     // Daily
-    daily_empty: *mut Object,
-    daily_list: *mut Object,
-    daily_rows: Vec<*mut Object>,
+    daily_empty: ObjectHandle,
+    daily_list: ObjectHandle,
+    daily_rows: Vec<ObjectHandle>,
     in_flight: bool,
-    buffer: Vec<i8>,
+    buffer: Vec<u8>,
 }
 
 /// Plain container without the card styling `object_create` gets from the theme.
-unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
+unsafe fn container(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
@@ -89,7 +88,7 @@ unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
     }
 }
 
-unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut Object> {
+unsafe fn label(parent: ObjectHandle, text: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label_create(parent)?;
         object_set_font(label, font, 0)?;
@@ -98,12 +97,12 @@ unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut
     }
 }
 
-unsafe fn set_text(label: *mut Object, text: &str) -> wasm::Result<()> {
+unsafe fn set_text(label: ObjectHandle, text: &str) -> wasm::Result<()> {
     let text = CString::new(text).map_err(|_| -1)?;
     unsafe { label_set_text(label, text.as_ptr()) }
 }
 
-unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
+unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
     unsafe {
         if hidden {
             object_add_flag(object, ObjectFlag::Hidden)
@@ -116,9 +115,10 @@ unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(ABI_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             object_update_layout(window)?;
@@ -171,7 +171,7 @@ impl Interface {
             if compact {
                 object_set_font(tabs, FONT_SMALL, 0)?;
             }
-            let tab = |name: &CStr| -> wasm::Result<*mut Object> {
+            let tab = |name: &CStr| -> wasm::Result<ObjectHandle> {
                 let page = tabview_add_tab(tabs, name.as_ptr())?;
                 object_set_flex_flow(page, FlexFlow::Column)?;
                 object_set_flex_align(
@@ -188,7 +188,7 @@ impl Interface {
             let hourly_tab = tab(t!(c"tabs.hourly"))?;
             let daily_tab = tab(t!(c"tabs.daily"))?;
 
-            let empty = |page: *mut Object| -> wasm::Result<*mut Object> {
+            let empty = |page: ObjectHandle| -> wasm::Result<ObjectHandle> {
                 let text = label(page, t!("search.empty"), FONT_MEDIUM)?;
                 object_set_width(text, percentage(100)?)?;
                 object_set_text_align(text, TextAlign::Center as u32, 0)?;
@@ -220,7 +220,7 @@ impl Interface {
             object_set_padding(tiles, 4)?;
             // Wide: four tiles in a row; compact: two per row.
             let tile_width = percentage(if compact { 48 } else { 24 })?;
-            let tile = |caption: &str| -> wasm::Result<(*mut Object, Tile)> {
+            let tile = |caption: &str| -> wasm::Result<(ObjectHandle, Tile)> {
                 let card = card_create(tiles)?;
                 object_set_size(card, tile_width, size_content())?;
                 object_set_flex_flow(card, FlexFlow::Column)?;
@@ -250,7 +250,7 @@ impl Interface {
             object_set_flex_flow(hourly_content, FlexFlow::Column)?;
             object_set_padding(hourly_content, 4)?;
             let chart_height = if compact { 90 } else { 170 };
-            let chart_card = |title: &str| -> wasm::Result<*mut Object> {
+            let chart_card = |title: &str| -> wasm::Result<ObjectHandle> {
                 let card = card_create(hourly_content)?;
                 object_set_size(card, percentage(100)?, size_content())?;
                 object_set_flex_flow(card, FlexFlow::Column)?;
@@ -434,7 +434,7 @@ impl Interface {
                     self.temperature_chart,
                     self.temperature_series,
                     points.as_ptr(),
-                    points.len(),
+                    u32::try_from(points.len()).map_err(|_| -1)?,
                 )?;
             }
             let rain: Vec<i32> = hourly
@@ -446,7 +446,12 @@ impl Interface {
                 .map(|value| i32::from(*value))
                 .collect();
             if !rain.is_empty() {
-                chart_set_values(self.rain_chart, self.rain_series, rain.as_ptr(), rain.len())?;
+                chart_set_values(
+                    self.rain_chart,
+                    self.rain_series,
+                    rain.as_ptr(),
+                    u32::try_from(rain.len()).map_err(|_| -1)?,
+                )?;
             }
             let (minimum, maximum) = temperatures
                 .iter()
@@ -538,23 +543,12 @@ impl Interface {
         }
         self.in_flight = true;
 
-        let text_length = unsafe {
-            textarea_get_text_length(self.city_input).expect("Failed to get textarea text length")
-        };
-
-        self.buffer.clear();
-        self.buffer.reserve(text_length as usize + 1); // +1 for null terminator
-
-        unsafe {
-            textarea_get_text(
-                self.city_input,
-                self.buffer.as_mut_ptr(),
-                self.buffer.capacity(),
-            )
-            .expect("Failed to get textarea text");
-        }
-
-        let city = unsafe { CStr::from_ptr(self.buffer.as_ptr()).to_string_lossy() };
+        let city = read_graphics_string(&mut self.buffer, |output, capacity, required| unsafe {
+            textarea_get_text(self.city_input, output, capacity, required)
+        })
+        .expect("Failed to get textarea text")
+        .to_string_lossy()
+        .into_owned();
 
         let city = city.trim();
         if city.is_empty() {
@@ -589,31 +583,26 @@ impl Interface {
         self.in_flight = false;
     }
 
-    pub unsafe fn run(&mut self) {
+    pub unsafe fn run(&mut self) -> wasm::Result<()> {
         loop {
-            let mut code = EventCode::All;
-            let mut target: *mut Object = null_mut();
-            let _ = unsafe {
-                window_pop_event(
-                    self.window,
-                    &mut code as *mut _ as *mut _,
-                    &mut target as *mut _ as *mut _,
-                )
+            let Some(event) = next_window_event(self.window)? else {
+                sleep(core::time::Duration::from_millis(10));
+                continue;
             };
-
-            if code as u32 == EVENT_CLOSE_REQUESTED {
-                return;
+            let EventRecord {
+                kind: code, target, ..
+            } = event;
+            if code == EVENT_CLOSE_REQUESTED {
+                return Ok(());
             }
             if should_refresh(
-                code as u32,
+                code,
                 target == self.refresh_button,
                 target == self.city_input,
             ) {
                 unsafe {
                     self.on_refresh();
                 }
-            } else if code == EventCode::All {
-                sleep(core::time::Duration::from_millis(10));
             }
         }
     }

@@ -1,7 +1,6 @@
 //! Main screen: a header with the title, the time since the last refresh and
 //! the errors, then a grid of panel tiles.
 
-use core::ptr::null_mut;
 use std::{
     thread::sleep,
     time::{Duration, Instant},
@@ -55,39 +54,39 @@ fn connection(configuration: &Configuration) -> Configuration {
 
 /// A label pair for one series of a value panel with several series.
 struct Row {
-    container: *mut Object,
-    name: *mut Object,
-    value: *mut Object,
+    container: ObjectHandle,
+    name: ObjectHandle,
+    value: ObjectHandle,
 }
 
 struct Chart {
-    object: *mut Object,
+    object: ObjectHandle,
     slots: [u32; 3],
-    legend: [*mut Object; 3],
+    legend: [ObjectHandle; 3],
 }
 
 struct Tile {
-    value: *mut Object,
+    value: ObjectHandle,
     /// Holds a row per series when a value panel has several.
-    rows_container: *mut Object,
+    rows_container: ObjectHandle,
     rows: Vec<Row>,
     chart: Option<Chart>,
-    footer: *mut Object,
-    error: *mut Object,
+    footer: ObjectHandle,
+    error: ObjectHandle,
 }
 
 pub struct Interface {
-    window: *mut Object,
+    window: ObjectHandle,
     columns: i32,
     storage: Option<Storage>,
     configuration: Option<Configuration>,
     token: Option<String>,
-    title: *mut Object,
-    status: *mut Object,
-    reload_button: *mut Object,
-    settings_button: *mut Object,
-    notice: *mut Object,
-    grid: *mut Object,
+    title: ObjectHandle,
+    status: ObjectHandle,
+    reload_button: ObjectHandle,
+    settings_button: ObjectHandle,
+    notice: ObjectHandle,
+    grid: ObjectHandle,
     tiles: Vec<Tile>,
     panels: Vec<Panel>,
     last_refresh: Option<Instant>,
@@ -105,9 +104,10 @@ pub struct Interface {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(ABI_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             object_update_layout(window)?;
@@ -159,7 +159,7 @@ impl Interface {
         }
     }
 
-    unsafe fn create_grid(window: *mut Object) -> wasm::Result<*mut Object> {
+    unsafe fn create_grid(window: ObjectHandle) -> wasm::Result<ObjectHandle> {
         unsafe {
             let grid = container(window)?;
             object_set_width(grid, percentage(100)?)?;
@@ -302,7 +302,7 @@ impl Interface {
             let rows_container = flex(card, FlexFlow::Column)?;
             let chart = if chart {
                 let legend = flex(card, FlexFlow::Row)?;
-                let mut labels = [null_mut(); 3];
+                let mut labels = [0; 3];
                 for (label_slot, color) in labels.iter_mut().zip(CHART_COLORS) {
                     *label_slot = label(legend, "", FONT_SMALL)?;
                     object_set_text_color(*label_slot, color, 0)?;
@@ -386,7 +386,11 @@ impl Interface {
         Ok(())
     }
 
-    unsafe fn set_value(label: *mut Object, value: Option<f64>, panel: &Panel) -> wasm::Result<()> {
+    unsafe fn set_value(
+        label: ObjectHandle,
+        value: Option<f64>,
+        panel: &Panel,
+    ) -> wasm::Result<()> {
         unsafe {
             match value {
                 Some(value) => {
@@ -519,7 +523,12 @@ impl Interface {
                             + (fraction * (CHART_TOP - 2 * CHART_MARGIN) as f32) as i32;
                     }
                 }
-                chart_set_values(chart.object, *slot, values.as_ptr(), values.len())?;
+                chart_set_values(
+                    chart.object,
+                    *slot,
+                    values.as_ptr(),
+                    u32::try_from(values.len()).map_err(|_| -1)?,
+                )?;
             }
         }
         Ok(range.map(|(low, high)| (f64::from(low), f64::from(high))))
@@ -601,7 +610,7 @@ impl Interface {
         self.refresh()
     }
 
-    fn handle(&mut self, code: u32, target: *mut Object) -> wasm::Result<()> {
+    fn handle(&mut self, code: u32, target: ObjectHandle) -> wasm::Result<()> {
         if let Some(settings) = &mut self.settings {
             let mut context = Context {
                 storage: self.storage.as_ref(),
@@ -644,21 +653,15 @@ impl Interface {
         self.start()?;
         loop {
             loop {
-                let mut code = EventCode::All as u32;
-                let mut target: *mut Object = null_mut();
-                unsafe {
-                    window_pop_event(
-                        self.window,
-                        &mut code,
-                        (&mut target as *mut *mut Object).cast(),
-                    )?;
-                }
+                let Some(EventRecord {
+                    kind: code, target, ..
+                }) = next_window_event(self.window)?
+                else {
+                    break;
+                };
                 if code == EVENT_CLOSE_REQUESTED {
                     unsafe { delete(self.window)? };
                     return Ok(());
-                }
-                if code == EventCode::All as u32 {
-                    break;
                 }
                 self.handle(code, target)?;
             }
