@@ -62,6 +62,8 @@ pub(crate) fn make_filestat(stats: &xila::file_system::Statistics, filetype: u8)
     }
 }
 
+// Not inlined: the fallible reservation below is shared by every caller, and
+// inlining it into each path operation would cost flash on every call site.
 #[inline(never)]
 fn copy_guest_path(
     caller: &mut Caller<'_, GlobalStore>,
@@ -75,12 +77,15 @@ fn copy_guest_path(
     let memory = get_memory(caller).ok_or(Error::Fault)?;
     let guest = borrow_memory(&memory, caller);
     let bytes = guest.bytes(GuestSlice::new(ptr, len)).ok_or(Error::Fault)?;
+    // Reserve the copy fallibly: a failed reservation is ENOMEM, not a panic.
     let mut path = Vec::new();
     path.try_reserve_exact(length).map_err(|_| Error::Nomem)?;
     path.extend_from_slice(bytes);
     Ok(path)
 }
 
+/// Check that both guest paths of a two-path call fit the length limit, before
+/// either path is copied.
 fn check_path_lengths(first_len: WasmUsize, second_len: WasmUsize) -> Result<(), Error> {
     let first = usize::try_from(first_len).map_err(|_| Error::Nametoolong)?;
     let second = usize::try_from(second_len).map_err(|_| Error::Nametoolong)?;
@@ -1263,5 +1268,372 @@ mod tests {
             read_opened.call(&mut store, (512, 1)).unwrap(),
             Error::Notcapable as i32
         );
+    }
+
+    #[task::test]
+    async fn guest_path_length_is_bounded_before_any_copy() {
+        use super::*;
+        use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
+        use alloc::{boxed::Box, vec};
+        use wasmi::{Engine, Linker, Module, Store};
+        let task_manager = xila::task::test_manager();
+        let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let fs =
+            xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
+                .unwrap();
+        let vfs = Box::leak(Box::new(
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+                .unwrap(),
+        ));
+        let task = task_manager.get_current_task_identifier().await;
+        vfs.create_directory(task, &"/sandbox").await.unwrap();
+        vfs.create_directory(task, &"/sandbox/sub").await.unwrap();
+        xila::virtual_file_system::File::write_to_path(vfs, task, "/sandbox/sub/data", b"hello")
+            .await
+            .unwrap();
+        let context = Box::leak(Box::new(xila::executable::ExecutableContext {
+            task_manager,
+            users_manager,
+            virtual_file_system: vfs,
+            graphics_manager: None,
+            network_manager: None,
+            formats: &[],
+            time_manager,
+        }));
+        let mut wasi = WasiContext {
+            files: Default::default(),
+            next_fd: 4,
+            arguments: vec![],
+            environment: vec![],
+            task,
+            prestats: Default::default(),
+            exit_code: None,
+        };
+        wasi.files.insert(
+            3,
+            FileSystemItem::Directory(
+                DirectoryVariant::preopen(vfs, task, "/sandbox")
+                    .await
+                    .unwrap(),
+            )
+            .into(),
+        );
+        let engine = Engine::new(&crate::host::engine_configuration(
+            crate::host::Translation::Eager,
+        ));
+        let mut linker = Linker::new(&engine);
+        crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
+        let word = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            "i32"
+        };
+        let bytes = wat::parse_str(alloc::format!(r#"(module
+            (import "wasi_snapshot_preview1" "path_filestat_get" (func $stat (param i32 i32 {word} {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_rename" (func $rename (param i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_link" (func $link (param i32 i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_symlink" (func $symlink (param {word} {word} i32 {word} {word}) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "stat") (param {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 {word}.const 128 call $stat)
+            (func (export "rename") (param {word} {word} {word} {word}) (result i32)
+                i32.const 3 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $rename)
+            (func (export "link") (param {word} {word} {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $link)
+            (func (export "symlink") (param {word} {word} {word} {word}) (result i32)
+                local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $symlink)
+        )"#)).unwrap();
+        let module = Module::new(&engine, &bytes[..]).unwrap();
+        let mut store = Store::new(
+            &engine,
+            GlobalStore {
+                control: Default::default(),
+                context,
+                #[cfg(feature = "graphics")]
+                graphics: crate::host::graphics::GraphicsState::new(None),
+                pending: None,
+                wasi,
+            },
+        );
+        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        let stat = instance
+            .get_typed_func::<(WasmUsize, WasmUsize), i32>(&store, "stat")
+            .unwrap();
+        let rename = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "rename")
+            .unwrap();
+        let link = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "link")
+            .unwrap();
+        let symlink = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "symlink")
+            .unwrap();
+
+        // Below the limit, an existing path resolves.
+        memory.data_mut(&mut store)[1024..1032].copy_from_slice(b"sub/data");
+        assert_eq!(call(stat, &mut store, (1024, 8)).await, 0);
+
+        // At the limit with an out-of-bounds pointer the call reaches the memory
+        // access and fails with EFAULT, so the length check let it through.
+        assert_eq!(
+            call(stat, &mut store, (65_536, MAXIMUM_PATH_BYTES as WasmUsize)).await,
+            Error::Fault as i32
+        );
+
+        // Above the limit the call fails with ENAMETOOLONG even with an
+        // out-of-bounds pointer: the check runs before any copy or allocation.
+        assert_eq!(
+            call(
+                stat,
+                &mut store,
+                (65_536, (MAXIMUM_PATH_BYTES + 1) as WasmUsize)
+            )
+            .await,
+            Error::Nametoolong as i32
+        );
+        memory.data_mut(&mut store)[2048..2048 + MAXIMUM_PATH_BYTES + 1].fill(b'a');
+        assert_eq!(
+            call(
+                stat,
+                &mut store,
+                (2048, (MAXIMUM_PATH_BYTES + 1) as WasmUsize)
+            )
+            .await,
+            Error::Nametoolong as i32
+        );
+
+        // A two-path call checks both lengths before copying either path: an
+        // over-limit path in either position fails with ENAMETOOLONG and the
+        // rename does not happen.
+        let over_limit = (MAXIMUM_PATH_BYTES + 1) as WasmUsize;
+        assert_eq!(
+            call(rename, &mut store, (1024, 8, 2048, over_limit)).await,
+            Error::Nametoolong as i32
+        );
+        assert_eq!(
+            call(rename, &mut store, (2048, over_limit, 1024, 8)).await,
+            Error::Nametoolong as i32
+        );
+        assert!(
+            vfs.get_statistics_for_task(task, &"/sandbox/sub/data")
+                .await
+                .is_ok()
+        );
+
+        // An invalid first path pointer together with an over-limit second
+        // length must still be ENAMETOOLONG, not EFAULT: both lengths are
+        // checked before either path is copied. Covers rename, link, symlink.
+        for errno in [
+            call(rename, &mut store, (65_536, 8, 2048, over_limit)).await,
+            call(link, &mut store, (65_536, 8, 2048, over_limit)).await,
+            call(symlink, &mut store, (65_536, 8, 2048, over_limit)).await,
+            call(rename, &mut store, (2048, over_limit, 65_536, 8)).await,
+            call(link, &mut store, (2048, over_limit, 65_536, 8)).await,
+            call(symlink, &mut store, (2048, over_limit, 65_536, 8)).await,
+        ] {
+            assert_eq!(errno, Error::Nametoolong as i32);
+        }
+    }
+
+    #[task::test]
+    async fn cancelling_a_pending_path_call_applies_nothing() {
+        use super::*;
+        use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
+        use alloc::{boxed::Box, sync::Arc, vec};
+        use core::num::NonZeroU32;
+        use portable_atomic::{AtomicBool, Ordering};
+        use wasmi::{Engine, Linker, Module, Store};
+        let task_manager = xila::task::test_manager();
+        let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let fs =
+            xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
+                .unwrap();
+        let vfs = Box::leak(Box::new(
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+                .unwrap(),
+        ));
+        let task = task_manager.get_current_task_identifier().await;
+        let spawner = task_manager.get_spawner(task).await.unwrap();
+        vfs.create_directory(task, &"/sandbox").await.unwrap();
+        xila::virtual_file_system::File::write_to_path(vfs, task, "/sandbox/keep", b"data")
+            .await
+            .unwrap();
+        let context = Box::leak(Box::new(xila::executable::ExecutableContext {
+            task_manager,
+            users_manager,
+            virtual_file_system: vfs,
+            graphics_manager: None,
+            network_manager: None,
+            formats: &[],
+            time_manager,
+        }));
+        // Open the preopen before the file system gets busy: opening it also
+        // waits for the namespace lock.
+        let mut wasi = WasiContext {
+            files: Default::default(),
+            next_fd: 4,
+            arguments: vec![],
+            environment: vec![],
+            task,
+            prestats: Default::default(),
+            exit_code: None,
+        };
+        wasi.files.insert(
+            3,
+            FileSystemItem::Directory(
+                DirectoryVariant::preopen(vfs, task, "/sandbox")
+                    .await
+                    .unwrap(),
+            )
+            .into(),
+        );
+
+        // Another task keeps the virtual file system busy: it holds the
+        // namespace lock that every path operation waits for.
+        let vfs: &'static xila::virtual_file_system::VirtualFileSystem = vfs;
+        let locked = Arc::new(AtomicBool::new(false));
+        let release = Arc::new(AtomicBool::new(false));
+        let (holder, _) = task_manager
+            .spawn(task, "namespace holder", Some(spawner), {
+                let locked = locked.clone();
+                let release = release.clone();
+                async move |_| {
+                    vfs.hold_namespace_lock(async move {
+                        locked.store(true, Ordering::Release);
+                        while !release.load(Ordering::Acquire) {
+                            xila::task::yield_now().await;
+                        }
+                    })
+                    .await
+                }
+            })
+            .await
+            .unwrap();
+        for _ in 0..1000 {
+            if locked.load(Ordering::Acquire) {
+                break;
+            }
+            xila::task::yield_now().await;
+        }
+        assert!(locked.load(Ordering::Acquire));
+
+        let word = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            "i32"
+        };
+        let bytes = wat::parse_str(alloc::format!(r#"(module
+            (import "test" "enter" (func $enter))
+            (import "wasi_snapshot_preview1" "path_create_directory" (func $create (param i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_rename" (func $rename (param i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_unlink_file" (func $unlink (param i32 {word} {word}) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "made")
+            (data (i32.const 32) "keep")
+            (data (i32.const 48) "moved")
+            (func (export "create") (result i32)
+                call $enter i32.const 3 {word}.const 16 {word}.const 4 call $create)
+            (func (export "rename") (result i32)
+                call $enter i32.const 3 {word}.const 32 {word}.const 4 i32.const 3 {word}.const 48 {word}.const 5 call $rename)
+            (func (export "unlink") (result i32)
+                call $enter i32.const 3 {word}.const 32 {word}.const 4 call $unlink)
+        )"#)).unwrap();
+        let engine = Engine::new(&crate::host::engine_configuration(
+            crate::host::Translation::Eager,
+        ));
+        let entries = Arc::new(portable_atomic::AtomicUsize::new(0));
+        let mut linker = Linker::new(&engine);
+        crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
+        linker
+            .func_wrap("test", "enter", {
+                let entries = entries.clone();
+                move || {
+                    entries.fetch_add(1, Ordering::Release);
+                }
+            })
+            .unwrap();
+        let module = Module::new(&engine, &bytes[..]).unwrap();
+        let mut store = Store::new(
+            &engine,
+            GlobalStore {
+                control: Default::default(),
+                context,
+                #[cfg(feature = "graphics")]
+                graphics: crate::host::graphics::GraphicsState::new(None),
+                pending: None,
+                wasi,
+            },
+        );
+        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+
+        for (index, name) in ["create", "rename", "unlink"].iter().enumerate() {
+            let function = instance.get_typed_func::<(), i32>(&store, name).unwrap();
+            // Each round gets a fresh cancellation token.
+            store.data_mut().control = Default::default();
+
+            // A third task cancels the execution while the guest waits for the
+            // busy file system.
+            let control = store.data().control.clone();
+            let (ticker, _) = task_manager
+                .spawn(task, "canceller", Some(spawner), {
+                    let entries = entries.clone();
+                    let wanted = index + 1;
+                    async move |_| {
+                        while entries.load(Ordering::Acquire) < wanted {
+                            xila::task::yield_now().await;
+                        }
+                        for _ in 0..10 {
+                            xila::task::yield_now().await;
+                        }
+                        control.request_stop();
+                    }
+                })
+                .await
+                .unwrap();
+
+            let result = crate::host::execution::run_with_arguments(
+                &mut store,
+                function,
+                (),
+                NonZeroU32::new(100_000).unwrap(),
+            )
+            .await;
+            assert!(
+                matches!(result, Err(crate::host::error::Error::Interrupted)),
+                "{name} was not interrupted: {result:?}"
+            );
+            assert!(store.data().pending.is_none(), "{name} kept a pending call");
+            ticker.join().await;
+        }
+
+        release.store(true, Ordering::Release);
+        holder.join().await;
+
+        // The cancelled operations applied nothing: no entry was created,
+        // renamed or removed, and none was duplicated or half applied.
+        assert!(
+            vfs.get_statistics_for_task(task, &"/sandbox/made")
+                .await
+                .is_err()
+        );
+        assert!(
+            vfs.get_statistics_for_task(task, &"/sandbox/moved")
+                .await
+                .is_err()
+        );
+        let statistics = vfs
+            .get_statistics_for_task(task, &"/sandbox/keep")
+            .await
+            .unwrap();
+        assert_eq!(statistics.size, 4);
     }
 }

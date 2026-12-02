@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, features = ["guest", "memory_32"] }
+
 [[bin]]
 name = "wasm_wasm_test"
 path = "src/main.rs"

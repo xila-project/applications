@@ -7,8 +7,9 @@ extern crate std;
 xila::internationalization::i18n!("locales");
 
 mod interface;
+mod load;
 mod model;
-mod workload;
+mod processor_history;
 
 #[cfg(all(test, target_os = "linux"))]
 testing_support::instantiate_global_allocator!();
@@ -17,7 +18,6 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, time::Duration};
 use interface::{Action, View};
 use model::{Config, MemorySample};
-use workload::Workload;
 use xila::executable::{self, ExecutableTrait, Standard};
 
 pub struct ActivityExecutable;
@@ -32,36 +32,14 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
     let context = standard.context;
     let graphics = context.graphics_manager.ok_or(code(1))?;
     let mut view = View::new(graphics).await?;
-    let mut workload: Option<Workload> = None;
-    let mut failed = false;
     let mut shown_controls = None;
     let mut next_sample = Duration::ZERO;
+    let mut sampler = load::Sampler::default();
     loop {
-        if workload
-            .as_mut()
-            .is_some_and(|running| !running.tick(context.time_manager.uptime()))
-        {
-            workload = None;
-        }
         if let Some(action) = view.action().await {
             match action {
                 Action::Close => {
                     return Ok(());
-                }
-                Action::Workload(enabled) => {
-                    failed = false;
-                    // The switch may race the automatic stop; follow its state.
-                    if !enabled {
-                        workload = None;
-                    } else if workload.is_none() {
-                        match Workload::new(context.time_manager.uptime()) {
-                            Ok(running) => workload = Some(running),
-                            Err(()) => failed = true,
-                        }
-                    }
-                    // Always resynchronize the switch with the real state.
-                    shown_controls = None;
-                    next_sample = Duration::ZERO;
                 }
                 Action::Interval(interval) => {
                     config.interval_ms = interval;
@@ -75,18 +53,15 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
             let count = context.task_manager.get_task_count().await;
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
-            view.refresh(now.as_secs(), count, memory).await;
+            let load = sampler.sample(context.task_manager);
+            view.refresh(now.as_secs(), count, memory, load).await;
             next_sample = now + Duration::from_millis(config.interval_ms);
         }
-        let controls = (config.interval_ms, workload.is_some(), failed);
-        if shown_controls != Some(controls) {
-            view.controls(controls.0, controls.1, controls.2).await;
-            shown_controls = Some(controls);
+        if shown_controls != Some(config.interval_ms) {
+            view.controls(config.interval_ms).await;
+            shown_controls = Some(config.interval_ms);
         }
-        let next_wake = workload
-            .as_ref()
-            .map_or(next_sample, |running| next_sample.min(running.next_wake()));
-        let delay = model::bounded_wait(next_wake, context.time_manager.uptime());
+        let delay = model::bounded_wait(next_sample, context.time_manager.uptime());
         view.wait(delay).await;
     }
 }

@@ -13,16 +13,13 @@ use crate::{
             Error,
             context::{FileSystemItem, FileVariant},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
+            limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
             path::make_filestat,
             rights::{self, right},
             types::{Fdstat, Prestat as PrestatAbi, PrestatDir},
         },
     },
 };
-
-/// Stack-cached iovec entries to avoid re-reading guest memory (or observing
-/// guest-buffer overwrites) in the common case without heap allocation.
-const INLINE_IOVECS: usize = 16;
 
 /// Maximum input or output payload size accepted by the generic descriptor control ABI.
 const MAX_CONTROL_PAYLOAD: usize = 256;
@@ -47,8 +44,11 @@ fn spans_overlap(
 ///
 /// Validates the output pointer, the iovec table, and every iovec buffer
 /// before moving any byte, then reads or writes straight into or out of guest
-/// memory with zero host allocation. Stops on the first short transfer; an
-/// error after bytes have already moved returns the transferred count.
+/// memory with zero host allocation. At most `MAXIMUM_IOVECS` vectors and
+/// `MAXIMUM_IO_BYTES` bytes are processed per call; the rest is left to later
+/// calls through the short count WASI allows. Stops on the first short
+/// transfer; an error after bytes have already moved returns the transferred
+/// count.
 fn transfer(
     caller: Caller<'_, GlobalStore>,
     fd: i32,
@@ -65,22 +65,24 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
+    // Cap the vector count before converting it, so the behaviour does not depend
+    // on the host width: a count that does not fit `usize` still means the first
+    // MAXIMUM_IOVECS vectors are processed, with a short count. The descriptors
+    // of the vectors beyond the limit are never read.
+    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
     let table = GuestSlice::<WasiVector>::new(iovs, count);
-    let mut snapshot = [WasiVector::new(0, 0); INLINE_IOVECS];
+    let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
     let count_usize = usize::try_from(count).map_err(|_| Error::Fault)?;
     {
         let guest = borrow_memory(&memory, &mut caller);
         guest
             .validate_pointer(GuestPointer::<WasmUsize>::new(output))
             .ok_or(Error::Fault)?;
-        let values = guest.values(table).ok_or(Error::Fault)?;
-        for (index, vector) in values.enumerate() {
+        for (index, vector) in guest.values(table).ok_or(Error::Fault)?.enumerate() {
             guest
                 .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
                 .ok_or(Error::Fault)?;
-            if index < INLINE_IOVECS {
-                snapshot[index] = vector;
-            }
+            snapshot[index] = vector;
         }
     }
     let needed_access = if write {
@@ -98,19 +100,14 @@ fn transfer(
     }
 
     let mut total = 0u64;
-    for index in 0..count_usize {
-        let vector = if let Some(&vector) = snapshot.get(index) {
-            vector
-        } else {
-            let entry = table
-                .pointer_at(WasmUsize::try_from(index).map_err(|_| Error::Fault)?)
-                .ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller)
-                .read(entry)
-                .ok_or(Error::Fault)?
-        };
+    for vector in snapshot.iter().take(count_usize) {
+        if total >= MAXIMUM_IO_BYTES as u64 {
+            break;
+        }
+        let vector = *vector;
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
         let length = usize::try_from(vector.length).map_err(|_| Error::Fault)?;
+        let length = length.min(MAXIMUM_IO_BYTES - total as usize);
         let end = start.checked_add(length).ok_or(Error::Fault)?;
         if start == end {
             continue;
@@ -815,6 +812,10 @@ mod tests {
                     (func $write (param i32 {word} {word} {word}) (result i32)))
                 (import "wasi_snapshot_preview1" "fd_seek"
                     (func $seek (param i32 i64 i32 {word}) (result i32)))
+                (import "wasi_snapshot_preview1" "fd_pread"
+                    (func $pread (param i32 {word} {word} i64 {word}) (result i32)))
+                (import "wasi_snapshot_preview1" "fd_pwrite"
+                    (func $pwrite (param i32 {word} {word} i64 {word}) (result i32)))
                 (memory (export "memory") 1)
                 (func (export "read") (param i32 {word} {word} {word}) (result i32)
                     local.get 0 local.get 1 local.get 2 local.get 3 call $read)
@@ -822,6 +823,10 @@ mod tests {
                     local.get 0 local.get 1 local.get 2 local.get 3 call $write)
                 (func (export "seek") (param i32 i64 i32 {word}) (result i32)
                     local.get 0 local.get 1 local.get 2 local.get 3 call $seek)
+                (func (export "pread") (param i32 {word} {word} i64 {word}) (result i32)
+                    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 call $pread)
+                (func (export "pwrite") (param i32 {word} {word} i64 {word}) (result i32)
+                    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 call $pwrite)
             )"#
         ))
         .unwrap();
@@ -892,6 +897,12 @@ mod tests {
         let seek_fn = instance
             .get_typed_func::<(i32, i64, i32, WasmUsize), i32>(&store, "seek")
             .unwrap();
+        let pread_fn = instance
+            .get_typed_func::<(i32, WasmUsize, WasmUsize, i64, WasmUsize), i32>(&store, "pread")
+            .unwrap();
+        let pwrite_fn = instance
+            .get_typed_func::<(i32, WasmUsize, WasmUsize, i64, WasmUsize), i32>(&store, "pwrite")
+            .unwrap();
 
         let word_bytes = core::mem::size_of::<WasmUsize>();
         let put_iovecs =
@@ -954,13 +965,19 @@ mod tests {
         assert_eq!(&memory.data(&store)[3004..3008], b"llo ");
         assert_eq!(&memory.data(&store)[3010..3018], b"world\0\0\0");
 
-        // 2. More than INLINE_IOVECS (20 entries) write and read.
+        // 2. A vector count above MAXIMUM_IOVECS is not an error: the first
+        // MAXIMUM_IOVECS vectors transfer and the call returns a short count,
+        // for fd_read, fd_write, fd_pread and fd_pwrite alike.
         let mut many_entries = vec![];
         for i in 0..20usize {
             let addr = 4000 + i * 4;
             memory.data_mut(&mut store)[addr] = b'a' + i as u8;
             many_entries.push((addr, 1));
         }
+        // The descriptor just after the first MAXIMUM_IOVECS points outside
+        // guest memory: an implementation that still reads or validates it
+        // fails with EFAULT instead of returning the short count.
+        many_entries[MAXIMUM_IOVECS] = (65_536, 1);
         assert_eq!(
             seek_fn
                 .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
@@ -974,7 +991,61 @@ mod tests {
                 .unwrap(),
             0
         );
-        assert_eq!(read_usize(&store, OUT), 20);
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+        // 20, 17 vectors, and a count that does not fit the guest word at all,
+        // cap the same way on every vectored call.
+        for big_count in [
+            20 as WasmUsize,
+            (MAXIMUM_IOVECS + 1) as WasmUsize,
+            WasmUsize::MAX,
+        ] {
+            assert_eq!(
+                write_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, OUT as WasmUsize)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                seek_fn
+                    .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                read_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, OUT as WasmUsize)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                pread_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, 0, OUT as WasmUsize)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                pwrite_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, 0, OUT as WasmUsize)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+        }
         assert_eq!(
             seek_fn
                 .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
@@ -987,6 +1058,8 @@ mod tests {
             memory.data_mut(&mut store)[addr] = 0;
             read_many_entries.push((addr, 1));
         }
+        // Same invalid descriptor just after the limit on the read side.
+        read_many_entries[MAXIMUM_IOVECS] = (65_536, 1);
         put_iovecs(&mut store, TABLE, &read_many_entries);
         assert_eq!(
             read_fn
@@ -994,9 +1067,14 @@ mod tests {
                 .unwrap(),
             0
         );
-        assert_eq!(read_usize(&store, OUT), 20);
-        for i in 0..20usize {
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+        for i in 0..MAXIMUM_IOVECS {
             assert_eq!(memory.data(&store)[5000 + i * 4], b'a' + i as u8);
+        }
+        // The vectors beyond the limit are never read: their buffers stay zero
+        // and the invalid 17th descriptor did not fault the call.
+        for i in MAXIMUM_IOVECS..20 {
+            assert_eq!(memory.data(&store)[5000 + i * 4], 0);
         }
 
         // 3. Zero-length iovec table (including null iovs pointer) and all-empty iovecs.
@@ -1193,7 +1271,6 @@ mod tests {
         for (bad_table, bad_count) in [
             (0 as WasmUsize, 1 as WasmUsize),
             (65_536 - word_bytes as WasmUsize, 1),
-            (TABLE as WasmUsize, WasmUsize::MAX),
         ] {
             assert_eq!(
                 read_fn
@@ -1290,5 +1367,233 @@ mod tests {
                 Error::Badf as i32
             );
         }
+
+        // 9. A huge vector count is capped before any conversion, so it never
+        // fails on the host width; with a null table pointer the memory access
+        // still fails with EFAULT. A byte total above MAXIMUM_IO_BYTES is a
+        // short count.
+        for big_count in [WasmUsize::MAX, (MAXIMUM_IOVECS + 1) as WasmUsize] {
+            assert_eq!(
+                read_fn
+                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
+                    .unwrap(),
+                Error::Fault as i32
+            );
+            assert_eq!(
+                write_fn
+                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
+                    .unwrap(),
+                Error::Fault as i32
+            );
+            assert_eq!(
+                pread_fn
+                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
+                    .unwrap(),
+                Error::Fault as i32
+            );
+            assert_eq!(
+                pwrite_fn
+                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
+                    .unwrap(),
+                Error::Fault as i32
+            );
+        }
+
+        // Fill the file with 2 * MAXIMUM_IO_BYTES pattern bytes, through the guest
+        // descriptor, in two writes at the byte cap.
+        let pattern: alloc::vec::Vec<u8> = (0..2 * MAXIMUM_IO_BYTES)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        memory.data_mut(&mut store)[7500..7500 + MAXIMUM_IO_BYTES]
+            .copy_from_slice(&pattern[..MAXIMUM_IO_BYTES]);
+        memory.data_mut(&mut store)[12000..12000 + MAXIMUM_IO_BYTES]
+            .copy_from_slice(&pattern[MAXIMUM_IO_BYTES..]);
+        put_iovecs(&mut store, TABLE, &[(7500, MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            write_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        put_iovecs(&mut store, TABLE, &[(12000, MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            seek_fn
+                .call(
+                    &mut store,
+                    (3, MAXIMUM_IO_BYTES as i64, 0, SEEK_OUT as WasmUsize)
+                )
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            write_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+
+        // Below the byte cap: the whole request transfers.
+        memory.data_mut(&mut store)[7000..7100].fill(0);
+        put_iovecs(&mut store, TABLE, &[(7000, 100)]);
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            read_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), 100);
+        assert_eq!(&memory.data(&store)[7000..7100], &pattern[..100]);
+
+        // At the byte cap: exactly MAXIMUM_IO_BYTES transfer.
+        memory.data_mut(&mut store)[7000..7000 + MAXIMUM_IO_BYTES].fill(0);
+        put_iovecs(&mut store, TABLE, &[(7000, MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            read_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        assert_eq!(
+            &memory.data(&store)[7000..7000 + MAXIMUM_IO_BYTES],
+            &pattern[..MAXIMUM_IO_BYTES]
+        );
+
+        // Above the byte cap in one vector: a short count, the rest is untouched.
+        memory.data_mut(&mut store)[7000..7000 + 2 * MAXIMUM_IO_BYTES].fill(0);
+        put_iovecs(&mut store, TABLE, &[(7000, 2 * MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            read_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        assert_eq!(
+            &memory.data(&store)[7000..7000 + MAXIMUM_IO_BYTES],
+            &pattern[..MAXIMUM_IO_BYTES]
+        );
+        assert!(
+            memory.data(&store)[7000 + MAXIMUM_IO_BYTES..7000 + 2 * MAXIMUM_IO_BYTES]
+                .iter()
+                .all(|&byte| byte == 0)
+        );
+
+        // The cap also splits across vectors: two full vectors, the third untouched.
+        memory.data_mut(&mut store)[7200..7200 + 3 * 2100].fill(0);
+        put_iovecs(
+            &mut store,
+            TABLE,
+            &[(7200, 2048), (9300, 2048), (11400, 2048)],
+        );
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            read_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 3, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        assert_eq!(&memory.data(&store)[7200..9248], &pattern[..2048]);
+        assert_eq!(&memory.data(&store)[9300..11348], &pattern[2048..4096]);
+        assert!(
+            memory.data(&store)[11400..11400 + 2048]
+                .iter()
+                .all(|&byte| byte == 0)
+        );
+
+        // Writes are capped the same way, with a short count.
+        memory.data_mut(&mut store)[7500..7500 + 2 * MAXIMUM_IO_BYTES].fill(0xBB);
+        put_iovecs(&mut store, TABLE, &[(7500, 2 * MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            seek_fn
+                .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            write_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+
+        // Positioned calls cap at the same byte limit without moving the cursor.
+        memory.data_mut(&mut store)[7600..7600 + 2 * MAXIMUM_IO_BYTES].fill(0);
+        put_iovecs(&mut store, TABLE, &[(7600, 2 * MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            pread_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, 0, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        assert_eq!(
+            &memory.data(&store)[7600..7600 + MAXIMUM_IO_BYTES],
+            &[0xBB; MAXIMUM_IO_BYTES]
+        );
+        memory.data_mut(&mut store)[7700..7700 + 2 * MAXIMUM_IO_BYTES].fill(0xCC);
+        put_iovecs(&mut store, TABLE, &[(7700, 2 * MAXIMUM_IO_BYTES)]);
+        assert_eq!(
+            pwrite_fn
+                .call(&mut store, (3, TABLE as WasmUsize, 1, 0, OUT as WasmUsize))
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        put_iovecs(&mut store, TABLE, &[(7800, MAXIMUM_IO_BYTES)]);
+        memory.data_mut(&mut store)[7800..7800 + MAXIMUM_IO_BYTES].fill(0);
+        assert_eq!(
+            pread_fn
+                .call(
+                    &mut store,
+                    (
+                        3,
+                        TABLE as WasmUsize,
+                        1,
+                        MAXIMUM_IO_BYTES as i64,
+                        OUT as WasmUsize
+                    )
+                )
+                .unwrap(),
+            0
+        );
+        assert_eq!(read_usize(&store, OUT), MAXIMUM_IO_BYTES);
+        assert_eq!(
+            &memory.data(&store)[7800..7800 + MAXIMUM_IO_BYTES],
+            &pattern[MAXIMUM_IO_BYTES..]
+        );
     }
 }

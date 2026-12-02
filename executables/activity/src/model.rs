@@ -54,6 +54,16 @@ pub fn permille(used: usize, capacity: usize) -> u32 {
     (used as u128 * 1000 / capacity as u128).min(1000) as u32
 }
 
+/// A load in thousandths rounded to the nearest whole percent.
+pub fn load_percent(load: u16) -> u8 {
+    ((load + 5) / 10) as u8
+}
+
+/// Whole percentage of a load in thousandths, such as `13 %`.
+pub fn format_load(load: u16) -> String {
+    format!("{} %", load_percent(load))
+}
+
 /// Chart points are stored in 16-byte steps so large heaps fit an `i32`.
 pub fn chart_point(bytes: usize) -> i32 {
     (bytes / 16).min(i32::MAX as usize) as i32
@@ -165,6 +175,13 @@ mod tests {
         assert_eq!(permille(50, 200), 250);
         assert_eq!(permille(300, 200), 1000);
         assert_eq!(permille(1, 0), 0);
+    }
+
+    #[test]
+    fn readable_loads() {
+        assert_eq!(format_load(0), "0 %");
+        assert_eq!(format_load(125), "13 %");
+        assert_eq!(format_load(1000), "100 %");
     }
 
     #[test]

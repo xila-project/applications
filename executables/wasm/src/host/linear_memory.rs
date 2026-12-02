@@ -141,7 +141,7 @@ fn export_initializer(engine: &Engine, source: &mut Vec<u8>) -> Result<Option<St
     }
     let mut number = 0;
     loop {
-        if occupied.iter().any(|&used| used == number) {
+        if occupied.contains(&number) {
             number += 1;
         } else {
             break;
