@@ -319,6 +319,85 @@ mod tests {
         }
 
         #[task::test]
+        async fn dialog_restores_keypad_focus_to_the_live_shell_group() {
+            use graphics::modal_dialog::{Dialog, DialogOptions, DialogStatus};
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let keypad = manager
+                .with_lvgl(|_| {
+                    // SAFETY: the session protects the test-owned input device.
+                    unsafe {
+                        let keypad = lvgl::lv_indev_create();
+                        assert!(!keypad.is_null());
+                        lvgl::lv_indev_set_type(keypad, lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD);
+                        lvgl::lv_indev_enable(keypad, false);
+                        Ok(keypad)
+                    }
+                })
+                .await
+                .unwrap();
+
+            let mut shell = Shell::new(standard).await.unwrap();
+            shell.start_desktop().await.unwrap();
+            let options = || DialogOptions {
+                title: c"Dialog",
+                message: c"Close this dialog.",
+                buttons: &[c"Close"],
+                destructive: false,
+            };
+            let (dialog, modal_group) = manager
+                .with_lvgl(|session| {
+                    // SAFETY: the shell lives through this operation. The screen
+                    // owns the dialog so it can also outlive the shell.
+                    unsafe {
+                        let screen = manager.get_current_screen(session)?;
+                        let shell_group = lvgl::lv_indev_get_group(keypad);
+                        assert!(!shell_group.is_null());
+                        assert_ne!(shell_group, lvgl::lv_group_get_default());
+
+                        let mut dialog = Dialog::create(session, screen, options())?;
+                        assert_ne!(lvgl::lv_indev_get_group(keypad), shell_group);
+                        let backdrop = lvgl::lv_obj_get_child(screen, -1);
+                        let message_box = lvgl::lv_obj_get_child(backdrop, 0);
+                        let button =
+                            lvgl::lv_obj_get_child(lvgl::lv_msgbox_get_footer(message_box), 0);
+                        assert!(!button.is_null());
+                        lvgl::lv_obj_send_event(
+                            button,
+                            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                            null_mut(),
+                        );
+                        assert_eq!(dialog.get_status(session), DialogStatus::Button(0));
+                        assert_eq!(lvgl::lv_indev_get_group(keypad), shell_group);
+                        dialog.reset(session, options())?;
+                        Ok((dialog, lvgl::lv_indev_get_group(keypad)))
+                    }
+                })
+                .await
+                .unwrap();
+
+            drop(shell);
+
+            manager
+                .with_lvgl(|session| {
+                    // SAFETY: the keypad stays live until the test deletes it.
+                    unsafe {
+                        assert_eq!(lvgl::lv_indev_get_group(keypad), modal_group);
+                        dialog.delete(session);
+                        assert_eq!(
+                            lvgl::lv_indev_get_group(keypad),
+                            lvgl::lv_group_get_default()
+                        );
+                        lvgl::lv_indev_delete(keypad);
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+
+        #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
             static PILL_DELETE: &str = "pill";
