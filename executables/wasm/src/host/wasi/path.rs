@@ -3,7 +3,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::{future::Future, pin::Pin};
 use wasmi::{Caller, Memory, Store};
-use xila::file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Time};
+use xila::{
+    file_system::{
+        AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Statistics, Time,
+    },
+    virtual_file_system::VirtualFileSystem,
+};
 
 use crate::{
     define_wasi_module,
@@ -62,21 +67,28 @@ pub(crate) fn make_filestat(stats: &xila::file_system::Statistics, filetype: u8)
     }
 }
 
+/// Check the guest path length before confinement or copying.
+fn check_path_length(length: WasmUsize) -> Result<usize, Error> {
+    let length = usize::try_from(length).map_err(|_| Error::Nametoolong)?;
+    if length > MAXIMUM_PATH_BYTES {
+        return Err(Error::Nametoolong);
+    }
+    Ok(length)
+}
+
 // Not inlined: the fallible reservation below is shared by every caller, and
 // inlining it into each path operation would cost flash on every call site.
 #[inline(never)]
 fn copy_guest_path(
     caller: &mut Caller<'_, GlobalStore>,
     ptr: WasmUsize,
-    len: WasmUsize,
+    length: usize,
 ) -> Result<Vec<u8>, Error> {
-    let length = usize::try_from(len).map_err(|_| Error::Nametoolong)?;
-    if length > MAXIMUM_PATH_BYTES {
-        return Err(Error::Nametoolong);
-    }
     let memory = get_memory(caller).ok_or(Error::Fault)?;
     let guest = borrow_memory(&memory, caller);
-    let bytes = guest.bytes(GuestSlice::new(ptr, len)).ok_or(Error::Fault)?;
+    let bytes = guest
+        .bytes(GuestSlice::new(ptr, length as WasmUsize))
+        .ok_or(Error::Fault)?;
     // Reserve the copy fallibly: a failed reservation is ENOMEM, not a panic.
     let mut path = Vec::new();
     path.try_reserve_exact(length).map_err(|_| Error::Nomem)?;
@@ -86,13 +98,8 @@ fn copy_guest_path(
 
 /// Check that both guest paths of a two-path call fit the length limit, before
 /// either path is copied.
-fn check_path_lengths(first_len: WasmUsize, second_len: WasmUsize) -> Result<(), Error> {
-    let first = usize::try_from(first_len).map_err(|_| Error::Nametoolong)?;
-    let second = usize::try_from(second_len).map_err(|_| Error::Nametoolong)?;
-    if first > MAXIMUM_PATH_BYTES || second > MAXIMUM_PATH_BYTES {
-        return Err(Error::Nametoolong);
-    }
-    Ok(())
+fn check_path_lengths(first: WasmUsize, second: WasmUsize) -> Result<(usize, usize), Error> {
+    Ok((check_path_length(first)?, check_path_length(second)?))
 }
 
 fn base_path(
@@ -254,121 +261,34 @@ enum PathOperation {
 }
 
 impl PathOperation {
-    #[inline(never)]
-    async fn run(
-        self,
-        vfs: &'static xila::virtual_file_system::VirtualFileSystem,
-    ) -> Result<Completion, Error> {
-        match self {
-            Self::Remove { target, directory } => {
-                let relative = target.relative()?;
-                let statistics = vfs
-                    .get_statistics_beneath(target.task, &relative, false, &target.root)
-                    .await
-                    .map_err(kind_error)?;
-                if (statistics.kind == Kind::Directory) != directory {
-                    return Err(if directory {
-                        Error::Notdir
-                    } else {
-                        Error::Isdir
-                    });
-                }
-                vfs.remove_beneath(target.task, relative, &target.root)
-                    .await
-                    .map_err(kind_error)?;
-            }
+    // Select the operation before boxing it. The guest holds one future sized
+    // for the active operation.
+    fn start(self, vfs: &'static VirtualFileSystem) -> PendingPathCall {
+        let operation: Pin<Box<dyn Future<Output = Result<Completion, Error>>>> = match self {
+            Self::Remove { target, directory } => Box::pin(remove(vfs, target, directory)),
             Self::Rename {
                 source,
                 destination,
-            } => {
-                vfs.rename_beneath(
-                    source.task,
-                    &source.relative()?,
-                    &destination.relative()?,
-                    &source.root,
-                    &destination.root,
-                )
-                .await
-                .map_err(kind_error)?;
-            }
+            } => Box::pin(rename(vfs, source, destination)),
             Self::Link {
                 source,
                 destination,
                 follow,
-            } => {
-                vfs.link_beneath(
-                    source.task,
-                    &source.relative()?,
-                    follow,
-                    &destination.relative()?,
-                    &source.root,
-                    &destination.root,
-                )
-                .await
-                .map_err(|error| match error {
-                    xila::io_error::Kind::IsADirectory => Error::Perm,
-                    error => kind_error(error),
-                })?;
-            }
+            } => Box::pin(link(vfs, source, destination, follow)),
             Self::SetTimes {
                 target,
                 follow,
                 access,
                 modification,
-            } => {
-                let relative = target.relative()?;
-                if access.is_none() && modification.is_none() {
-                    // A request with no changes must still name an existing entry.
-                    vfs.get_statistics_beneath(target.task, &relative, follow, &target.root)
-                        .await
-                        .map_err(kind_error)?;
-                } else {
-                    vfs.set_times_beneath(
-                        target.task,
-                        &relative,
-                        follow,
-                        &target.root,
-                        access,
-                        modification,
-                    )
-                    .await
-                    .map_err(kind_error)?;
-                }
-            }
-            Self::CreateDirectory(target) => {
-                vfs.create_directory_beneath(target.task, &target.relative()?, &target.root)
-                    .await
-                    .map_err(kind_error)?;
-            }
-            Self::Symlink { link, target } => {
-                vfs.create_symlink_beneath(
-                    link.task,
-                    Path::from_str(&target),
-                    link.relative()?,
-                    &link.root,
-                )
-                .await
-                .map_err(kind_error)?;
-            }
+            } => Box::pin(set_times(vfs, target, follow, access, modification)),
+            Self::CreateDirectory(target) => Box::pin(create_directory(vfs, target)),
+            Self::Symlink { link, target } => Box::pin(symlink(vfs, link, target)),
             Self::Readlink {
                 target,
                 memory,
                 buffer,
                 used,
-            } => {
-                let mut bytes = alloc::vec![0; 4096];
-                let length = vfs
-                    .read_symlink_beneath(target.task, target.relative()?, &mut bytes, &target.root)
-                    .await
-                    .map_err(kind_error)?;
-                bytes.truncate(length);
-                return Ok(Completion::Readlink {
-                    memory,
-                    buffer,
-                    used,
-                    target: bytes,
-                });
-            }
+            } => Box::pin(readlink(vfs, target, memory, buffer, used)),
             Self::Open {
                 target,
                 directory,
@@ -377,64 +297,232 @@ impl PathOperation {
                 rights,
                 memory,
                 pointer,
-            } => {
-                let relative = target.relative()?;
-                // Look up the final component under the namespace lock.
-                let item = if directory {
-                    let directory = vfs
-                        .open_directory_beneath_with_lookup(
-                            target.task,
-                            &relative,
-                            &target.root,
-                            follow,
-                        )
-                        .await
-                        .map_err(kind_error)?;
-                    FileSystemItem::Directory(DirectoryVariant {
-                        confinement_root: Some(target.root),
-                        directory: directory.into_synchronous_directory(),
-                        path: target.path,
-                    })
-                } else {
-                    let file = vfs
-                        .open_beneath_with_lookup(
-                            &relative,
-                            flags,
-                            target.task,
-                            &target.root,
-                            follow,
-                        )
-                        .await
-                        .map_err(kind_error)?;
-                    FileSystemItem::File(FileVariant {
-                        file: file.into_synchronous_file(),
-                    })
-                };
-                return Ok(Completion::Open {
-                    memory,
-                    pointer,
-                    descriptor: Descriptor { item, rights },
-                });
-            }
+            } => Box::pin(open(
+                vfs,
+                target,
+                directory,
+                follow,
+                flags,
+                rights,
+                (memory, pointer),
+            )),
             Self::Statistics {
                 target,
                 follow,
                 memory,
                 pointer,
-            } => {
-                let statistics = vfs
-                    .get_statistics_beneath(target.task, &target.relative()?, follow, &target.root)
-                    .await
-                    .map_err(kind_error)?;
-                return Ok(Completion::Statistics {
-                    memory,
-                    pointer,
-                    statistics,
-                });
-            }
-        }
-        Ok(Completion::Unit)
+            } => Box::pin(statistics(vfs, target, follow, memory, pointer)),
+        };
+        PendingPathCall(operation)
     }
+}
+
+#[inline(never)]
+fn unit_completion(result: Result<(), xila::io_error::Kind>) -> Result<Completion, Error> {
+    result.map(|()| Completion::Unit).map_err(kind_error)
+}
+
+#[inline(never)]
+async fn get_statistics(
+    vfs: &VirtualFileSystem,
+    target: &Confined,
+    relative: &Path,
+    follow: bool,
+) -> Result<Statistics, Error> {
+    vfs.get_statistics_beneath(target.task, &relative, follow, &target.root)
+        .await
+        .map_err(kind_error)
+}
+
+#[inline(never)]
+async fn remove(
+    vfs: &VirtualFileSystem,
+    target: Confined,
+    directory: bool,
+) -> Result<Completion, Error> {
+    let relative = target.relative()?;
+    let statistics = get_statistics(vfs, &target, relative, false).await?;
+    if (statistics.kind == Kind::Directory) != directory {
+        return Err(if directory {
+            Error::Notdir
+        } else {
+            Error::Isdir
+        });
+    }
+    unit_completion(
+        vfs.remove_beneath(target.task, relative, &target.root)
+            .await,
+    )
+}
+
+#[inline(never)]
+async fn rename(
+    vfs: &VirtualFileSystem,
+    source: Confined,
+    destination: Confined,
+) -> Result<Completion, Error> {
+    unit_completion(
+        vfs.rename_beneath(
+            source.task,
+            &source.relative()?,
+            &destination.relative()?,
+            &source.root,
+            &destination.root,
+        )
+        .await,
+    )
+}
+
+#[inline(never)]
+async fn link(
+    vfs: &VirtualFileSystem,
+    source: Confined,
+    destination: Confined,
+    follow: bool,
+) -> Result<Completion, Error> {
+    let result = vfs
+        .link_beneath(
+            source.task,
+            &source.relative()?,
+            follow,
+            &destination.relative()?,
+            &source.root,
+            &destination.root,
+        )
+        .await;
+    match result {
+        Err(xila::io_error::Kind::IsADirectory) => Err(Error::Perm),
+        result => unit_completion(result),
+    }
+}
+
+#[inline(never)]
+async fn set_times(
+    vfs: &VirtualFileSystem,
+    target: Confined,
+    follow: bool,
+    access: Option<Time>,
+    modification: Option<Time>,
+) -> Result<Completion, Error> {
+    if access.is_none() && modification.is_none() {
+        // A request with no changes must still name an existing entry.
+        get_statistics(vfs, &target, target.relative()?, follow).await?;
+        Ok(Completion::Unit)
+    } else {
+        unit_completion(
+            vfs.set_times_beneath(
+                target.task,
+                &target.relative()?,
+                follow,
+                &target.root,
+                access,
+                modification,
+            )
+            .await,
+        )
+    }
+}
+
+#[inline(never)]
+async fn create_directory(vfs: &VirtualFileSystem, target: Confined) -> Result<Completion, Error> {
+    unit_completion(
+        vfs.create_directory_beneath(target.task, &target.relative()?, &target.root)
+            .await,
+    )
+}
+
+#[inline(never)]
+async fn symlink(
+    vfs: &VirtualFileSystem,
+    link: Confined,
+    target: String,
+) -> Result<Completion, Error> {
+    unit_completion(
+        vfs.create_symlink_beneath(
+            link.task,
+            Path::from_str(&target),
+            link.relative()?,
+            &link.root,
+        )
+        .await,
+    )
+}
+
+#[inline(never)]
+async fn readlink(
+    vfs: &VirtualFileSystem,
+    target: Confined,
+    memory: Memory,
+    buffer: GuestSlice<u8>,
+    used: GuestPointer<WasmUsize>,
+) -> Result<Completion, Error> {
+    let mut bytes = alloc::vec![0; 4096];
+    let length = vfs
+        .read_symlink_beneath(target.task, target.relative()?, &mut bytes, &target.root)
+        .await
+        .map_err(kind_error)?;
+    bytes.truncate(length);
+    Ok(Completion::Readlink {
+        memory,
+        buffer,
+        used,
+        target: bytes,
+    })
+}
+
+#[inline(never)]
+async fn open(
+    vfs: &'static VirtualFileSystem,
+    target: Confined,
+    directory: bool,
+    follow: bool,
+    flags: Flags,
+    rights: (u32, u32),
+    output: (Memory, GuestPointer<i32>),
+) -> Result<Completion, Error> {
+    let relative = target.relative()?;
+    // Look up the final component under the namespace lock.
+    let item = if directory {
+        let directory = vfs
+            .open_directory_beneath_with_lookup(target.task, &relative, &target.root, follow)
+            .await
+            .map_err(kind_error)?;
+        FileSystemItem::Directory(DirectoryVariant {
+            confinement_root: Some(target.root),
+            directory: directory.into_synchronous_directory(),
+            path: target.path,
+        })
+    } else {
+        let file = vfs
+            .open_beneath_with_lookup(&relative, flags, target.task, &target.root, follow)
+            .await
+            .map_err(kind_error)?;
+        FileSystemItem::File(FileVariant {
+            file: file.into_synchronous_file(),
+        })
+    };
+    let (memory, pointer) = output;
+    Ok(Completion::Open {
+        memory,
+        pointer,
+        descriptor: Descriptor { item, rights },
+    })
+}
+
+#[inline(never)]
+async fn statistics(
+    vfs: &VirtualFileSystem,
+    target: Confined,
+    follow: bool,
+    memory: Memory,
+    pointer: GuestPointer<Filestat>,
+) -> Result<Completion, Error> {
+    let statistics = get_statistics(vfs, &target, target.relative()?, follow).await?;
+    Ok(Completion::Statistics {
+        memory,
+        pointer,
+        statistics,
+    })
 }
 
 fn suspend_path(
@@ -444,9 +532,7 @@ fn suspend_path(
     let store = caller.data_mut();
     let vfs = store.context.virtual_file_system;
     debug_assert!(store.pending.is_none());
-    store.pending = Some(PendingCall::Path(PendingPathCall(Box::pin(
-        operation.run(vfs),
-    ))));
+    store.pending = Some(PendingCall::Path(operation.start(vfs)));
     Err(wasmi::Error::host(Suspend))
 }
 
@@ -496,18 +582,16 @@ impl Confined {
     }
 }
 
-/// Check the base directory's right, copy the guest path and confine it.
+/// Copy a checked guest path and confine it beneath the base directory.
 /// An empty path names nothing (`ENOENT`); `..` is `ENOTCAPABLE` whether or not
 /// it would stay inside.
 fn confine(
     caller: &mut Caller<'_, GlobalStore>,
     fd: i32,
     ptr: WasmUsize,
-    len: WasmUsize,
-    needed: u32,
+    length: usize,
 ) -> Result<Confined, Error> {
-    caller.data().wasi.require_rights(fd, needed)?;
-    let bytes = copy_guest_path(caller, ptr, len)?;
+    let bytes = copy_guest_path(caller, ptr, length)?;
     let text = core::str::from_utf8(&bytes).map_err(|_| Error::Ilseq)?;
     if text.is_empty() {
         return Err(Error::Noent);
@@ -518,6 +602,26 @@ fn confine(
         path: resolve_guest_path(&directory, text)?,
         root,
         names_base: text.split('/').all(|part| part.is_empty() || part == "."),
+    })
+}
+
+/// Prepare a path for calls that allow an empty path to name the base.
+#[inline(never)]
+fn resolve_path(
+    caller: &mut Caller<'_, GlobalStore>,
+    fd: i32,
+    pointer: WasmUsize,
+    length: usize,
+) -> Result<Confined, Error> {
+    let bytes = copy_guest_path(caller, pointer, length)?;
+    let (task, directory, root) = base_path(caller, fd)?;
+    let text = core::str::from_utf8(&bytes).map_err(|_| Error::Ilseq)?;
+    let path = resolve_guest_path(&directory, text)?;
+    Ok(Confined {
+        task,
+        root,
+        path,
+        names_base: false,
     })
 }
 
@@ -562,7 +666,9 @@ define_wasi_module! {
     fn path_remove_directory(caller: Caller<GlobalStore>, fd: i32, path_ptr: WasmUsize, path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             let mut caller = caller;
-            let target = confine(&mut caller, fd, path_ptr, path_len, right::PATH_REMOVE_DIRECTORY)?;
+            caller.data().wasi.require_rights(fd, right::PATH_REMOVE_DIRECTORY)?;
+            let path_len = check_path_length(path_len)?;
+            let target = confine(&mut caller, fd, path_ptr, path_len)?;
             // `rmdir(".")` is invalid, and the preopen itself is never removable.
             if target.names_base {
                 return Err(Error::Inval.into());
@@ -575,9 +681,11 @@ define_wasi_module! {
     fn path_rename(caller: Caller<GlobalStore>, fd: i32, path_ptr: WasmUsize, path_len: WasmUsize, new_fd: i32, new_path_ptr: WasmUsize, new_path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             let mut caller = caller;
-            check_path_lengths(path_len, new_path_len)?;
-            let source = confine(&mut caller, fd, path_ptr, path_len, right::PATH_RENAME_SOURCE)?;
-            let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len, right::PATH_RENAME_TARGET)?;
+            let (path_len, new_path_len) = check_path_lengths(path_len, new_path_len)?;
+            caller.data().wasi.require_rights(fd, right::PATH_RENAME_SOURCE)?;
+            let source = confine(&mut caller, fd, path_ptr, path_len)?;
+            caller.data().wasi.require_rights(new_fd, right::PATH_RENAME_TARGET)?;
+            let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len)?;
             // A base directory is in use by its descriptor: it cannot be moved or replaced.
             if source.names_base || destination.names_base {
                 return Err(Error::Busy.into());
@@ -593,10 +701,12 @@ define_wasi_module! {
     fn path_link(caller: Caller<GlobalStore>, fd: i32, lookup: i32, path_ptr: WasmUsize, path_len: WasmUsize, new_fd: i32, new_path_ptr: WasmUsize, new_path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             let mut caller = caller;
-            check_path_lengths(path_len, new_path_len)?;
+            let (path_len, new_path_len) = check_path_lengths(path_len, new_path_len)?;
             let follow = follow_symlinks(lookup)?;
-            let source = confine(&mut caller, fd, path_ptr, path_len, right::PATH_LINK_SOURCE)?;
-            let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len, right::PATH_LINK_TARGET)?;
+            caller.data().wasi.require_rights(fd, right::PATH_LINK_SOURCE)?;
+            let source = confine(&mut caller, fd, path_ptr, path_len)?;
+            caller.data().wasi.require_rights(new_fd, right::PATH_LINK_TARGET)?;
+            let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len)?;
             suspend_path(&mut caller, PathOperation::Link { source, destination, follow })?;
             Ok(())
         })
@@ -607,7 +717,9 @@ define_wasi_module! {
             let mut caller = caller;
             let follow = follow_symlinks(lookup)?;
             let (access, modification) = requested_times(atim as u64, mtim as u64, flags, || realtime_nanoseconds(&caller))?;
-            let target = confine(&mut caller, fd, path_ptr, path_len, right::PATH_FILESTAT_SET_TIMES)?;
+            caller.data().wasi.require_rights(fd, right::PATH_FILESTAT_SET_TIMES)?;
+            let path_len = check_path_length(path_len)?;
+            let target = confine(&mut caller, fd, path_ptr, path_len)?;
             suspend_path(&mut caller, PathOperation::SetTimes { target, follow, access, modification })?;
             Ok(())
         })
@@ -617,11 +729,9 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_CREATE_DIRECTORY)?;
             let mut caller = caller;
-            let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
-            let (task_id, directory, root) = base_path(&caller, fd)?;
-            let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
-            let absolute_path = resolve_guest_path(&directory, relative)?;
-            suspend_path(&mut caller, PathOperation::CreateDirectory(Confined { task: task_id, root, path: absolute_path, names_base: false }))?;
+            let path_len = check_path_length(path_len)?;
+            let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
+            suspend_path(&mut caller, PathOperation::CreateDirectory(target))?;
             Ok(())
         })
     }
@@ -629,7 +739,7 @@ define_wasi_module! {
     fn path_symlink(caller: Caller<GlobalStore>, old_path_ptr: WasmUsize, old_path_len: WasmUsize, fd: i32, new_path_ptr: WasmUsize, new_path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_SYMLINK)?;
-            check_path_lengths(old_path_len, new_path_len)?;
+            let (old_path_len, new_path_len) = check_path_lengths(old_path_len, new_path_len)?;
             let mut caller = caller;
             let target = copy_guest_path(&mut caller, old_path_ptr, old_path_len)?;
             let link = copy_guest_path(&mut caller, new_path_ptr, new_path_len)?;
@@ -648,17 +758,15 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_READLINK)?;
             let mut caller = caller;
-            let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
-            let (task_id, directory, root) = base_path(&caller, fd)?;
-            let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
-            let absolute_path = resolve_guest_path(&directory, relative)?;
+            let path_len = check_path_length(path_len)?;
+            let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let output = GuestSlice::new(buf_ptr, buf_len);
             let used = GuestPointer::<WasmUsize>::new(used_ptr);
             let guest = borrow_memory(&memory, &mut caller);
             guest.validate_pointer(used).ok_or(Error::Fault)?;
             guest.validate_slice(output).ok_or(Error::Fault)?;
-            suspend_path(&mut caller, PathOperation::Readlink { target: Confined { task: task_id, root, path: absolute_path, names_base: false }, memory, buffer: output, used })?;
+            suspend_path(&mut caller, PathOperation::Readlink { target, memory, buffer: output, used })?;
             Ok(())
         })
     }
@@ -667,11 +775,9 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_UNLINK_FILE)?;
             let mut caller = caller;
-            let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
-            let (task_id, directory, root) = base_path(&caller, fd)?;
-            let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
-            let absolute_path = resolve_guest_path(&directory, relative)?;
-            suspend_path(&mut caller, PathOperation::Remove { target: Confined { task: task_id, root, path: absolute_path, names_base: false }, directory: false })?;
+            let path_len = check_path_length(path_len)?;
+            let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
+            suspend_path(&mut caller, PathOperation::Remove { target, directory: false })?;
             Ok(())
         })
     }
@@ -697,10 +803,8 @@ define_wasi_module! {
             let rights_base = if oflags & 2 != 0 { rights_base & rights::DIRECTORY_BASE } else { rights_base };
             let follow = follow_symlinks(dirflags)?;
             let mut caller = caller;
-            let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
-            let (task_id, directory, root) = base_path(&caller, fd)?;
-            let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
-            let absolute_path = resolve_guest_path(&directory, relative)?;
+            let path_len = check_path_length(path_len)?;
+            let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let opened_fd_out = GuestPointer::<i32>::new(opened_fd_ptr);
             borrow_memory(&memory, &mut caller).validate_pointer(opened_fd_out).ok_or(Error::Fault)?;
@@ -709,7 +813,7 @@ define_wasi_module! {
             let access = match (read, write) { (true, true) => AccessFlags::READ_WRITE, (true, false) => AccessFlags::Read, (false, true) => AccessFlags::Write, (false, false) => AccessFlags::Read };
             let create = if oflags & 1 != 0 { Some(if oflags & 4 != 0 { CreateFlags::CREATE_EXCLUSIVE } else if oflags & 8 != 0 { CreateFlags::CREATE_TRUNCATE } else { CreateFlags::Create }) } else { None };
             let state = if fdflags as u32 & fdflags::APPEND != 0 { Some(StateFlags::Append) } else { None };
-            suspend_path(&mut caller, PathOperation::Open { target: Confined { task: task_id, root, path: absolute_path, names_base: false }, directory: oflags & 2 != 0, follow, flags: Flags::new(access, create, state), rights: (rights_base, rights_inheriting), memory, pointer: opened_fd_out })?;
+            suspend_path(&mut caller, PathOperation::Open { target, directory: oflags & 2 != 0, follow, flags: Flags::new(access, create, state), rights: (rights_base, rights_inheriting), memory, pointer: opened_fd_out })?;
             Ok(())
         })
     }
@@ -718,15 +822,13 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::PATH_FILESTAT_GET)?;
             let mut caller = caller;
-            let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
-            let (task_id, directory, root) = base_path(&caller, fd)?;
-            let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
-            let absolute_path = resolve_guest_path(&directory, relative)?;
+            let path_len = check_path_length(path_len)?;
+            let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let pointer = GuestPointer::<Filestat>::new(buf_ptr);
             borrow_memory(&memory, &mut caller).validate_pointer(pointer).ok_or(Error::Fault)?;
             let follow = flags & 1 != 0;
-            suspend_path(&mut caller, PathOperation::Statistics { target: Confined { task: task_id, root, path: absolute_path, names_base: false }, follow, memory, pointer })?;
+            suspend_path(&mut caller, PathOperation::Statistics { target, follow, memory, pointer })?;
             Ok(())
         })
     }
