@@ -189,12 +189,23 @@ impl Stack {
             } else {
                 self.keyboard
             };
+            Self::assign_keyboard(group, None);
+        }
+    }
+
+    unsafe fn assign_keyboard(
+        group: *mut lvgl::lv_group_t,
+        previous: Option<*mut lvgl::lv_group_t>,
+    ) {
+        // SAFETY: the caller holds the lock and keeps the input groups live.
+        unsafe {
             let mut device = lvgl::lv_indev_get_next(null_mut());
             while !device.is_null() {
-                if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
-                    && lvgl::lv_indev_get_group(device) != group
-                {
-                    lvgl::lv_indev_set_group(device, group);
+                if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD {
+                    let current = lvgl::lv_indev_get_group(device);
+                    if current != group && previous.is_none_or(|previous| current == previous) {
+                        lvgl::lv_indev_set_group(device, group);
+                    }
                 }
                 device = lvgl::lv_indev_get_next(device);
             }
@@ -388,17 +399,18 @@ pub(crate) struct Desk {
 impl Desk {
     pub(crate) async fn new(context: &'static ExecutableContext, parent: Object) -> Result<Self> {
         let manager = graphics::ffi_manager();
-        let (views, stack) = graphics::lock!(manager, {
+        let (views, stack) = {
+            let mut guard = manager.lock().await;
             // SAFETY: the graphics lock is held. The layout owns the parent
             // until after the Desk drops and detaches its callbacks.
             unsafe {
-                let mut views = Views::new(parent)?;
+                let mut views = Views::new(parent, &mut guard)?;
                 let mut stack = Box::new(Stack {
                     parent,
                     panels: &raw mut *views.panels,
                     active: null_mut(),
                     departing: null_mut(),
-                    keyboard: views.keyboard,
+                    keyboard: views.keyboard(),
                     view: View::Desk,
                     overview_from_desk: false,
                     changed: false,
@@ -422,7 +434,7 @@ impl Desk {
                 }
                 (views, stack)
             }
-        });
+        };
         let mut desk = Self {
             context,
             manager,
@@ -805,27 +817,25 @@ impl Desk {
 
 impl Drop for Desk {
     fn drop(&mut self) {
-        let _ = self.manager.lock_function_sync(|| {
-            // SAFETY: the lock excludes the callbacks. Layout keeps parent
-            // alive until it moves the surviving windows back to the screen.
-            unsafe {
-                let stack = &mut *self.stack;
-                lvgl::lv_obj_remove_event_cb_with_user_data(
-                    stack.parent,
-                    Some(Stack::changed),
-                    (&raw mut *stack).cast(),
-                );
-                stack.finish_slide();
-                self.views.panels.stop();
-                for window in stack.windows() {
-                    views::show(window, true);
-                    lvgl::lv_obj_set_y(window, 0);
-                }
-                stack.view = View::Application;
-                stack.sync_keyboard();
-                self.views.delete();
+        let mut guard = self.manager.synchronous_lock();
+        // SAFETY: the lock excludes the callbacks. Layout keeps parent
+        // alive until it moves the surviving windows back to the screen.
+        unsafe {
+            let stack = &mut *self.stack;
+            lvgl::lv_obj_remove_event_cb_with_user_data(
+                stack.parent,
+                Some(Stack::changed),
+                (&raw mut *stack).cast(),
+            );
+            stack.finish_slide();
+            self.views.panels.stop();
+            for window in stack.windows() {
+                views::show(window, true);
+                lvgl::lv_obj_set_y(window, 0);
             }
-            Ok(())
-        });
+            // An open modal keeps its devices and restores focus when it closes.
+            Stack::assign_keyboard(lvgl::lv_group_get_default(), Some(stack.keyboard));
+            self.views.delete(&mut guard);
+        }
     }
 }
