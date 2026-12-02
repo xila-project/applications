@@ -44,8 +44,11 @@ fn spans_overlap(
 ///
 /// Validates the output pointer, the iovec table, and every iovec buffer
 /// before moving any byte, then reads or writes straight into or out of guest
-/// memory with zero host allocation. Stops on the first short transfer; an
-/// error after bytes have already moved returns the transferred count.
+/// memory with zero host allocation. At most `MAXIMUM_IOVECS` vectors and
+/// `MAXIMUM_IO_BYTES` bytes are processed per call; the rest is left to later
+/// calls through the short count WASI allows. Stops on the first short
+/// transfer; an error after bytes have already moved returns the transferred
+/// count.
 fn transfer(
     caller: Caller<'_, GlobalStore>,
     fd: i32,
@@ -62,25 +65,24 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
+    // Cap the vector count before converting it, so the behaviour does not depend
+    // on the host width: a count that does not fit `usize` still means the first
+    // MAXIMUM_IOVECS vectors are processed, with a short count. The descriptors
+    // of the vectors beyond the limit are never read.
+    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
     let table = GuestSlice::<WasiVector>::new(iovs, count);
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
     let count_usize = usize::try_from(count).map_err(|_| Error::Fault)?;
-    if count_usize > MAXIMUM_IOVECS {
-        return Err(Error::Inval.into());
-    }
     {
         let guest = borrow_memory(&memory, &mut caller);
         guest
             .validate_pointer(GuestPointer::<WasmUsize>::new(output))
             .ok_or(Error::Fault)?;
-        let values = guest.values(table).ok_or(Error::Fault)?;
-        for (index, vector) in values.enumerate() {
+        for (index, vector) in guest.values(table).ok_or(Error::Fault)?.enumerate() {
             guest
                 .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
                 .ok_or(Error::Fault)?;
-            if index < MAXIMUM_IOVECS {
-                snapshot[index] = vector;
-            }
+            snapshot[index] = vector;
         }
     }
     let needed_access = if write {
@@ -98,20 +100,11 @@ fn transfer(
     }
 
     let mut total = 0u64;
-    for index in 0..count_usize {
+    for vector in snapshot.iter().take(count_usize) {
         if total >= MAXIMUM_IO_BYTES as u64 {
             break;
         }
-        let vector = if let Some(&vector) = snapshot.get(index) {
-            vector
-        } else {
-            let entry = table
-                .pointer_at(WasmUsize::try_from(index).map_err(|_| Error::Fault)?)
-                .ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller)
-                .read(entry)
-                .ok_or(Error::Fault)?
-        };
+        let vector = *vector;
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
         let length = usize::try_from(vector.length).map_err(|_| Error::Fault)?;
         let length = length.min(MAXIMUM_IO_BYTES - total as usize);
@@ -972,9 +965,11 @@ mod tests {
         assert_eq!(&memory.data(&store)[3004..3008], b"llo ");
         assert_eq!(&memory.data(&store)[3010..3018], b"world\0\0\0");
 
-        // 2. A vector count at MAXIMUM_IOVECS works; one above it is EINVAL.
+        // 2. A vector count above MAXIMUM_IOVECS is not an error: the first
+        // MAXIMUM_IOVECS vectors transfer and the call returns a short count,
+        // for fd_read, fd_write, fd_pread and fd_pwrite alike.
         let mut many_entries = vec![];
-        for i in 0..MAXIMUM_IOVECS {
+        for i in 0..20usize {
             let addr = 4000 + i * 4;
             memory.data_mut(&mut store)[addr] = b'a' + i as u8;
             many_entries.push((addr, 1));
@@ -988,77 +983,61 @@ mod tests {
         put_iovecs(&mut store, TABLE, &many_entries);
         assert_eq!(
             write_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        MAXIMUM_IOVECS as WasmUsize,
-                        OUT as WasmUsize
-                    )
-                )
+                .call(&mut store, (3, TABLE as WasmUsize, 20, OUT as WasmUsize))
                 .unwrap(),
             0
         );
         assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
-        assert_eq!(
-            read_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        (MAXIMUM_IOVECS + 1) as WasmUsize,
-                        OUT as WasmUsize
+        // 17 vectors, and a count that does not fit the guest word at all, cap
+        // the same way on every vectored call.
+        for big_count in [(MAXIMUM_IOVECS + 1) as WasmUsize, WasmUsize::MAX] {
+            assert_eq!(
+                write_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, OUT as WasmUsize)
                     )
-                )
-                .unwrap(),
-            Error::Inval as i32
-        );
-        assert_eq!(
-            write_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        (MAXIMUM_IOVECS + 1) as WasmUsize,
-                        OUT as WasmUsize
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                seek_fn
+                    .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                read_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, OUT as WasmUsize)
                     )
-                )
-                .unwrap(),
-            Error::Inval as i32
-        );
-        assert_eq!(
-            pread_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        (MAXIMUM_IOVECS + 1) as WasmUsize,
-                        0,
-                        OUT as WasmUsize
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                pread_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, 0, OUT as WasmUsize)
                     )
-                )
-                .unwrap(),
-            Error::Inval as i32
-        );
-        assert_eq!(
-            pwrite_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        (MAXIMUM_IOVECS + 1) as WasmUsize,
-                        0,
-                        OUT as WasmUsize
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+            assert_eq!(
+                pwrite_fn
+                    .call(
+                        &mut store,
+                        (3, TABLE as WasmUsize, big_count, 0, OUT as WasmUsize)
                     )
-                )
-                .unwrap(),
-            Error::Inval as i32
-        );
+                    .unwrap(),
+                0
+            );
+            assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
+        }
         assert_eq!(
             seek_fn
                 .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
@@ -1066,7 +1045,7 @@ mod tests {
             0
         );
         let mut read_many_entries = vec![];
-        for i in 0..MAXIMUM_IOVECS {
+        for i in 0..20usize {
             let addr = 5000 + i * 4;
             memory.data_mut(&mut store)[addr] = 0;
             read_many_entries.push((addr, 1));
@@ -1074,21 +1053,17 @@ mod tests {
         put_iovecs(&mut store, TABLE, &read_many_entries);
         assert_eq!(
             read_fn
-                .call(
-                    &mut store,
-                    (
-                        3,
-                        TABLE as WasmUsize,
-                        MAXIMUM_IOVECS as WasmUsize,
-                        OUT as WasmUsize
-                    )
-                )
+                .call(&mut store, (3, TABLE as WasmUsize, 20, OUT as WasmUsize))
                 .unwrap(),
             0
         );
         assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
         for i in 0..MAXIMUM_IOVECS {
             assert_eq!(memory.data(&store)[5000 + i * 4], b'a' + i as u8);
+        }
+        // The vectors beyond the limit are never read: their buffers stay zero.
+        for i in MAXIMUM_IOVECS..20 {
+            assert_eq!(memory.data(&store)[5000 + i * 4], 0);
         }
 
         // 3. Zero-length iovec table (including null iovs pointer) and all-empty iovecs.
@@ -1382,32 +1357,34 @@ mod tests {
             );
         }
 
-        // 9. A vector count that overflows usize or exceeds MAXIMUM_IOVECS is EINVAL
-        // before any memory access; a byte total above MAXIMUM_IO_BYTES is a short count.
-        for bad_count in [WasmUsize::MAX, (MAXIMUM_IOVECS + 1) as WasmUsize] {
+        // 9. A huge vector count is capped before any conversion, so it never
+        // fails on the host width; with a null table pointer the memory access
+        // still fails with EFAULT. A byte total above MAXIMUM_IO_BYTES is a
+        // short count.
+        for big_count in [WasmUsize::MAX, (MAXIMUM_IOVECS + 1) as WasmUsize] {
             assert_eq!(
                 read_fn
-                    .call(&mut store, (6, 0, bad_count, OUT as WasmUsize))
+                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
                     .unwrap(),
-                Error::Inval as i32
+                Error::Fault as i32
             );
             assert_eq!(
                 write_fn
-                    .call(&mut store, (6, 0, bad_count, OUT as WasmUsize))
+                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
                     .unwrap(),
-                Error::Inval as i32
+                Error::Fault as i32
             );
             assert_eq!(
                 pread_fn
-                    .call(&mut store, (3, 0, bad_count, 0, OUT as WasmUsize))
+                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
                     .unwrap(),
-                Error::Inval as i32
+                Error::Fault as i32
             );
             assert_eq!(
                 pwrite_fn
-                    .call(&mut store, (3, 0, bad_count, 0, OUT as WasmUsize))
+                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
                     .unwrap(),
-                Error::Inval as i32
+                Error::Fault as i32
             );
         }
 

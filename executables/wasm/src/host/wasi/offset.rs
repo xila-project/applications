@@ -42,10 +42,13 @@ fn positioned(
 /// Shared body of `fd_pread` and `fd_pwrite`.
 ///
 /// Every iovec and the output pointer are validated before any byte moves, so
-/// a bad guest pointer never leaves half an operation behind. Data goes
-/// straight between guest memory and the file: nothing is allocated, and the
-/// descriptor's own cursor is never read or moved. As in POSIX, an error after
-/// some bytes were transferred reports the partial count instead.
+/// a bad guest pointer never leaves half an operation behind. At most
+/// `MAXIMUM_IOVECS` vectors and `MAXIMUM_IO_BYTES` bytes are processed per
+/// call; the rest is left to later calls through the short count WASI allows.
+/// Data goes straight between guest memory and the file: nothing is
+/// allocated, and the descriptor's own cursor is never read or moved. As in
+/// POSIX, an error after some bytes were transferred reports the partial count
+/// instead.
 fn transfer(
     caller: Caller<'_, GlobalStore>,
     fd: i32,
@@ -63,11 +66,13 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
+    // Cap the vector count before converting it, so the behaviour does not depend
+    // on the host width: a count that does not fit `usize` still means the first
+    // MAXIMUM_IOVECS vectors are processed, with a short count. The descriptors
+    // of the vectors beyond the limit are never read.
+    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
     let table = GuestSlice::<WasiVector>::new(iovs, count);
     let count_usize = usize::try_from(count).map_err(|_| Error::Inval)?;
-    if count_usize > MAXIMUM_IOVECS {
-        return Err(Error::Inval.into());
-    }
     {
         let guest = borrow_memory(&memory, &mut caller);
         guest
