@@ -1,3 +1,4 @@
+import { localeCategories, pluralPlaceholdersMatch, pluralRoot } from "./plural.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -186,4 +187,12 @@ test("French typography skips URLs and checks the surrounding prose", () => {
   );
   assert.notDeepEqual(frenchTypographyIssues("Voir: https://xila.dev/?"), []);
   assert.notDeepEqual(frenchTypographyIssues("Voir https://xila.dev/? !"), []);
+});
+
+test("checks locale plural categories and plural placeholders", () => {
+  assert.deepEqual(localeCategories("fr"), ["one", "other"]);
+  assert.deepEqual(localeCategories("pl"), ["one", "few", "many", "other"]);
+  assert.equal(pluralRoot("errors.other"), "errors");
+  assert.equal(pluralPlaceholdersMatch("{count} files", "files"), true);
+  assert.equal(pluralPlaceholdersMatch("{count} files", "{n} files"), false);
 });

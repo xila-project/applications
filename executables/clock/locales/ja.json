@@ -57,7 +57,6 @@
     },
     "laps": {
       "recorded": {
-        "one": "{count} 周を記録しました",
         "other": "{count} 周を記録しました"
       }
     }

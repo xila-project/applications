@@ -51,7 +51,7 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --do
 
 [tasks."localization:lint"]
 description = "Validate application translation keys and catalogs"
-run = "node tools/localization/check.mjs && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs"
+run = "node tools/localization/check.mjs && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs && npm exec prettier -- --check \"**/*.json\""
 
 [tasks."docs:guest"]
 description = "Build WebAssembly guest API documentation"

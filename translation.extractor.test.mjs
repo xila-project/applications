@@ -35,6 +35,18 @@ test("extracts plural forms from the shell namespace", () => {
   ]);
 });
 
+test("supports arrow context arguments", () => {
+  const result = extract('translate!(context => "menu", "file.open");', clock);
+  assert.deepEqual(result.keys.map(x => x.keyName), ["menu.file.open"]);
+});
+
+test("extracts select named arguments", () => {
+  const result = extract('t!("tabs", select = selected);', clock);
+  assert.deepEqual(result.keys.map(x => x.keyName), [
+    "tabs.alarm", "tabs.clock", "tabs.stopwatch", "tabs.timer",
+  ]);
+});
+
 test("handles context arguments and qualified macro paths", () => {
   const source = [
     'embedded_i18n::translate!(context = "menu", "file.open");',

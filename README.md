@@ -42,7 +42,7 @@ Each `packaging/<app>.json` also holds the catalog `metadata` of its application
 
 CI uses separate mr-boxington target caches for host and WASI builds. On the first host Clippy run, mr-boxington reported 0 hits, 953 compilations without usable prior inputs or predictions, 26 bypasses and 0 seconds of estimated compiler work saved. This was a cold run; it does not establish warm-build reuse. Check subsequent job diagnostics and Cargo's build output before drawing cache conclusions.
 
-`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs. The moved shortcuts catalog keeps the `libraries/application_metadata` namespace. Edit catalog files directly in pull requests. CI performs no synchronization step.
+`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs, then runs Prettier on every JSON catalog. A plural message must contain exactly the required CLDR categories from `embedded-i18n-macros` 0.2.0 for its locale. The `{count}` placeholder must match the English `other` form. A translation may omit `{count}` when its grammar supplies the number, but it cannot rename the placeholder. The moved shortcuts catalog keeps the `libraries/application_metadata` namespace. Edit catalog files directly in pull requests. CI performs no synchronization step.
 
 Japanese (`ja`) catalogs are experimental and require native-speaker and
 on-device layout review. Use `EMBEDDED_I18N_LOCALE=ja` for the guest build; strict translation checking

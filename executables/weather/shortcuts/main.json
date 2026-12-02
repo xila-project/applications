@@ -2,14 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",
   "name": "Weather",
   "command": "/applications/executables/wasm",
-  "arguments": [
-    "@bundle/executables/weather.wasm"
-  ],
+  "arguments": ["@bundle/executables/weather.wasm"],
   "terminal": false,
   "icon_string": "We",
-  "icon_color": [
-    56,
-    189,
-    175
-  ]
+  "icon_color": [56, 189, 175]
 }
