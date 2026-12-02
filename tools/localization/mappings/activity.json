@@ -1,4 +1,14 @@
 {
   "namespace": "executables/activity",
-  "old_to_new": {}
+  "old_to_new": {},
+  "allow_unused": [
+    "metrics.uptime",
+    "metrics.tasks",
+    "metrics.memory_used",
+    "metrics.memory_capacity",
+    "actions.interval",
+    "actions.start",
+    "actions.stop",
+    "workload.idle"
+  ]
 }

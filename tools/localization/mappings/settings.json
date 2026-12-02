@@ -79,5 +79,6 @@
     "Network not found": "wifi.not_found",
     "Connection timed out": "wifi.timeout",
     "Connection failed": "wifi.connection_failed"
-  }
+  },
+  "allow_unused": ["app.title"]
 }

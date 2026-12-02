@@ -24,5 +24,6 @@
     "Unsupported operation": "errors.unsupported_operation",
     "Value outside function domain": "errors.value_outside_function_domain",
     "Wrong number of arguments": "errors.wrong_number_of_arguments"
-  }
+  },
+  "allow_unused": ["angle_mode.radians_indicator", "angle_mode.radians"]
 }

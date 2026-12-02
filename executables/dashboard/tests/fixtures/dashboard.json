@@ -58,9 +58,7 @@
         "id": 2,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -114,9 +112,7 @@
         "id": 3,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -166,9 +162,7 @@
         "id": 4,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -207,9 +201,7 @@
         "id": 5,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -249,9 +241,7 @@
         "id": 6,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -292,9 +282,7 @@
         "id": 7,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -360,9 +348,7 @@
         "id": 9,
         "options": {
           "reduceOptions": {
-            "calcs": [
-              "lastNotNull"
-            ],
+            "calcs": ["lastNotNull"],
             "fields": "",
             "values": false
           }
@@ -423,9 +409,7 @@
             "id": 11,
             "options": {
               "reduceOptions": {
-                "calcs": [
-                  "lastNotNull"
-                ],
+                "calcs": ["lastNotNull"],
                 "fields": "",
                 "values": false
               }
@@ -466,9 +450,7 @@
             "id": 12,
             "options": {
               "reduceOptions": {
-                "calcs": [
-                  "lastNotNull"
-                ],
+                "calcs": ["lastNotNull"],
                 "fields": "",
                 "values": false
               }
@@ -496,9 +478,7 @@
     ],
     "refresh": "1m",
     "schemaVersion": 39,
-    "tags": [
-      "example"
-    ],
+    "tags": ["example"],
     "templating": {
       "list": [
         {
@@ -514,12 +494,8 @@
           "allValue": ".*",
           "current": {
             "selected": true,
-            "text": [
-              "All"
-            ],
-            "value": [
-              "$__all"
-            ]
+            "text": ["All"],
+            "value": ["$__all"]
           },
           "datasource": {
             "type": "prometheus",
@@ -548,14 +524,8 @@
         },
         {
           "current": {
-            "text": [
-              "a",
-              "b"
-            ],
-            "value": [
-              "a",
-              "b"
-            ]
+            "text": ["a", "b"],
+            "value": ["a", "b"]
           },
           "multi": true,
           "name": "instance",

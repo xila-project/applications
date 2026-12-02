@@ -2,14 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",
   "name": "Shortcuts",
   "command": "/applications/executables/wasm",
-  "arguments": [
-    "@bundle/executables/shortcuts.wasm"
-  ],
+  "arguments": ["@bundle/executables/shortcuts.wasm"],
   "terminal": false,
   "icon_string": "Sc",
-  "icon_color": [
-    168,
-    85,
-    247
-  ]
+  "icon_color": [168, 85, 247]
 }
