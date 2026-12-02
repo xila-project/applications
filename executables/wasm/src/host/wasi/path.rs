@@ -1,15 +1,18 @@
+use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
-use wasmi::Caller;
-use xila::{
-    file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Time},
-    task,
-};
+use core::{future::Future, pin::Pin};
+use wasmi::{Caller, Memory, Store};
+use xila::file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Time};
 
 use crate::{
     define_wasi_module,
     host::{
+        execution::{PendingCall, Suspend},
         store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasmUsize, borrow_memory, get_memory},
+        translation::{
+            GuestMemory, GuestPointer, GuestSlice, WasmUsize, borrow_memory, get_memory,
+        },
         wasi::{
             Error,
             context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
@@ -22,7 +25,7 @@ use crate::{
     },
 };
 
-fn kind_to_filetype(kind: &xila::file_system::Kind) -> u8 {
+pub(crate) fn kind_to_filetype(kind: &xila::file_system::Kind) -> u8 {
     use xila::file_system::Kind;
     match kind {
         Kind::Directory => 3,
@@ -109,6 +112,96 @@ fn guest_relative<'a>(directory: &Path, path: &'a Path) -> Result<&'a Path, Erro
     Ok(Path::new(relative.as_str().trim_start_matches('/')))
 }
 
+/// A single in-flight path operation. Its future owns all data needed to wait.
+pub struct PendingPathCall(pub(crate) Pin<Box<dyn Future<Output = Result<Completion, Error>>>>);
+
+pub(crate) enum Completion {
+    Unit,
+    Statistics {
+        memory: Memory,
+        pointer: GuestPointer<Filestat>,
+        statistics: xila::file_system::Statistics,
+    },
+    Readlink {
+        memory: Memory,
+        buffer: GuestSlice<u8>,
+        used: GuestPointer<WasmUsize>,
+        target: Vec<u8>,
+    },
+    Open {
+        memory: Memory,
+        pointer: GuestPointer<i32>,
+        descriptor: Descriptor,
+    },
+}
+
+pub(crate) fn complete(store: &mut Store<GlobalStore>, result: Result<Completion, Error>) -> i32 {
+    let status = (|| match result? {
+        Completion::Unit => Ok(()),
+        Completion::Statistics {
+            memory,
+            pointer,
+            statistics,
+        } => {
+            let filestat = make_filestat(&statistics, kind_to_filetype(&statistics.kind));
+            GuestMemory::new(memory.data_mut(store))
+                .write(pointer, filestat)
+                .ok_or(Error::Fault)
+        }
+        Completion::Readlink {
+            memory,
+            buffer,
+            used,
+            target,
+        } => {
+            let mut guest = GuestMemory::new(memory.data_mut(store));
+            guest.validate_pointer(used).ok_or(Error::Fault)?;
+            let output = guest.bytes_mut(buffer).ok_or(Error::Fault)?;
+            let copied = target.len().min(output.len());
+            output[..copied].copy_from_slice(&target[..copied]);
+            guest.write(used, copied as WasmUsize).ok_or(Error::Fault)
+        }
+        Completion::Open {
+            memory,
+            pointer,
+            descriptor,
+        } => {
+            let (bytes, data) = memory.data_and_store_mut(store);
+            let mut guest = GuestMemory::new(bytes);
+            guest.validate_pointer(pointer).ok_or(Error::Fault)?;
+            let descriptor = data
+                .wasi
+                .insert_descriptor(descriptor)
+                .ok_or(Error::Mfile)?;
+            guest
+                .write(
+                    pointer,
+                    i32::try_from(descriptor).map_err(|_| Error::Overflow)?,
+                )
+                .ok_or(Error::Fault)
+        }
+    })();
+    status.map_or_else(i32::from, |_| 0)
+}
+
+fn suspend_unit<F>(caller: &mut Caller<'_, GlobalStore>, future: F) -> Result<(), wasmi::Error>
+where
+    F: Future<Output = Result<(), Error>> + 'static,
+{
+    suspend_path(
+        caller,
+        async move { future.await.map(|()| Completion::Unit) },
+    )
+}
+
+fn suspend_path<F>(caller: &mut Caller<'_, GlobalStore>, operation: F) -> Result<(), wasmi::Error>
+where
+    F: Future<Output = Result<Completion, Error>> + 'static,
+{
+    caller.data_mut().pending = Some(PendingCall::Path(PendingPathCall(Box::pin(operation))));
+    Err(wasmi::Error::host(Suspend))
+}
+
 fn check_guest_symlink_target(
     directory: &PathOwned,
     link: &PathOwned,
@@ -180,18 +273,22 @@ fn confine(
     })
 }
 
-/// Set the timestamps of the directory open as `fd`, by path and beneath its preopen.
+/// Set a directory descriptor's timestamps beneath its original preopen.
 pub(super) fn set_directory_times(
-    caller: &Caller<'_, GlobalStore>,
+    caller: &mut Caller<'_, GlobalStore>,
     fd: i32,
     access: Option<Time>,
     modification: Option<Time>,
-) -> Result<(), Error> {
+) -> super::error::CombinedResult<()> {
     let (task, directory, root) = base_path(caller, fd)?;
-    let relative = guest_relative(&root, &directory)?;
     let vfs = caller.data().context.virtual_file_system;
-    task::block_on(vfs.set_times_beneath(task, &relative, true, &root, access, modification))
-        .map_err(kind_error)
+    suspend_unit(caller, async move {
+        let relative = guest_relative(&root, &directory)?;
+        vfs.set_times_beneath(task, &relative, true, &root, access, modification)
+            .await
+            .map_err(kind_error)
+    })?;
+    Ok(())
 }
 
 /// `lookupflags`: the only defined bit is `SYMLINK_FOLLOW`.
@@ -214,13 +311,15 @@ define_wasi_module! {
             if target.names_base {
                 return Err(Error::Inval.into());
             }
-            let relative = target.relative()?;
             let vfs = caller.data().context.virtual_file_system;
-            let statistics = task::block_on(vfs.get_statistics_beneath(target.task, &relative, false, &target.root)).map_err(kind_error)?;
-            if statistics.kind != Kind::Directory {
-                return Err(Error::Notdir.into());
-            }
-            task::block_on(vfs.remove_beneath(target.task, relative, &target.root)).map_err(kind_error)?;
+            suspend_unit(&mut caller, async move {
+                let relative = target.relative()?;
+                let statistics = vfs.get_statistics_beneath(target.task, &relative, false, &target.root).await.map_err(kind_error)?;
+                if statistics.kind != Kind::Directory {
+                    return Err(Error::Notdir);
+                }
+                vfs.remove_beneath(target.task, relative, &target.root).await.map_err(kind_error)
+            })?;
             Ok(())
         })
     }
@@ -235,7 +334,9 @@ define_wasi_module! {
                 return Err(Error::Busy.into());
             }
             let vfs = caller.data().context.virtual_file_system;
-            task::block_on(vfs.rename_beneath(source.task, &source.relative()?, &destination.relative()?, &source.root, &destination.root)).map_err(kind_error)?;
+            suspend_unit(&mut caller, async move {
+                vfs.rename_beneath(source.task, &source.relative()?, &destination.relative()?, &source.root, &destination.root).await.map_err(kind_error)
+            })?;
             Ok(())
         })
     }
@@ -250,10 +351,12 @@ define_wasi_module! {
             let source = confine(&mut caller, fd, path_ptr, path_len, right::PATH_LINK_SOURCE)?;
             let destination = confine(&mut caller, new_fd, new_path_ptr, new_path_len, right::PATH_LINK_TARGET)?;
             let vfs = caller.data().context.virtual_file_system;
-            task::block_on(vfs.link_beneath(source.task, &source.relative()?, follow, &destination.relative()?, &source.root, &destination.root)).map_err(|error| match error {
-                // Linking a directory is EPERM, not the EISDIR a read of one reports.
-                xila::io_error::Kind::IsADirectory => Error::Perm,
-                error => kind_error(error),
+            suspend_unit(&mut caller, async move {
+                vfs.link_beneath(source.task, &source.relative()?, follow, &destination.relative()?, &source.root, &destination.root).await.map_err(|error| match error {
+                    // Linking a directory is EPERM.
+                    xila::io_error::Kind::IsADirectory => Error::Perm,
+                    error => kind_error(error),
+                })
             })?;
             Ok(())
         })
@@ -266,13 +369,15 @@ define_wasi_module! {
             let (access, modification) = requested_times(atim as u64, mtim as u64, flags, || realtime_nanoseconds(&caller))?;
             let target = confine(&mut caller, fd, path_ptr, path_len, right::PATH_FILESTAT_SET_TIMES)?;
             let vfs = caller.data().context.virtual_file_system;
-            let relative = target.relative()?;
-            if access.is_none() && modification.is_none() {
-                // Nothing to change, but the path must still name something.
-                task::block_on(vfs.get_statistics_beneath(target.task, &relative, follow, &target.root)).map_err(kind_error)?;
-                return Ok(());
-            }
-            task::block_on(vfs.set_times_beneath(target.task, &relative, follow, &target.root, access, modification)).map_err(kind_error)?;
+            suspend_unit(&mut caller, async move {
+                let relative = target.relative()?;
+                if access.is_none() && modification.is_none() {
+                    // A request with no changes must still name an existing entry.
+                    vfs.get_statistics_beneath(target.task, &relative, follow, &target.root).await.map(|_| ()).map_err(kind_error)
+                } else {
+                    vfs.set_times_beneath(target.task, &relative, follow, &target.root, access, modification).await.map_err(kind_error)
+                }
+            })?;
             Ok(())
         })
     }
@@ -285,7 +390,11 @@ define_wasi_module! {
             let (task_id, directory, root) = base_path(&caller, fd)?;
             let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
             let absolute_path = resolve_guest_path(&directory, relative)?;
-            task::block_on(caller.data().context.virtual_file_system.create_directory_beneath(task_id, &guest_relative(&root, &absolute_path)?, &root)).map_err(kind_error)?;
+            let vfs = caller.data().context.virtual_file_system;
+            suspend_unit(&mut caller, async move {
+                let relative = guest_relative(&root, &absolute_path)?;
+                vfs.create_directory_beneath(task_id, &relative, &root).await.map_err(kind_error)
+            })?;
             Ok(())
         })
     }
@@ -301,7 +410,12 @@ define_wasi_module! {
             let link = core::str::from_utf8(&link).map_err(|_| Error::Ilseq)?;
             let link = resolve_guest_path(&directory, link)?;
             check_guest_symlink_target(&root, &link, target)?;
-            task::block_on(caller.data().context.virtual_file_system.create_symlink_beneath(task_id, Path::from_str(target), guest_relative(&root, &link)?, &root)).map_err(kind_error)?;
+            let target = String::from(target);
+            let vfs = caller.data().context.virtual_file_system;
+            suspend_unit(&mut caller, async move {
+                let relative = guest_relative(&root, &link)?;
+                vfs.create_symlink_beneath(task_id, Path::from_str(&target), relative, &root).await.map_err(kind_error)
+            })?;
             Ok(())
         })
     }
@@ -317,13 +431,17 @@ define_wasi_module! {
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let output = GuestSlice::new(buf_ptr, buf_len);
             let used = GuestPointer::<WasmUsize>::new(used_ptr);
-            let mut target = alloc::vec![0; 4096];
-            let length = task::block_on(caller.data().context.virtual_file_system.read_symlink_beneath(task_id, guest_relative(&root, &absolute_path)?, &mut target, &root)).map_err(kind_error)?;
-            let mut guest = borrow_memory(&memory, &mut caller);
+            let guest = borrow_memory(&memory, &mut caller);
             guest.validate_pointer(used).ok_or(Error::Fault)?;
-            let copied = core::cmp::min(length, buf_len as usize);
-            guest.bytes_mut(output).ok_or(Error::Fault)?[..copied].copy_from_slice(&target[..copied]);
-            guest.write(used, copied as WasmUsize).ok_or(Error::Fault)?;
+            guest.validate_slice(output).ok_or(Error::Fault)?;
+            let vfs = caller.data().context.virtual_file_system;
+            suspend_path(&mut caller, async move {
+                let relative = guest_relative(&root, &absolute_path)?;
+                let mut target = alloc::vec![0; 4096];
+                let length = vfs.read_symlink_beneath(task_id, relative, &mut target, &root).await.map_err(kind_error)?;
+                target.truncate(length);
+                Ok(Completion::Readlink { memory, buffer: output, used, target })
+            })?;
             Ok(())
         })
     }
@@ -337,11 +455,14 @@ define_wasi_module! {
             let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
             let absolute_path = resolve_guest_path(&directory, relative)?;
             let vfs = caller.data().context.virtual_file_system;
-            let statistics = task::block_on(vfs.get_statistics_beneath(task_id, &guest_relative(&root, &absolute_path)?, false, &root)).map_err(kind_error)?;
-            if statistics.kind == xila::file_system::Kind::Directory {
-                return Err(Error::Isdir.into());
-            }
-            task::block_on(vfs.remove_beneath(task_id, guest_relative(&root, &absolute_path)?, &root)).map_err(kind_error)?;
+            suspend_unit(&mut caller, async move {
+                let relative = guest_relative(&root, &absolute_path)?;
+                let statistics = vfs.get_statistics_beneath(task_id, &relative, false, &root).await.map_err(kind_error)?;
+                if statistics.kind == xila::file_system::Kind::Directory {
+                    return Err(Error::Isdir);
+                }
+                vfs.remove_beneath(task_id, relative, &root).await.map_err(kind_error)
+            })?;
             Ok(())
         })
     }
@@ -380,22 +501,26 @@ define_wasi_module! {
             let create = if oflags & 1 != 0 { Some(if oflags & 4 != 0 { CreateFlags::CREATE_EXCLUSIVE } else if oflags & 8 != 0 { CreateFlags::CREATE_TRUNCATE } else { CreateFlags::Create }) } else { None };
             let state = if fdflags as u32 & fdflags::APPEND != 0 { Some(StateFlags::Append) } else { None };
             let vfs = caller.data().context.virtual_file_system;
-            let confined_relative = guest_relative(&root, &absolute_path)?;
             // The final component is looked up once, under the namespace lock:
             // without `SYMLINK_FOLLOW` a final symbolic link is `ELOOP` (or
             // `EEXIST` for an exclusive creation), never a separate check that
             // a concurrent rename could invalidate.
-            let item = if oflags & 2 != 0 {
-                let directory_handle = task::block_on(vfs.open_directory_beneath_with_lookup(task_id, &confined_relative, &root, follow)).map(|dir| dir.into_synchronous_directory()).map_err(kind_error)?;
-                FileSystemItem::Directory(DirectoryVariant { confinement_root: Some(root), directory: directory_handle, path: absolute_path })
-            } else {
-                let file = task::block_on(vfs.open_beneath_with_lookup(&confined_relative, Flags::new(access, create, state), task_id, &root, follow)).map(|file| file.into_synchronous_file()).map_err(kind_error)?;
-                FileSystemItem::File(FileVariant { file })
-            };
-            let descriptor = Descriptor { item, rights: (rights_base, rights_inheriting) };
-            let new_fd = caller.data_mut().wasi.insert_descriptor(descriptor).ok_or(Error::Mfile)?;
-            borrow_memory(&memory, &mut caller)
-                .write(opened_fd_out, i32::try_from(new_fd).map_err(|_| Error::Overflow)?).ok_or(Error::Fault)?;
+            suspend_path(&mut caller, async move {
+                let relative = guest_relative(&root, &absolute_path)?;
+                let item = if oflags & 2 != 0 {
+                    let directory = vfs.open_directory_beneath_with_lookup(task_id, &relative, &root, follow).await.map_err(kind_error)?;
+                    FileSystemItem::Directory(DirectoryVariant {
+                        confinement_root: Some(root),
+                        directory: directory.into_synchronous_directory(),
+                        path: absolute_path,
+                    })
+                } else {
+                    let file = vfs.open_beneath_with_lookup(&relative, Flags::new(access, create, state), task_id, &root, follow).await.map_err(kind_error)?;
+                    FileSystemItem::File(FileVariant { file: file.into_synchronous_file() })
+                };
+                let descriptor = Descriptor { item, rights: (rights_base, rights_inheriting) };
+                Ok(Completion::Open { memory, pointer: opened_fd_out, descriptor })
+            })?;
             Ok(())
         })
     }
@@ -409,14 +534,15 @@ define_wasi_module! {
             let relative = core::str::from_utf8(&path_bytes).map_err(|_| Error::Ilseq)?;
             let absolute_path = resolve_guest_path(&directory, relative)?;
             let vfs = caller.data().context.virtual_file_system;
-            let stats = if flags & 1 != 0 {
-                task::block_on(vfs.get_statistics_beneath(task_id, &guest_relative(&root, &absolute_path)?, true, &root))
-            } else {
-                task::block_on(vfs.get_statistics_beneath(task_id, &guest_relative(&root, &absolute_path)?, false, &root))
-            }.map_err(kind_error)?;
-            let filestat = make_filestat(&stats, kind_to_filetype(&stats.kind));
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller).write(GuestPointer::new(buf_ptr), filestat).ok_or(Error::Fault)?;
+            let pointer = GuestPointer::<Filestat>::new(buf_ptr);
+            borrow_memory(&memory, &mut caller).validate_pointer(pointer).ok_or(Error::Fault)?;
+            let follow = flags & 1 != 0;
+            suspend_path(&mut caller, async move {
+                let relative = guest_relative(&root, &absolute_path)?;
+                let statistics = vfs.get_statistics_beneath(task_id, &relative, follow, &root).await.map_err(kind_error)?;
+                Ok(Completion::Statistics { memory, pointer, statistics })
+            })?;
             Ok(())
         })
     }
@@ -428,6 +554,21 @@ mod tests {
     use super::{Error, check_guest_symlink_target, resolve_guest_path};
     use xila::file_system::PathOwned;
     use xila::task;
+
+    async fn call<Parameters: wasmi::WasmParams>(
+        function: wasmi::TypedFunc<Parameters, i32>,
+        store: &mut wasmi::Store<crate::host::store::GlobalStore>,
+        parameters: Parameters,
+    ) -> i32 {
+        crate::host::execution::run_with_arguments(
+            store,
+            function,
+            parameters,
+            core::num::NonZeroU32::new(100_000).unwrap(),
+        )
+        .await
+        .unwrap()
+    }
 
     #[test]
     fn make_filestat_reports_the_status_change_time_and_a_zero_dev() {
@@ -563,7 +704,9 @@ mod tests {
             )
             .into(),
         );
-        let engine = Engine::default();
+        let engine = Engine::new(&crate::host::engine_configuration(
+            crate::host::Translation::Eager,
+        ));
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
         let word = if cfg!(feature = "memory_64") {
@@ -602,21 +745,21 @@ mod tests {
         let stat = instance
             .get_typed_func::<(WasmUsize, WasmUsize, i32), i32>(&store, "stat")
             .unwrap();
-        assert_eq!(stat.call(&mut store, (1, 8, 1)).unwrap(), 76);
-        assert_eq!(stat.call(&mut store, (9, 6, 1)).unwrap(), 76);
-        assert_eq!(stat.call(&mut store, (1, 8, 0)).unwrap(), 0);
-        assert_eq!(stat.call(&mut store, (15, 6, 1)).unwrap(), 0);
+        assert_eq!(call(stat, &mut store, (1, 8, 1)).await, 76);
+        assert_eq!(call(stat, &mut store, (9, 6, 1)).await, 76);
+        assert_eq!(call(stat, &mut store, (1, 8, 0)).await, 0);
+        assert_eq!(call(stat, &mut store, (15, 6, 1)).await, 0);
         let link = instance
             .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "link")
             .unwrap();
-        assert_eq!(link.call(&mut store, (21, 7, 28, 3)).unwrap(), 76);
-        assert_eq!(link.call(&mut store, (31, 3, 34, 4)).unwrap(), 0);
-        assert_eq!(stat.call(&mut store, (34, 4, 1)).unwrap(), 0);
+        assert_eq!(call(link, &mut store, (21, 7, 28, 3)).await, 76);
+        assert_eq!(call(link, &mut store, (31, 3, 34, 4)).await, 0);
+        assert_eq!(call(stat, &mut store, (34, 4, 1)).await, 0);
         let open = instance
             .get_typed_func::<(WasmUsize, WasmUsize), i32>(&store, "open")
             .unwrap();
-        assert_eq!(open.call(&mut store, (1, 8)).unwrap(), 76);
-        assert_eq!(open.call(&mut store, (15, 6)).unwrap(), 0);
+        assert_eq!(call(open, &mut store, (1, 8)).await, 76);
+        assert_eq!(call(open, &mut store, (15, 6)).await, 0);
         // A guest-opened directory must never become a fresh ambient root.
         vfs.remove(task, "/sandbox/inside").await.unwrap();
         vfs.create_symlink(task, Path::new("/secret"), Path::new("/sandbox/inside"))
@@ -625,7 +768,7 @@ mod tests {
         let nested_stat = instance
             .get_typed_func::<(), i32>(&store, "nested_stat")
             .unwrap();
-        assert_eq!(nested_stat.call(&mut store, ()).unwrap(), 76);
+        assert_eq!(call(nested_stat, &mut store, ()).await, 76);
         assert!(
             vfs.get_link_statistics_for_task(task, &"/sandbox/new")
                 .await
@@ -701,7 +844,8 @@ mod tests {
             )
             .into(),
         );
-        let configuration = Config::default();
+        let mut configuration = Config::default();
+        configuration.consume_fuel(true);
         #[cfg(feature = "memory_64")]
         let configuration = {
             let mut configuration = configuration;
@@ -791,18 +935,18 @@ mod tests {
         // Final symlink to a file: ELOOP without SYMLINK_FOLLOW, succeeds with it.
         let (ptr, len) = write_path(&mut store, "file_link");
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 1)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 1)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 1 | 4)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 1 | 4)).await,
             Error::Exist as i32
         );
-        assert_eq!(open.call(&mut store, (1, ptr, len, 0)).unwrap(), 0);
+        assert_eq!(call(open, &mut store, (1, ptr, len, 0)).await, 0);
         let (_, base, inheriting) = rights_at(&mut store);
         assert_eq!((base, inheriting), (u64::from(right::FD_READ), 0));
         let word_bytes = core::mem::size_of::<WasmUsize>();
@@ -816,41 +960,41 @@ mod tests {
         // Final symlink to a directory: ELOOP without SYMLINK_FOLLOW, succeeds with it.
         let (ptr, len) = write_path(&mut store, "dir_link");
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 2)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 2)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 1 | 2 | 4)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 1 | 2 | 4)).await,
             Error::Loop as i32
         );
-        assert_eq!(open.call(&mut store, (1, ptr, len, 2)).unwrap(), 0);
+        assert_eq!(call(open, &mut store, (1, ptr, len, 2)).await, 0);
 
         // Non-final directory symlink is still followed even without SYMLINK_FOLLOW.
         let (ptr, len) = write_path(&mut store, "dir_link/data");
-        assert_eq!(open.call(&mut store, (0, ptr, len, 0)).unwrap(), 0);
+        assert_eq!(call(open, &mut store, (0, ptr, len, 0)).await, 0);
         assert_eq!(read_opened.call(&mut store, (512, 1)).unwrap(), 0);
         assert_eq!(&memory.data(&store)[640..645], b"hello");
 
         // Dangling symlink: ELOOP without SYMLINK_FOLLOW, ENOENT with it.
         let (ptr, len) = write_path(&mut store, "dangling");
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 1)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 1)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 1 | 4)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 1 | 4)).await,
             Error::Exist as i32
         );
         assert_eq!(
-            open.call(&mut store, (1, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (1, ptr, len, 0)).await,
             Error::Noent as i32
         );
         assert!(
@@ -862,23 +1006,23 @@ mod tests {
         // Confinement beneath the preopen holds for both final and non-final escaping symlinks.
         let (ptr, len) = write_path(&mut store, "escape_file");
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Loop as i32
         );
         assert_eq!(
-            open.call(&mut store, (1, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (1, ptr, len, 0)).await,
             Error::Notcapable as i32
         );
         let (ptr, len) = write_path(&mut store, "escape_dir/data");
         assert_eq!(
-            open.call(&mut store, (0, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Notcapable as i32
         );
 
         // Invalid dirflags.
         let (ptr, len) = write_path(&mut store, "sub/data");
         assert_eq!(
-            open.call(&mut store, (2, ptr, len, 0)).unwrap(),
+            call(open, &mut store, (2, ptr, len, 0)).await,
             Error::Inval as i32
         );
 
@@ -909,19 +1053,22 @@ mod tests {
             .unwrap();
         let requested = (right::FD_READ | right::FD_WRITE) as i64;
         assert_eq!(
-            open_with_rights
-                .call(
-                    &mut store,
-                    (3, 0, ptr, len, 0, requested, requested, 0, 256)
-                )
-                .unwrap(),
+            call(
+                open_with_rights,
+                &mut store,
+                (3, 0, ptr, len, 0, requested, requested, 0, 256)
+            )
+            .await,
             Error::Notcapable as i32
         );
         let read = i64::from(right::FD_READ);
         assert_eq!(
-            open_with_rights
-                .call(&mut store, (3, 0, ptr, len, 0, read, read, 0, 256))
-                .unwrap(),
+            call(
+                open_with_rights,
+                &mut store,
+                (3, 0, ptr, len, 0, read, read, 0, 256)
+            )
+            .await,
             0
         );
         let (fd, base, inheriting) = rights_at(&mut store);

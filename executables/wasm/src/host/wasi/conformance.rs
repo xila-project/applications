@@ -11,7 +11,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use wasmi::{Engine, Instance, Linker, Module, Store, Val};
+use wasmi::{Engine, Instance, Linker, Module, ResumableCall, Store, Val};
 use xila::{
     file_system::{AccessFlags, Flags},
     task::TaskIdentifier,
@@ -211,7 +211,15 @@ impl Guest {
         } else {
             &mut result[..]
         };
-        function.call(&mut self.store, arguments, results)?;
+        let mut call = function.call_resumable(&mut self.store, arguments, results)?;
+        while let ResumableCall::HostTrap(trap) = call {
+            use crate::host::execution::{Suspend, complete_test_path_call};
+            if trap.host_error().downcast_ref::<Suspend>().is_none() {
+                return Err(wasmi::Error::new(trap.host_error().to_string()));
+            }
+            let status = complete_test_path_call(&mut self.store);
+            call = trap.resume(&mut self.store, &[Val::I32(status)], results)?;
+        }
         Ok(result[0].i32().unwrap_or(0))
     }
 

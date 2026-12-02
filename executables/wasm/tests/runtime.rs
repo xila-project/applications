@@ -203,3 +203,49 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
     token_control.request_stop();
     assert!(tokened.join().await, "stopped guest was not interrupted");
 }
+
+#[task::test]
+async fn the_start_section_can_finish_a_path_call_before_the_guest_entry() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let word = if cfg!(feature = "memory_64") {
+        "i64"
+    } else {
+        "i32"
+    };
+    let directory = "guest-initializer-directory";
+    let length = directory.len();
+    let source = wat::parse_str(format!(
+        r#"(module
+        (import "wasi_snapshot_preview1" "path_create_directory"
+            (func $create (param i32 {word} {word}) (result i32)))
+        (memory (export "memory") 1)
+        (global (export "\00xila.initializer.0") (mut i32) (i32.const 0))
+        (data (i32.const 16) "{directory}")
+        (func $initialize
+            i32.const 3 {word}.const 16 {word}.const {length} call $create
+            if unreachable end)
+        (start $initialize)
+        (func (export "_start")
+            i32.const 3 {word}.const 16 {word}.const {length} call $create
+            i32.const 20 i32.ne if unreachable end))"#
+    ))
+    .unwrap();
+    let path = "/guest-initializer.wasm";
+    xila::virtual_file_system::File::write_to_path(
+        context.virtual_file_system,
+        task,
+        path,
+        &source,
+    )
+    .await
+    .unwrap();
+    wasm::execute_with_control(
+        standard,
+        vec!["--developer-mode".to_string(), path.to_string()],
+        Arc::new(wasm::ExecutionControl::new()),
+    )
+    .await
+    .unwrap();
+}

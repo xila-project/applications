@@ -7,7 +7,7 @@ mod environment;
 mod error;
 mod file;
 mod offset;
-mod path;
+pub(crate) mod path;
 mod poll;
 pub mod poll_memory;
 #[cfg(test)]

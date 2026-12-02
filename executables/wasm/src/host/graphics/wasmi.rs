@@ -1,7 +1,8 @@
-use super::{GraphicsCall, GraphicsError, dispatch};
+use super::{GraphicsCall, GraphicsError};
 use crate::host::{
+    execution::{PendingCall, Suspend},
     store::GlobalStore,
-    translation::{GuestMemory, WasmUsize, get_memory},
+    translation::{WasmUsize, get_memory},
 };
 use wasmi::{Caller, Linker};
 
@@ -18,31 +19,28 @@ fn call(
     g: WasmUsize,
     count: i32,
     result: WasmUsize,
-) -> i32 {
+) -> Result<i32, wasmi::Error> {
     let Some(memory) = get_memory(&caller) else {
-        return GraphicsError::InvalidMemory as i32;
+        return Ok(GraphicsError::InvalidMemory as i32);
     };
     let context_manager = caller.data().context.graphics_manager;
-    let state_manager = caller.data().graphics.manager();
-    if !matches!((context_manager, state_manager), (Some(context), Some(state)) if core::ptr::eq(context, state))
-    {
-        return GraphicsError::Unavailable as i32;
+    let Some(manager) = caller.data().graphics.manager() else {
+        return Ok(GraphicsError::Unavailable as i32);
+    };
+    if !context_manager.is_some_and(|context| core::ptr::eq(context, manager)) {
+        return Ok(GraphicsError::Unavailable as i32);
     }
-    let (bytes, store) = memory.data_and_store_mut(&mut caller);
-    store
-        .graphics
-        .set_file_system(store.context.virtual_file_system, store.wasi.task);
-    dispatch(
-        &mut store.graphics,
-        &mut GuestMemory::new(bytes),
-        GraphicsCall {
-            function,
-            arguments: [a, b, c, d, e, f, g],
-            count,
-            result,
-        },
-    )
-    .map_or_else(|error| error as i32, |()| 0)
+    let call = GraphicsCall {
+        function,
+        arguments: [a, b, c, d, e, f, g],
+        count,
+        result,
+    };
+    if let Some(mut guard) = manager.try_lock() {
+        return Ok(super::complete_call(&mut guard, &mut caller, memory, call));
+    }
+    caller.data_mut().pending = Some(PendingCall::Graphics { call, memory });
+    Err(wasmi::Error::host(Suspend))
 }
 
 pub fn add_to_linker(linker: &mut Linker<GlobalStore>) -> crate::host::error::Result<()> {
