@@ -626,13 +626,10 @@ impl Interface {
                 unsafe { delete(self.window)? };
                 return Ok(());
             }
-            loop {
-                let Some(EventRecord {
-                    kind: code, target, ..
-                }) = next_window_event(self.window)?
-                else {
-                    break;
-                };
+            while let Some(EventRecord {
+                kind: code, target, ..
+            }) = next_window_event(self.window)?
+            {
                 if code == EVENT_CLOSE_REQUESTED {
                     self.close_requested = true;
                     break;

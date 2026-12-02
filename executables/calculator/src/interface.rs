@@ -440,10 +440,10 @@ impl Interface {
             } else if code == EventCode::ValueChanged as u32 && target == self.mode {
                 let state = unsafe { object_get_state(self.mode)? };
                 self.is_radian_mode = state & STATE_CHECKED == 0;
-            } else if code == EventCode::Clicked as u32 {
-                if let Some(&(_, key)) = self.keys.iter().find(|(button, _)| *button == target) {
-                    self.handle_key(key)?;
-                }
+            } else if code == EventCode::Clicked as u32
+                && let Some(&(_, key)) = self.keys.iter().find(|(button, _)| *button == target)
+            {
+                self.handle_key(key)?;
             }
         }
     }

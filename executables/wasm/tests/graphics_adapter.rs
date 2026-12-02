@@ -471,7 +471,7 @@ async fn memory32_guest_uses_the_frozen_graphics_contract() {
     add_to_linker(&mut linker).unwrap();
     let module = Module::new(
         &engine,
-        &wat::parse_str(
+        wat::parse_str(
             r#"(module
                 (import "host" "xila_graphics_call"
                     (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))

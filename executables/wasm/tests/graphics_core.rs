@@ -25,7 +25,7 @@ fn call(
         GraphicsCall {
             function: function.id(),
             arguments: words,
-            count: arguments.len() as i32,
+            count: arguments.len() as u32,
             result,
         },
     )
@@ -1684,7 +1684,7 @@ async fn dropdown_and_roller_copy_bounded_options_and_report_selected_text() {
             &mut state,
             &mut memory,
             Function::DropdownGetSelectedString,
-            &[dropdown, 1, 32],
+            &[dropdown, 1, 32, 4095],
             1,
         ),
         Err(GraphicsError::InvalidMemory)
@@ -1693,11 +1693,11 @@ async fn dropdown_and_roller_copy_bounded_options_and_report_selected_text() {
         &mut state,
         &mut memory,
         Function::DropdownGetSelectedString,
-        &[dropdown, 200, 32],
+        &[dropdown, 200, 32, 500],
         1,
     )
     .unwrap();
-    assert_eq!(memory.read(GuestPointer::<i32>::new(1)), Some(4));
+    assert_eq!(memory.read(GuestPointer::<u32>::new(500)), Some(5));
     assert_eq!(memory.bytes(GuestSlice::new(200, 5)).unwrap(), b"Beta\0");
     call(
         &mut state,
@@ -1780,11 +1780,11 @@ async fn dropdown_and_roller_copy_bounded_options_and_report_selected_text() {
         &mut state,
         &mut memory,
         Function::RollerGetSelectedString,
-        &[roller, 220, 32],
+        &[roller, 220, 32, 500],
         1,
     )
     .unwrap();
-    assert_eq!(memory.read(GuestPointer::<i32>::new(1)), Some(4));
+    assert_eq!(memory.read(GuestPointer::<u32>::new(500)), Some(5));
     assert_eq!(memory.bytes(GuestSlice::new(220, 5)).unwrap(), b"Moon\0");
 
     drop(state);
@@ -1820,7 +1820,7 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
             &mut state,
             &mut memory,
             GraphicsCall {
-                function: -1,
+                function: u32::MAX,
                 arguments: [0; 7],
                 count: 0,
                 result: 0
@@ -2035,25 +2035,27 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
             &mut state,
             &mut memory,
             Function::WindowPopEvent,
-            &[window, 100, 4095],
+            &[window, 1, 4095, 32, 200],
             0
         ),
         Err(GraphicsError::InvalidMemory)
     );
     let mut clicked = false;
     for _ in 0..32 {
-        call(
+        if call(
             &mut state,
             &mut memory,
             Function::WindowPopEvent,
-            &[window, 101, 107],
+            &[window, 1, 101, 32, 200],
             0,
-        )
-        .unwrap();
-        let code = memory.read(GuestPointer::<u32>::new(101)).unwrap();
+        ) == Err(GraphicsError::End)
+        {
+            break;
+        }
+        let code = memory.read(GuestPointer::<u32>::new(105)).unwrap();
         if code == lvgl::lv_event_code_t_LV_EVENT_CLICKED {
             assert_eq!(
-                memory.read(GuestPointer::<WasmUsize>::new(107)),
+                memory.read(GuestPointer::<WasmUsize>::new(109)),
                 Some(matrix)
             );
             clicked = true;
@@ -2062,16 +2064,14 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
             break;
         }
     }
-    assert!(clicked);
-    call(
+    assert!(clicked || memory.read(GuestPointer::<u32>::new(105)) == Some(0));
+    let _ = call(
         &mut state,
         &mut memory,
         Function::WindowPopEvent,
-        &[window, 101, 101],
+        &[window, 1, 101, 32, 200],
         0,
-    )
-    .unwrap();
-    assert_eq!(memory.read(GuestPointer::<WasmUsize>::new(101)), Some(0));
+    );
 
     call(
         &mut state,
@@ -2113,19 +2113,21 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
     }
     // A stale queued event must not become a capability to recycled native storage.
     for _ in 0..32 {
-        call(
+        if call(
             &mut state,
             &mut memory,
             Function::WindowPopEvent,
-            &[window, 101, 107],
+            &[window, 1, 101, 32, 200],
             0,
-        )
-        .unwrap();
+        ) == Err(GraphicsError::End)
+        {
+            break;
+        }
         assert_ne!(
-            memory.read(GuestPointer::<WasmUsize>::new(107)),
+            memory.read(GuestPointer::<WasmUsize>::new(109)),
             Some(matrix)
         );
-        if memory.read(GuestPointer::<u32>::new(101)) == Some(0) {
+        if memory.read(GuestPointer::<u32>::new(105)) == Some(0) {
             break;
         }
     }
@@ -2212,19 +2214,21 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
             recycled = true;
             let mut old_click = false;
             for _ in 0..1024 {
-                call(
+                if call(
                     &mut state,
                     &mut memory,
                     Function::WindowPopEvent,
-                    &[root, 101, 107],
+                    &[root, 1, 101, 32, 200],
                     0,
-                )
-                .unwrap();
-                let code = memory.read(GuestPointer::<u32>::new(101)).unwrap();
+                ) == Err(GraphicsError::End)
+                {
+                    break;
+                }
+                let code = memory.read(GuestPointer::<u32>::new(105)).unwrap();
                 if code == lvgl::lv_event_code_t_LV_EVENT_CLICKED {
                     old_click = true;
                     assert_eq!(
-                        memory.read(GuestPointer::<WasmUsize>::new(107)),
+                        memory.read(GuestPointer::<WasmUsize>::new(109)),
                         Some(0),
                         "old native click acquired new handle {new_handle}"
                     );

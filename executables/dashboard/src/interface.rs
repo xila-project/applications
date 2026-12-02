@@ -652,13 +652,10 @@ impl Interface {
     pub fn run(&mut self) -> wasm::Result<()> {
         self.start()?;
         loop {
-            loop {
-                let Some(EventRecord {
-                    kind: code, target, ..
-                }) = next_window_event(self.window)?
-                else {
-                    break;
-                };
+            while let Some(EventRecord {
+                kind: code, target, ..
+            }) = next_window_event(self.window)?
+            {
                 if code == EVENT_CLOSE_REQUESTED {
                     unsafe { delete(self.window)? };
                     return Ok(());
