@@ -974,6 +974,10 @@ mod tests {
             memory.data_mut(&mut store)[addr] = b'a' + i as u8;
             many_entries.push((addr, 1));
         }
+        // The descriptor just after the first MAXIMUM_IOVECS points outside
+        // guest memory: an implementation that still reads or validates it
+        // fails with EFAULT instead of returning the short count.
+        many_entries[MAXIMUM_IOVECS] = (65_536, 1);
         assert_eq!(
             seek_fn
                 .call(&mut store, (3, 0, 0, SEEK_OUT as WasmUsize))
@@ -988,9 +992,13 @@ mod tests {
             0
         );
         assert_eq!(read_usize(&store, OUT), MAXIMUM_IOVECS);
-        // 17 vectors, and a count that does not fit the guest word at all, cap
-        // the same way on every vectored call.
-        for big_count in [(MAXIMUM_IOVECS + 1) as WasmUsize, WasmUsize::MAX] {
+        // 20, 17 vectors, and a count that does not fit the guest word at all,
+        // cap the same way on every vectored call.
+        for big_count in [
+            20 as WasmUsize,
+            (MAXIMUM_IOVECS + 1) as WasmUsize,
+            WasmUsize::MAX,
+        ] {
             assert_eq!(
                 write_fn
                     .call(
@@ -1050,6 +1058,8 @@ mod tests {
             memory.data_mut(&mut store)[addr] = 0;
             read_many_entries.push((addr, 1));
         }
+        // Same invalid descriptor just after the limit on the read side.
+        read_many_entries[MAXIMUM_IOVECS] = (65_536, 1);
         put_iovecs(&mut store, TABLE, &read_many_entries);
         assert_eq!(
             read_fn
@@ -1061,7 +1071,8 @@ mod tests {
         for i in 0..MAXIMUM_IOVECS {
             assert_eq!(memory.data(&store)[5000 + i * 4], b'a' + i as u8);
         }
-        // The vectors beyond the limit are never read: their buffers stay zero.
+        // The vectors beyond the limit are never read: their buffers stay zero
+        // and the invalid 17th descriptor did not fault the call.
         for i in MAXIMUM_IOVECS..20 {
             assert_eq!(memory.data(&store)[5000 + i * 4], 0);
         }

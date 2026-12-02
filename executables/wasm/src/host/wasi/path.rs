@@ -1026,11 +1026,17 @@ mod tests {
         let bytes = wat::parse_str(alloc::format!(r#"(module
             (import "wasi_snapshot_preview1" "path_filestat_get" (func $stat (param i32 i32 {word} {word} {word}) (result i32)))
             (import "wasi_snapshot_preview1" "path_rename" (func $rename (param i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_link" (func $link (param i32 i32 {word} {word} i32 {word} {word}) (result i32)))
+            (import "wasi_snapshot_preview1" "path_symlink" (func $symlink (param {word} {word} i32 {word} {word}) (result i32)))
             (memory (export "memory") 1)
             (func (export "stat") (param {word} {word}) (result i32)
                 i32.const 3 i32.const 0 local.get 0 local.get 1 {word}.const 128 call $stat)
             (func (export "rename") (param {word} {word} {word} {word}) (result i32)
                 i32.const 3 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $rename)
+            (func (export "link") (param {word} {word} {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $link)
+            (func (export "symlink") (param {word} {word} {word} {word}) (result i32)
+                local.get 0 local.get 1 i32.const 3 local.get 2 local.get 3 call $symlink)
         )"#)).unwrap();
         let module = Module::new(&engine, &bytes[..]).unwrap();
         let mut store = Store::new(
@@ -1051,6 +1057,12 @@ mod tests {
             .unwrap();
         let rename = instance
             .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "rename")
+            .unwrap();
+        let link = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "link")
+            .unwrap();
+        let symlink = instance
+            .get_typed_func::<(WasmUsize, WasmUsize, WasmUsize, WasmUsize), i32>(&store, "symlink")
             .unwrap();
 
         // Below the limit, an existing path resolves.
@@ -1082,21 +1094,16 @@ mod tests {
         // A two-path call checks both lengths before copying either path: an
         // over-limit path in either position fails with ENAMETOOLONG and the
         // rename does not happen.
+        let over_limit = (MAXIMUM_PATH_BYTES + 1) as WasmUsize;
         assert_eq!(
             rename
-                .call(
-                    &mut store,
-                    (1024, 8, 2048, (MAXIMUM_PATH_BYTES + 1) as WasmUsize)
-                )
+                .call(&mut store, (1024, 8, 2048, over_limit))
                 .unwrap(),
             Error::Nametoolong as i32
         );
         assert_eq!(
             rename
-                .call(
-                    &mut store,
-                    (2048, (MAXIMUM_PATH_BYTES + 1) as WasmUsize, 1024, 8)
-                )
+                .call(&mut store, (2048, over_limit, 1024, 8))
                 .unwrap(),
             Error::Nametoolong as i32
         );
@@ -1105,5 +1112,29 @@ mod tests {
                 .await
                 .is_ok()
         );
+
+        // An invalid first path pointer together with an over-limit second
+        // length must still be ENAMETOOLONG, not EFAULT: both lengths are
+        // checked before either path is copied. Covers rename, link, symlink.
+        for call in [
+            rename
+                .call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            link.call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            symlink
+                .call(&mut store, (65_536, 8, 2048, over_limit))
+                .unwrap(),
+            rename
+                .call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+            link.call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+            symlink
+                .call(&mut store, (2048, over_limit, 65_536, 8))
+                .unwrap(),
+        ] {
+            assert_eq!(call, Error::Nametoolong as i32);
+        }
     }
 }
