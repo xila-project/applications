@@ -9,7 +9,7 @@
     "memory_used": "Allocator used: {arg0} bytes",
     "memory_capacity": "Allocator capacity: {arg0} bytes",
     "capacity_unavailable": "Allocator capacity: unavailable",
-    "unsupported": "CPU load / registered devices: unavailable"
+    "unsupported": "Unavailable"
   },
   "actions": {
     "interval": "Refresh: {arg0} ms (change)",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "Uptime",
+    "processor_load": "CPU load",
+    "processor_executors": "Per executor: {arg0}",
     "tasks": "Tasks",
     "memory": "Memory",
     "memory_share": "{arg0} % of {arg1}",

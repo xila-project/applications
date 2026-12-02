@@ -9,7 +9,7 @@
     "memory_used": "使用メモリ: {arg0} バイト",
     "memory_capacity": "メモリ容量: {arg0} バイト",
     "capacity_unavailable": "メモリ容量: 利用不可",
-    "unsupported": "CPU負荷 / 登録デバイス: 利用不可"
+    "unsupported": "利用不可"
   },
   "actions": {
     "interval": "更新間隔: {arg0} ミリ秒（変更）",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "稼働時間",
+    "processor_load": "CPU負荷",
+    "processor_executors": "エグゼキューター別: {arg0}",
     "tasks": "タスク",
     "memory": "メモリ",
     "memory_share": "{arg1} の {arg0} %",

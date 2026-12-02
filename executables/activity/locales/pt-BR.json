@@ -9,7 +9,7 @@
     "memory_used": "Memória usada pelo alocador: {arg0} bytes",
     "memory_capacity": "Capacidade do alocador: {arg0} bytes",
     "capacity_unavailable": "Capacidade do alocador: indisponível",
-    "unsupported": "Uso de CPU / dispositivos registrados: indisponível"
+    "unsupported": "Indisponível"
   },
   "actions": {
     "interval": "Atualização: {arg0} ms (alterar)",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "Tempo ativo",
+    "processor_load": "Carga da CPU",
+    "processor_executors": "Por executor: {arg0}",
     "tasks": "Tarefas",
     "memory": "Memória",
     "memory_share": "{arg0} % de {arg1}",

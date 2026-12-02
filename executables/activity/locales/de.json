@@ -9,7 +9,7 @@
     "memory_used": "Belegter Allokatorspeicher: {arg0} Bytes",
     "memory_capacity": "Allokatorkapazität: {arg0} Bytes",
     "capacity_unavailable": "Allokatorkapazität: nicht verfügbar",
-    "unsupported": "CPU-Auslastung / registrierte Geräte: nicht verfügbar"
+    "unsupported": "Nicht verfügbar"
   },
   "actions": {
     "interval": "Aktualisierung: {arg0} ms (ändern)",
@@ -23,6 +23,8 @@
   },
   "cards": {
     "uptime": "Betriebszeit",
+    "processor_load": "CPU-Last",
+    "processor_executors": "Je Executor: {arg0}",
     "tasks": "Tasks",
     "memory": "Speicher",
     "memory_share": "{arg0} % von {arg1}",

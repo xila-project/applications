@@ -15,7 +15,10 @@ lock. Window events do not reset the sampling deadline.
 ## Interface
 
 Uptime, registered tasks and allocator usage are shown as cards; the memory card
-adds the share of the reported capacity as a bar. A line chart keeps the last 60
+adds the share of the reported capacity as a bar. A processor load card shows the
+total load and, with several executors, the load of each one. It shows `...`
+until the second sample, and "Unavailable" when the system collects no task
+metrics. Activity does not list tasks, so it shows no load per task. A line chart keeps the last 60
 allocator samples and scales its axis to them, so the 4 KiB demo is visible. The
 demo workload is toggled with a switch, which returns to off when the workload
 stops on its own. Windows smaller than 560×360 use a denser layout and scroll.
@@ -28,7 +31,22 @@ stops on its own. Windows smaller than 560×360 use a denser layout and scroll.
 | Registered tasks | `task::Manager::get_task_count()` | Current registry entries, including root and runtime tasks; no tree walk or allocation |
 | Allocator used bytes | `memory::global_manager().get_used()` | Xila allocator usage, not process RSS or per-app memory |
 | Allocator capacity | `memory::global_manager().get_total_size()` | Reported allocator capacity; unavailable when zero or inconsistent |
-| CPU load, registered devices | No suitable provider | Explicitly unavailable |
+| CPU load | `task::Manager::sample_metrics()` | Share of the last sample window that each executor spent busy; the total is the mean over the executors |
+| Registered devices | No suitable provider | Not shown |
+
+### Processor load
+
+Core collects task metrics only with the `xila/task_metrics` feature, which the
+platform selects. When the feature is off, Activity shows an unavailable label
+in place of the processor card. Activity samples up to four executors into
+fixed storage and requests no task records. It computes the total as the mean
+of the sampled executor loads.
+
+Activity computes loads from two samples with `libraries/task_metrics`. It
+uses `1 - Δidle / Δtimestamp` when the platform measures executor idle time.
+Otherwise, it uses `Δbusy / Δtimestamp`. Busy time is wall-clock time in task
+polls. A busy sample or a refresh less than 50 ms after the previous sample
+keeps the previous loads.
 
 Samples are observations taken in sequence, not an atomic system snapshot.
 Native allocation regions may be retained after freeing, so capacity can grow
@@ -69,7 +87,7 @@ cargo run -p xila-drivers-native --bin xila-debug -- screenshot /tmp/activity.pn
 ```
 
 Check increasing uptime across two refreshes, nonzero task and allocator values,
-and explicit unavailable metrics. Change Refresh and observe continued updates.
+and a processor load, or "Unavailable" on a build without `xila/task_metrics`. Change Refresh and observe continued updates.
 Start/stop/restart the demo; allocator usage should rise while running and
 return near its previous value after Stop or the 10-second limit. Registered
 task count remains unchanged because the work runs inside the app task. Close
@@ -78,7 +96,7 @@ responsive. Swipe up from the bottom edge and hold to open the overview.
 Swipe the application card up to request closure. Pointer/key commands are documented in the native example README.
 
 Automated workload/configuration and registry tests:
-`cargo test -p xila-activity --lib` and
+`cargo test -p xila-activity --lib`, `cargo test -p xila-task-metrics` and
 `cargo test -p xila-task --lib task_count_tracks_registration_and_completion`.
 
 ### Observed Linux smoke result
@@ -103,3 +121,4 @@ primary locale through `[package.metadata.i18n].strict = true`.
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)

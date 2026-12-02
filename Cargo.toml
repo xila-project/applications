@@ -81,6 +81,7 @@ home_assistant = { package = "xila-home-assistant", path = "executables/home_ass
 shortcuts = { package = "xila-shortcuts", path = "executables/shortcuts" }
 
 # - Libraries
+xila_task_metrics = { package = "xila-task-metrics", path = "libraries/task_metrics" }
 wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_response" }
 
 # - Tools
@@ -143,6 +144,7 @@ members = [
   "executables/shortcuts",
   "executables/shell/command_line",
   "executables/shell/graphical",
+  "libraries/task_metrics",
   "libraries/wasm_response",
   "tools/wasm_guest_build",
 ]
