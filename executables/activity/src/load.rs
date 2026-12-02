@@ -21,23 +21,29 @@ const CAPACITY: usize = if ENABLED || cfg!(test) {
 pub enum Load<'a> {
     /// This system does not collect task metrics.
     Unavailable,
-    /// Loads need a second sample.
-    Measuring,
-    Measured {
-        total: u16,
-        /// One entry for each executor of the last sample; `None` for an
-        /// executor that appeared during the window.
-        executors: &'a [Option<u16>],
+    Available {
+        total: Option<u16>,
+        executors: &'a [ExecutorLoad],
+        /// False when a control refresh reuses the previous sample.
+        fresh: bool,
     },
 }
 
-/// Computes loads from successive samples of executor counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecutorLoad {
+    pub executor: usize,
+    /// An executor needs two samples before it has a load.
+    pub load: Option<u16>,
+}
+
+/// Computes loads from successive samples of executor counters. It keeps only
+/// the executor counters of one sample, not the task list.
 #[derive(Default)]
 pub struct Sampler {
     previous: [ExecutorRecord; CAPACITY],
     count: usize,
     timestamp: u64,
-    loads: [Option<u16>; CAPACITY],
+    loads: [ExecutorLoad; CAPACITY],
 }
 
 impl Sampler {
@@ -64,19 +70,23 @@ impl Sampler {
     ) -> Load<'_> {
         let timestamp = match timestamp {
             Ok(timestamp) => timestamp,
-            Err(MetricsError::Busy) => return self.load(),
+            Err(MetricsError::Busy) => return self.load(false),
             Err(MetricsError::Unavailable) => {
                 self.count = 0;
                 return Load::Unavailable;
             }
         };
         let window = timestamp.saturating_sub(self.timestamp);
-        if self.count == 0 || window >= MINIMUM_WINDOW_NANOSECONDS {
-            for (load, current) in self.loads.iter_mut().zip(executors.clone()) {
-                *load = self.previous[..self.count]
-                    .iter()
-                    .find(|previous| previous.executor == current.executor)
-                    .and_then(|previous| executor_load(previous, &current));
+        let fresh = self.count == 0 || window >= MINIMUM_WINDOW_NANOSECONDS;
+        if fresh {
+            for (slot, current) in self.loads.iter_mut().zip(executors.clone()) {
+                *slot = ExecutorLoad {
+                    executor: current.executor as usize,
+                    load: self.previous[..self.count]
+                        .iter()
+                        .find(|previous| previous.executor == current.executor)
+                        .and_then(|previous| executor_load(previous, &current)),
+                };
             }
             self.count = 0;
             for (previous, current) in self.previous.iter_mut().zip(executors) {
@@ -85,14 +95,15 @@ impl Sampler {
             }
             self.timestamp = timestamp;
         }
-        self.load()
+        self.load(fresh)
     }
 
-    fn load(&self) -> Load<'_> {
+    fn load(&self, fresh: bool) -> Load<'_> {
         let executors = &self.loads[..self.count];
-        match total_load(executors.iter().copied()) {
-            Some(total) => Load::Measured { total, executors },
-            None => Load::Measuring,
+        Load::Available {
+            total: total_load(executors.iter().map(|executor| executor.load)),
+            executors,
+            fresh,
         }
     }
 }
@@ -130,6 +141,10 @@ mod tests {
         )
     }
 
+    fn load(executor: usize, load: Option<u16>) -> ExecutorLoad {
+        ExecutorLoad { executor, load }
+    }
+
     #[test]
     fn missing_metrics_are_unavailable_and_drop_the_baseline() {
         let mut sampler = Sampler::default();
@@ -137,12 +152,26 @@ mod tests {
             sampler.update(Err(MetricsError::Unavailable), core::iter::empty()),
             Load::Unavailable
         );
-        assert_eq!(snapshot(&mut sampler, 1, &[(1, 0, None)]), Load::Measuring);
+        assert_eq!(
+            snapshot(&mut sampler, 1, &[(1, 0, None)]),
+            Load::Available {
+                total: None,
+                executors: &[load(1, None)],
+                fresh: true
+            }
+        );
         assert_eq!(
             sampler.update(Err(MetricsError::Unavailable), core::iter::empty()),
             Load::Unavailable
         );
-        assert_eq!(snapshot(&mut sampler, 1, &[(1, 0, None)]), Load::Measuring);
+        assert_eq!(
+            snapshot(&mut sampler, 1, &[(1, 0, None)]),
+            Load::Available {
+                total: None,
+                executors: &[load(1, None)],
+                fresh: true
+            }
+        );
     }
 
     #[test]
@@ -155,9 +184,10 @@ mod tests {
                 2,
                 &[(1, SECOND / 10, Some(SECOND / 2)), (2, SECOND / 10, None)],
             ),
-            Load::Measured {
-                total: 300,
-                executors: &[Some(500), Some(100)]
+            Load::Available {
+                total: Some(300),
+                executors: &[load(1, Some(500)), load(2, Some(100))],
+                fresh: true,
             }
         );
     }
@@ -168,9 +198,10 @@ mod tests {
         snapshot(&mut sampler, 1, &[(1, 0, None), (2, 0, None)]);
         assert_eq!(
             snapshot(&mut sampler, 2, &[(2, SECOND / 4, None), (3, SECOND, None)]),
-            Load::Measured {
-                total: 250,
-                executors: &[Some(250), None]
+            Load::Available {
+                total: Some(250),
+                executors: &[load(2, Some(250)), load(3, None)],
+                fresh: true,
             }
         );
     }
@@ -179,9 +210,10 @@ mod tests {
     fn busy_and_early_refreshes_keep_the_last_loads_and_baseline() {
         let mut sampler = Sampler::default();
         snapshot(&mut sampler, 1, &[(1, 0, None)]);
-        let expected = Load::Measured {
-            total: 500,
-            executors: &[Some(500)],
+        let expected = Load::Available {
+            total: Some(500),
+            executors: &[load(1, Some(500))],
+            fresh: true,
         };
         assert_eq!(
             snapshot(&mut sampler, 2, &[(1, SECOND / 2, None)]),
@@ -196,11 +228,19 @@ mod tests {
         };
         assert_eq!(
             sampler.update(Ok(early), core::iter::once(record)),
-            expected
+            Load::Available {
+                total: Some(500),
+                executors: &[load(1, Some(500))],
+                fresh: false,
+            }
         );
         assert_eq!(
             sampler.update(Err(MetricsError::Busy), core::iter::once(record)),
-            expected
+            Load::Available {
+                total: Some(500),
+                executors: &[load(1, Some(500))],
+                fresh: false,
+            }
         );
         assert_eq!(snapshot(&mut sampler, 3, &[(1, SECOND, None)]), expected);
     }
