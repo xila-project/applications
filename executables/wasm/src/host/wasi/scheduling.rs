@@ -11,6 +11,7 @@ define_wasi_module! {
     fn sched_yield(
         caller: Caller<GlobalStore>,
     ) -> Result<WasiResult, wasmi::Error> {
+        debug_assert!(caller.data().pending.is_none());
         let mut caller=caller;
         caller.data_mut().pending=Some(crate::host::execution::PendingCall::Yield);
         Err(wasmi::Error::host(crate::host::execution::Suspend))

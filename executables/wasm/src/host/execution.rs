@@ -237,8 +237,7 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                         PendingCall::Graphics { call, memory } => {
                             if let Some(manager) = store.data().graphics.manager() {
                                 let mut guard = wait_for_operation(store, manager.lock()).await?;
-                                if store.data().control.is_stopped() || super::shutdown_requested()
-                                {
+                                if stop_requested(store).await {
                                     return Err(Error::Interrupted);
                                 }
                                 super::graphics::complete_call(

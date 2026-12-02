@@ -39,6 +39,7 @@ fn call(
     if let Some(mut guard) = manager.try_lock() {
         return Ok(super::complete_call(&mut guard, &mut caller, memory, call));
     }
+    debug_assert!(caller.data().pending.is_none());
     caller.data_mut().pending = Some(PendingCall::Graphics { call, memory });
     Err(wasmi::Error::host(Suspend))
 }

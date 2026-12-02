@@ -19,6 +19,7 @@ define_wasi_module! {
         let poll=match ClockPoll::prepare(&borrow_memory(&memory,&mut caller),subscriptions,events,count,written,|id| clock_value(manager,id)) {
             Ok(poll)=>poll,Err(error)=>return Ok(i32::from(error)),
         };
+        debug_assert!(caller.data().pending.is_none());
         caller.data_mut().pending=Some(PendingCall::ClockPoll {poll,memory});
         Err(wasmi::Error::host(Suspend))
     }

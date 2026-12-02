@@ -139,14 +139,12 @@ fn export_initializer(engine: &Engine, source: &mut Vec<u8>) -> Result<Option<St
             }
         }
     }
-    occupied.sort_unstable();
     let mut number = 0;
-    for used in occupied {
-        if used > number {
-            break;
-        }
-        if used == number {
+    loop {
+        if occupied.iter().any(|&used| used == number) {
             number += 1;
+        } else {
+            break;
         }
     }
     let name = format!("{PREFIX}{number}");
