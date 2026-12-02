@@ -1,4 +1,4 @@
-use super::Error;
+use super::{Error, rights};
 use alloc::{collections::btree_map::BTreeMap, string::String, vec::Vec};
 use xila::{
     file_system::{Path, PathOwned},
@@ -7,9 +7,7 @@ use xila::{
 };
 
 pub struct WasiContext {
-    pub files: BTreeMap<u32, FileSystemItem>,
-    /// Reduced (base, inheriting) rights; absent descriptors hold every right.
-    pub rights: BTreeMap<u32, (u64, u64)>,
+    pub files: BTreeMap<u32, Descriptor>,
     pub next_fd: u32,
     pub arguments: Vec<String>,
     pub environment: Vec<(String, String)>,
@@ -20,51 +18,74 @@ pub struct WasiContext {
 }
 
 impl WasiContext {
-    /// Allocate and insert the next available descriptor.
+    /// Allocate a descriptor with the existing host grant.
     pub fn insert_file_system_item(&mut self, item: FileSystemItem) -> Option<u32> {
+        self.insert_descriptor(item.into())
+    }
+
+    /// Allocate and insert the next available descriptor.
+    pub(crate) fn insert_descriptor(&mut self, descriptor: Descriptor) -> Option<u32> {
         // Descriptors are only ever created here, but a table filled directly
         // (tests, embedders) may already hold the next number.
         while self.files.contains_key(&self.next_fd) {
             self.next_fd = self.next_fd.checked_add(1)?;
         }
         let fd = allocate_descriptor_id(&mut self.next_fd)?;
-        self.files.insert(fd, item);
+        self.files.insert(fd, descriptor);
         Some(fd)
     }
 
     pub fn get_file_system_item(&mut self, fd: u32) -> Option<&mut FileSystemItem> {
-        self.files.get_mut(&fd)
+        self.files
+            .get_mut(&fd)
+            .map(|descriptor| &mut descriptor.item)
     }
 
     pub fn get_synchronous_file(&mut self, fd: u32) -> Option<&mut SynchronousFile<'static>> {
-        self.files
-            .get_mut(&fd)
-            .and_then(|item| item.as_synchronous_file_mut())
+        self.get_file_system_item(fd)
+            .and_then(FileSystemItem::as_synchronous_file_mut)
     }
 
     /// The open file `fd`: `EBADF` when closed, `EISDIR` for a directory.
     pub(crate) fn file(&mut self, fd: i32) -> Result<&mut SynchronousFile<'static>, Error> {
-        match self.files.get_mut(&(fd as u32)) {
+        match self.get_file_system_item(fd as u32) {
             None => Err(Error::Badf),
             Some(item) => item.as_synchronous_file_mut().ok_or(Error::Isdir),
         }
     }
 
     pub fn is_directory(&self, fd: u32) -> bool {
-        matches!(self.files.get(&fd), Some(FileSystemItem::Directory(_)))
+        matches!(
+            self.files.get(&fd).map(|descriptor| &descriptor.item),
+            Some(FileSystemItem::Directory(_))
+        )
     }
 
     pub fn get_synchronous_directory(
         &mut self,
         fd: u32,
     ) -> Option<&mut SynchronousDirectory<'static>> {
-        self.files
-            .get_mut(&fd)
-            .and_then(|item| item.as_synchronous_directory_mut())
+        self.get_file_system_item(fd)
+            .and_then(FileSystemItem::as_synchronous_directory_mut)
     }
 
     pub fn pop_file_system_item(&mut self, fd: u32) -> Option<FileSystemItem> {
-        self.files.remove(&fd)
+        self.files.remove(&fd).map(|descriptor| descriptor.item)
+    }
+}
+
+/// A file system item and the rights held by its guest descriptor.
+pub struct Descriptor {
+    pub(crate) item: FileSystemItem,
+    pub(crate) rights: (u64, u64),
+}
+
+impl From<FileSystemItem> for Descriptor {
+    fn from(item: FileSystemItem) -> Self {
+        Self {
+            item,
+            rights: rights::ALL,
+        }
     }
 }
 

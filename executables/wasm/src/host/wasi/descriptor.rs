@@ -15,7 +15,7 @@ use crate::{
             context::FileSystemItem,
             error::{WasiResult, kind_error, wrap_function},
             path::set_directory_times,
-            rights::{self, right},
+            rights::right,
             time::{realtime_nanoseconds, requested_times},
         },
     },
@@ -38,7 +38,7 @@ const ADVICE_COUNT: i32 = 6;
 /// commits directory entries as part of each namespace operation.
 fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u64) -> Result<(), Error> {
     caller.data().wasi.require_rights(fd, needed)?;
-    match caller.data_mut().wasi.files.get_mut(&(fd as u32)) {
+    match caller.data_mut().wasi.get_file_system_item(fd as u32) {
         None => Err(Error::Badf),
         Some(item) => match item.as_synchronous_file_mut() {
             Some(file) => file.flush().map_err(kind_error),
@@ -163,19 +163,13 @@ define_wasi_module! {
         wrap_function!({
             let mut caller = caller;
             let wasi = &mut caller.data_mut().wasi;
-            if !wasi.files.contains_key(&(fd as u32)) {
-                return Err(Error::Badf.into());
-            }
+            let descriptor = wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
             let (base, inheriting) = (base as u64, inheriting as u64);
-            let held = wasi.rights_of(fd as u32);
+            let held = descriptor.rights;
             if base & !held.0 != 0 || inheriting & !held.1 != 0 {
                 return Err(Error::Notcapable.into());
             }
-            if (base, inheriting) == rights::ALL {
-                wasi.rights.remove(&(fd as u32));
-            } else {
-                wasi.rights.insert(fd as u32, (base, inheriting));
-            }
+            descriptor.rights = (base, inheriting);
             Ok(())
         })
     }
@@ -199,16 +193,12 @@ define_wasi_module! {
             }
             let moved = wasi.files.remove(&from).ok_or(Error::Badf)?;
             let replaced = wasi.files.insert(to, moved).ok_or(Error::Badf)?;
-            match wasi.rights.remove(&from) {
-                Some(rights) => wasi.rights.insert(to, rights),
-                None => wasi.rights.remove(&to),
-            };
             match wasi.prestats.remove(&from) {
                 Some(prestat) => wasi.prestats.insert(to, prestat),
                 None => wasi.prestats.remove(&to),
             };
             let virtual_file_system = caller.data().context.virtual_file_system;
-            match replaced {
+            match replaced.item {
                 FileSystemItem::File(file)
                 | FileSystemItem::StandardInput(file)
                 | FileSystemItem::StandardOutput(file)

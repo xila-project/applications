@@ -1,5 +1,7 @@
 use wasmi::Caller;
-use xila::file_system::{AccessFlags, ControlCommandIdentifier, Position, StateFlags};
+use xila::file_system::{
+    AccessFlags, ControlCommandIdentifier, ControlDirectionFlags, Position, StateFlags,
+};
 use xila::shared::AnyByLayout;
 
 use crate::{
@@ -153,11 +155,16 @@ define_wasi_module! {
     fn fd_control(caller: Caller<GlobalStore>, fd: i32, command: u32, input_ptr: WasmUsize, input_len: WasmUsize, output_ptr: WasmUsize, output_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
             let mut caller = caller;
-            let fd = u32::try_from(fd).map_err(|_| Error::Badf)?;
-            let is_directory = caller.data().wasi.is_directory(fd);
-            if caller.data_mut().wasi.get_synchronous_file(fd).is_none() {
-                return Err(if is_directory { Error::Isdir } else { Error::Badf }.into());
-            }
+            let descriptor_number = u32::try_from(fd).map_err(|_| Error::Badf)?;
+            caller.data_mut().wasi.file(fd)?;
+            let command = ControlCommandIdentifier::from_raw(command);
+            let direction = command.get_direction();
+            let needed = match direction {
+                ControlDirectionFlags::Read => right::FD_READ,
+                ControlDirectionFlags::Write => right::FD_WRITE,
+                _ => right::FD_READ | right::FD_WRITE,
+            };
+            caller.data().wasi.require_rights(fd, needed)?;
 
             let input_length = usize::try_from(input_len).map_err(|_| Error::Inval)?;
             let output_length = usize::try_from(output_len).map_err(|_| Error::Inval)?;
@@ -195,9 +202,9 @@ define_wasi_module! {
             let output_layout = unsafe {
                 AnyByLayout::from_raw_parts(output.0.as_mut_ptr(), output_length)
             };
-            caller.data_mut().wasi.get_synchronous_file(fd)
+            caller.data_mut().wasi.get_synchronous_file(descriptor_number)
                 .ok_or(Error::Badf)?
-                .control_raw(ControlCommandIdentifier::from_raw(command), input_layout, output_layout)
+                .control_raw(command, input_layout, output_layout)
                 .map_err(kind_error)?;
 
             borrow_memory(&memory, &mut caller)
@@ -212,7 +219,6 @@ define_wasi_module! {
         wrap_function!({
             let mut caller = caller;
             let item = caller.data_mut().wasi.pop_file_system_item(fd as u32).ok_or(Error::Badf)?;
-            caller.data_mut().wasi.rights.remove(&(fd as u32));
             caller.data_mut().wasi.prestats.remove(&(fd as u32));
             let vfs = caller.data().context.virtual_file_system;
             match item {
@@ -246,8 +252,9 @@ define_wasi_module! {
         wrap_function!({
             let mut caller = caller;
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let (rights_base, rights_inheriting) = caller.data().wasi.rights_of(fd as u32);
-            let item = caller.data_mut().wasi.get_file_system_item(fd as u32).ok_or(Error::Badf)?;
+            let descriptor = caller.data_mut().wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
+            let (rights_base, rights_inheriting) = descriptor.rights;
+            let item = &mut descriptor.item;
             let filetype = item.file_type();
             let state = match item.as_synchronous_file_mut() {
                 Some(file) => file.get_state().map_err(kind_error)?,
@@ -325,6 +332,10 @@ mod tests {
 
     const CONTROL: ControlCommandIdentifier =
         ControlCommandIdentifier::new_with_size(ControlDirectionFlags::Write, 8, b'X', 7);
+    const READ_CONTROL: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_read::<u32, u32>(b'X', 7);
+    const BIDIRECTIONAL_CONTROL: ControlCommandIdentifier =
+        ControlCommandIdentifier::new_with_size(ControlDirectionFlags::all(), 8, b'X', 7);
     static CONTROL_CALLS: AtomicUsize = AtomicUsize::new(0);
 
     struct ControlDevice;
@@ -360,7 +371,7 @@ mod tests {
         ) -> core::task::Poll<xila::io_error::Result<()>> {
             xila::file_system::ready(|| {
                 CONTROL_CALLS.fetch_add(1, Ordering::SeqCst);
-                if command != CONTROL {
+                if ![CONTROL, READ_CONTROL, BIDIRECTIONAL_CONTROL].contains(&command) {
                     return Err(xila::io_error::Kind::Unsupported);
                 }
                 let input = input
@@ -434,6 +445,8 @@ mod tests {
 
         let mut config = Config::default();
         config.consume_fuel(true);
+        #[cfg(feature = "memory_64")]
+        config.wasm_memory64(true);
         let engine = Engine::new(&config);
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
@@ -442,13 +455,21 @@ mod tests {
         } else {
             "i32"
         };
+        let memory_type = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            ""
+        };
         let wasm = wat::parse_str(alloc::format!(
             r#"(module
                 (import "wasi_snapshot_preview1" "fd_control"
                     (func $control (param i32 i32 {word} {word} {word} {word}) (result i32)))
-                (memory (export "memory") 1)
+                (import "wasi_snapshot_preview1" "fd_fdstat_set_rights"
+                    (func $set_rights (param i32 i64 i64) (result i32)))
+                (memory (export "memory") {memory_type} 1)
+                (export "set_rights" (func $set_rights))
                 (func (export "run") (param i32 i32 {word} {word} {word} {word}) (result i32)
-                    i32.const 32 i32.const 42 i32.store
+                    {word}.const 32 i32.const 42 i32.store
                     local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 local.get 5
                     call $control)
             )"#,
@@ -457,7 +478,6 @@ mod tests {
         let module = Module::new(&engine, &wasm[..]).unwrap();
         let mut wasi = crate::host::wasi::WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 7,
             arguments: vec![],
             environment: vec![],
@@ -466,12 +486,13 @@ mod tests {
             exit_code: None,
         };
         wasi.files
-            .insert(4, FileSystemItem::File(FileVariant { file }));
+            .insert(4, FileSystemItem::File(FileVariant { file }).into());
         wasi.files.insert(
             6,
             FileSystemItem::File(FileVariant {
                 file: readonly_file,
-            }),
+            })
+            .into(),
         );
         wasi.files.insert(
             5,
@@ -479,7 +500,8 @@ mod tests {
                 confinement_root: None,
                 path: PathOwned::root(),
                 directory,
-            }),
+            })
+            .into(),
         );
         let mut store = Store::new(
             &engine,
@@ -579,6 +601,39 @@ mod tests {
         );
         assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
         assert_eq!(&memory.data(&store)[48..52], &43u32.to_le_bytes());
+
+        let set_rights = instance
+            .get_typed_func::<(i32, i64, i64), i32>(&store, "set_rights")
+            .unwrap();
+        assert_eq!(
+            set_rights
+                .call(&mut store, (4, right::FD_READ as i64, 0))
+                .unwrap(),
+            0
+        );
+        for command in [CONTROL, BIDIRECTIONAL_CONTROL] {
+            memory.data_mut(&mut store)[48..52].fill(0);
+            assert_eq!(
+                run.call(&mut store, (4, command.raw() as i32, 32, 4, 48, 4))
+                    .unwrap(),
+                i32::from(Error::Notcapable)
+            );
+            assert_eq!(&memory.data(&store)[48..52], &[0; 4]);
+        }
+        assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            run.call(&mut store, (4, READ_CONTROL.raw() as i32, 32, 4, 48, 4))
+                .unwrap(),
+            0
+        );
+        assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 3);
+        assert_eq!(set_rights.call(&mut store, (4, 0, 0)).unwrap(), 0);
+        assert_eq!(
+            run.call(&mut store, (4, READ_CONTROL.raw() as i32, 32, 4, 48, 4))
+                .unwrap(),
+            i32::from(Error::Notcapable)
+        );
+        assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 3);
     }
 
     #[test]
@@ -774,7 +829,6 @@ mod tests {
 
         let mut wasi = crate::host::wasi::WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 9,
             arguments: vec![],
             environment: vec![],
@@ -784,27 +838,36 @@ mod tests {
         };
         wasi.files.insert(
             0,
-            FileSystemItem::StandardInput(FileVariant { file: stdin_file }),
+            FileSystemItem::StandardInput(FileVariant { file: stdin_file }).into(),
         );
         wasi.files.insert(
             1,
-            FileSystemItem::StandardOutput(FileVariant { file: stdout_file }),
+            FileSystemItem::StandardOutput(FileVariant { file: stdout_file }).into(),
         );
-        wasi.files
-            .insert(3, FileSystemItem::File(FileVariant { file: rw_file }));
-        wasi.files
-            .insert(4, FileSystemItem::File(FileVariant { file: ro_file }));
-        wasi.files
-            .insert(5, FileSystemItem::File(FileVariant { file: wo_file }));
-        wasi.files
-            .insert(6, FileSystemItem::File(FileVariant { file: stream_rw }));
+        wasi.files.insert(
+            3,
+            FileSystemItem::File(FileVariant { file: rw_file }).into(),
+        );
+        wasi.files.insert(
+            4,
+            FileSystemItem::File(FileVariant { file: ro_file }).into(),
+        );
+        wasi.files.insert(
+            5,
+            FileSystemItem::File(FileVariant { file: wo_file }).into(),
+        );
+        wasi.files.insert(
+            6,
+            FileSystemItem::File(FileVariant { file: stream_rw }).into(),
+        );
         wasi.files.insert(
             7,
             FileSystemItem::Directory(crate::host::wasi::context::DirectoryVariant {
                 confinement_root: None,
                 path: PathOwned::root(),
                 directory,
-            }),
+            })
+            .into(),
         );
 
         let mut store = Store::new(

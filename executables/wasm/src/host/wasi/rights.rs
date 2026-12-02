@@ -1,20 +1,4 @@
-//! Per-descriptor rights.
-//!
-//! Xila does not hand out WASI rights piecemeal: a descriptor holds every
-//! right unless the guest, or the directory it was opened from, reduced them.
-//! Only reduced descriptors take an entry in [`WasiContext::rights`], so the
-//! common case costs nothing. Reductions come from exactly two places:
-//!
-//! * `fd_fdstat_set_rights`, which can only remove rights;
-//! * `path_open` through a directory with reduced inheriting rights, whose
-//!   requested rights must then be a subset of what the directory may pass on.
-//!
-//! The reductions are enforced by every descriptor-based and path-based call
-//! (each names the right it needs), and `fd_fdstat_get` reports them. Rights
-//! requested by `path_open` through an unreduced directory are not recorded:
-//! the new descriptor keeps every right and only the read/write intent is used
-//! to choose the access mode. Rights are not Xila's confinement mechanism:
-//! that is the preopened directory plus Xila's own permissions.
+//! Effective base and inheriting rights for WASI Preview 1 descriptors.
 
 use super::{Error, WasiContext};
 
@@ -49,26 +33,21 @@ pub(crate) mod right {
     pub const PATH_UNLINK_FILE: u64 = 1 << 26;
 }
 
-/// What a descriptor without a recorded reduction holds.
+/// Existing grant for descriptors installed by the host.
 pub(crate) const ALL: (u64, u64) = (u64::MAX, u64::MAX);
 
-impl WasiContext {
-    /// The base and inheriting rights of `fd`.
-    pub(crate) fn rights_of(&self, fd: u32) -> (u64, u64) {
-        self.rights.get(&fd).copied().unwrap_or(ALL)
-    }
+/// Mask of the 30 bits defined by Preview 1.
+pub(crate) const DEFINED: u64 = (1 << 30) - 1;
 
-    /// `EBADF` for a descriptor that is not open, `ENOTCAPABLE` when a needed
-    /// right was removed from it.
-    pub(crate) fn require_rights(&self, fd: i32, needed: u64) -> Result<(), Error> {
-        let fd = fd as u32;
-        if !self.files.contains_key(&fd) {
-            return Err(Error::Badf);
-        }
-        if self.rights_of(fd).0 & needed != needed {
+impl WasiContext {
+    /// Return the effective masks if the descriptor holds all needed base rights.
+    /// Return `EBADF` if it is closed or `ENOTCAPABLE` if a right is missing.
+    pub(crate) fn require_rights(&self, fd: i32, needed: u64) -> Result<(u64, u64), Error> {
+        let descriptor = self.files.get(&(fd as u32)).ok_or(Error::Badf)?;
+        if descriptor.rights.0 & needed != needed {
             return Err(Error::Notcapable);
         }
-        Ok(())
+        Ok(descriptor.rights)
     }
 }
 
@@ -79,7 +58,6 @@ mod tests {
     fn context() -> WasiContext {
         WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 3,
             arguments: Default::default(),
             environment: Default::default(),

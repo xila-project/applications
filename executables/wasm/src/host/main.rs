@@ -393,7 +393,6 @@ async fn main_inner(
             graphics: super::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
                 files: alloc::collections::BTreeMap::new(),
-                rights: Default::default(),
                 next_fd: 3,
                 arguments: {
                     let mut arguments = alloc::vec![path.to_string()];
@@ -425,19 +424,22 @@ async fn main_inner(
             0,
             FileSystemItem::StandardInput(FileVariant {
                 file: _standard_in.into_synchronous_file(),
-            }),
+            })
+            .into(),
         );
         data.wasi.files.insert(
             1,
             FileSystemItem::StandardOutput(FileVariant {
                 file: standard_out.into_synchronous_file(),
-            }),
+            })
+            .into(),
         );
         data.wasi.files.insert(
             2,
             FileSystemItem::StandardError(FileVariant {
                 file: standard_error.into_synchronous_file(),
-            }),
+            })
+            .into(),
         );
         match root_directory {
             Err(error) => {
@@ -447,7 +449,7 @@ async fn main_inner(
             Ok(root_directory) => {
                 data.wasi
                     .files
-                    .insert(3, FileSystemItem::Directory(root_directory));
+                    .insert(3, FileSystemItem::Directory(root_directory).into());
                 data.wasi.next_fd = 4;
                 data.wasi.prestats.insert(
                     3,

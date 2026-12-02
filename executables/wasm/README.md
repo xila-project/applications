@@ -128,14 +128,17 @@ confinement root.
 
 ### Rights
 
-Descriptors hold every right unless a reduction was made, either by the guest
-(`fd_fdstat_set_rights`, which can only remove rights) or by `path_open`
-through a directory whose inheriting rights are reduced (the requested rights
-must then be a subset, else `ENOTCAPABLE`). Reductions are recorded per
-descriptor only when made, reported by `fd_fdstat_get` and enforced by every
-descriptor and path function. Rights requested through an unreduced directory
-are not recorded and only select the access mode. Rights are not the
-confinement mechanism: the preopen and Xila's permissions are.
+The host gives the standard streams and the root preopen their existing full
+rights. For each mask passed to `path_open`, the new descriptor gets the bits
+defined by Preview 1 that the parent directory can pass on. The effective base
+mask also selects the file access mode.
+
+`fd_fdstat_get` reports both effective masks. `fd_fdstat_set_rights` can only
+remove rights. Operations that require a missing right return `ENOTCAPABLE`.
+The Xila `fd_control` import requires `FD_READ` for read commands and
+`FD_WRITE` for write commands. Commands with both or neither direction flag
+require both rights. The virtual file system also checks the file access mode
+for write commands.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so
