@@ -155,12 +155,10 @@ pub async fn run(
                             // A sample costs more than the fuel of the call:
                             // let other tasks run however often the guest asks.
                             xila::task::yield_now().await;
-                            let snapshot = context.task_manager.get_metrics().await;
-                            let (bytes, store) = memory.data_and_store_mut(&mut *store);
                             request.complete(
-                                &mut GuestMemory::new(bytes),
-                                &mut store.executor_identifiers,
-                                snapshot.as_ref(),
+                                context.task_manager,
+                                context.time_manager.uptime(),
+                                &mut GuestMemory::new(memory.data_mut(&mut *store)),
                             )
                         }
                         PendingCall::TaskMetrics { .. } => xila_task_metrics::STATUS_UNAVAILABLE,

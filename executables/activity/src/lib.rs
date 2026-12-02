@@ -77,8 +77,7 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
             let count = context.task_manager.get_task_count().await;
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
-            // The snapshot copies every task name: release it before drawing.
-            let load = sampler.sample(context.task_manager.get_metrics().await.as_ref());
+            let load = sampler.sample(context.task_manager);
             view.refresh(now.as_secs(), count, memory, load).await;
             next_sample = now + Duration::from_millis(config.interval_ms);
         }

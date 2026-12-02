@@ -13,27 +13,29 @@
 //! ```
 
 pub use xila_task_metrics::{
-    ExecutorRecord, FULL_LOAD, IDLE_UNMEASURED, NO_EXECUTOR, SnapshotHeader, TaskRecord,
-    executor_load, executor_loads, task_shares, total_load,
+    EXECUTOR_RECORD_LIMIT, ExecutorRecord, FULL_LOAD, IDLE_UNMEASURED, NO_EXECUTOR, SnapshotHeader,
+    TASK_RECORD_LIMIT, TaskRecord, executor_load, executor_loads, task_shares, total_load,
 };
-use xila_task_metrics::{STATUS_SUCCESS, STATUS_UNAVAILABLE};
+use xila_task_metrics::{STATUS_BUSY, STATUS_SUCCESS, STATUS_UNAVAILABLE};
 
 /// Why the host gave no sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     /// This system does not collect task metrics.
     Unavailable,
+    /// A concurrent writer or reader prevented a sample. Retry later.
+    Busy,
     /// The host refused the call with this status.
     Host(i32),
 }
 
 /// Samples the counters of the executors and tasks.
 ///
-/// The host fills each buffer with as many records as it holds, executors in
-/// no particular order and tasks in identifier order, and leaves the other
-/// entries unchanged. The header counts all executors and tasks, so a count
-/// above a buffer length means that records are missing. An empty buffer is
-/// valid. On error the buffers are unchanged.
+/// The host reuses a sample less than 50 ms old across all guests. The header
+/// counts all executors and tasks. Each buffer receives the smallest of its
+/// length, the header count and its record limit ([`EXECUTOR_RECORD_LIMIT`] or
+/// [`TASK_RECORD_LIMIT`]). Tasks appear in identifier order. An empty buffer
+/// is valid. The host leaves all other entries unchanged, including on error.
 pub fn read(
     executors: &mut [ExecutorRecord],
     tasks: &mut [TaskRecord],
@@ -65,6 +67,7 @@ pub fn read(
     match status {
         STATUS_SUCCESS => Ok(header),
         STATUS_UNAVAILABLE => Err(Error::Unavailable),
+        STATUS_BUSY => Err(Error::Busy),
         status => Err(Error::Host(status)),
     }
 }

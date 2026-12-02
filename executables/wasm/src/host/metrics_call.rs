@@ -4,13 +4,20 @@
 //! writes the fixed-size records of `xila_task_metrics` in little-endian order.
 //! Sampling is asynchronous, so the call suspends the guest.
 
-use alloc::vec::Vec;
+use core::time::Duration;
 
+use embassy_sync::{
+    blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, once_lock::OnceLock,
+};
 use wasmi::{Caller, Linker};
-use xila::task::metrics::MetricsSnapshot;
+use xila::task::{
+    Manager,
+    metrics::{ExecutorMetrics, ExecutorMetricsSlot, MetricsError, MetricsSample, TaskMetrics},
+};
 use xila_task_metrics::{
-    ExecutorRecord, IDLE_UNMEASURED, NO_EXECUTOR, STATUS_INVALID_MEMORY, STATUS_SUCCESS,
-    STATUS_UNAVAILABLE, SnapshotHeader, TaskRecord,
+    EXECUTOR_RECORD_LIMIT, ExecutorRecord, IDLE_UNMEASURED, NO_EXECUTOR, STATUS_BUSY,
+    STATUS_INVALID_MEMORY, STATUS_SUCCESS, STATUS_UNAVAILABLE, SnapshotHeader, TASK_RECORD_LIMIT,
+    TaskRecord,
 };
 
 use crate::host::{
@@ -19,21 +26,75 @@ use crate::host::{
     translation::{GuestMemory, GuestSlice, WasmUsize, borrow_memory, get_memory},
 };
 
-/// The executors that one guest has seen.
-///
-/// Core identifies an executor by an address of the host. Guests are untrusted,
-/// so they get the position of the executor in this list. It stays the same for
-/// the life of the guest and grows only when a new executor appears.
-#[derive(Debug, Default)]
-pub struct ExecutorIdentifiers(Vec<usize>);
+const MINIMUM_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Executor addresses stay on the host. An identifier stays stable while the
+/// executor is present in consecutive samples. Reuse a slot with a new identifier.
+#[derive(Default)]
+struct ExecutorIdentifiers {
+    entries: [Option<(usize, u64)>; EXECUTOR_RECORD_LIMIT],
+    next: u64,
+}
 
 impl ExecutorIdentifiers {
-    fn identifier(&mut self, executor: usize) -> u64 {
-        let position = self.0.iter().position(|known| *known == executor);
-        position.unwrap_or_else(|| {
-            self.0.push(executor);
-            self.0.len() - 1
-        }) as u64
+    fn update(&mut self, executors: impl Iterator<Item = usize> + Clone) {
+        for entry in &mut self.entries {
+            if entry.is_some_and(|(address, _)| !executors.clone().any(|value| value == address)) {
+                *entry = None;
+            }
+        }
+        for address in executors {
+            if self.identifier(address) == NO_EXECUTOR
+                && let Some(entry) = self.entries.iter_mut().find(|entry| entry.is_none())
+            {
+                *entry = Some((address, self.next));
+                self.next += 1;
+            }
+        }
+    }
+
+    fn identifier(&self, executor: usize) -> u64 {
+        self.entries
+            .iter()
+            .flatten()
+            .find_map(|&(address, identifier)| (executor == address).then_some(identifier))
+            .unwrap_or(NO_EXECUTOR)
+    }
+}
+
+#[derive(Default)]
+struct Cache {
+    last: Option<(Duration, Result<MetricsSample, MetricsError>)>,
+    executors: [ExecutorMetricsSlot; EXECUTOR_RECORD_LIMIT],
+    tasks: [TaskMetrics; TASK_RECORD_LIMIT],
+    identifiers: ExecutorIdentifiers,
+}
+
+impl Cache {
+    fn sample(
+        &mut self,
+        now: Duration,
+        read: impl FnOnce(
+            &mut [ExecutorMetricsSlot],
+            &mut [TaskMetrics],
+        ) -> Result<MetricsSample, MetricsError>,
+    ) -> Result<MetricsSample, MetricsError> {
+        if let Some((time, result)) = self.last
+            && now.saturating_sub(time) < MINIMUM_INTERVAL
+        {
+            return result;
+        }
+        let result = read(&mut self.executors, &mut self.tasks);
+        self.last = Some((now, result));
+        if let Ok(sample) = result {
+            self.identifiers.update(
+                self.executors[..sample.executor_count.min(self.executors.len())]
+                    .iter()
+                    .filter_map(ExecutorMetricsSlot::metrics)
+                    .map(|executor| executor.executor),
+            );
+        }
+        result
     }
 }
 
@@ -57,53 +118,95 @@ impl Request {
     ) -> Option<Self> {
         let range = |offset: WasmUsize, count: WasmUsize, size: usize| {
             let length = count.checked_mul(WasmUsize::try_from(size).ok()?)?;
-            let range = GuestSlice::<u8>::new(offset, length);
-            memory.validate_slice(range)?;
-            Some(range)
+            Some(GuestSlice::<u8>::new(offset, length))
         };
-        Some(Self {
-            header: range(header, 1, size_of::<SnapshotHeader>())?,
-            executors: range(executors, executor_capacity, size_of::<ExecutorRecord>())?,
-            tasks: range(tasks, task_capacity, size_of::<TaskRecord>())?,
-        })
+        let header = range(header, 1, size_of::<SnapshotHeader>())?;
+        let executors = range(executors, executor_capacity, size_of::<ExecutorRecord>())?;
+        let tasks = range(tasks, task_capacity, size_of::<TaskRecord>())?;
+        let overlaps = |first: GuestSlice<u8>, second: GuestSlice<u8>| {
+            if first.is_empty() || second.is_empty() {
+                return false;
+            }
+            if first.offset() <= second.offset() {
+                second.offset() - first.offset() < first.len()
+            } else {
+                first.offset() - second.offset() < second.len()
+            }
+        };
+        if overlaps(header, executors) || overlaps(header, tasks) || overlaps(executors, tasks) {
+            return None;
+        }
+        let request = Self {
+            header,
+            executors,
+            tasks,
+        };
+        request.valid_in(memory).then_some(request)
     }
 
-    /// Writes `snapshot` into guest memory and returns the status of the call.
-    /// Each buffer receives as many records as it holds; the header counts all
-    /// of them. Nothing is written unless the status is success.
+    fn valid_in(&self, memory: &GuestMemory<'_>) -> bool {
+        [self.header, self.executors, self.tasks]
+            .into_iter()
+            .all(|range| memory.validate_slice(range).is_some())
+    }
+
     pub(crate) fn complete(
         &self,
+        manager: &Manager,
+        now: Duration,
         memory: &mut GuestMemory<'_>,
-        identifiers: &mut ExecutorIdentifiers,
-        snapshot: Option<&MetricsSnapshot>,
     ) -> i32 {
-        let Some(snapshot) = snapshot else {
+        // Guard the cache here as well as at the call site so an archive
+        // built without metrics does not reserve the storage.
+        if !xila::task::metrics::ENABLED {
             return STATUS_UNAVAILABLE;
+        }
+        if !self.valid_in(memory) {
+            return STATUS_INVALID_MEMORY;
+        }
+        // Lock the cache without holding a critical section during sampling.
+        static CACHE: OnceLock<Mutex<CriticalSectionRawMutex, Cache>> = OnceLock::new();
+        let cache = CACHE.get_or_init(|| Mutex::new(Cache::default()));
+        let Ok(mut cache) = cache.try_lock() else {
+            return STATUS_BUSY;
         };
-        match self.write(memory, identifiers, snapshot) {
+        let sample = match cache.sample(now, |executors, tasks| {
+            manager.sample_metrics(executors, tasks)
+        }) {
+            Ok(sample) => sample,
+            Err(MetricsError::Busy) => return STATUS_BUSY,
+            Err(MetricsError::Unavailable) => return STATUS_UNAVAILABLE,
+        };
+        let executors = cache.executors[..sample.executor_count.min(cache.executors.len())]
+            .iter()
+            .filter_map(ExecutorMetricsSlot::metrics);
+        let tasks = &cache.tasks[..sample.task_count.min(cache.tasks.len())];
+        match self.write(memory, &cache.identifiers, sample, executors, tasks) {
             Some(()) => STATUS_SUCCESS,
             None => STATUS_INVALID_MEMORY,
         }
     }
 
-    fn write(
+    fn write<'a>(
         &self,
         memory: &mut GuestMemory<'_>,
-        identifiers: &mut ExecutorIdentifiers,
-        snapshot: &MetricsSnapshot,
+        identifiers: &ExecutorIdentifiers,
+        sample: MetricsSample,
+        executors: impl Iterator<Item = &'a ExecutorMetrics>,
+        tasks: &[TaskMetrics],
     ) -> Option<()> {
         let header = memory.bytes_mut(self.header)?;
         let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX).to_le_bytes();
-        header[0..8].copy_from_slice(&snapshot.timestamp_nanoseconds.to_le_bytes());
-        header[8..12].copy_from_slice(&count(snapshot.executors.len()));
-        header[12..16].copy_from_slice(&count(snapshot.tasks.len()));
+        header[0..8].copy_from_slice(&sample.timestamp_nanoseconds.to_le_bytes());
+        header[8..12].copy_from_slice(&count(sample.executor_count));
+        header[12..16].copy_from_slice(&count(sample.task_count));
 
         // A buffer of zero records has no bytes, and may have a null offset.
         if !self.executors.is_empty() {
             let records = memory
                 .bytes_mut(self.executors)?
                 .chunks_exact_mut(size_of::<ExecutorRecord>());
-            for (record, executor) in records.zip(&snapshot.executors) {
+            for (record, executor) in records.zip(executors) {
                 let idle = executor.idle_nanoseconds.unwrap_or(IDLE_UNMEASURED);
                 let identifier = identifiers.identifier(executor.executor);
                 record[0..8].copy_from_slice(&identifier.to_le_bytes());
@@ -116,7 +219,7 @@ impl Request {
             let records = memory
                 .bytes_mut(self.tasks)?
                 .chunks_exact_mut(size_of::<TaskRecord>());
-            for (record, task) in records.zip(&snapshot.tasks) {
+            for (record, task) in records.zip(tasks) {
                 let executor = task
                     .executor
                     .map_or(NO_EXECUTOR, |executor| identifiers.identifier(executor));
@@ -173,11 +276,7 @@ pub fn add_task_metrics_to_linker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::{string::String, vec};
-    use xila::task::{
-        TaskIdentifier,
-        metrics::{ExecutorMetrics, TaskMetrics},
-    };
+    use xila::task::TaskIdentifier;
 
     const HEADER: WasmUsize = 8;
     const EXECUTORS: WasmUsize = 24;
@@ -199,7 +298,6 @@ mod tests {
         TaskMetrics {
             identifier: TaskIdentifier::from(identifier),
             generation: (1 << 32) + 5,
-            name: String::from("task"),
             spawner: 0,
             executor,
             polls: 1,
@@ -208,13 +306,11 @@ mod tests {
         }
     }
 
-    fn snapshot() -> MetricsSnapshot {
-        MetricsSnapshot {
-            timestamp_nanoseconds: 99,
-            executors: vec![executor(0xdead_0000, Some(4)), executor(0xbeef_0000, None)],
-            tasks: vec![task(1, Some(0xbeef_0000)), task(2, None)],
-        }
-    }
+    const SAMPLE: MetricsSample = MetricsSample {
+        timestamp_nanoseconds: 99,
+        executor_count: 2,
+        task_count: 2,
+    };
 
     fn word(bytes: &[u8], offset: usize) -> u64 {
         u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
@@ -230,18 +326,13 @@ mod tests {
         let mut memory = GuestMemory::new(&mut bytes);
         let request = Request::prepare(&memory, HEADER, EXECUTORS, 2, TASKS, 3).unwrap();
         let mut identifiers = ExecutorIdentifiers::default();
-        let mut sample = snapshot();
-        assert_eq!(
-            request.complete(&mut memory, &mut identifiers, Some(&sample)),
-            STATUS_SUCCESS
-        );
-        // The same executor keeps its identifier when the order changes.
-        sample.executors.reverse();
-        assert_eq!(
-            request.complete(&mut memory, &mut identifiers, Some(&sample)),
-            STATUS_SUCCESS
-        );
-        assert_eq!(identifiers.0, [0xdead_0000, 0xbeef_0000]);
+        identifiers.update([0xdead_0000, 0xbeef_0000].into_iter());
+        let executors = [executor(0xbeef_0000, None), executor(0xdead_0000, Some(4))];
+        let tasks = [task(1, Some(0xbeef_0000)), task(2, None)];
+        identifiers.update(executors.iter().map(|executor| executor.executor));
+        request
+            .write(&mut memory, &identifiers, SAMPLE, executors.iter(), &tasks)
+            .unwrap();
         assert_eq!(word(&bytes, 8), 99);
         assert_eq!((half(&bytes, 16), half(&bytes, 20)), (2, 2));
         let record =
@@ -261,24 +352,49 @@ mod tests {
         let mut bytes = [0xaau8; 160];
         let mut memory = GuestMemory::new(&mut bytes);
         let request = Request::prepare(&memory, HEADER, EXECUTORS, 1, 0, 0).unwrap();
-        assert_eq!(
-            request.complete(&mut memory, &mut Default::default(), Some(&snapshot())),
-            STATUS_SUCCESS
-        );
+        let executors = [executor(0xdead_0000, None)];
+        request
+            .write(
+                &mut memory,
+                &Default::default(),
+                SAMPLE,
+                executors.iter(),
+                &[],
+            )
+            .unwrap();
         assert_eq!((half(&bytes, 16), half(&bytes, 20)), (2, 2));
         assert!(bytes[56..].iter().all(|byte| *byte == 0xaa));
     }
 
     #[test]
-    fn missing_metrics_are_unavailable_and_write_nothing() {
-        let mut bytes = [0xaau8; 160];
-        let mut memory = GuestMemory::new(&mut bytes);
-        let request = Request::prepare(&memory, HEADER, EXECUTORS, 2, TASKS, 3).unwrap();
+    fn reuses_samples_and_limits_retries_after_busy() {
+        let mut cache = Cache::default();
+        assert_eq!(cache.sample(Duration::ZERO, |_, _| Ok(SAMPLE)), Ok(SAMPLE));
+        let early = Duration::from_millis(49);
+        assert_eq!(cache.sample(early, |_, _| unreachable!()), Ok(SAMPLE));
         assert_eq!(
-            request.complete(&mut memory, &mut Default::default(), None),
-            STATUS_UNAVAILABLE
+            cache.sample(MINIMUM_INTERVAL, |_, _| Err(MetricsError::Busy)),
+            Err(MetricsError::Busy)
         );
-        assert!(bytes.iter().all(|byte| *byte == 0xaa));
+        assert_eq!(
+            cache.sample(MINIMUM_INTERVAL + early, |_, _| unreachable!()),
+            Err(MetricsError::Busy)
+        );
+        assert_eq!(
+            cache.sample(MINIMUM_INTERVAL * 2, |_, _| Ok(SAMPLE)),
+            Ok(SAMPLE)
+        );
+    }
+
+    #[test]
+    fn overlapping_outputs_leave_all_buffers_unchanged() {
+        let mut bytes = [0xaa; 160];
+        let memory = GuestMemory::new(&mut bytes);
+        for (executors, tasks) in [(16, TASKS), (EXECUTORS, 12), (EXECUTORS, 48)] {
+            assert!(Request::prepare(&memory, HEADER, executors, 1, tasks, 1).is_none());
+        }
+        assert!(Request::prepare(&memory, HEADER, HEADER, 0, EXECUTORS, 1).is_some());
+        assert_eq!(bytes, [0xaa; 160]);
     }
 
     #[test]

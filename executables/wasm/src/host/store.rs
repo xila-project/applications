@@ -7,7 +7,6 @@ pub struct GlobalStore {
     pub context: &'static xila::executable::ExecutableContext,
     pub wasi: WasiContext,
     pub pending: Option<super::execution::PendingCall>,
-    pub executor_identifiers: super::ExecutorIdentifiers,
     #[cfg(feature = "graphics")]
     pub graphics: super::graphics::GraphicsState,
 }

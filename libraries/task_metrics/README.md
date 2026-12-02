@@ -5,7 +5,7 @@
 of them. It has no dependencies, uses `no_std` and does not allocate.
 
 Native applications fill `ExecutorRecord` from Core's
-`task::Manager::get_metrics`. Wasm guests use it through
+`task::Manager::sample_metrics`. Wasm guests use it through
 `wasm::task_metrics`.
 
 ## Design decisions

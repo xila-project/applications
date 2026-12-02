@@ -3,29 +3,31 @@ use std::io::{Read, Write};
 /// Reads two samples through the safe guest API and computes loads from them.
 #[cfg(target_arch = "wasm32")]
 fn test_task_metrics() {
-    use wasm::task_metrics::{self, ExecutorRecord, TaskRecord};
+    use wasm::task_metrics::{
+        self, EXECUTOR_RECORD_LIMIT, ExecutorRecord, TASK_RECORD_LIMIT, TaskRecord,
+    };
 
-    let mut executors = [[ExecutorRecord::default(); 4]; 2];
-    let mut tasks = [[TaskRecord::default(); 32]; 2];
+    let mut executors = [[ExecutorRecord::default(); EXECUTOR_RECORD_LIMIT]; 2];
+    let mut tasks = [[TaskRecord::default(); TASK_RECORD_LIMIT]; 2];
     let first = task_metrics::read(&mut executors[0], &mut tasks[0]).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::thread::sleep(std::time::Duration::from_millis(60));
     let second = task_metrics::read(&mut executors[1], &mut tasks[1]).unwrap();
     let count = |count: u32, capacity: usize| (count as usize).min(capacity);
-    let previous = &executors[0][..count(first.executor_count, 4)];
-    let current = &executors[1][..count(second.executor_count, 4)];
+    let previous = &executors[0][..count(first.executor_count, EXECUTOR_RECORD_LIMIT)];
+    let current = &executors[1][..count(second.executor_count, EXECUTOR_RECORD_LIMIT)];
     assert!(!current.is_empty());
     assert!(task_metrics::total_load(task_metrics::executor_loads(previous, current)).is_some());
 
-    let previous = &tasks[0][..count(first.task_count, 32)];
-    let current = &tasks[1][..count(second.task_count, 32)];
+    let previous = &tasks[0][..count(first.task_count, TASK_RECORD_LIMIT)];
+    let current = &tasks[1][..count(second.task_count, TASK_RECORD_LIMIT)];
     assert!(
         current
             .iter()
             .any(|task| task.executor == executors[1][0].executor)
     );
-    let mut shares = [0; 32];
+    let mut shares = [0; TASK_RECORD_LIMIT];
     let window = second.timestamp_nanoseconds - first.timestamp_nanoseconds;
-    assert!(window >= 20_000_000);
+    assert!(window >= 50_000_000);
     task_metrics::task_shares(previous, current, window, &mut shares);
 
     // Empty buffers still give the counts.

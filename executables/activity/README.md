@@ -31,20 +31,22 @@ stops on its own. Windows smaller than 560×360 use a denser layout and scroll.
 | Registered tasks | `task::Manager::get_task_count()` | Current registry entries, including root and runtime tasks; no tree walk or allocation |
 | Allocator used bytes | `memory::global_manager().get_used()` | Xila allocator usage, not process RSS or per-app memory |
 | Allocator capacity | `memory::global_manager().get_total_size()` | Reported allocator capacity; unavailable when zero or inconsistent |
-| CPU load | `task::Manager::get_metrics()` | Share of the last sample window that each executor spent busy; the total is the mean over the executors |
+| CPU load | `task::Manager::sample_metrics()` | Share of the last sample window that each executor spent busy; the total is the mean over the executors |
 | Registered devices | No suitable provider | Not shown |
 
 ### Processor load
 
 Core collects task metrics only with the `xila/task_metrics` feature, which the
-platform selects. Without it, `get_metrics()` returns `None`. Activity computes
-loads from two successive samples with `libraries/task_metrics`: `1 - Δidle /
-Δtimestamp` when the platform measures the idle time of the executor, else
-`Δbusy / Δtimestamp`, which then counts only task polls. Busy time is wall-clock
-time inside polls, not processor time. A refresh that a control forces less than
-50 ms after the previous one keeps the previous loads. Activity keeps 32 bytes
-of counters for each executor between samples. Each sample allocates the task
-list of Core's snapshot, including every task name, and frees it before drawing.
+platform selects. When the feature is off, Activity shows an unavailable label
+in place of the processor card. Activity samples up to four executors into
+fixed storage and requests no task records. It computes the total as the mean
+of the sampled executor loads.
+
+Activity computes loads from two samples with `libraries/task_metrics`. It
+uses `1 - Δidle / Δtimestamp` when the platform measures executor idle time.
+Otherwise, it uses `Δbusy / Δtimestamp`. Busy time is wall-clock time in task
+polls. A busy sample or a refresh less than 50 ms after the previous sample
+keeps the previous loads.
 
 Samples are observations taken in sequence, not an atomic system snapshot.
 Native allocation regions may be retained after freeing, so capacity can grow

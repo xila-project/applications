@@ -4,12 +4,12 @@
 - Date: 2026-12-02
 - Source: Recorded (this record and the pull request that adds it)
 - Crates: `xila-task-metrics`, `xila-wasm`, `xila-activity`
-- Review trigger: Core gets an allocation-free way to read metrics, guests need task names, or a permission model must restrict which tasks a guest sees
+- Review trigger: Guests need more records or task names, or a permission model must restrict which tasks a guest sees
 
 ## Context
 
 Core collects cumulative counters for each executor and task behind its
-`metrics` feature. Native applications call `get_metrics` directly. Guests need
+`metrics` feature. Native applications call `sample_metrics` directly. Guests need
 the same counters. Loads come from the difference of two samples, and Activity
 and guests must compute them in the same way.
 
@@ -17,23 +17,28 @@ and guests must compute them in the same way.
 
 Add one host import, `host.xila_task_metrics`. The guest passes a header and two
 buffers in its own memory, and the host writes fixed-size records into them. The
-header counts all executors and tasks, so a guest can detect a short buffer.
-Status 3 reports a host without metrics. The host replaces each executor address
-with a number local to the guest.
+header counts all executors and tasks. The host writes at most four executor
+records and 32 task records. Status 3 reports a host without metrics. Status 4
+reports a busy sample. Both leave the guest buffers unchanged. Before
+sampling, the host rejects buffers that overlap or extend outside guest memory.
+
+The host replaces executor addresses with opaque identifiers. An identifier
+stays stable across consecutive samples that contain the same executor.
 
 Define the records and the load arithmetic once, in the dependency-free crate
 `libraries/task_metrics`. The host, the guest API and Activity use it.
 
-Records contain no task names. Every guest can read the counters of every task.
+The records omit task names. Every guest can read the task counters that fit
+in the sample. The per-task grant decision is pending in xila-project/core#1045.
 
 ## Impact on the design priorities
 
-The host allocates no transfer buffer and keeps one word for each executor in
-each guest that uses the call. A guest chooses the size of its buffers: 32 bytes
-for each executor and 24 bytes for each task. Core's `get_metrics` still
-allocates a snapshot with every task name for each call. A host built without
-metrics returns before it reads guest memory and does not link the code that
-writes records. Executor addresses of the host do not reach guests.
+The host shares one fixed cache across guests and samples at most once per
+50 ms. The record limits bound the RAM cost of the cache and the work per
+call. Sampling needs no allocation. Guest buffers use 32 bytes per executor
+and 24 bytes per task. A host built without metrics returns before it reads
+guest memory. It reserves no sampling storage. Executor addresses stay on
+the host.
 
 ## Alternatives that were rejected
 

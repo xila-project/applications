@@ -125,16 +125,26 @@ Every record is little-endian, has no padding and is defined in
 
 | Status | Meaning |
 |---|---|
-| 0 | The host wrote the header and as many records as each buffer holds |
-| 2 | An output range is not inside guest memory |
-| 3 | The host was built without `xila/task_metrics`: metrics are unavailable |
+| 0 | Sample written |
+| 2 | An output range is outside guest memory or overlaps another nonempty range |
+| 3 | Metrics are unavailable |
+| 4 | Sampling is busy. Retry later |
 
-The header counts every executor and task, also those that did not fit. Tasks
-are in identifier order. An executor identifier is a small number local to the
-guest, not a host address. Records contain no task names. The call suspends the
-guest and yields to the executor before it samples. Every guest can see the
-identifier and busy time of every task. The host allocates no transfer buffer,
-but Core's `get_metrics` allocates its snapshot for each call.
+The host validates the full output ranges before sampling. The buffer contents
+are unchanged on error. Empty record buffers are valid. The header counts all
+executors and tasks. Each record buffer receives the smallest of its capacity,
+the reported count and the host limit (4 executors or 32 tasks).
+
+Tasks are in identifier order. The host assigns opaque executor identifiers
+that stay stable across consecutive samples where the executor appears. A
+task with no executor in the host sample has `NO_EXECUTOR`. Records omit task
+names. Each guest can read the sampled task identifiers and counters.
+
+The call suspends the guest and yields before accessing one cache shared by
+all guests. The host reuses samples younger than 50 ms and waits at least
+50 ms after a busy sampling attempt before sampling again. Sampling uses fixed
+storage with no allocation. If `xila/task_metrics` is disabled, the call
+returns status 3 before it reads guest memory.
 
 ## WASI Preview 1
 
@@ -321,8 +331,9 @@ it in guest members:
 wasm = { workspace = true, default-features = false, features = ["guest", "graphics", "memory_32"] }
 ```
 
-`default_guest` additionally enables C wrappers and emits `xila_graphics.h` in
-the build output directory. No build step rewrites the guest source files.
+`default_guest` enables C wrappers and emits `xila_graphics.h` and
+`xila_task_metrics.h` in the build output directory. Include
+`xila_task_metrics.h` for the C metrics import, record limits and layouts.
 Weather's guest and host-test wiring compile against this crate, but graphical
 execution still requires APIs beyond the Calculator subset listed below.
 

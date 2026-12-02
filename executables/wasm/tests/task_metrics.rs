@@ -8,8 +8,7 @@ use wasm::{GlobalStore, WasiContext, add_task_metrics_to_linker, execution::run}
 use wasmi::{Config, Engine, Linker, Module, Store};
 use xila::task;
 
-/// A guest that calls the import with raw offsets, for both address widths. The
-/// module memory is 32 bits wide: only the import follows the host width.
+/// A guest that calls the import with raw offsets in 32-bit or 64-bit memory.
 /// The test dependencies enable `xila/task_metrics`.
 #[task::test]
 async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
@@ -18,6 +17,8 @@ async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
     let task = context.task_manager.get_current_task_identifier().await;
     let mut config = Config::default();
     config.consume_fuel(true);
+    #[cfg(feature = "memory_64")]
+    config.wasm_memory64(true);
     let engine = Engine::new(&config);
     let mut linker = Linker::new(&engine);
     add_task_metrics_to_linker(&mut linker).unwrap();
@@ -26,27 +27,37 @@ async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
     } else {
         "i32"
     };
+    let memory_type = if cfg!(feature = "memory_64") {
+        "i64"
+    } else {
+        ""
+    };
     // Status of a valid call at offset 0, of one with an executor buffer that
     // ends outside memory at offset 4 and of an empty one at offset 8.
     let wasm = wat::parse_str(format!(
         r#"(module
             (import "host" "xila_task_metrics"
                 (func $metrics (param {word} {word} {word} {word} {word}) (result i32)))
-            (memory (export "memory") 1)
+            (memory (export "memory") {memory_type} 1)
             (func (export "_start")
-                i32.const 0
+                {word}.const 0
                 {word}.const 16 {word}.const 64 {word}.const 4
                 {word}.const 256 {word}.const 8
                 call $metrics
                 i32.store
-                i32.const 4
+                {word}.const 4
                 {word}.const 16 {word}.const 65520 {word}.const 1
                 {word}.const 0 {word}.const 0
                 call $metrics
                 i32.store
-                i32.const 8
+                {word}.const 8
                 {word}.const 32 {word}.const 0 {word}.const 0
                 {word}.const 0 {word}.const 0
+                call $metrics
+                i32.store
+                {word}.const 12
+                {word}.const 512 {word}.const 496 {word}.const 1
+                {word}.const 576 {word}.const 1
                 call $metrics
                 i32.store))"#
     ))
@@ -58,7 +69,6 @@ async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
             control: Default::default(),
             context,
             pending: None,
-            executor_identifiers: Default::default(),
             #[cfg(feature = "graphics")]
             graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
@@ -85,13 +95,15 @@ async fn host_call_fills_guest_buffers_and_rejects_bad_ranges() {
     let word = |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
     let half = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
     assert_eq!(
-        [half(0), half(4), half(8)],
+        [half(0), half(4), half(8), half(12)],
         [
             xila_task_metrics::STATUS_SUCCESS as u32,
             xila_task_metrics::STATUS_INVALID_MEMORY as u32,
             xila_task_metrics::STATUS_SUCCESS as u32,
+            xila_task_metrics::STATUS_INVALID_MEMORY as u32,
         ]
     );
+    assert_eq!(&bytes[496..600], &[0; 104]);
     let (timestamp, executors, tasks) = (word(16), half(24), half(28));
     assert!(timestamp > 0 && executors >= 1 && tasks >= 1);
     // The first executor record: identifier zero, not a host address.

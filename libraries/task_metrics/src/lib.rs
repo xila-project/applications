@@ -3,7 +3,7 @@
 //!
 //! The WebAssembly host call `xila_task_metrics` writes these records into
 //! guest memory. Native applications fill them from Core's
-//! `task::Manager::get_metrics`. Core's `task::metrics` module defines the
+//! `task::Manager::sample_metrics`. Core's `task::metrics` module defines the
 //! meaning of each counter.
 //!
 //! A load is a share of a sample window, in thousandths: `0` to [`FULL_LOAD`].
@@ -11,68 +11,13 @@
 
 #![no_std]
 
-/// The load of an executor or a task that is busy for the whole window.
-pub const FULL_LOAD: u16 = 1000;
+mod records;
 
-/// [`ExecutorRecord::idle_nanoseconds`] of an executor whose platform does not
-/// measure idle time.
-pub const IDLE_UNMEASURED: u64 = u64::MAX;
+pub use records::*;
 
-/// [`TaskRecord::executor`] of a task that no executor counts.
-pub const NO_EXECUTOR: u64 = u64::MAX;
-
-/// Host call status: the host wrote the records.
-pub const STATUS_SUCCESS: i32 = 0;
-/// Host call status: an output range is not inside guest memory.
-pub const STATUS_INVALID_MEMORY: i32 = 2;
-/// Host call status: this system does not collect task metrics.
-pub const STATUS_UNAVAILABLE: i32 = 3;
-
-/// Description of one sample.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SnapshotHeader {
-    /// Clock value of the sample. Divide task differences by its differences.
-    pub timestamp_nanoseconds: u64,
-    /// Number of executors of the system. It can exceed the buffer capacity.
-    pub executor_count: u32,
-    /// Number of registered tasks. It can exceed the buffer capacity.
-    pub task_count: u32,
-}
-
-/// Cumulative counters of one executor.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ExecutorRecord {
-    /// Identifies the executor from one sample to the next.
-    pub executor: u64,
-    /// Time spent in task polls.
-    pub busy_nanoseconds: u64,
-    /// Time spent waiting for work, or [`IDLE_UNMEASURED`].
-    pub idle_nanoseconds: u64,
-    /// Clock value at which the host read these counters.
-    pub timestamp_nanoseconds: u64,
-}
-
-/// Cumulative counters of one task.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct TaskRecord {
-    /// Time spent in completed polls of the task.
-    pub busy_nanoseconds: u64,
-    /// Task identifier.
-    pub identifier: u32,
-    /// Low 32 bits of the registration generation. It distinguishes tasks that
-    /// reuse the same identifier.
-    pub generation: u32,
-    /// [`ExecutorRecord::executor`] of the task, or [`NO_EXECUTOR`].
-    pub executor: u64,
-}
-
-// The records are a binary interface: no padding, no change of size.
-const _: () = assert!(size_of::<SnapshotHeader>() == 16);
-const _: () = assert!(size_of::<ExecutorRecord>() == 32);
-const _: () = assert!(size_of::<TaskRecord>() == 24);
+#[cfg(feature = "c_bindings")]
+#[doc(hidden)]
+pub const C_BINDINGS_SOURCE: &str = include_str!("records.rs");
 
 /// Load of an executor between two of its records.
 ///
@@ -136,9 +81,10 @@ pub fn total_load(loads: impl IntoIterator<Item = Option<u16>>) -> Option<u16> {
 /// host adds task busy time when a poll ends, so the shares of one executor can
 /// sum above the window: the function then divides each of them by that sum. A
 /// task that `previous` does not contain with the same identifier and
-/// generation, or that has no executor, has a share of zero. Entries of
-/// `shares` after the last task are unchanged, and tasks after the last entry
-/// are ignored.
+/// generation, or that has no executor, has a share of zero. The normalization
+/// uses every task in `current`, even if `shares` is shorter. A truncated
+/// sample can overstate the shares of the tasks it contains. Shares round
+/// down to thousandths. Entries after the last task are unchanged.
 pub fn task_shares(
     previous: &[TaskRecord],
     current: &[TaskRecord],
@@ -172,14 +118,15 @@ pub fn task_shares(
         let total = current
             .iter()
             .filter(|task| task.executor == executor)
-            .fold(0u64, |total, task| total.saturating_add(busy(task)));
-        let divisor = total.max(window_nanoseconds);
+            .map(|task| u128::from(busy(task)))
+            .sum::<u128>();
+        let divisor = total.max(u128::from(window_nanoseconds));
         for (task, share) in current[first..count].iter().zip(&mut shares[first..count]) {
             if task.executor == executor {
                 *share = if window_nanoseconds == 0 {
                     0
                 } else {
-                    thousandths(busy(task), divisor)
+                    ((u128::from(busy(task)) * u128::from(FULL_LOAD)) / divisor) as u16
                 };
             }
         }
@@ -311,6 +258,15 @@ mod tests {
         let mut shares = [0; 1];
         task_shares(&previous, &current, 1000, &mut shares);
         assert_eq!(shares, [750]);
+    }
+
+    #[test]
+    fn rounded_task_shares_do_not_exceed_full_load() {
+        let previous = [1, 2, 3].map(|identifier| task(identifier, 0, 7, 0));
+        let current = [task(1, 0, 7, 1), task(2, 0, 7, 1), task(3, 0, 7, 4)];
+        let mut shares = [0; 3];
+        task_shares(&previous, &current, 1, &mut shares);
+        assert_eq!(shares, [166, 166, 666]);
     }
 
     #[test]

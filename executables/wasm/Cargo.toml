@@ -21,13 +21,20 @@ xila = { workspace = true, optional = true, default-features = true }
 getargs-derive = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false, optional = true }
 embassy-time = { workspace = true, optional = true }
+embassy-sync = { workspace = true, optional = true }
 portable-atomic = { workspace = true, optional = true }
 manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
 [features]
 guest = []
-c_bindings = ["guest", "graphics", "dep:cbindgen", "dep:syn"]
+c_bindings = [
+  "guest",
+  "graphics",
+  "dep:cbindgen",
+  "dep:syn",
+  "dep:xila_task_metrics",
+]
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
 host = [
   "dep:leb128fmt",
@@ -37,6 +44,7 @@ host = [
   "dep:getargs-derive",
   "dep:getargs",
   "dep:embassy-time",
+  "dep:embassy-sync",
   "dep:portable-atomic",
   "dep:manifest",
   "dep:verification",
@@ -56,6 +64,9 @@ graphics = [
 ]
 
 [build-dependencies]
+xila_task_metrics = { workspace = true, optional = true, features = [
+  "c_bindings",
+] }
 graphics_bindgen = { package = "xila-graphics-bindgen", git = "https://github.com/xila-project/core", branch = "main", optional = true }
 lvgl_rust_sys = { workspace = true, optional = true }
 quote = { workspace = true, optional = true }

@@ -83,6 +83,7 @@ fn generate_c(
         language: cbindgen::Language::C,
         include_guard: Some("__XILA_GRAPHICS_GENERATED_H_INCLUDED".into()),
         sys_includes: vec!["stdarg.h".into(), "stdbool.h".into(), "stdint.h".into()],
+        includes: vec!["xila_task_metrics.h".into()],
         no_includes: true,
         export: cbindgen::ExportConfig {
             prefix: Some(guest::C_PREFIX.into()),
@@ -108,16 +109,74 @@ fn generate_c(
         .expect("failed to generate xila_graphics.h")
         .write_to_file(output_path.join("xila_graphics.h"));
 
+    generate_task_metrics_header(output_path);
+
     println!("cargo:rerun-if-env-changed=XILA_CHECK_WASM_GRAPHICS_HEADER");
     if std::env::var_os("XILA_CHECK_WASM_GRAPHICS_HEADER").is_some() {
         let test = "tests/graphics_header.c";
         println!("cargo:rerun-if-changed={test}");
-        let status = std::process::Command::new("clang")
-            .args(["-std=c11", "-Werror", "-fsyntax-only", "-I"])
-            .arg(output_path)
-            .arg(test)
-            .status()
-            .expect("failed to run Clang for the Wasm graphics header check");
-        assert!(status.success(), "Wasm graphics header check failed");
+        for target in ["--target=wasm32", "--target=wasm64"] {
+            let status = std::process::Command::new("clang")
+                .args([
+                    target,
+                    "-ffreestanding",
+                    "-std=c11",
+                    "-Werror",
+                    "-fsyntax-only",
+                    "-I",
+                ])
+                .arg(output_path)
+                .arg(test)
+                .status()
+                .expect("failed to run Clang for the Wasm guest header check");
+            assert!(
+                status.success(),
+                "Wasm guest header check failed for {target}"
+            );
+        }
     }
+}
+
+#[cfg(feature = "c_bindings")]
+fn generate_task_metrics_header(output_path: &Path) {
+    let source = output_path.join("task_metrics_records.rs");
+    std::fs::write(&source, xila_task_metrics::C_BINDINGS_SOURCE)
+        .expect("failed to write the task metrics record source");
+    let declarations = "build/task_metrics.h";
+    println!("cargo:rerun-if-changed={declarations}");
+    let configuration = cbindgen::Config {
+        language: cbindgen::Language::C,
+        include_guard: Some("XILA_TASK_METRICS_H_INCLUDED".into()),
+        no_includes: true,
+        sys_includes: vec!["stddef.h".into(), "stdint.h".into()],
+        export: cbindgen::ExportConfig {
+            prefix: Some("XilaTaskMetrics".into()),
+            include: vec![
+                "SnapshotHeader".into(),
+                "ExecutorRecord".into(),
+                "TaskRecord".into(),
+            ],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let bindings = cbindgen::Builder::new()
+        .with_src(source)
+        .with_config(configuration)
+        .generate()
+        .expect("failed to generate task metrics records");
+    let mut header = Vec::new();
+    bindings.write(&mut header);
+    // Keep the import and layout checks inside the generated include guard.
+    let header = String::from_utf8(header).expect("invalid C header encoding");
+    let end = header
+        .rfind("#endif")
+        .expect("missing C header include guard");
+    let declarations = std::fs::read_to_string(declarations)
+        .expect("failed to read the task metrics declarations");
+    std::fs::write(
+        output_path.join("xila_task_metrics.h"),
+        format!("{}\n{declarations}\n{}", &header[..end], &header[end..]),
+    )
+    .expect("failed to write xila_task_metrics.h");
 }

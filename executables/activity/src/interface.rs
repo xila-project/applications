@@ -155,12 +155,26 @@ impl View {
                 lvgl::lv_obj_set_height(card, height.unwrap_or(lvgl::LV_SIZE_CONTENT));
             }
 
-            // Processor load: a full row, so that a list of executor loads wraps.
-            let (processor, executors) = row_card(root, compact, gap, t!("cards.processor_load"))?;
-            lvgl::lv_obj_add_flag(executors, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-            let load = label(processor, "")?;
-            lvgl::lv_obj_set_width(load, lvgl::LV_SIZE_CONTENT);
-            lvgl::lv_obj_set_style_text_font(load, value_font, 0);
+            let (load, executors) = if xila::task::metrics::ENABLED {
+                // A full row lets a list of executor loads wrap.
+                let (processor, executors) =
+                    row_card(root, compact, gap, t!("cards.processor_load"))?;
+                lvgl::lv_obj_add_flag(executors, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+                let load = label(processor, "")?;
+                lvgl::lv_obj_set_width(load, lvgl::LV_SIZE_CONTENT);
+                lvgl::lv_obj_set_style_text_font(load, value_font, 0);
+                (load, executors)
+            } else {
+                caption(
+                    root,
+                    &format!(
+                        "{} ({})",
+                        t!("cards.processor_load"),
+                        t!("metrics.unsupported")
+                    ),
+                )?;
+                (core::ptr::null_mut(), core::ptr::null_mut())
+            };
 
             // Recent allocator usage, scaled to the visible samples.
             let history = card(root, compact)?;
@@ -280,28 +294,30 @@ impl View {
             text(self.uptime, &model::format_uptime(uptime));
             text(self.tasks, &format!("{tasks}"));
             text(self.memory, &model::format_bytes(memory.used));
-            match load {
-                Load::Unavailable => {
-                    text(self.load, "-");
-                    detail(self.executors, Some(t!("metrics.unsupported")));
-                }
-                Load::Measuring => {
-                    text(self.load, "...");
-                    detail(self.executors, None);
-                }
-                Load::Measured { total, executors } => {
-                    text(self.load, &model::format_load(total));
-                    // One executor is the total: do not repeat it.
-                    let list = (executors.len() > 1).then(|| {
-                        format!(
-                            "{}",
-                            t!(
-                                "cards.processor_executors",
-                                arg0 = model::format_executor_loads(executors)
+            if xila::task::metrics::ENABLED {
+                match load {
+                    Load::Unavailable => {
+                        text(self.load, "-");
+                        detail(self.executors, Some(t!("metrics.unsupported")));
+                    }
+                    Load::Measuring => {
+                        text(self.load, "...");
+                        detail(self.executors, None);
+                    }
+                    Load::Measured { total, executors } => {
+                        text(self.load, &model::format_load(total));
+                        // One executor is the total: do not repeat it.
+                        let list = (executors.len() > 1).then(|| {
+                            format!(
+                                "{}",
+                                t!(
+                                    "cards.processor_executors",
+                                    arg0 = model::format_executor_loads(executors)
+                                )
                             )
-                        )
-                    });
-                    detail(self.executors, list.as_deref());
+                        });
+                        detail(self.executors, list.as_deref());
+                    }
                 }
             }
             match memory.capacity {

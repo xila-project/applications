@@ -16,7 +16,7 @@ mod wasi;
 pub use engine::{Translation, configuration as engine_configuration};
 pub use executable::*;
 pub use main::execute_with_control;
-pub use metrics_call::{ExecutorIdentifiers, add_task_metrics_to_linker};
+pub use metrics_call::add_task_metrics_to_linker;
 pub use store::GlobalStore;
 pub use wasi::WasiContext;
 pub use wasi::register::add_wasi_to_linker;

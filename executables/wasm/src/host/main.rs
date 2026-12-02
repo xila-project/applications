@@ -389,7 +389,6 @@ async fn main_inner(
             control,
             context,
             pending: None,
-            executor_identifiers: Default::default(),
             #[cfg(feature = "graphics")]
             graphics: super::graphics::GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
