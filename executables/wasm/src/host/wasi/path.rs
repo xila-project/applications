@@ -15,6 +15,7 @@ use crate::{
             context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
             descriptor::fdflags,
             error::{WasiResult, kind_error, wrap_function},
+            limits::MAXIMUM_PATH_BYTES,
             rights::{self, right},
             time::{realtime_nanoseconds, requested_times},
             types::Filestat,
@@ -63,6 +64,10 @@ fn copy_guest_path(
     ptr: WasmUsize,
     len: WasmUsize,
 ) -> Result<Vec<u8>, Error> {
+    let length = usize::try_from(len).map_err(|_| Error::Nametoolong)?;
+    if length > MAXIMUM_PATH_BYTES {
+        return Err(Error::Nametoolong);
+    }
     let memory = get_memory(caller).ok_or(Error::Fault)?;
     let guest = borrow_memory(&memory, caller);
     Ok(guest
@@ -936,6 +941,117 @@ mod tests {
         assert_eq!(
             read_opened.call(&mut store, (512, 1)).unwrap(),
             Error::Notcapable as i32
+        );
+    }
+
+    #[task::test]
+    async fn guest_path_length_is_bounded_before_any_copy() {
+        use super::*;
+        use crate::host::wasi::{DirectoryVariant, FileSystemItem, WasiContext};
+        use alloc::{boxed::Box, vec};
+        use wasmi::{Engine, Linker, Module, Store};
+        let task_manager = xila::task::test_manager();
+        let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let fs =
+            xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
+                .unwrap();
+        let vfs = Box::leak(Box::new(
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+                .unwrap(),
+        ));
+        let task = task_manager.get_current_task_identifier().await;
+        vfs.create_directory(task, &"/sandbox").await.unwrap();
+        vfs.create_directory(task, &"/sandbox/sub").await.unwrap();
+        xila::virtual_file_system::File::write_to_path(vfs, task, "/sandbox/sub/data", b"hello")
+            .await
+            .unwrap();
+        let context = Box::leak(Box::new(xila::executable::ExecutableContext {
+            task_manager,
+            users_manager,
+            virtual_file_system: vfs,
+            graphics_manager: None,
+            network_manager: None,
+            formats: &[],
+            time_manager,
+        }));
+        let mut wasi = WasiContext {
+            files: Default::default(),
+            next_fd: 4,
+            arguments: vec![],
+            environment: vec![],
+            task,
+            prestats: Default::default(),
+            exit_code: None,
+        };
+        wasi.files.insert(
+            3,
+            FileSystemItem::Directory(
+                DirectoryVariant::preopen(vfs, task, "/sandbox")
+                    .await
+                    .unwrap(),
+            )
+            .into(),
+        );
+        let engine = Engine::default();
+        let mut linker = Linker::new(&engine);
+        crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
+        let word = if cfg!(feature = "memory_64") {
+            "i64"
+        } else {
+            "i32"
+        };
+        let bytes = wat::parse_str(alloc::format!(r#"(module
+            (import "wasi_snapshot_preview1" "path_filestat_get" (func $stat (param i32 i32 {word} {word} {word}) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "stat") (param {word} {word}) (result i32)
+                i32.const 3 i32.const 0 local.get 0 local.get 1 {word}.const 128 call $stat)
+        )"#)).unwrap();
+        let module = Module::new(&engine, &bytes[..]).unwrap();
+        let mut store = Store::new(
+            &engine,
+            GlobalStore {
+                control: Default::default(),
+                context,
+                #[cfg(feature = "graphics")]
+                graphics: crate::host::graphics::GraphicsState::new(None),
+                pending: None,
+                wasi,
+            },
+        );
+        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        let stat = instance
+            .get_typed_func::<(WasmUsize, WasmUsize), i32>(&store, "stat")
+            .unwrap();
+
+        // Below the limit, an existing path resolves.
+        memory.data_mut(&mut store)[1024..1032].copy_from_slice(b"sub/data");
+        assert_eq!(stat.call(&mut store, (1024, 8)).unwrap(), 0);
+
+        // At the limit with an out-of-bounds pointer the call reaches the memory
+        // access and fails with EFAULT, so the length check let it through.
+        assert_eq!(
+            stat.call(&mut store, (65_536, MAXIMUM_PATH_BYTES as WasmUsize))
+                .unwrap(),
+            Error::Fault as i32
+        );
+
+        // Above the limit the call fails with ENAMETOOLONG even with an
+        // out-of-bounds pointer: the check runs before any copy or allocation.
+        assert_eq!(
+            stat.call(&mut store, (65_536, (MAXIMUM_PATH_BYTES + 1) as WasmUsize))
+                .unwrap(),
+            Error::Nametoolong as i32
+        );
+        memory.data_mut(&mut store)[2048..2048 + MAXIMUM_PATH_BYTES + 1].fill(b'a');
+        assert_eq!(
+            stat.call(&mut store, (2048, (MAXIMUM_PATH_BYTES + 1) as WasmUsize))
+                .unwrap(),
+            Error::Nametoolong as i32
         );
     }
 }
