@@ -7,6 +7,7 @@ use core::{
 use device::screen::Point;
 
 use xila::graphics::{
+    GraphicsGuard, InputGroup,
     color::Color,
     fonts,
     input::Key,
@@ -415,12 +416,12 @@ pub(crate) unsafe fn release_card(card: Object, close: bool) {
 
 pub(crate) struct Views {
     pub(crate) panels: Box<Panels>,
-    pub(crate) keyboard: *mut lvgl::lv_group_t,
+    keyboard: Option<InputGroup>,
     dots: Object,
 }
 
 impl Views {
-    pub(crate) unsafe fn new(parent: Object) -> Result<Self> {
+    pub(crate) unsafe fn new(parent: Object, guard: &mut GraphicsGuard<'_>) -> Result<Self> {
         // SAFETY: the lock is held and the caller keeps the parent alive.
         unsafe {
             let root = checked(lvgl::lv_obj_create(parent))?;
@@ -431,7 +432,7 @@ impl Views {
                     return Err(error);
                 }
             };
-            let result = Self::populate(root, pill);
+            let result = Self::populate(root, pill, guard);
             if result.is_err() {
                 lvgl::lv_obj_delete(root);
                 lvgl::lv_obj_delete(pill);
@@ -440,7 +441,7 @@ impl Views {
         }
     }
 
-    unsafe fn populate(root: Object, pill: Object) -> Result<Self> {
+    unsafe fn populate(root: Object, pill: Object, guard: &mut GraphicsGuard<'_>) -> Result<Self> {
         // SAFETY: root is a new child of the shell layout under the lock.
         unsafe {
             flatten(root);
@@ -522,7 +523,7 @@ impl Views {
                 lvgl::lv_obj_set_style_bg_color(edge, color.into_lvgl_color(), DEFAULT);
             }
 
-            let keyboard = checked(lvgl::lv_group_create())?;
+            let keyboard = guard.with_lvgl(InputGroup::create)??;
             let mut panels = Box::new(Panels {
                 root,
                 desk,
@@ -559,13 +560,17 @@ impl Views {
             }
             Ok(Self {
                 panels,
-                keyboard,
+                keyboard: Some(keyboard),
                 dots,
             })
         }
     }
 
-    pub(crate) unsafe fn delete(&mut self) {
+    pub(crate) fn keyboard(&self) -> *mut lvgl::lv_group_t {
+        self.keyboard.as_ref().expect("The views are live").as_ptr()
+    }
+
+    pub(crate) unsafe fn delete(&mut self, guard: &mut GraphicsGuard<'_>) {
         // SAFETY: the lock excludes callbacks and self owns these objects.
         unsafe {
             self.panels.stop();
@@ -574,7 +579,9 @@ impl Views {
                 Some(update_dots),
                 self.dots.cast(),
             );
-            lvgl::lv_group_delete(self.keyboard);
+            if let Some(keyboard) = self.keyboard.take() {
+                let _ = guard.with_lvgl(|session| keyboard.delete(session));
+            }
             lvgl::lv_obj_delete(self.panels.pill);
             lvgl::lv_obj_delete(self.panels.root);
         }
@@ -756,7 +763,7 @@ impl Views {
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
-            lvgl::lv_group_add_obj(self.keyboard, button);
+            lvgl::lv_group_add_obj(self.keyboard(), button);
             Ok(button)
         }
     }
@@ -765,7 +772,7 @@ impl Views {
     pub(crate) unsafe fn focused_card(&self) -> usize {
         // SAFETY: the group and its members are live under the lock.
         unsafe {
-            let button = lvgl::lv_group_get_focused(self.keyboard);
+            let button = lvgl::lv_group_get_focused(self.keyboard());
             if !button.is_null() && lvgl::lv_obj_get_parent(button) == self.panels.cards {
                 identifier(button)
             } else {
@@ -777,7 +784,7 @@ impl Views {
     pub(crate) unsafe fn focused_action(&self, overview: bool) -> Option<Action> {
         // SAFETY: the group stays live under the graphics lock.
         unsafe {
-            let button = lvgl::lv_group_get_focused(self.keyboard);
+            let button = lvgl::lv_group_get_focused(self.keyboard());
             if button.is_null() || self.in_overview(button) != overview {
                 return None;
             }
@@ -829,7 +836,7 @@ impl Views {
     pub(crate) unsafe fn move_focus(&self, key: Key, columns: usize, overview: bool) {
         // SAFETY: the lock covers the group. All members belong to the view.
         unsafe {
-            let count = lvgl::lv_group_get_obj_count(self.keyboard) as i32;
+            let count = lvgl::lv_group_get_obj_count(self.keyboard()) as i32;
             let step = match key {
                 Key::Left => -1,
                 Key::Right => 1,
@@ -838,9 +845,9 @@ impl Views {
                 _ => return,
             };
             let member = |index: i32| {
-                lvgl::lv_group_get_obj_by_index(self.keyboard, index.rem_euclid(count) as u32)
+                lvgl::lv_group_get_obj_by_index(self.keyboard(), index.rem_euclid(count) as u32)
             };
-            let focused = lvgl::lv_group_get_focused(self.keyboard);
+            let focused = lvgl::lv_group_get_focused(self.keyboard());
             let members: Vec<i32> = (0..count)
                 .filter(|&index| self.in_overview(member(index)) == overview)
                 .collect();
