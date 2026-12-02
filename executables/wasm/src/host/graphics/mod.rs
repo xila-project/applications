@@ -13,9 +13,9 @@ pub use xila::graphics::call::{Error as GraphicsError, Function, State as Graphi
 
 /// One call as the guest passed it, in guest words.
 pub struct GraphicsCall {
-    pub function: i32,
+    pub function: u32,
     pub arguments: [WasmUsize; 7],
-    pub count: i32,
+    pub count: u32,
     pub result: WasmUsize,
 }
 

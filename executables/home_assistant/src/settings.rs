@@ -16,7 +16,7 @@ use home_assistant::{
     storage::{MAXIMUM_TOKEN_LENGTH, Storage, validate_token},
     text::{error_message, invalid_message},
 };
-use std::{ffi::CStr, path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
+use std::{path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
 use wasm::*;
 
 use crate::widgets::*;
@@ -57,44 +57,44 @@ enum Action {
 
 /// The picker page over the settings.
 struct Picker {
-    root: *mut Object,
+    root: ObjectHandle,
     /// The page body the list is built in.
-    parent: *mut Object,
-    content: *mut Object,
+    parent: ObjectHandle,
+    content: ObjectHandle,
     /// The message line of the picker page: while the picker is open, the
     /// settings page is hidden, so messages go here.
-    message: *mut Object,
+    message: ObjectHandle,
     /// The last areas answer, when the area list shows.
     areas: Vec<Entry>,
     /// Switches of the entity rows showing, with the entity identifier.
-    switches: Vec<(*mut Object, String)>,
+    switches: Vec<(ObjectHandle, String)>,
 }
 
 pub struct Settings {
-    window: *mut Object,
-    root: *mut Object,
+    window: ObjectHandle,
+    root: ObjectHandle,
     draft: Configuration,
-    message: *mut Object,
-    url: *mut Object,
-    refresh: *mut Object,
-    token_field: *mut Object,
-    token_toggle_label: *mut Object,
+    message: ObjectHandle,
+    url: ObjectHandle,
+    refresh: ObjectHandle,
+    token_field: ObjectHandle,
+    token_toggle_label: ObjectHandle,
     /// The token of the token field.
     token: String,
     token_visible: bool,
     /// Hint under the token field, shown while the field is hidden.
-    token_hint: *mut Object,
-    import_picker: Option<*mut Object>,
+    token_hint: ObjectHandle,
+    import_picker: Option<ObjectHandle>,
     import_pending: bool,
-    entities_section: *mut Object,
-    entities_content: *mut Object,
-    manual_field: *mut Object,
+    entities_section: ObjectHandle,
+    entities_content: ObjectHandle,
+    manual_field: ObjectHandle,
     picker: Option<Picker>,
-    actions: Vec<(*mut Object, Action)>,
+    actions: Vec<(ObjectHandle, Action)>,
 }
 
 /// Caption above a field.
-unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe {
         let caption = paragraph(parent, text, FONT_SMALL)?;
         object_set_text_color(caption, MUTED_COLOR, 0)?;
@@ -102,19 +102,19 @@ unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> 
     }
 }
 
-unsafe fn section(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe { paragraph(parent, text, FONT_MEDIUM) }
 }
 
 /// A page filling the window: a bar, a message line, then a scrolling body.
 struct Page {
-    root: *mut Object,
-    bar: *mut Object,
-    message: *mut Object,
-    body: *mut Object,
+    root: ObjectHandle,
+    bar: ObjectHandle,
+    message: ObjectHandle,
+    body: ObjectHandle,
 }
 
-unsafe fn page(window: *mut Object, title: &str) -> wasm::Result<Page> {
+unsafe fn page(window: ObjectHandle, title: &str) -> wasm::Result<Page> {
     unsafe {
         let root = container(window)?;
         object_set_width(root, percentage(100)?)?;
@@ -146,7 +146,7 @@ impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
     /// fields when there is none, and the saved `token` in the token field.
     pub unsafe fn open(
-        window: *mut Object,
+        window: ObjectHandle,
         configuration: Option<&Configuration>,
         token: Option<&str>,
     ) -> wasm::Result<Self> {
@@ -365,20 +365,11 @@ impl Settings {
     /// for the updated controls.
     unsafe fn drain_events(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
         loop {
-            let mut code = EventCode::All as u32;
-            let mut target: *mut Object = core::ptr::null_mut();
-            unsafe {
-                window_pop_event(
-                    self.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                )?;
-            }
+            let Some(EventRecord { kind: code, .. }) = next_window_event(self.window)? else {
+                return Ok(());
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 *context.close_requested = true;
-                return Ok(());
-            }
-            if code == EventCode::All as u32 {
                 return Ok(());
             }
         }
@@ -414,11 +405,12 @@ impl Settings {
         if status != FilePickerStatus::Selected as u32 {
             return Ok(());
         }
-        let mut bytes = [0i8; 1024];
-        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
-        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .map_err(|_| -1)?;
+        let mut buffer = Vec::new();
+        let path = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            file_picker_get_path(picker, output, capacity, required)
+        })?
+        .to_str()
+        .map_err(|_| -1)?;
         let result = Storage::read_token_file(path);
         unsafe { self.drain_events(context)? };
         match result {
@@ -668,7 +660,7 @@ impl Settings {
     pub unsafe fn handle(
         &mut self,
         code: u32,
-        target: *mut Object,
+        target: ObjectHandle,
         context: &mut Context<'_>,
     ) -> wasm::Result<Outcome> {
         if self.import_pending {

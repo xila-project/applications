@@ -24,7 +24,7 @@ fn call(
         GraphicsCall {
             function: function.id(),
             arguments,
-            count: args.len() as i32,
+            count: args.len() as u32,
             result: 8,
         },
     )?;
@@ -131,14 +131,15 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         ),
         Err(GraphicsError::InvalidHandle)
     );
-    call(
-        &mut state,
-        &mut memory,
-        Function::FilePickerGetPath,
-        &[picker, 200, 1024],
-    )
-    .unwrap();
-    assert_eq!(memory.read::<i32>(GuestPointer::new(8)), Some(-1));
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::FilePickerGetPath,
+            &[picker, 200, 1024, 3500],
+        ),
+        Err(GraphicsError::End)
+    );
     let native = manager
         .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
         .await
@@ -201,16 +202,16 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
             &mut state,
             &mut memory,
             Function::FilePickerGetPath,
-            &[selected, 200, 1]
+            &[selected, 200, 1, 3500]
         ),
-        Err(GraphicsError::InvalidValue)
+        Err(GraphicsError::BufferTooSmall)
     );
     assert_eq!(
         call(
             &mut state,
             &mut memory,
             Function::FilePickerGetPath,
-            &[selected, 4095, 2]
+            &[selected, 4095, 2, 3500]
         ),
         Err(GraphicsError::InvalidMemory)
     );
@@ -218,7 +219,7 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         &mut state,
         &mut memory,
         Function::FilePickerGetPath,
-        &[selected, 200, 2],
+        &[selected, 200, 2, 3500],
     )
     .unwrap();
     assert_eq!(memory.read::<i32>(GuestPointer::new(8)), Some(1));
@@ -233,7 +234,7 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
         &mut state,
         &mut memory,
         Function::FilePickerGetPath,
-        &[selected, 202, 1024],
+        &[selected, 202, 1024, 3500],
     )
     .unwrap();
     assert_eq!(memory.read::<i32>(GuestPointer::new(8)), Some(1));
@@ -326,14 +327,15 @@ async fn picker_validates_modes_handles_memory_and_parent_lifetime() {
             ),
             Ok(0)
         );
-        call(
-            &mut state,
-            &mut memory,
-            Function::FilePickerGetPath,
-            &[selected, 200, 1024],
-        )
-        .unwrap();
-        assert_eq!(memory.read::<i32>(GuestPointer::new(8)), Some(-1));
+        assert_eq!(
+            call(
+                &mut state,
+                &mut memory,
+                Function::FilePickerGetPath,
+                &[selected, 200, 1024, 3500],
+            ),
+            Err(GraphicsError::End)
+        );
         {
             let _guard = manager.synchronous_lock();
             unsafe {

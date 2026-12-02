@@ -87,7 +87,9 @@ fn generate_c(
         no_includes: true,
         export: cbindgen::ExportConfig {
             prefix: Some(guest::C_PREFIX.into()),
-            include: vec!["EventCode".into()],
+            include: ["EventCode", "AbiInformation", "EventRecord"]
+                .map(str::to_owned)
+                .into(),
             ..Default::default()
         },
         enumeration: cbindgen::EnumConfig {

@@ -3,7 +3,6 @@ use embedded_i18n::t;
 use pixel_painter::drawing::{Drawing, HEIGHT, PALETTE, Viewport, WIDTH};
 use std::{
     ffi::{CStr, CString},
-    ptr::null_mut,
     thread::sleep,
     time::Duration,
 };
@@ -12,19 +11,19 @@ use wasm::*;
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
 struct Interface {
-    window: *mut Object,
-    canvas: *mut Object,
-    swatches: Vec<*mut Object>,
-    controls: Vec<(*mut Object, u32)>,
+    window: ObjectHandle,
+    canvas: ObjectHandle,
+    swatches: Vec<ObjectHandle>,
+    controls: Vec<(ObjectHandle, u32)>,
     // Compact views are created once; hiding them preserves widget handles.
-    pages: [*mut Object; 3],
-    navigation: Vec<*mut Object>,
-    slider: *mut Object,
-    brush_label: *mut Object,
+    pages: [ObjectHandle; 3],
+    navigation: Vec<ObjectHandle>,
+    slider: ObjectHandle,
+    brush_label: ObjectHandle,
     path: String,
-    picker: Option<*mut Object>,
+    picker: Option<ObjectHandle>,
     picker_mode: Option<FilePickerMode>,
-    status: *mut Object,
+    status: ObjectHandle,
     drawing: Drawing,
     color: u8,
     brush: u8,
@@ -38,27 +37,23 @@ pub fn run() -> wasm::Result<()> {
     loop {
         let mut repaint = ui.poll_picker()?;
         for _ in 0..32 {
-            let mut code = 0u32;
-            let mut target: *mut Object = null_mut();
-            let (mut x, mut y, mut width, mut height) = (0, 0, 0, 0);
-            unsafe {
-                window_pop_pointer_event(
-                    ui.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                    &mut x,
-                    &mut y,
-                    &mut width,
-                    &mut height,
-                )?;
-            }
-            if code == EventCode::All as u32 {
+            let Some(EventRecord {
+                kind: code,
+                target,
+                flags,
+                x,
+                y,
+                width,
+                height,
+                ..
+            }) = next_window_event(ui.window)?
+            else {
                 break;
-            }
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 if !ui.drawing.is_dirty() || ui.confirm_close == Some(ui.revision) {
                     unsafe {
-                        object_delete(u32::try_from(ui.window as usize).map_err(|_| -1)?)?;
+                        object_delete(ui.window)?;
                     }
                     return Ok(());
                 }
@@ -68,7 +63,9 @@ pub fn run() -> wasm::Result<()> {
                 continue;
             } else if target == ui.canvas {
                 if code == EventCode::Pressed as u32 || code == EventCode::Pressing as u32 {
-                    if let Some((x, y)) = Viewport::new(0, 0, width, height).map(x, y) {
+                    if flags & EVENT_HAS_POINTER != 0
+                        && let Some((x, y)) = Viewport::new(0, 0, width, height).map(x, y)
+                    {
                         if code == EventCode::Pressed as u32 {
                             ui.drawing.begin_stroke(x, y, ui.color, ui.brush);
                         } else {
@@ -128,9 +125,10 @@ pub fn run() -> wasm::Result<()> {
 impl Interface {
     unsafe fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(ABI_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_update_layout(window)?;
             let compact = object_get_width(window)? < 560 || object_get_height(window)? < 360;
             object_set_flex_flow(window, FlexFlow::Column)?;
@@ -299,7 +297,7 @@ impl Interface {
                 pages: if compact {
                     [canvas, panel, files]
                 } else {
-                    [null_mut(); 3]
+                    [0; 3]
                 },
                 navigation,
                 slider,
@@ -328,10 +326,10 @@ impl Interface {
     }
 
     unsafe fn container(
-        parent: *mut Object,
+        parent: ObjectHandle,
         flow: FlexFlow,
         padding: i32,
-    ) -> wasm::Result<*mut Object> {
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let object = object_create(parent)?;
             object_set_background(object, 0, 0, 0)?;
@@ -344,7 +342,7 @@ impl Interface {
         }
     }
 
-    unsafe fn label(parent: *mut Object, text: &CStr) -> wasm::Result<*mut Object> {
+    unsafe fn label(parent: ObjectHandle, text: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let label = label_create(parent)?;
             label_set_text(label, text.as_ptr())?;
@@ -352,7 +350,11 @@ impl Interface {
         }
     }
 
-    unsafe fn button(parent: *mut Object, text: &CStr, variant: u32) -> wasm::Result<*mut Object> {
+    unsafe fn button(
+        parent: ObjectHandle,
+        text: &CStr,
+        variant: u32,
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let button = button_create(parent)?;
             object_set_theme_variant(button, variant)?;
@@ -397,13 +399,15 @@ impl Interface {
     }
 
     fn upload(&self) -> wasm::Result<()> {
+        let pixel_count = u32::try_from(self.drawing.pixels().len()).map_err(|_| -1)?;
+        let palette_count = u32::try_from(PALETTE.len()).map_err(|_| -1)?;
         unsafe {
             indexed_canvas_set_pixels(
                 self.canvas,
                 self.drawing.pixels().as_ptr(),
-                self.drawing.pixels().len(),
+                pixel_count,
                 PALETTE.as_ptr(),
-                PALETTE.len(),
+                palette_count,
             )
         }
     }
@@ -445,11 +449,12 @@ impl Interface {
         if status != FilePickerStatus::Selected as u32 {
             return Ok(false);
         }
-        let mut bytes = [0i8; 1024];
-        unsafe { file_picker_get_path(picker, bytes.as_mut_ptr(), bytes.len())? };
-        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .map_err(|_| -1)?;
+        let mut buffer = Vec::new();
+        let path = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            file_picker_get_path(picker, output, capacity, required)
+        })?
+        .to_str()
+        .map_err(|_| -1)?;
         if mode == FilePickerMode::OpenFile {
             match storage::read(path) {
                 Ok(bytes) if self.drawing.replace_from_bytes(&bytes).is_ok() => {

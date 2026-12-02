@@ -4,7 +4,7 @@ testing_support::instantiate_global_allocator!();
 mod support;
 
 use wasm::{
-    graphics::{Function, GraphicsCall, GraphicsState, dispatch},
+    graphics::{Function, GraphicsCall, GraphicsError, GraphicsState, dispatch},
     translation::{GuestMemory, GuestPointer, GuestValue, WasmUsize},
 };
 use xila::graphics::lvgl;
@@ -18,18 +18,20 @@ fn call(
 ) -> WasmUsize {
     let mut words = [0; 7];
     words[..arguments.len()].copy_from_slice(arguments);
-    dispatch(
+    match dispatch(
         state,
         memory,
         GraphicsCall {
             function: function.id(),
             arguments: words,
-            count: arguments.len() as i32,
+            count: arguments.len() as u32,
             result: 1,
         },
-    )
-    .unwrap();
-    memory.read(GuestPointer::new(1)).unwrap_or(0)
+    ) {
+        Ok(()) => memory.read(GuestPointer::new(1)).unwrap_or(0),
+        Err(GraphicsError::End) => 0,
+        Err(error) => panic!("unexpected graphics error: {error:?}"),
+    }
 }
 
 #[task::test]
@@ -109,9 +111,9 @@ async fn deleted_maps_are_reclaimed_with_generational_handles() {
                     &mut state,
                     &mut memory,
                     Function::WindowPopEvent,
-                    &[root, 101, 107],
+                    &[root, 1, 101, 32, 200],
                 );
-                if memory.read(GuestPointer::<u32>::new(101)) == Some(0) {
+                if memory.read(GuestPointer::<u32>::new(105)) == Some(0) {
                     break;
                 }
             }

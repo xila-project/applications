@@ -2,6 +2,9 @@ pub use crate::FunctionCall;
 pub use crate::{EVENT_CLOSE_REQUESTED, EventCode};
 pub use core::ffi::c_void;
 
+pub const STATUS_BUFFER_TOO_SMALL: i32 = 9;
+pub const STATUS_END: i32 = 10;
+
 #[link(wasm_import_module = "host")]
 unsafe extern "C" {
     #[link_name = "xila_graphics_call"]
@@ -14,7 +17,7 @@ unsafe extern "C" {
         argument_4: usize,
         argument_5: usize,
         argument_6: usize,
-        argument_count: u8,
+        argument_count: u32,
         return_value: *mut core::ffi::c_void,
     ) -> i32;
 }
@@ -42,7 +45,7 @@ pub(super) unsafe fn call_raw(
             a4,
             a5,
             a6,
-            arguments.len() as u8,
+            arguments.len() as u32,
             result,
         )
     }
