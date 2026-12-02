@@ -31,11 +31,34 @@ pub fn dispatch(
     call::execute(
         state,
         &mut LinearMemory::new(memory.as_mut_slice(), WasmUsize::BITS),
-        &Call {
-            function: call.function,
-            arguments: call.arguments.map(|word| word as Word),
-            count: call.count,
-            result: call.result as Word,
-        },
+        &native_call(call),
     )
+}
+
+/// Borrow guest memory only while the graphics lock is held.
+pub(super) fn complete_call(
+    guard: &mut xila::graphics::GraphicsGuard<'_>,
+    mut store: impl ::wasmi::AsContextMut<Data = super::store::GlobalStore>,
+    memory: ::wasmi::Memory,
+    call: GraphicsCall,
+) -> i32 {
+    let (bytes, data) = memory.data_and_store_mut(store.as_context_mut());
+    data.graphics
+        .set_file_system(data.context.virtual_file_system, data.wasi.task);
+    call::execute_locked(
+        guard,
+        &mut data.graphics,
+        &mut LinearMemory::new(bytes, WasmUsize::BITS),
+        &native_call(call),
+    )
+    .map_or_else(|error| error as i32, |()| 0)
+}
+
+fn native_call(call: GraphicsCall) -> Call {
+    Call {
+        function: call.function,
+        arguments: call.arguments.map(|word| word as Word),
+        count: call.count,
+        result: call.result as Word,
+    }
 }

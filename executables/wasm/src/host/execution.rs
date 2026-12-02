@@ -6,6 +6,7 @@ use super::{
     wasi::poll_memory::{ClockPoll, PollError},
 };
 use alloc::string::ToString;
+use core::future::Future;
 use core::{fmt, num::NonZeroU32, time::Duration};
 use wasmi::{Store, TypedFunc, TypedResumableCall, Val};
 
@@ -15,6 +16,12 @@ pub enum PendingCall {
         poll: ClockPoll,
         memory: wasmi::Memory,
     },
+    #[cfg(feature = "graphics")]
+    Graphics {
+        call: super::graphics::GraphicsCall,
+        memory: wasmi::Memory,
+    },
+    Path(super::wasi::path::PendingPathCall),
     #[cfg(feature = "task_metrics")]
     TaskMetrics {
         request: super::metrics_call::Request,
@@ -114,19 +121,72 @@ async fn stop_requested(store: &Store<GlobalStore>) -> bool {
     xila::lifecycle::tasks::termination_requested(manager, task).await
 }
 
+// Core locks wake the task when the operation can proceed. Periodic checks also
+// let task signals and the native shutdown flag interrupt a wait.
+async fn wait_for_operation<F: Future>(
+    store: &Store<GlobalStore>,
+    operation: F,
+) -> Result<F::Output> {
+    let mut operation = core::pin::pin!(operation);
+    loop {
+        if stop_requested(store).await {
+            return Err(Error::Interrupted);
+        }
+        if let Ok(result) = embassy_time::with_timeout(
+            embassy_time::Duration::from_millis(POLL_SLEEP_LIMIT.as_millis() as u64),
+            operation.as_mut(),
+        )
+        .await
+        {
+            return Ok(result);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn complete_test_path_call(store: &mut Store<GlobalStore>) -> i32 {
+    let Some(PendingCall::Path(operation)) = store.data_mut().pending.take() else {
+        panic!("expected a pending path call");
+    };
+    super::wasi::path::complete(store, xila::task::block_on(operation.0))
+}
+
 pub async fn run(
     store: &mut Store<GlobalStore>,
     start: TypedFunc<(), ()>,
     instruction_limit: NonZeroU32,
 ) -> Result<()> {
+    match run_with_arguments(store, start, (), instruction_limit).await {
+        Err(Error::Runtime(0)) => Ok(()),
+        result => result,
+    }
+}
+
+/// Run a typed guest function and complete its suspended imports.
+pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+    store: &mut Store<GlobalStore>,
+    start: TypedFunc<Parameters, Results>,
+    parameters: Parameters,
+    instruction_limit: NonZeroU32,
+) -> Result<Results> {
+    if stop_requested(store).await {
+        return Err(Error::Interrupted);
+    }
     store.set_fuel(instruction_limit.get() as u64)?;
-    let mut call = start.call_resumable(&mut *store, ())?;
+    let mut call = match start.call_resumable(&mut *store, parameters) {
+        Ok(call) => call,
+        Err(error) => {
+            store.data_mut().pending = None;
+            return Err(error.into());
+        }
+    };
     loop {
+        let pending = store.data_mut().pending.take();
         if stop_requested(store).await {
             return Err(Error::Interrupted);
         }
         call = match call {
-            TypedResumableCall::Finished(()) => return Ok(()),
+            TypedResumableCall::Finished(result) => return Ok(result),
             TypedResumableCall::OutOfFuel(call) => {
                 xila::task::yield_now().await;
                 if stop_requested(store).await {
@@ -139,11 +199,8 @@ pub async fn run(
             }
             TypedResumableCall::HostTrap(call) => {
                 if call.host_error().downcast_ref::<Suspend>().is_some() {
-                    let pending = store
-                        .data_mut()
-                        .pending
-                        .take()
-                        .ok_or_else(|| wasmi::Error::new("missing pending call"))?;
+                    let pending =
+                        pending.ok_or_else(|| wasmi::Error::new("missing pending call"))?;
                     let context = store.data().context;
                     let errno = match pending {
                         PendingCall::Yield => {
@@ -192,14 +249,34 @@ pub async fn run(
                                 }
                             }
                         }
+                        #[cfg(feature = "graphics")]
+                        PendingCall::Graphics { call, memory } => {
+                            if let Some(manager) = store.data().graphics.manager() {
+                                let mut guard = wait_for_operation(store, manager.lock()).await?;
+                                if stop_requested(store).await {
+                                    return Err(Error::Interrupted);
+                                }
+                                super::graphics::complete_call(
+                                    &mut guard,
+                                    &mut *store,
+                                    memory,
+                                    call,
+                                )
+                            } else {
+                                super::graphics::GraphicsError::Unavailable as i32
+                            }
+                        }
+                        PendingCall::Path(operation) => {
+                            let result = wait_for_operation(store, operation.0).await?;
+                            if stop_requested(store).await {
+                                return Err(Error::Interrupted);
+                            }
+                            super::wasi::path::complete(store, result)
+                        }
                     };
                     call.resume(&mut *store, &[Val::I32(errno)])?
                 } else if let Some(code) = store.data().wasi.exit_code {
-                    return if code == 0 {
-                        Ok(())
-                    } else {
-                        Err(Error::Runtime(code))
-                    };
+                    return Err(Error::Runtime(code));
                 } else {
                     return Err(Error::Wasm(wasmi::Error::new(
                         call.host_error().to_string(),

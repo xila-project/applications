@@ -8,7 +8,7 @@ mod error;
 mod file;
 pub(crate) mod limits;
 mod offset;
-mod path;
+pub(crate) mod path;
 mod poll;
 pub mod poll_memory;
 #[cfg(test)]

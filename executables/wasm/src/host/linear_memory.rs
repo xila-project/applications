@@ -1,6 +1,12 @@
 //! Back a guest's linear memory with one allocation for the lifetime of its store.
 
-use alloc::{alloc::alloc_zeroed, boxed::Box, string::ToString, vec::Vec};
+use alloc::{
+    alloc::alloc_zeroed,
+    boxed::Box,
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use core::{alloc::Layout, ptr::NonNull, slice};
 use wasmi::{Engine, Linker, Memory, MemoryType, Module, Store, errors::MemoryError};
 use wasmparser::{Chunk, Parser, Payload};
@@ -22,7 +28,8 @@ pub(super) fn compile(
     engine: &Engine,
     mut source: Vec<u8>,
     growth_allowance: usize,
-) -> Result<(Module, Option<MemoryPlan>)> {
+) -> Result<(Module, Option<MemoryPlan>, Option<String>)> {
+    let initializer = export_initializer(engine, &mut source)?;
     let mut parser = Parser::new(0);
     let mut offset = 0;
     let mut import = None;
@@ -43,7 +50,9 @@ pub(super) fn compile(
             Payload::MemorySection(section) if section.count() != 0 => {
                 // Validate the original binary too. For example, moving the memory
                 // could otherwise hide a duplicate or out-of-order section.
-                Module::validate(engine, &source)?;
+                if initializer.is_none() {
+                    Module::validate(engine, &source)?;
+                }
                 let type_start = section.original_position();
                 let memory = section.into_iter().next().unwrap().map_err(parser_error)?;
                 let plan = MemoryPlan::new(memory, growth_allowance)?;
@@ -73,15 +82,95 @@ pub(super) fn compile(
 
                 drop(source.splice(entries_end..entries_end, entry));
                 drop(source.splice(header_range, header));
-                return Ok((Module::new(engine, &source)?, Some(plan)));
+                return Ok((Module::new(engine, &source)?, Some(plan), initializer));
             }
             Payload::CodeSectionStart { .. } | Payload::End(_) => {
-                return Ok((Module::new(engine, &source)?, None));
+                return Ok((Module::new(engine, &source)?, None, initializer));
             }
             _ => {}
         }
         offset = end;
     }
+}
+
+/// Expose the start section as a normal function so its imports can suspend.
+/// Validate first, because a start function has stricter type rules than an export.
+fn export_initializer(engine: &Engine, source: &mut Vec<u8>) -> Result<Option<String>> {
+    const PREFIX: &str = "\0xila.initializer.";
+    let mut parser = Parser::new(0);
+    let mut exports = None;
+    let mut offset = 0;
+    let (function, start_range) = loop {
+        let Chunk::Parsed { consumed, payload } = parser
+            .parse(&source[offset..], true)
+            .map_err(parser_error)?
+        else {
+            unreachable!("the full source is available");
+        };
+        let end = offset + consumed;
+        match payload {
+            Payload::ExportSection(section) => {
+                exports = Some((offset..section.original_position(), end, section));
+            }
+            Payload::StartSection { func, .. } => break (func, offset..end),
+            Payload::CodeSectionStart { .. } | Payload::End(_) => return Ok(None),
+            _ => {}
+        }
+        offset = end;
+    };
+
+    Module::validate(engine, source)?;
+    let (header_range, entries_end, count) = if let Some((header, end, exports)) = &exports {
+        (header.clone(), *end, exports.count())
+    } else {
+        (start_range.start..start_range.start, start_range.start, 0)
+    };
+    let mut occupied = Vec::new();
+    if let Some((_, _, exports)) = exports {
+        for export in exports {
+            let export = export.map_err(parser_error)?;
+            if let Some(suffix) = export.name.strip_prefix(PREFIX)
+                && let Ok(number) = suffix.parse::<u32>()
+            {
+                occupied
+                    .try_reserve(1)
+                    .map_err(|_| memory_error(MemoryError::OutOfSystemMemory))?;
+                occupied.push(number);
+            }
+        }
+    }
+    let mut number = 0;
+    loop {
+        if occupied.contains(&number) {
+            number += 1;
+        } else {
+            break;
+        }
+    }
+    let name = format!("{PREFIX}{number}");
+    let mut entry = Vec::new();
+    entry.push(name.len() as u8);
+    entry.extend_from_slice(name.as_bytes());
+    entry.push(0); // function export
+    let (index, index_length) = leb128fmt::encode_u32(function).unwrap();
+    entry.extend_from_slice(&index[..index_length]);
+
+    let (encoded_count, count_length) = leb128fmt::encode_u32(count + 1).unwrap();
+    let length = u32::try_from(count_length + entries_end - header_range.end + entry.len())
+        .map_err(|_| wasmi::Error::new("WebAssembly export section is too large"))?;
+    let (encoded_length, length_length) = leb128fmt::encode_u32(length).unwrap();
+    let mut header = Vec::new();
+    header.push(7); // export section
+    header.extend_from_slice(&encoded_length[..length_length]);
+    header.extend_from_slice(&encoded_count[..count_length]);
+
+    source
+        .try_reserve_exact(entry.len() + header.len())
+        .map_err(|_| memory_error(MemoryError::OutOfSystemMemory))?;
+    drop(source.drain(start_range));
+    drop(source.splice(entries_end..entries_end, entry));
+    drop(source.splice(header_range, header));
+    Ok(Some(name))
 }
 
 fn parser_error(error: wasmparser::BinaryReaderError) -> Error {
@@ -207,7 +296,7 @@ mod tests {
         .unwrap();
         for translation in [Translation::Eager, Translation::Lazy] {
             let engine = Engine::new(&engine_configuration(translation));
-            let (module, plan) = compile(&engine, source.clone(), allowance).unwrap();
+            let (module, plan, initializer) = compile(&engine, source.clone(), allowance).unwrap();
             let mut buffer = MemoryBuffer::allocate(plan.unwrap()).unwrap();
             assert_eq!(buffer.bytes.len(), capacity);
             let mut store = Store::new(&engine, false);
@@ -223,6 +312,13 @@ mod tests {
             unsafe { buffer.link(&mut store, &mut linker) }.unwrap();
             store.set_fuel(10_000).unwrap();
             let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+            if let Some(initializer) = initializer {
+                instance
+                    .get_typed_func::<(), ()>(&store, &initializer)
+                    .unwrap()
+                    .call(&mut store, ())
+                    .unwrap();
+            }
             assert_eq!(*store.data(), with_import);
             let memory = instance.get_memory(&store, "memory").unwrap();
             let grow = instance.get_typed_func::<i32, i32>(&store, "grow").unwrap();

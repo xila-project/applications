@@ -1,7 +1,9 @@
 //! A WebAssembly guest receives the system time zone as `TZ` through WASI
 //! `environ_get`, and a guest started after a change receives the new value.
+//! The fixture uses the Rust `wasm32-wasip1` target.
 #![cfg(all(
     feature = "host",
+    not(feature = "memory_64"),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 

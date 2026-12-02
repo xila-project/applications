@@ -123,7 +123,7 @@ define_wasi_module! {
             if caller.data().wasi.is_directory(fd as u32) {
                 // Directories carry no handle authority to update through:
                 // address the directory by its path, still beneath its preopen.
-                set_directory_times(&caller, fd, access, modification)?;
+                set_directory_times(&mut caller, fd, access, modification)?;
             } else {
                 caller.data_mut().wasi.file(fd)?.set_times(access, modification).map_err(kind_error)?;
             }

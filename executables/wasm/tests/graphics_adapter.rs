@@ -3,12 +3,29 @@ testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;
 
+use std::num::NonZeroU32;
+use wasm::execution::run_with_arguments;
 use wasm::{
     GlobalStore, WasiContext,
     graphics::{Function, GraphicsState, wasmi::add_to_linker},
 };
-use wasmi::{Engine, Linker, Module, Store};
+use wasmi::{Config, Engine, Linker, Module, Store, TypedFunc, WasmParams};
 use xila::task;
+
+async fn invoke_guest<Parameters: WasmParams>(
+    function: TypedFunc<Parameters, i32>,
+    store: &mut Store<GlobalStore>,
+    parameters: Parameters,
+) -> i32 {
+    run_with_arguments(
+        store,
+        function,
+        parameters,
+        NonZeroU32::new(100_000).unwrap(),
+    )
+    .await
+    .unwrap()
+}
 
 async fn store(
     context: &'static xila::executable::ExecutableContext,
@@ -39,7 +56,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
     let standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
     let context = support::context(&standard, Some(manager));
-    let engine = Engine::default();
+    let engine = Engine::new(Config::default().consume_fuel(true));
     let mut linker = Linker::new(&engine);
     add_to_linker(&mut linker).unwrap();
     let word = if cfg!(feature = "memory_64") {
@@ -62,11 +79,8 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         let module = Module::new(&engine, &wasm[..]).unwrap();
         let mut store = store(context, &engine).await;
         let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
-        let result = instance
-            .get_typed_func::<(), i32>(&store, "test")
-            .unwrap()
-            .call(&mut store, ())
-            .unwrap();
+        let result = instance.get_typed_func::<(), i32>(&store, "test").unwrap();
+        let result = invoke_guest(result, &mut store, ()).await;
         assert_eq!(result, if export.starts_with("(memory") { 0 } else { 2 });
         drop(store);
         assert_eq!(
@@ -84,24 +98,11 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
     let module = Module::new(&engine, &wasm[..]).unwrap();
     let mut store = store(missing, &engine).await;
     let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
-    assert_eq!(
-        instance
-            .get_typed_func::<(), i32>(&store, "test")
-            .unwrap()
-            .call(&mut store, ())
-            .unwrap(),
-        3
-    );
+    let test = instance.get_typed_func::<(), i32>(&store, "test").unwrap();
+    assert_eq!(invoke_guest(test, &mut store, ()).await, 3);
     // A manually supplied graphics state cannot override the VM's capability.
     store.data_mut().graphics = GraphicsState::new(Some(manager));
-    assert_eq!(
-        instance
-            .get_typed_func::<(), i32>(&store, "test")
-            .unwrap()
-            .call(&mut store, ())
-            .unwrap(),
-        3
-    );
+    assert_eq!(invoke_guest(test, &mut store, ()).await, 3);
     store.data_mut().graphics = GraphicsState::new(None);
 
     let wasm = wat::parse_str(format!(r#"(module {import} (memory (export "memory") 1)
@@ -127,12 +128,12 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         .unwrap();
     let memory = instance.get_memory(&store, "memory").unwrap();
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (Function::WindowCreate.id(), 0, 0, 0, 0, 0, 0, 0, 0, 800)
-            )
-            .unwrap(),
+        invoke_guest(
+            invoke,
+            &mut store,
+            (Function::WindowCreate.id(), 0, 0, 0, 0, 0, 0, 0, 0, 800)
+        )
+        .await,
         0
     );
     let root = {
@@ -142,12 +143,12 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             .unwrap()
     };
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (Function::LabelCreate.id(), root, 0, 0, 0, 0, 0, 0, 1, 800)
-            )
-            .unwrap(),
+        invoke_guest(
+            invoke,
+            &mut store,
+            (Function::LabelCreate.id(), root, 0, 0, 0, 0, 0, 0, 1, 800)
+        )
+        .await,
         0
     );
     let label = {
@@ -157,23 +158,23 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             .unwrap()
     };
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (
-                    Function::ButtonmatrixCreate.id(),
-                    root,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    1,
-                    800
-                )
+        invoke_guest(
+            invoke,
+            &mut store,
+            (
+                Function::ButtonmatrixCreate.id(),
+                root,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                800
             )
-            .unwrap(),
+        )
+        .await,
         0
     );
     let matrix = {
@@ -201,32 +202,32 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         }
     }
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (Function::LabelSetText.id(), label, 600, 0, 0, 0, 0, 0, 2, 0)
-            )
-            .unwrap(),
+        invoke_guest(
+            invoke,
+            &mut store,
+            (Function::LabelSetText.id(), label, 600, 0, 0, 0, 0, 0, 2, 0)
+        )
+        .await,
         0
     );
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (
-                    Function::ButtonmatrixSetMap.id(),
-                    matrix,
-                    400,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    2,
-                    0
-                )
+        invoke_guest(
+            invoke,
+            &mut store,
+            (
+                Function::ButtonmatrixSetMap.id(),
+                matrix,
+                400,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+                0
             )
-            .unwrap(),
+        )
+        .await,
         0
     );
     assert_eq!(
@@ -262,23 +263,23 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
     // capture the trusted guest's task/VFS rather than the graphics worker.
     memory.data_mut(&mut store)[700..702].copy_from_slice(b"/\0");
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (
-                    Function::FilePickerCreate.id(),
-                    root,
-                    2,
-                    700,
-                    0,
-                    0,
-                    0,
-                    0,
-                    3,
-                    800
-                )
+        invoke_guest(
+            invoke,
+            &mut store,
+            (
+                Function::FilePickerCreate.id(),
+                root,
+                2,
+                700,
+                0,
+                0,
+                0,
+                0,
+                3,
+                800
             )
-            .unwrap(),
+        )
+        .await,
         0
     );
     let picker = {
@@ -288,23 +289,23 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             .unwrap()
     };
     assert_eq!(
-        invoke
-            .call(
-                &mut store,
-                (
-                    Function::FilePickerGetStatus.id(),
-                    picker,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    1,
-                    820
-                )
+        invoke_guest(
+            invoke,
+            &mut store,
+            (
+                Function::FilePickerGetStatus.id(),
+                picker,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                820
             )
-            .unwrap(),
+        )
+        .await,
         0
     );
     assert_eq!(&memory.data(&store)[820..824], &[0, 0, 0, 0]);
@@ -316,4 +317,108 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
             .unwrap(),
         0
     );
+}
+
+async fn exercise_contended_graphics_call(cancel: bool) {
+    use portable_atomic::{AtomicBool, Ordering};
+    use portable_atomic_util::Arc;
+    use std::{sync::mpsc, time::Duration};
+
+    let standard = testing::initialize(false, false).await;
+    let manager = support::manager().await;
+    let context = support::context(&standard, Some(manager));
+    let engine = Engine::new(Config::default().consume_fuel(true));
+    let mut store = store(context, &engine).await;
+    let mut linker = Linker::new(&engine);
+    add_to_linker(&mut linker).unwrap();
+
+    let (locked, lock_acquired) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    // The timeout lets this test finish if a synchronous guest import stalls the executor.
+    let holder = std::thread::spawn(move || {
+        let _guard = manager.synchronous_lock();
+        locked.send(()).unwrap();
+        released.recv_timeout(Duration::from_secs(2))
+    });
+    lock_acquired.recv_timeout(Duration::from_secs(2)).unwrap();
+
+    let entered = Arc::new(AtomicBool::new(false));
+    let entered_by_guest = entered.clone();
+    linker
+        .func_wrap("test", "enter", move || {
+            entered_by_guest.store(true, Ordering::Release);
+        })
+        .unwrap();
+    let progressed = Arc::new(AtomicBool::new(false));
+    let progressed_by_task = progressed.clone();
+    let release_from_task = release.clone();
+    let control = store.data().control.clone();
+    let (ticker, _) = context
+        .task_manager
+        .spawn(
+            store.data().wasi.task,
+            "Release graphics",
+            None,
+            move |_| async move {
+                while !entered.load(Ordering::Acquire) {
+                    task::yield_now().await;
+                }
+                progressed_by_task.store(true, Ordering::Release);
+                if cancel {
+                    control.request_stop();
+                } else {
+                    let _ = release_from_task.send(());
+                }
+            },
+        )
+        .await
+        .unwrap();
+    linker
+        .func_wrap("test", "progressed", move || -> i32 {
+            i32::from(progressed.load(Ordering::Acquire))
+        })
+        .unwrap();
+
+    let word = if cfg!(feature = "memory_64") {
+        "i64"
+    } else {
+        "i32"
+    };
+    let bytes = wat::parse_str(format!(r#"(module
+        (import "test" "enter" (func $enter))
+        (import "test" "progressed" (func $progressed (result i32)))
+        (import "host" "xila_graphics_call" (func $graphics (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))
+        (memory (export "memory") 1)
+        (func (export "test") (result i32)
+            call $enter
+            i32.const {} {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0
+            {word}.const 0 {word}.const 0 {word}.const 0 i32.const 0 {word}.const 8
+            call $graphics
+            if unreachable end
+            call $progressed))"#, Function::WindowCreate.id())).unwrap();
+    let module = Module::new(&engine, &bytes[..]).unwrap();
+    let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+    let test = instance.get_typed_func::<(), i32>(&store, "test").unwrap();
+    let result = run_with_arguments(&mut store, test, (), NonZeroU32::new(100_000).unwrap()).await;
+    let _ = release.send(());
+    ticker.join().await;
+    assert_eq!(holder.join().unwrap(), Ok(()));
+    assert!(store.data().pending.is_none());
+    if cancel {
+        assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        assert_eq!(&memory.data(&store)[8..16], &[0; 8]);
+    } else {
+        assert_eq!(result.unwrap(), 1);
+    }
+}
+
+#[task::test]
+async fn a_guest_waiting_for_graphics_allows_another_task_to_run() {
+    exercise_contended_graphics_call(false).await;
+}
+
+#[task::test]
+async fn cancellation_discards_a_guest_call_waiting_for_graphics() {
+    exercise_contended_graphics_call(true).await;
 }

@@ -325,7 +325,8 @@ async fn main_inner(
     // Refuse an executable before provisioning anything on its behalf.
     let engine = Engine::new(&super::engine::configuration(translation));
     let source = read_executable(path, developer_mode, context).await?;
-    let (module, memory_plan) = linear_memory::compile(&engine, source, memory_growth_allowance)?;
+    let (module, memory_plan, initializer) =
+        linear_memory::compile(&engine, source, memory_growth_allowance)?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
     // not a VFS permission override. The filesystem enforces ordinary UID/GID
@@ -485,22 +486,16 @@ async fn main_inner(
         // declared after the buffer and drop before it on every path.
         unsafe { memory_buffer.link(&mut store, &mut linker) }?;
     }
-    store.set_fuel(instruction_limit.get() as u64)?;
-    let start = match linker.instantiate_and_start(&mut store, &module) {
-        Ok(instance) => instance.get_typed_func::<(), ()>(&store, START_FUNCTION_NAME)?,
-        Err(e) => {
-            return if let Some(code) = store.data().wasi.exit_code {
-                if code == 0 {
-                    Ok(())
-                } else {
-                    Err(Error::Runtime(code))
-                }
-            } else {
-                Err(Error::Wasm(e))
-            };
-        }
-    };
+    let instance = linker.instantiate_and_start(&mut store, &module)?;
     drop(linker);
     drop(module);
-    super::execution::run(&mut store, start, instruction_limit).await
+    let mut name = initializer.as_deref().unwrap_or(START_FUNCTION_NAME);
+    loop {
+        let function = instance.get_typed_func::<(), ()>(&store, name)?;
+        super::execution::run(&mut store, function, instruction_limit).await?;
+        if name == START_FUNCTION_NAME || store.data().wasi.exit_code.is_some() {
+            return Ok(());
+        }
+        name = START_FUNCTION_NAME;
+    }
 }

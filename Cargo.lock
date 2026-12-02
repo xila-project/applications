@@ -2883,9 +2883,11 @@ dependencies = [
  "xila-graphics-bindgen",
  "xila-package-manifest",
  "xila-package-verification",
+ "xila-stackful",
  "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",
+ "xila-virtual-file-system",
  "xila-wasm",
 ]
 

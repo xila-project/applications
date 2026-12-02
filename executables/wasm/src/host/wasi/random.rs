@@ -13,6 +13,68 @@ use crate::{
     },
 };
 
+#[cfg(any(
+    all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        target_os = "linux"
+    ),
+    all(
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "riscv32",
+            target_arch = "xtensa",
+        ),
+        target_os = "none"
+    )
+))]
+use stackful::suspend_on_cancellable as wait_for_open;
+
+#[cfg(not(any(
+    all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        target_os = "linux"
+    ),
+    all(
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "riscv32",
+            target_arch = "xtensa",
+        ),
+        target_os = "none"
+    )
+)))]
+use xila::task::block_on as wait_for_open;
+
+// Share the file open code between the coroutine and blocking paths.
+#[inline(never)]
+fn poll_open<F: Future>(
+    operation: core::pin::Pin<&mut F>,
+    context: &mut core::task::Context<'_>,
+) -> core::task::Poll<F::Output> {
+    operation.poll(context)
+}
+
+fn open_source(
+    file_system: &'static xila::virtual_file_system::VirtualFileSystem,
+    task: xila::task::TaskIdentifier,
+) -> Result<xila::virtual_file_system::SynchronousFile<'static>, Error> {
+    let file = wait_for_open(async move {
+        let path = xila::file_system::Path::from_str("/devices/random/source");
+        let mut operation = core::pin::pin!(file_system.open(
+            &path,
+            xila::file_system::AccessFlags::Read.into(),
+            task,
+        ));
+        core::future::poll_fn(|context| poll_open(operation.as_mut(), context)).await
+    })
+    .map_err(|_| Error::Io)?;
+    Ok(file.into_synchronous_file())
+}
+
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
@@ -27,13 +89,7 @@ define_wasi_module! {
             borrow_memory(&memory, &mut caller)
                 .validate_slice(GuestSlice::<u8>::new(buf_ptr, buf_len)).ok_or(Error::Fault)?;
             let length = usize::try_from(buf_len).map_err(|_| Error::Fault)?;
-            let random = xila::virtual_file_system::SynchronousFile::open(
-                caller.data().context.virtual_file_system,
-                caller.data().wasi.task,
-                xila::file_system::Path::from_str("/devices/random/source"),
-                xila::file_system::AccessFlags::Read.into(),
-            ).map_err(|_| Error::Io)?;
-            let mut random = random;
+            let mut random = open_source(caller.data().context.virtual_file_system, caller.data().wasi.task)?;
             let mut chunk = [0u8; RANDOM_CHUNK_BYTES];
             let mut offset = 0usize;
             while offset < length {
