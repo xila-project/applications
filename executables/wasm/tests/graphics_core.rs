@@ -2064,13 +2064,16 @@ async fn checked_graphics_core_owns_objects_maps_and_events() {
             break;
         }
     }
-    assert!(clicked || memory.read(GuestPointer::<u32>::new(105)) == Some(0));
-    let _ = call(
-        &mut state,
-        &mut memory,
-        Function::WindowPopEvent,
-        &[window, 1, 101, 32, 200],
-        0,
+    assert!(clicked);
+    assert_eq!(
+        call(
+            &mut state,
+            &mut memory,
+            Function::WindowPopEvent,
+            &[window, 1, 101, 32, 200],
+            0,
+        ),
+        Err(GraphicsError::End)
     );
 
     call(
