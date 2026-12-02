@@ -35,10 +35,7 @@ impl<const BYTES: usize> ExecutableTrait for ConfiguredWasmExecutable<BYTES> {
             standard,
             arguments,
             Default::default(),
-            LaunchOptions {
-                memory_growth_allowance: BYTES,
-                ..Default::default()
-            },
+            LaunchOptions::with_memory_growth_allowance(BYTES),
         ))
     }
 }

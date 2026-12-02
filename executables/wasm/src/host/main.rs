@@ -174,15 +174,22 @@ pub struct LaunchOptions {
     pub task_metrics_interval_milliseconds: u32,
 }
 
-impl Default for LaunchOptions {
-    fn default() -> Self {
+impl LaunchOptions {
+    /// Default options with the given memory growth allowance.
+    pub const fn with_memory_growth_allowance(memory_growth_allowance: usize) -> Self {
         Self {
-            memory_growth_allowance: super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
+            memory_growth_allowance,
             #[cfg(feature = "task_metrics")]
             allow_per_task_metrics: false,
             #[cfg(feature = "task_metrics")]
             task_metrics_interval_milliseconds: super::DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS,
         }
+    }
+}
+
+impl Default for LaunchOptions {
+    fn default() -> Self {
+        Self::with_memory_growth_allowance(super::DEFAULT_MEMORY_GROWTH_ALLOWANCE)
     }
 }
 
