@@ -178,7 +178,6 @@ mod tests {
                 pending: None,
                 wasi: crate::host::wasi::WasiContext {
                     files: Default::default(),
-                    rights: Default::default(),
                     next_fd: 3,
                     arguments: vec![],
                     environment: vec![],

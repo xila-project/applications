@@ -162,6 +162,7 @@ mod device {
 
     fn open() -> io::Result<File> {
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .open("/devices/audio/playback")?;
         let mut configuration = Aligned(AudioConfiguration {

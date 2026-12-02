@@ -23,7 +23,6 @@ async fn store(
             graphics: GraphicsState::new(context.graphics_manager),
             wasi: WasiContext {
                 files: Default::default(),
-                rights: Default::default(),
                 next_fd: 3,
                 arguments: vec![],
                 environment: vec![],

@@ -22,12 +22,13 @@ use crate::{
 };
 
 /// `fdflags` bits of `fd_fdstat_set_flags`.
-mod fdflags {
+pub(super) mod fdflags {
     pub const APPEND: u32 = 1 << 0;
     pub const DSYNC: u32 = 1 << 1;
     pub const NONBLOCK: u32 = 1 << 2;
     pub const RSYNC: u32 = 1 << 3;
     pub const SYNC: u32 = 1 << 4;
+    pub const SYNCHRONIZATION: u32 = DSYNC | RSYNC | SYNC;
 }
 
 /// Number of `advice` values of `fd_advise` (normal, sequential, random,
@@ -36,9 +37,9 @@ const ADVICE_COUNT: i32 = 6;
 
 /// Flush an open file. Directories have nothing to flush: the file system
 /// commits directory entries as part of each namespace operation.
-fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u64) -> Result<(), Error> {
+fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u32) -> Result<(), Error> {
     caller.data().wasi.require_rights(fd, needed)?;
-    match caller.data_mut().wasi.files.get_mut(&(fd as u32)) {
+    match caller.data_mut().wasi.get_file_system_item(fd as u32) {
         None => Err(Error::Badf),
         Some(item) => match item.as_synchronous_file_mut() {
             Some(file) => file.flush().map_err(kind_error),
@@ -142,7 +143,7 @@ define_wasi_module! {
             if flags & !(fdflags::APPEND | fdflags::DSYNC | fdflags::NONBLOCK | fdflags::RSYNC | fdflags::SYNC) != 0 {
                 return Err(Error::Inval.into());
             }
-            if flags & (fdflags::DSYNC | fdflags::RSYNC | fdflags::SYNC) != 0 {
+            if flags & fdflags::SYNCHRONIZATION != 0 {
                 return Err(Error::Notsup.into());
             }
             let mut state = StateFlags::empty();
@@ -163,19 +164,9 @@ define_wasi_module! {
         wrap_function!({
             let mut caller = caller;
             let wasi = &mut caller.data_mut().wasi;
-            if !wasi.files.contains_key(&(fd as u32)) {
-                return Err(Error::Badf.into());
-            }
-            let (base, inheriting) = (base as u64, inheriting as u64);
-            let held = wasi.rights_of(fd as u32);
-            if base & !held.0 != 0 || inheriting & !held.1 != 0 {
-                return Err(Error::Notcapable.into());
-            }
-            if (base, inheriting) == rights::ALL {
-                wasi.rights.remove(&(fd as u32));
-            } else {
-                wasi.rights.insert(fd as u32, (base, inheriting));
-            }
+            let descriptor = wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
+            let (held_base, held_inheriting) = descriptor.rights;
+            descriptor.rights = (rights::reduce(held_base, base)?, rights::reduce(held_inheriting, inheriting)?);
             Ok(())
         })
     }
@@ -199,16 +190,12 @@ define_wasi_module! {
             }
             let moved = wasi.files.remove(&from).ok_or(Error::Badf)?;
             let replaced = wasi.files.insert(to, moved).ok_or(Error::Badf)?;
-            match wasi.rights.remove(&from) {
-                Some(rights) => wasi.rights.insert(to, rights),
-                None => wasi.rights.remove(&to),
-            };
             match wasi.prestats.remove(&from) {
                 Some(prestat) => wasi.prestats.insert(to, prestat),
                 None => wasi.prestats.remove(&to),
             };
             let virtual_file_system = caller.data().context.virtual_file_system;
-            match replaced {
+            match replaced.item {
                 FileSystemItem::File(file)
                 | FileSystemItem::StandardInput(file)
                 | FileSystemItem::StandardOutput(file)
