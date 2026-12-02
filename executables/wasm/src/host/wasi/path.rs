@@ -13,6 +13,7 @@ use crate::{
         wasi::{
             Error,
             context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
+            descriptor::fdflags,
             error::{WasiResult, kind_error, wrap_function},
             rights::{self, right},
             time::{realtime_nanoseconds, requested_times},
@@ -162,7 +163,7 @@ fn confine(
     fd: i32,
     ptr: WasmUsize,
     len: WasmUsize,
-    needed: u64,
+    needed: u32,
 ) -> Result<Confined, Error> {
     caller.data().wasi.require_rights(fd, needed)?;
     let bytes = copy_guest_path(caller, ptr, len)?;
@@ -355,9 +356,15 @@ define_wasi_module! {
                 needed |= right::PATH_FILESTAT_SET_SIZE;
             }
             let (_, inheriting) = caller.data().wasi.require_rights(fd, needed)?;
-            let ceiling = inheriting & rights::DEFINED;
-            let rights_base = rights_base as u64 & ceiling;
-            let rights_inheriting = rights_inheriting as u64 & ceiling;
+            let rights_base = rights::from_wasi(rights_base);
+            let rights_inheriting = rights::from_wasi(rights_inheriting);
+            if (rights_base | rights_inheriting) & !inheriting != 0 {
+                return Err(Error::Notcapable.into());
+            }
+            if fdflags as u32 & fdflags::SYNCHRONIZATION != 0 {
+                return Err(Error::Inval.into());
+            }
+            let rights_base = if oflags & 2 != 0 { rights_base & rights::DIRECTORY_BASE } else { rights_base };
             let follow = follow_symlinks(dirflags)?;
             let mut caller = caller;
             let path_bytes = copy_guest_path(&mut caller, path_ptr, path_len)?;
@@ -371,7 +378,7 @@ define_wasi_module! {
             let write = rights_base & right::FD_WRITE != 0;
             let access = match (read, write) { (true, true) => AccessFlags::READ_WRITE, (true, false) => AccessFlags::Read, (false, true) => AccessFlags::Write, (false, false) => AccessFlags::Read };
             let create = if oflags & 1 != 0 { Some(if oflags & 4 != 0 { CreateFlags::CREATE_EXCLUSIVE } else if oflags & 8 != 0 { CreateFlags::CREATE_TRUNCATE } else { CreateFlags::Create }) } else { None };
-            let state = if fdflags & 1 != 0 { Some(StateFlags::Append) } else { None };
+            let state = if fdflags as u32 & fdflags::APPEND != 0 { Some(StateFlags::Append) } else { None };
             let vfs = caller.data().context.virtual_file_system;
             let confined_relative = guest_relative(&root, &absolute_path)?;
             // The final component is looked up once, under the namespace lock:
@@ -797,7 +804,7 @@ mod tests {
         );
         assert_eq!(open.call(&mut store, (1, ptr, len, 0)).unwrap(), 0);
         let (_, base, inheriting) = rights_at(&mut store);
-        assert_eq!((base, inheriting), (right::FD_READ, 0));
+        assert_eq!((base, inheriting), (u64::from(right::FD_READ), 0));
         let word_bytes = core::mem::size_of::<WasmUsize>();
         memory.data_mut(&mut store)[512..512 + word_bytes]
             .copy_from_slice(&(640 as WasmUsize).to_le_bytes());
@@ -908,10 +915,17 @@ mod tests {
                     (3, 0, ptr, len, 0, requested, requested, 0, 256)
                 )
                 .unwrap(),
+            Error::Notcapable as i32
+        );
+        let read = i64::from(right::FD_READ);
+        assert_eq!(
+            open_with_rights
+                .call(&mut store, (3, 0, ptr, len, 0, read, read, 0, 256))
+                .unwrap(),
             0
         );
         let (fd, base, inheriting) = rights_at(&mut store);
-        assert_eq!((base, inheriting), (right::FD_READ, right::FD_READ));
+        assert_eq!((base, inheriting), (read as u64, read as u64));
         assert_eq!(set_rights.call(&mut store, (fd, 0, 0)).unwrap(), 0);
         assert_eq!(
             set_rights

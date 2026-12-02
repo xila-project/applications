@@ -1014,7 +1014,7 @@ impl Guest {
         self.call("fd_write", &[i(fd), i(1024), i(1), i(1100)])
     }
 
-    fn open_directory(&mut self, path: &str, rights: u64) -> i32 {
+    fn open_directory(&mut self, path: &str, rights: u32) -> i32 {
         self.open_with(path, DIRECTORY, rights as i64).unwrap()
     }
 }
@@ -1210,6 +1210,93 @@ async fn path_open_grants_only_the_requested_rights() {
 }
 
 #[task::test]
+async fn path_open_drops_reserved_rights_bits() {
+    let mut guest = Guest::new().await;
+    let fd = guest
+        .open_with(
+            "f",
+            CREATE,
+            WRITE | i64::from(right::POLL_FD_READWRITE) | (1 << 29),
+        )
+        .unwrap();
+    assert_eq!(guest.fdstat(fd), Ok((4, 0, (WRITE | (1 << 27)) as u64, 0)));
+}
+
+#[task::test]
+async fn path_open_checks_parent_ceiling_before_creating_or_truncating() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
+    let base = (right::PATH_OPEN | right::PATH_CREATE_FILE | right::PATH_FILESTAT_SET_SIZE) as i64;
+    let directory = guest
+        .open_at(ROOT, FOLLOW, "sub", DIRECTORY, (base, READ))
+        .unwrap();
+    guest.file_with("sub/existing", b"keep");
+
+    assert_eq!(
+        guest.open_at(directory, FOLLOW, "new", CREATE | TRUNCATE, (WRITE, 0)),
+        Err(errno(Error::Notcapable))
+    );
+    assert!(!guest.exists("sub/new").await);
+    assert_eq!(
+        guest.open_at(
+            directory,
+            FOLLOW,
+            "existing",
+            CREATE | TRUNCATE,
+            (READ, WRITE)
+        ),
+        Err(errno(Error::Notcapable))
+    );
+    assert_eq!(guest.contents("sub/existing").await, b"keep");
+}
+
+#[task::test]
+async fn path_open_drops_file_only_base_rights_on_directories() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
+    let base = right::PATH_OPEN
+        | right::FD_READDIR
+        | right::FD_FILESTAT_GET
+        | right::FD_FILESTAT_SET_TIMES
+        | right::FD_SYNC
+        | right::FD_DATASYNC;
+    let requested = base as i64 | READ | WRITE | SEEK | (1 << 22);
+    let directory = guest
+        .open_at(ROOT, FOLLOW, "sub", DIRECTORY, (requested, READ | WRITE))
+        .unwrap();
+    assert_eq!(
+        guest.fdstat(directory),
+        Ok((3, 0, base as u64, (READ | WRITE) as u64))
+    );
+}
+
+#[task::test]
+async fn path_open_rejects_synchronization_flags_before_creating() {
+    let mut guest = Guest::new().await;
+    for flag in [DSYNC, 8, SYNC] {
+        let [pointer, length] = guest.text(0, "new");
+        assert_eq!(
+            guest.call(
+                "path_open",
+                &[
+                    i(ROOT),
+                    i(FOLLOW),
+                    pointer,
+                    length,
+                    i(CREATE),
+                    l(WRITE),
+                    l(0),
+                    i(flag),
+                    i(8000)
+                ]
+            ),
+            errno(Error::Inval)
+        );
+    }
+    assert!(!guest.exists("new").await);
+}
+
+#[task::test]
 async fn dropped_rights_are_reported_and_enforced_and_cannot_be_regained() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
@@ -1333,13 +1420,7 @@ async fn a_directory_with_reduced_rights_limits_what_it_opens_and_does() {
         .await
         .unwrap();
     let child = guest
-        .open_at(
-            directory,
-            FOLLOW,
-            "f",
-            0,
-            (READ | WRITE | SEEK, READ | WRITE),
-        )
+        .open_at(directory, FOLLOW, "f", 0, (READ | SEEK, READ))
         .unwrap();
     assert_eq!(
         guest.fdstat(child),

@@ -16,10 +16,11 @@ The host provides all 46 `wasi_snapshot_preview1` functions plus the Xila-specif
 
 Each descriptor stores its base and inheriting rights alongside its handle.
 This keeps the rights with the handle when a guest renumbers it and removes the
-separate map for rights reductions. `path_open` grants the intersection of each
-requested mask and the parent directory's inheriting mask. It drops bits outside
-the Preview 1 rights set. The root preopen and standard streams retain their
-full launch rights while the launch policy is under review.
+separate map for rights reductions. Each mask occupies four bytes.
+`path_open` drops bits outside the Preview 1 snapshot. It rejects requests
+that exceed the parent's inheriting rights before opening the path and drops
+file-only base rights on directories. The root preopen and standard streams
+retain their full launch rights while the launch policy is under review.
 
 The Xila `fd_control` import uses the command direction to require read or
 write rights. It requires both rights if the command has both direction flags

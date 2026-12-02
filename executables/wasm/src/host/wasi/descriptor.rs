@@ -15,19 +15,20 @@ use crate::{
             context::FileSystemItem,
             error::{WasiResult, kind_error, wrap_function},
             path::set_directory_times,
-            rights::right,
+            rights::{self, right},
             time::{realtime_nanoseconds, requested_times},
         },
     },
 };
 
 /// `fdflags` bits of `fd_fdstat_set_flags`.
-mod fdflags {
+pub(super) mod fdflags {
     pub const APPEND: u32 = 1 << 0;
     pub const DSYNC: u32 = 1 << 1;
     pub const NONBLOCK: u32 = 1 << 2;
     pub const RSYNC: u32 = 1 << 3;
     pub const SYNC: u32 = 1 << 4;
+    pub const SYNCHRONIZATION: u32 = DSYNC | RSYNC | SYNC;
 }
 
 /// Number of `advice` values of `fd_advise` (normal, sequential, random,
@@ -36,7 +37,7 @@ const ADVICE_COUNT: i32 = 6;
 
 /// Flush an open file. Directories have nothing to flush: the file system
 /// commits directory entries as part of each namespace operation.
-fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u64) -> Result<(), Error> {
+fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u32) -> Result<(), Error> {
     caller.data().wasi.require_rights(fd, needed)?;
     match caller.data_mut().wasi.get_file_system_item(fd as u32) {
         None => Err(Error::Badf),
@@ -142,7 +143,7 @@ define_wasi_module! {
             if flags & !(fdflags::APPEND | fdflags::DSYNC | fdflags::NONBLOCK | fdflags::RSYNC | fdflags::SYNC) != 0 {
                 return Err(Error::Inval.into());
             }
-            if flags & (fdflags::DSYNC | fdflags::RSYNC | fdflags::SYNC) != 0 {
+            if flags & fdflags::SYNCHRONIZATION != 0 {
                 return Err(Error::Notsup.into());
             }
             let mut state = StateFlags::empty();
@@ -164,12 +165,8 @@ define_wasi_module! {
             let mut caller = caller;
             let wasi = &mut caller.data_mut().wasi;
             let descriptor = wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
-            let (base, inheriting) = (base as u64, inheriting as u64);
-            let held = descriptor.rights;
-            if base & !held.0 != 0 || inheriting & !held.1 != 0 {
-                return Err(Error::Notcapable.into());
-            }
-            descriptor.rights = (base, inheriting);
+            let (held_base, held_inheriting) = descriptor.rights;
+            descriptor.rights = (rights::reduce(held_base, base)?, rights::reduce(held_inheriting, inheriting)?);
             Ok(())
         })
     }

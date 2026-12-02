@@ -129,9 +129,11 @@ confinement root.
 ### Rights
 
 The host gives the standard streams and the root preopen their existing full
-rights. For each mask passed to `path_open`, the new descriptor gets the bits
-defined by Preview 1 that the parent directory can pass on. The effective base
-mask also selects the file access mode.
+rights. `path_open` ignores bits outside the Preview 1 snapshot and returns
+`ENOTCAPABLE` if either requested mask exceeds the parent's inheriting rights.
+It removes file-only base rights from new directories. It returns `EINVAL`
+for the unsupported `DSYNC`, `RSYNC`, and `SYNC` descriptor flags before
+opening the path. The effective base mask selects the file access mode.
 
 `fd_fdstat_get` reports both effective masks. `fd_fdstat_set_rights` can only
 remove rights. Operations that require a missing right return `ENOTCAPABLE`.

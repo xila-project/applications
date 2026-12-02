@@ -77,14 +77,14 @@ impl WasiContext {
 /// A file system item and the rights held by its guest descriptor.
 pub struct Descriptor {
     pub(crate) item: FileSystemItem,
-    pub(crate) rights: (u64, u64),
+    pub(crate) rights: (u32, u32),
 }
 
 impl From<FileSystemItem> for Descriptor {
     fn from(item: FileSystemItem) -> Self {
         Self {
             item,
-            rights: rights::ALL,
+            rights: (rights::ALL, rights::ALL),
         }
     }
 }

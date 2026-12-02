@@ -14,7 +14,7 @@ use crate::{
             context::{FileSystemItem, FileVariant},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
             path::make_filestat,
-            rights::right,
+            rights::{self, right},
             types::{Fdstat, Prestat as PrestatAbi, PrestatDir},
         },
     },
@@ -262,7 +262,7 @@ define_wasi_module! {
             };
             let flags = (if state.contains(StateFlags::Append) { 1 } else { 0 }) | (if state.contains(StateFlags::NonBlocking) { 4 } else { 0 });
             borrow_memory(&memory, &mut caller).write(GuestPointer::new(stat_ptr),
-                Fdstat { filetype, flags, rights_base, rights_inheriting }).ok_or(Error::Fault)?;
+                Fdstat { filetype, flags, rights_base: rights::to_wasi(rights_base), rights_inheriting: rights::to_wasi(rights_inheriting) }).ok_or(Error::Fault)?;
             Ok(())
         })
     }
