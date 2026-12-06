@@ -986,6 +986,8 @@ mod tests {
                 alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
                     .unwrap();
 
+            let empty = alloc::ffi::CString::default();
+
             login.set_fields(c"", &password, &password);
             assert!(matches!(
                 login.authenticate().await,
@@ -993,7 +995,7 @@ mod tests {
                     AuthenticationError::InvalidUserName
                 ))
             ));
-            login.set_fields(c"alice", c"", c"");
+            login.set_fields(c"alice", &empty, &empty);
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1096,7 +1098,8 @@ mod tests {
 
             // The normal login of the other account works.
             let other_password = alloc::ffi::CString::new(other_password).unwrap();
-            login.set_fields(c"bob", &other_password, c"");
+            let empty = alloc::ffi::CString::default();
+            login.set_fields(c"bob", &other_password, &empty);
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(other));
             drop(guard);
