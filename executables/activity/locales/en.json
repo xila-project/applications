@@ -1,24 +1,20 @@
 {
   "app": {
     "title": "System activity",
-    "sources": "Xila time, task registry and allocator"
+    "sources": "Xila time, task registry, devices and allocator"
   },
   "metrics": {
-    "uptime": "Uptime: {arg0} s",
-    "tasks": "Registered tasks: {arg0}",
-    "memory_used": "Allocator used: {arg0} bytes",
-    "memory_capacity": "Allocator capacity: {arg0} bytes",
     "capacity_unavailable": "Allocator capacity: unavailable",
     "unsupported": "Unavailable"
-  },
-  "actions": {
-    "interval": "Refresh: {arg0} ms (change)"
   },
   "cards": {
     "uptime": "Uptime",
     "processor_load": "CPU load",
     "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tasks",
+    "busiest_tasks": "Busiest tasks",
+    "tasks_idle": "No task is using the processor",
+    "devices": "Devices: {arg0}",
     "memory": "Memory",
     "memory_share": "{arg0} % of {arg1}",
     "history": "Memory history"

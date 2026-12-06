@@ -2,6 +2,7 @@ use crate::{
     load::{ExecutorLoad, Load},
     model::{self, MemorySample},
     processor_history::{HISTORY, History, MAXIMUM_PERCENT, MAXIMUM_SERIES, MISSING},
+    task_list::TaskList,
 };
 use alloc::{boxed::Box, collections::VecDeque, ffi::CString, format, string::String};
 use core::{ffi::c_char, fmt::Write, num::NonZeroUsize, ptr};
@@ -36,6 +37,7 @@ pub struct View {
     window: OwnedWindow,
     uptime: *mut lvgl::lv_obj_t,
     tasks: *mut lvgl::lv_obj_t,
+    devices: *mut lvgl::lv_obj_t,
     memory: *mut lvgl::lv_obj_t,
     share: *mut lvgl::lv_obj_t,
     bar: *mut lvgl::lv_obj_t,
@@ -44,6 +46,14 @@ pub struct View {
     processor_chart_height: i32,
     load: *mut lvgl::lv_obj_t,
     executors: *mut lvgl::lv_obj_t,
+    /// Task names and loads, one line for each row. Null without task metrics.
+    task_names: *mut lvgl::lv_obj_t,
+    task_loads: *mut lvgl::lv_obj_t,
+    /// The texts of the two labels, rebuilt in place at each refresh.
+    task_names_text: String,
+    task_loads_text: String,
+    /// The device count that the label shows, once it shows one.
+    shown_devices: Option<Option<usize>>,
     chart: *mut lvgl::lv_obj_t,
     series: *mut lvgl::lv_chart_series_t,
     range: *mut lvgl::lv_obj_t,
@@ -138,6 +148,7 @@ impl View {
                 cards[index] = card;
                 values[index] = value;
             }
+            let devices = caption(cards[1], "")?;
             let share = caption(cards[2], "")?;
             let bar = lvgl::lv_bar_create(cards[2]);
             if bar.is_null() {
@@ -194,6 +205,33 @@ impl View {
                 )
             };
 
+            // The tasks that used the most processor time in the last window.
+            let (task_names, task_loads) = if xila::task::metrics::ENABLED {
+                let tasks = card(root, compact)?;
+                caption(tasks, t!("cards.busiest_tasks"))?;
+                let rows = plain(tasks)?;
+                lvgl::lv_obj_set_flex_flow(rows, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+                let names = label(rows, "")?;
+                lvgl::lv_obj_set_flex_grow(names, 1);
+                // A long name must not wrap: it would shift the loads.
+                lvgl::lv_label_set_long_mode(
+                    names,
+                    lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_CLIP,
+                );
+                lvgl::lv_obj_set_style_text_font(names, fonts::get_font_small(), 0);
+                let loads = label(rows, "")?;
+                lvgl::lv_obj_set_width(loads, lvgl::LV_SIZE_CONTENT);
+                lvgl::lv_obj_set_style_text_align(
+                    loads,
+                    lvgl::lv_text_align_t_LV_TEXT_ALIGN_RIGHT,
+                    0,
+                );
+                lvgl::lv_obj_set_style_text_font(loads, fonts::get_font_small(), 0);
+                (names, loads)
+            } else {
+                (ptr::null_mut(), ptr::null_mut())
+            };
+
             // Recent allocator usage, scaled to the visible samples.
             let history = card(root, compact)?;
             lvgl::lv_obj_set_flex_grow(history, 1);
@@ -220,6 +258,7 @@ impl View {
                 window,
                 uptime: values[0],
                 tasks: values[1],
+                devices,
                 memory: values[2],
                 share,
                 bar,
@@ -228,6 +267,11 @@ impl View {
                 processor_chart_height: if compact { 42 } else { 80 },
                 load,
                 executors,
+                task_names,
+                task_loads,
+                task_names_text: String::new(),
+                task_loads_text: String::new(),
+                shown_devices: None,
                 chart,
                 series,
                 range,
@@ -267,7 +311,9 @@ impl View {
         uptime: u64,
         tasks: usize,
         memory: MemorySample,
+        devices: Option<usize>,
         load: Load<'_>,
+        busiest: &TaskList,
     ) {
         if self.history.len() == HISTORY {
             self.history.pop_front();
@@ -279,7 +325,16 @@ impl View {
             text(self.uptime, &model::format_uptime(uptime));
             text(self.tasks, &format!("{tasks}"));
             text(self.memory, &model::format_bytes(memory.used));
+            if self.shown_devices != Some(devices) {
+                self.shown_devices = Some(devices);
+                let text_value = match devices {
+                    Some(devices) => format!("{}", t!("cards.devices", arg0 = devices)),
+                    None => format!("{}", t!("cards.devices", arg0 = "-")),
+                };
+                text(self.devices, &text_value);
+            }
             if xila::task::metrics::ENABLED {
+                self.refresh_tasks(busiest, load != Load::Unavailable);
                 self.refresh_processor(load);
             }
             match memory.capacity {
@@ -321,6 +376,47 @@ impl View {
                 model::chart_point(high),
             );
             lvgl::lv_chart_set_next_value(self.chart, self.series, model::chart_point(memory.used));
+        }
+    }
+
+    /// The caller holds the graphics lock. The two texts keep their buffers, so
+    /// a refresh allocates only when a line is longer than any earlier one.
+    unsafe fn refresh_tasks(&mut self, busiest: &TaskList, available: bool) {
+        self.task_names_text.clear();
+        self.task_loads_text.clear();
+        if !available {
+            self.task_names_text.push_str(t!("metrics.unsupported"));
+        } else if !busiest.ready() {
+            self.task_names_text.push_str("...");
+        } else if busiest.rows().is_empty() {
+            self.task_names_text.push_str(t!("cards.tasks_idle"));
+        }
+        for (index, row) in busiest.rows().iter().enumerate() {
+            if !available || !busiest.ready() {
+                break;
+            }
+            if index != 0 {
+                self.task_names_text.push('\n');
+                self.task_loads_text.push('\n');
+            }
+            match row.name() {
+                // A name with a line break would shift the loads.
+                Some(name) => self.task_names_text.extend(name.chars().map(|character| {
+                    if character.is_control() {
+                        ' '
+                    } else {
+                        character
+                    }
+                })),
+                None => {
+                    let _ = write!(self.task_names_text, "#{}", row.identifier());
+                }
+            }
+            let _ = write!(self.task_loads_text, "{} %", model::load_percent(row.share));
+        }
+        unsafe {
+            text(self.task_names, &self.task_names_text);
+            text(self.task_loads, &self.task_loads_text);
         }
     }
 
@@ -530,7 +626,9 @@ unsafe fn draw_processor_series(
     unsafe {
         let mut area = lvgl::lv_area_t::default();
         lvgl::lv_obj_get_content_coords(chart, &mut area);
-        let width = area.x2 - area.x1;
+        // LVGL areas include both ends. The first and the last sample sit one
+        // column inside, so that the 2 pixel line stays inside the chart.
+        let width = area.x2 - area.x1 + 1 - 2;
         let height = area.y2 - area.y1;
         if width <= 0 || height <= 0 {
             return;
@@ -548,9 +646,9 @@ unsafe fn draw_processor_series(
                         previous = None;
                         continue;
                     }
-                    let x = area.x1 + index as i32 * width / (HISTORY as i32 - 1);
+                    let x = area.x1 + 1 + index as i32 * width / (HISTORY as i32 - 1);
                     let y = area.y2 - i32::from(sample) * height / i32::from(MAXIMUM_PERCENT);
-                    let (left, top) = previous.unwrap_or(((x - 1).max(area.x1), y));
+                    let (left, top) = previous.unwrap_or(((x - 1).max(area.x1 + 1), y));
                     line.p1.x = left;
                     line.p1.y = top;
                     line.p2.x = x;
@@ -579,7 +677,8 @@ fn executor_labels(executors: &[ExecutorLoad], history: Option<&History>) -> Str
             "{}",
             t!(
                 "cards.processor_executor",
-                arg0 = index + 1,
+                // The number of a chart slot stays with its executor and color.
+                arg0 = slot.unwrap_or(index) + 1,
                 arg1 = load.as_deref().unwrap_or("-")
             )
         );
@@ -632,16 +731,18 @@ unsafe fn detail(label: *mut lvgl::lv_obj_t, value: Option<&str>) {
 }
 
 unsafe fn text(label: *mut lvgl::lv_obj_t, value: &str) {
+    unsafe {
+        // LVGL redraws a label whenever its text is set, changed or not, and
+        // most of these stay the same from one sample to the next. Compare the
+        // bytes first, so that an unchanged text allocates nothing.
+        let current = lvgl::lv_label_get_text(label);
+        if !current.is_null() && core::ffi::CStr::from_ptr(current).to_bytes() == value.as_bytes() {
+            return;
+        }
+    }
     // Catalog text and numeric substitutions contain no interior NULs.
     if let Ok(value) = CString::new(value) {
-        unsafe {
-            // LVGL redraws a label whenever its text is set, changed or not, and
-            // most of these stay the same from one sample to the next.
-            let current = lvgl::lv_label_get_text(label);
-            if current.is_null() || core::ffi::CStr::from_ptr(current) != value.as_c_str() {
-                lvgl::lv_label_set_text(label, value.as_ptr());
-            }
-        }
+        unsafe { lvgl::lv_label_set_text(label, value.as_ptr()) };
     }
 }
 
