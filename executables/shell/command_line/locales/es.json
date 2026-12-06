@@ -173,6 +173,7 @@
     "saved": "Zona horaria guardada. Los programas que se inicien a partir de ahora la usan.",
     "errors": {
       "invalid": "Zona horaria no válida: indique una cadena TZ POSIX, por ejemplo CET-1CEST,M3.5.0,M10.5.0/3, o un nombre de zona de time_zone -l.",
+      "root_required": "Solo root puede cambiar la zona horaria del sistema. Use sudo time_zone.",
       "failed_to_set": "No se puede guardar la zona horaria: {arg0}"
     }
   },

@@ -106,10 +106,10 @@
       "other_region": "Other",
       "saved": "Time zone saved. Applications started from now on use it.",
       "unsynchronized": "The clock is not set.",
+      "root_required": "Only root can change the system time zone. Use sudo time_zone in the Shell.",
       "errors": {
         "invalid": "This is not a valid POSIX TZ string.",
         "too_long": "This TZ string is too long.",
-        "permission_denied": "Only an administrator can change the time zone.",
         "save_failed": "The time zone could not be saved."
       },
       "editor": "Choose by",

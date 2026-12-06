@@ -58,6 +58,7 @@ time = { workspace = true }
 little_fs = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
+xila-package-application = { path = "../../package" }
 critical-section = { workspace = true, features = ["std"] }
 
 [[test]]

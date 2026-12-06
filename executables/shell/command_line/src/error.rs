@@ -49,6 +49,8 @@ pub enum Error<'a> {
     /// The value is neither a valid POSIX TZ string nor a zone name of the build.
     InvalidTimeZoneSetting,
     FailedToSetTimeZone(xila::io_error::Kind),
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneRequiresRoot,
     FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
@@ -421,6 +423,10 @@ impl Display for Error<'_> {
             }
             Error::InvalidTimeZoneSetting => {
                 write!(formatter, "{}", t!("time_zone.errors.invalid"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneRequiresRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.root_required"))
             }
             Error::FailedToSetTimeZone(error) => {
                 write!(

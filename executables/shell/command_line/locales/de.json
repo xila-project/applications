@@ -173,6 +173,7 @@
     "saved": "Zeitzone gespeichert. Ab jetzt gestartete Programme verwenden sie.",
     "errors": {
       "invalid": "Ungültige Zeitzone: Geben Sie eine POSIX-TZ-Zeichenkette an, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3, oder einen Zonennamen aus time_zone -l.",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone.",
       "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}"
     }
   },

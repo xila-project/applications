@@ -170,6 +170,7 @@
     "saved": "时区已保存。此后启动的程序将使用它。",
     "errors": {
       "invalid": "无效的时区：请提供 POSIX TZ 字符串，例如 CET-1CEST,M3.5.0,M10.5.0/3，或 time_zone -l 列出的时区名称。",
+      "root_required": "只有 root 可以更改系统时区。请使用 sudo time_zone。",
       "failed_to_set": "无法保存时区：{arg0}"
     }
   },

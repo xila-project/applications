@@ -173,6 +173,7 @@
     "saved": "Fuseau horaire enregistré. Les programmes lancés à partir de maintenant l’utilisent.",
     "errors": {
       "invalid": "Fuseau horaire invalide : donnez une chaîne TZ POSIX, par exemple CET-1CEST,M3.5.0,M10.5.0/3, ou un nom de fuseau listé par time_zone -l.",
+      "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone.",
       "failed_to_set": "Impossible d’enregistrer le fuseau horaire : {arg0}"
     }
   },

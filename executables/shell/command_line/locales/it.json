@@ -173,6 +173,7 @@
     "saved": "Fuso orario salvato. I programmi avviati da ora in poi lo usano.",
     "errors": {
       "invalid": "Fuso orario non valido: indica una stringa TZ POSIX, ad esempio CET-1CEST,M3.5.0,M10.5.0/3, o un nome di fuso elencato da time_zone -l.",
+      "root_required": "Solo root può modificare il fuso orario di sistema. Usa sudo time_zone.",
       "failed_to_set": "Impossibile salvare il fuso orario: {arg0}"
     }
   },

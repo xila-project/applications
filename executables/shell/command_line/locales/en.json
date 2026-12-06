@@ -173,6 +173,7 @@
     "saved": "Time zone saved. Programs started from now on use it.",
     "errors": {
       "invalid": "Invalid time zone: give a POSIX TZ string, for example CET-1CEST,M3.5.0,M10.5.0/3, or a zone name listed by time_zone -l.",
+      "root_required": "Changing the system time zone requires root. Use sudo time_zone.",
       "failed_to_set": "Cannot save the time zone: {arg0}"
     }
   },

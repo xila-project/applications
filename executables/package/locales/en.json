@@ -1,0 +1,5 @@
+{
+  "errors": {
+    "root_required": "Changing packages or repositories requires root. Use sudo package."
+  }
+}

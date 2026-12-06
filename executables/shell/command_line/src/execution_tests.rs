@@ -2274,6 +2274,94 @@ async fn sudo_output(shell: &mut Shell) -> String {
 }
 
 #[task::test]
+async fn package_recovery_requires_root() {
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_package", true, b"secret\n").await;
+    become_root(&shell).await;
+    let context = shell.context;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        shell.task,
+        &[(
+            &"/applications/executables/package",
+            package::PackageExecutable
+        )]
+    )
+    .await
+    .unwrap();
+    assert_eq!(shell.execute_line("package recover").await.unwrap(), 0);
+
+    let tasks = context.task_manager;
+    tasks.set_user(shell.task, user).await.unwrap();
+    tasks.set_group(shell.task, group).await.unwrap();
+    assert_eq!(shell.execute_line("package recover").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    assert_eq!(shell.execute_line("sudo package recover").await.unwrap(), 0);
+    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert!(sudo_errors(&mut shell).await.contains("sudo package"));
+}
+
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn changing_the_system_time_zone_requires_root() {
+    use xila::local_time;
+
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_time_zone", true, b"secret\n").await;
+    assert_eq!(shell.execute_line("time_zone").await.unwrap(), 0);
+    assert_eq!(shell.execute_line("time_zone JST-9").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    let errors = sudo_errors(&mut shell).await;
+    assert!(errors.contains("sudo time_zone"));
+    assert_eq!(shell.execute_line("time_zone UTC0").await.unwrap(), 0);
+    assert_eq!(local_time::stored().time_zone_string(), "UTC0");
+
+    // Core writes the setting with the root task. Keep that task as root
+    // while a separate task runs the authenticated Shell.
+    let context = shell.context;
+    let tasks = context.task_manager;
+    let (handle, _) = tasks
+        .spawn(
+            shell.task,
+            "time zone test shell",
+            None,
+            move |task| async move {
+                shell.task = task;
+                tasks.set_user(task, user).await.unwrap();
+                tasks.set_group(task, group).await.unwrap();
+                assert_eq!(shell.execute_line("sudo time_zone JST-9").await.unwrap(), 0);
+                assert_eq!(shell_identity(&shell).await, (user, group));
+            },
+        )
+        .await
+        .unwrap();
+    handle.join().await;
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert_eq!(local_time::stored().time_zone_string(), "JST-9");
+    let stored = local_time::read(
+        context.virtual_file_system,
+        tasks.get_current_task_identifier().await,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored.time_zone_string(), "JST-9");
+}
+
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn sudo_refuses_time_zone_changes_from_a_nonmember_before_prompting() {
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_time_zone_outsider", false, b"secret\n").await;
+    assert_eq!(shell.execute_line("sudo time_zone JST-9").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(
+        sudo_errors(&mut shell).await,
+        format!("{}\n", crate::Error::SudoNotAllowed)
+    );
+}
+
+#[task::test]
 async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_success", true, b"secret\n").await;
 
