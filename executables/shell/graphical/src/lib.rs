@@ -911,11 +911,12 @@ mod tests {
             assert_eq!(screen_style(manager, screen), baseline_style);
         }
 
-        #[task::test]
-        async fn login_creates_the_first_graphical_account() {
-            let standard = testing::initialize(false, false).await;
+        /// A context that has no account, like a device before its first login.
+        async fn context_without_account(
+            standard: &xila::executable::Standard<'static>,
+            manager: &'static graphics::Manager,
+        ) -> &'static xila::executable::ExecutableContext {
             let old_context = standard.context;
-            let manager = headless_graphics_manager().await;
             let task = old_context.task_manager.get_current_task_identifier().await;
             old_context
                 .task_manager
@@ -943,16 +944,161 @@ mod tests {
                 old_context.time_manager,
             );
             context.graphics_manager = Some(manager);
-            let context = Box::leak(Box::new(context));
+            Box::leak(Box::new(context))
+        }
+
+        #[task::test]
+        async fn login_creates_the_first_graphical_account() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
             let mut login = Login::new(context).await.unwrap();
+            assert!(login.is_creating_first_account());
             let guard = manager.lock().await;
             let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
             login.set_fields(c"alice", &password, &password);
             login.authenticate().await.unwrap();
             assert_eq!(
                 login.get_logged_user(),
-                Some(users.get_user_identifier("alice").await.unwrap())
+                Some(
+                    context
+                        .users_manager
+                        .get_user_identifier("alice")
+                        .await
+                        .unwrap()
+                )
             );
+            drop(guard);
+        }
+
+        #[task::test]
+        async fn login_refuses_invalid_first_account_fields() {
+            use xila::authentication::Error as AuthenticationError;
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let mut login = Login::new(context).await.unwrap();
+            let guard = manager.lock().await;
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            let other =
+                alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
+                    .unwrap();
+
+            login.set_fields(c"", &password, &password);
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::InvalidUserName
+                ))
+            ));
+            login.set_fields(c"alice", c"", c"");
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::EmptyPassword
+                ))
+            ));
+            login.set_fields(c"alice", &password, &other);
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::PasswordsDoNotMatch)
+            ));
+            login.set_fields(c"1alice", &password, &password);
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::InvalidUserName
+                ))
+            ));
+
+            // The form stays open, no account exists and no session started.
+            assert!(login.is_creating_first_account());
+            assert_eq!(login.get_logged_user(), None);
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("alice")
+                    .await
+                    .is_err()
+            );
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("1alice")
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                context.task_manager.get_user(task).await.unwrap(),
+                xila::users::UserIdentifier::ROOT
+            );
+
+            // A valid form then creates the account.
+            login.set_fields(c"alice", &password, &password);
+            login.authenticate().await.unwrap();
+            assert!(login.get_logged_user().is_some());
+            drop(guard);
+        }
+
+        #[task::test]
+        async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_first_account()
+        {
+            use xila::authentication::Error as AuthenticationError;
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let mut login = Login::new(context).await.unwrap();
+            assert!(login.is_creating_first_account());
+
+            // Another login creates the first account after the form opened.
+            let authentication_context = xila::authentication::Context {
+                virtual_file_system: context.virtual_file_system,
+                task_manager: context.task_manager,
+                users_manager: context.users_manager,
+                task,
+            };
+            let other_password = alloc::format!("{}0", testing::administrator_password());
+            let other = xila::authentication::user::create_first_user(
+                &authentication_context,
+                "bob",
+                &other_password,
+            )
+            .await
+            .unwrap();
+
+            let guard = manager.lock().await;
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            login.set_fields(c"alice", &password, &password);
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::AccountAlreadyExists
+                ))
+            ));
+            // The form is the normal login, and no session started.
+            assert!(!login.is_creating_first_account());
+            assert_eq!(login.get_logged_user(), None);
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("alice")
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                context.task_manager.get_user(task).await.unwrap(),
+                xila::users::UserIdentifier::ROOT
+            );
+
+            // The normal login of the other account works.
+            let other_password = alloc::ffi::CString::new(other_password).unwrap();
+            login.set_fields(c"bob", &other_password, c"");
+            login.authenticate().await.unwrap();
+            assert_eq!(login.get_logged_user(), Some(other));
             drop(guard);
         }
 
