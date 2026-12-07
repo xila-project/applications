@@ -2,7 +2,7 @@ use device::power::{Capabilities, GET_CAPABILITIES};
 use getargs_derive::GetArgs;
 use xila::{
     authentication,
-    file_system::AccessFlags,
+    file_system::{AccessFlags, character_device::GET_TERMINAL_ATTRIBUTES},
     internationalization::t,
     lifecycle::{self, Action},
     users::UserIdentifier,
@@ -49,6 +49,13 @@ pub(super) async fn execute<'a, I: Iterator<Item = &'a str>>(
     if user != UserIdentifier::ROOT {
         return Err(Error::NotRoot);
     }
+
+    context
+        .standard()
+        .input()
+        .control(GET_TERMINAL_ATTRIBUTES, &())
+        .await
+        .map_err(|_| Error::FactoryResetTerminalRequired)?;
 
     context
         .write_out_line(t!("factory_reset.warning").as_bytes())

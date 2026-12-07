@@ -29,4 +29,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0023](0023-task-metrics-as-fixed-size-records.md) | Give guests task metrics as fixed-size records | Accepted | 2026-12-02 |
 | [0024](0024-draw-processor-history-from-byte-samples.md) | Draw processor history from byte samples | Accepted | 2026-12-02 |
 | [0025](0025-limit-guest-task-metrics.md) | Limit access to guest task metrics | Accepted | 2026-12-02 |
-| [0031](0031-confirm-factory-reset-in-applications.md) | Confirm factory reset in the shell and Settings | Accepted | 2026-12-07 |
+| [0032](0032-confirm-factory-reset-in-applications.md) | Confirm factory reset in the shell and Settings | Accepted | 2026-12-07 |

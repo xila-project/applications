@@ -35,7 +35,7 @@ history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
 network = ["xila/network", "dep:xila_http"]
-# Requires firmware that prevents file system mounts during the reset.
+# Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery", "dep:device"]
 # The date, uptime and real_time_clock commands. Off on flash-constrained
 # boards such as the Nano 33 BLE, which builds this shell with
@@ -54,7 +54,10 @@ time-zone-command = ["xila/time_zone"]
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }
 drivers_core = { workspace = true }
-drivers_peripherals = { workspace = true, features = ["real-time-clock"] }
+drivers_peripherals = { workspace = true, features = [
+  "power",
+  "real-time-clock",
+] }
 peripherals = { workspace = true, features = ["mock"] }
 time = { workspace = true }
 little_fs = { workspace = true }

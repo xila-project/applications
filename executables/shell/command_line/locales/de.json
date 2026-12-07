@@ -184,6 +184,7 @@
     "confirm": "Geben Sie yes ein und drücken Sie zur Bestätigung die Eingabetaste: ",
     "cancelled": "Zurücksetzen abgebrochen.",
     "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu.",
+    "terminal_required": "Zum Bestätigen der Werkseinstellungen ist ein Terminal erforderlich.",
     "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
     "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
     "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu."

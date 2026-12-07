@@ -2,6 +2,8 @@ use super::*;
 use alloc::{boxed::Box, format, vec};
 use core::num::NonZeroUsize;
 use xila::executable::{ExecutableTrait, MainFuture, mount_executables};
+#[cfg(feature = "factory-reset")]
+use xila::internationalization::t;
 use xila::task;
 
 async fn shell() -> Shell {
@@ -3427,52 +3429,47 @@ async fn the_new_commands_are_listed_in_help() {
 async fn factory_reset_requires_root_and_complete_confirmation() {
     use xila::users::UserIdentifier;
 
-    let mut shell = shell().await;
-    let context = shell.context;
-    let user = UserIdentifier::new(380);
-    context
-        .task_manager
-        .set_user(shell.task, user)
+    let (mut shell, terminal) =
+        shell_with_login_terminal("/devices/reset_terminal", b"yes\n").await;
+    let manager = shell.context.task_manager;
+    manager
+        .set_user(shell.task, UserIdentifier::new(380))
         .await
         .unwrap();
     assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(terminal.echo_per_byte().is_empty());
 
-    context
-        .task_manager
+    manager
         .set_user(shell.task, UserIdentifier::ROOT)
         .await
         .unwrap();
     assert!(contents(&shell, "/shell-output").await.is_empty());
+
     let personal_file = "/data/shared/reset-test";
     write_file(&shell, personal_file, b"keep").await;
     for answer in [&b""[..], b"yes", b"no\n", b"yes please\n"] {
-        write_file(&shell, "/temporary/reset-answer", answer).await;
-        assert_eq!(
-            shell
-                .execute_line("reset --factory < /temporary/reset-answer")
-                .await
-                .unwrap(),
-            0
-        );
+        terminal.input.lock().unwrap().0 = answer.iter().rev().copied().collect();
+        assert_eq!(shell.execute_line("reset --factory").await.unwrap(), 0);
         assert_eq!(contents(&shell, personal_file).await, "keep");
+        assert!(shell.running);
     }
-    assert!(shell.running);
+    let output = contents(&shell, "/shell-output").await;
+    assert_eq!(output.matches(t!("factory_reset.cancelled")).count(), 4);
 }
 
 #[cfg(feature = "factory-reset")]
 #[task::test]
 async fn factory_reset_keeps_data_if_restart_is_unavailable() {
-    let mut shell = shell().await;
+    let (mut shell, _) = shell_with_login_terminal("/devices/reset_terminal", b"yes\r\n").await;
     let personal_file = "/data/shared/reset-test";
     write_file(&shell, personal_file, b"keep").await;
-    write_file(&shell, "/temporary/reset-answer", b"yes\r\n").await;
 
-    assert_ne!(
-        shell
-            .execute_line("reset --factory < /temporary/reset-answer")
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-errors")
             .await
-            .unwrap(),
-        0
+            .contains(t!("factory_reset.restart_unavailable"))
     );
     assert_eq!(contents(&shell, personal_file).await, "keep");
+    assert!(shell.running);
 }

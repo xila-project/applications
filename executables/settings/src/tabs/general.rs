@@ -116,3 +116,40 @@ impl GeneralTab {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux", feature = "factory-reset"))]
+pub(crate) mod tests {
+    use super::*;
+    use xila::{executable::ExecutableContext, graphics, users::UserIdentifier};
+
+    pub(crate) async fn exercise_factory_reset(
+        context: &'static ExecutableContext,
+        graphics: &'static graphics::Manager,
+    ) {
+        let manager = context.task_manager;
+        let task = manager.get_current_task_identifier().await;
+        let lock = graphics.lock().await;
+        let tab_view = unsafe { lvgl::lv_tabview_create(lvgl::lv_screen_active()) };
+        let mut user_tab = GeneralTab::new(context);
+        manager
+            .set_user(task, UserIdentifier::new(42))
+            .await
+            .unwrap();
+        user_tab.create_ui(tab_view).await.unwrap();
+        assert!(user_tab.factory_reset.is_none());
+
+        manager.set_user(task, UserIdentifier::ROOT).await.unwrap();
+        let mut root_tab = GeneralTab::new(context);
+        root_tab.create_ui(tab_view).await.unwrap();
+        let section = root_tab
+            .factory_reset
+            .as_mut()
+            .expect("root can see the reset entry");
+        drop(lock);
+
+        super::super::factory_reset::tests::exercise_confirmation(section, context, graphics).await;
+
+        let _lock = graphics.lock().await;
+        unsafe { lvgl::lv_obj_delete(tab_view) };
+    }
+}

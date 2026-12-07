@@ -184,6 +184,7 @@
     "confirm": "Digita yes e premi Invio per confermare: ",
     "cancelled": "Ripristino annullato.",
     "warning": "Verranno cancellati gli account, i dati personali, i rapporti di arresto anomalo salvati e le impostazioni Wi-Fi. I file system montati e le applicazioni installate verranno conservati. Il dispositivo si riavvierà.",
+    "terminal_required": "Per confermare il ripristino di fabbrica è necessario un terminale.",
     "restart_unavailable": "Riavvio non disponibile. Il ripristino non è iniziato.",
     "failed": "Il ripristino si è interrotto. Avvialo di nuovo per completarlo.",
     "restart_manually": "Dati cancellati. Riavvia il dispositivo manualmente."

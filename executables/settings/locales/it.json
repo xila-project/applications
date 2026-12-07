@@ -169,6 +169,7 @@
     "cancel": "Annulla",
     "confirm": "Cancella e riavvia",
     "warning": "Verranno cancellati gli account, i dati personali, i rapporti di arresto anomalo salvati e le impostazioni Wi-Fi. I file system montati e le applicazioni installate verranno conservati. Il dispositivo si riavvierà.",
+    "progress": "Cancellazione dei dati…",
     "restart_unavailable": "Riavvio non disponibile. Il ripristino non è iniziato.",
     "failed": "Il ripristino si è interrotto. Avvialo di nuovo per completarlo.",
     "restart_manually": "Dati cancellati. Riavvia il dispositivo manualmente."

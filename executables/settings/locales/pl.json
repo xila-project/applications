@@ -169,6 +169,7 @@
     "cancel": "Anuluj",
     "confirm": "Usuń dane i uruchom ponownie",
     "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie.",
+    "progress": "Trwa usuwanie danych…",
     "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
     "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
     "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."

@@ -97,6 +97,15 @@ impl FactoryResetSection {
         let status = if !can_restart {
             t!(c"factory_reset.restart_unavailable")
         } else {
+            {
+                let _guard = graphics_manager.lock().await;
+                // The widget is live until Settings closes the window.
+                unsafe {
+                    lvgl::lv_label_set_text(self.status, t!(c"factory_reset.progress").as_ptr());
+                    // Draw the message before an erase that can keep this task busy.
+                    lvgl::lv_refr_now(lvgl::lv_obj_get_display(self.status));
+                }
+            }
             let reset = authentication::recovery::factory_reset(&authentication::Context {
                 virtual_file_system: file_system,
                 task_manager: context.task_manager,
@@ -135,5 +144,68 @@ unsafe fn button(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::
         lvgl::lv_label_set_text(label, text.as_ptr());
         lvgl::lv_obj_center(label);
         Ok(button)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) mod tests {
+    use super::*;
+    use drivers_peripherals::{mount_peripheral, power::PowerHandle};
+    use peripherals::power::PowerController;
+
+    struct RestartDevice;
+
+    impl PowerController for RestartDevice {
+        fn capabilities(&self) -> u8 {
+            Capabilities::RESTART.0
+        }
+
+        fn restart(&mut self, _: u8) -> core::result::Result<(), peripherals::power::Error> {
+            Ok(())
+        }
+    }
+
+    pub(in crate::tabs) async fn exercise_confirmation(
+        section: &mut FactoryResetSection,
+        context: &'static ExecutableContext,
+        graphics: &'static graphics::Manager,
+    ) {
+        let task = context.task_manager.get_current_task_identifier().await;
+        let file_system = context.virtual_file_system;
+        mount_peripheral(
+            file_system,
+            task,
+            lifecycle::POWER_DEVICE_PATH,
+            PowerHandle::new(RestartDevice),
+        )
+        .await
+        .unwrap();
+        let personal_file = "/data/shared/reset-test";
+        File::write_to_path(file_system, task, personal_file, b"erase")
+            .await
+            .unwrap();
+
+        graphics::lock!(graphics, {
+            assert!(section.handle_event(&Event::new(EventKind::Clicked, section.open, None)));
+            assert!(section.handle_event(&Event::new(EventKind::Clicked, section.cancel, None)));
+        });
+        assert!(!section.run_pending(context, graphics).await);
+        assert!(file_system.get_statistics(&personal_file).await.is_ok());
+        assert!(lifecycle::SYSTEM.is_running());
+
+        graphics::lock!(graphics, {
+            assert!(section.handle_event(&Event::new(EventKind::Clicked, section.open, None)));
+            assert!(section.handle_event(&Event::new(EventKind::Clicked, section.confirm, None)));
+        });
+        assert!(section.run_pending(context, graphics).await);
+        assert_eq!(
+            file_system.get_statistics(&personal_file).await,
+            Err(xila::io_error::Kind::NotFound)
+        );
+        assert_eq!(lifecycle::SYSTEM.action(), Some(Action::Restart));
+        graphics::lock!(graphics, {
+            let status = unsafe { CStr::from_ptr(lvgl::lv_label_get_text(section.status)) };
+            assert_eq!(status, t!(c"factory_reset.progress"));
+        });
     }
 }

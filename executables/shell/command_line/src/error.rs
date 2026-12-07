@@ -127,6 +127,8 @@ pub enum Error<'a> {
     #[cfg(feature = "factory-reset")]
     FactoryResetUsage,
     #[cfg(feature = "factory-reset")]
+    FactoryResetTerminalRequired,
+    #[cfg(feature = "factory-reset")]
     FactoryResetRestartUnavailable,
     #[cfg(feature = "factory-reset")]
     FactoryResetRestartFailed(lifecycle::Error),
@@ -497,6 +499,10 @@ impl Display for Error<'_> {
             }
             #[cfg(feature = "factory-reset")]
             Error::FactoryResetUsage => write!(formatter, "{}", t!("factory_reset.usage")),
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetTerminalRequired => {
+                write!(formatter, "{}", t!("factory_reset.terminal_required"))
+            }
             #[cfg(feature = "factory-reset")]
             Error::FactoryResetRestartUnavailable => {
                 write!(formatter, "{}", t!("factory_reset.restart_unavailable"))

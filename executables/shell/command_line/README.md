@@ -8,8 +8,9 @@ Run a VFS script with `shell -s PATH`; relative paths use the shell's current di
 
 The optional `factory-reset` Cargo feature adds `reset --factory` and
 enables Core's `recovery` feature. Run the command from a root shell, then
-type `yes` and press Enter. Where the shell executable is installed in the
-sudo command directory, use `sudo command_line_shell -c 'reset --factory'`.
+type `yes` and press Enter. Standard input must be a terminal. Where
+the shell executable is installed in the sudo command directory, use
+`sudo command_line_shell -c 'reset --factory'`.
 
 Factory reset erases local accounts, personal data, saved crash reports and
 Wi-Fi settings. It keeps mounted file systems and installed applications.
@@ -17,9 +18,8 @@ The device restarts to the first-account screen. If the reset stops early,
 run it again to finish. If it completes and the restart request fails,
 restart the device manually.
 
-Firmware must prevent file system mounts during the reset and provide
-restart support before it enables this feature. Use firmware recovery at
-boot on other boards.
+Enable this feature only in firmware that never mounts a file system after
+boot and supports restart. Use firmware recovery at boot on other boards.
 
 ## Interactive editing
 
@@ -328,3 +328,4 @@ as `USER`, for example
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0032. Confirm factory reset in the shell and Settings](../../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)

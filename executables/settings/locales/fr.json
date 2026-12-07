@@ -169,6 +169,7 @@
     "cancel": "Annuler",
     "confirm": "Effacer et redémarrer",
     "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera.",
+    "progress": "Effacement des données…",
     "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
     "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
     "restart_manually": "Données effacées. Redémarrez l’appareil manuellement."

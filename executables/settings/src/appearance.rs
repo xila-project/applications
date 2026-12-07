@@ -130,6 +130,9 @@ pub(crate) mod tests {
         #[cfg(feature = "network-settings")]
         crate::tabs::network::wifi::tests::exercise_ui(context, graphics).await;
         crate::tabs::time_zone::tests::exercise_ui(context, graphics).await;
+        // Run last because the lifecycle controller accepts one restart per process.
+        #[cfg(feature = "factory-reset")]
+        crate::tabs::general::tests::exercise_factory_reset(context, graphics).await;
     }
 
     /// Backlight level of the test screen, which has brightness control.
