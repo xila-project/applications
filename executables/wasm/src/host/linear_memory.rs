@@ -11,7 +11,10 @@ use core::{alloc::Layout, ptr::NonNull, slice};
 use wasmi::{Engine, Linker, Memory, MemoryType, Module, Store, errors::MemoryError};
 use wasmparser::{Chunk, Parser, Payload};
 
-use super::error::{Error, Result};
+use super::{
+    error::{Error, Result},
+    limits::Limit,
+};
 
 const IMPORT_MODULE: &str = "xila";
 const IMPORT_FIELD: &str = "linear_memory";
@@ -24,10 +27,12 @@ pub(super) const SOURCE_HEADROOM: usize = MEMORY_IMPORT_PREFIX_LENGTH + 11;
 /// Wasmi 2.0.2 can use static storage only for a memory created by the host.
 /// Move the guest's memory declaration to an import without changing its
 /// type, index, exports, or data segments. Edit the source buffer in place.
+/// The block never exceeds `memory_limit` bytes (see [`MemoryPlan::new`]).
 pub(super) fn compile(
     engine: &Engine,
     mut source: Vec<u8>,
     growth_allowance: usize,
+    memory_limit: usize,
 ) -> Result<(Module, Option<MemoryPlan>, Option<String>)> {
     let initializer = export_initializer(engine, &mut source)?;
     let mut parser = Parser::new(0);
@@ -55,7 +60,7 @@ pub(super) fn compile(
                 }
                 let type_start = section.original_position();
                 let memory = section.into_iter().next().unwrap().map_err(parser_error)?;
-                let plan = MemoryPlan::new(memory, growth_allowance)?;
+                let plan = MemoryPlan::new(memory, growth_allowance, memory_limit)?;
                 let mut entry = Vec::with_capacity(MEMORY_IMPORT_PREFIX_LENGTH + end - type_start);
                 for name in [IMPORT_MODULE, IMPORT_FIELD] {
                     entry.push(name.len() as u8);
@@ -187,28 +192,45 @@ pub(super) struct MemoryPlan {
 }
 
 impl MemoryPlan {
-    fn new(memory: wasmparser::MemoryType, growth_allowance: usize) -> Result<Self> {
+    /// Size the block from the declaration and the board limit. The initial
+    /// memory must fit in `memory_limit` bytes. The block is the declared
+    /// maximum, or the initial memory plus `growth_allowance` without one,
+    /// lowered to `memory_limit` bytes. The type's maximum follows the block,
+    /// so `memory.grow` returns `-1` at the limit like at any maximum.
+    fn new(
+        memory: wasmparser::MemoryType,
+        growth_allowance: usize,
+        memory_limit: usize,
+    ) -> Result<Self> {
         let page_size_log2 = memory.page_size_log2.unwrap_or(16) as u8;
         let page_size = 1u128 << page_size_log2;
-        let (maximum, capacity) = match memory.maximum {
-            Some(maximum) => (maximum, u128::from(maximum) * page_size),
+        let initial = u128::from(memory.initial) * page_size;
+        if initial > memory_limit as u128 {
+            return Err(Limit::MemorySize {
+                required: initial,
+                maximum: memory_limit,
+            }
+            .into());
+        }
+        let maximum = match memory.maximum {
+            Some(maximum) => u128::from(maximum),
             None => {
                 let address_space = 1u128 << if memory.memory64 { 64 } else { 32 };
                 let maximum_pages = (address_space / page_size).min(address_space - 1);
-                let capacity = (u128::from(memory.initial) * page_size + growth_allowance as u128)
-                    .min(maximum_pages * page_size);
-                ((capacity / page_size) as u64, capacity)
+                ((initial + growth_allowance as u128) / page_size).min(maximum_pages)
             }
         };
+        // Reserve only whole pages. The byte limit also bounds the conversion
+        // to the host pointer width.
+        let maximum = maximum.min(memory_limit as u128 / page_size);
+        let capacity = (maximum * page_size) as usize;
         let mut builder = MemoryType::builder();
         builder
             .min(memory.initial)
-            .max(Some(maximum))
+            .max(Some(maximum as u64))
             .memory64(memory.memory64)
             .page_size_log2(page_size_log2);
         let memory_type = builder.build().map_err(memory_error)?;
-        let capacity =
-            usize::try_from(capacity).map_err(|_| memory_error(MemoryError::OutOfSystemMemory))?;
         Ok(Self {
             memory_type,
             capacity,
@@ -224,15 +246,16 @@ pub(super) struct MemoryBuffer {
 
 impl MemoryBuffer {
     pub(super) fn allocate(plan: MemoryPlan) -> Result<Self> {
-        let layout = Layout::array::<u8>(plan.capacity)
-            .map_err(|_| memory_error(MemoryError::OutOfSystemMemory))?;
+        let out_of_memory = || Limit::OutOfMemory {
+            bytes: plan.capacity,
+        };
+        let layout = Layout::array::<u8>(plan.capacity).map_err(|_| out_of_memory())?;
         let pointer = if layout.size() == 0 {
             NonNull::dangling()
         } else {
             // SAFETY: The layout has a nonzero size. The global allocator
             // prefers PSRAM for large blocks on Espressif boards that have it.
-            NonNull::new(unsafe { alloc_zeroed(layout) })
-                .ok_or_else(|| memory_error(MemoryError::OutOfSystemMemory))?
+            NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or_else(out_of_memory)?
         };
         Ok(Self {
             bytes: NonNull::slice_from_raw_parts(pointer, layout.size()),
@@ -280,6 +303,7 @@ mod tests {
         growth: i32,
         capacity: usize,
         with_import: bool,
+        memory_limit: usize,
     ) {
         let import = if with_import {
             r#"(import "host" "called" (func $called)) (start $called)"#
@@ -296,7 +320,8 @@ mod tests {
         .unwrap();
         for translation in [Translation::Eager, Translation::Lazy] {
             let engine = Engine::new(&engine_configuration(translation));
-            let (module, plan, initializer) = compile(&engine, source.clone(), allowance).unwrap();
+            let (module, plan, initializer) =
+                compile(&engine, source.clone(), allowance, memory_limit).unwrap();
             let mut buffer = MemoryBuffer::allocate(plan.unwrap()).unwrap();
             assert_eq!(buffer.bytes.len(), capacity);
             let mut store = Store::new(&engine, false);
@@ -336,29 +361,68 @@ mod tests {
 
     #[test]
     fn declared_maximum_sets_the_exact_capacity() {
-        check_growth("12 16 (pagesize 1)", 64 * 1024, 12, 4, 16, true);
+        check_growth("12 16 (pagesize 1)", 64 * 1024, 12, 4, 16, true, usize::MAX);
     }
 
     #[test]
     fn no_maximum_uses_the_allowance_in_bytes() {
-        check_growth("12 (pagesize 1)", 20, 12, 20, 32, false);
-        check_growth("1", 65_537, 1, 1, 131_073, true);
+        check_growth("12 (pagesize 1)", 20, 12, 20, 32, false, usize::MAX);
+        check_growth("1", 65_537, 1, 1, 131_072, true, usize::MAX);
+    }
+
+    #[test]
+    fn memory_limit_lowers_the_block_below_a_declared_maximum() {
+        check_growth("12 16 (pagesize 1)", 64 * 1024, 12, 2, 14, true, 14);
+        // A limit that is not a whole number of pages keeps whole pages only.
+        check_growth("1 4", 0, 1, 1, 131_072, false, 196_607);
+    }
+
+    #[test]
+    fn memory_limit_lowers_the_allowance() {
+        check_growth("12 (pagesize 1)", 20, 12, 8, 20, false, 20);
+    }
+
+    #[test]
+    fn initial_memory_above_the_limit_is_refused_before_compilation() {
+        let engine = Engine::new(&engine_configuration(Translation::Eager));
+        for declaration in ["1", "1 4", "65536 (pagesize 1)"] {
+            let source = wat::parse_str(format!(
+                r#"(module (memory (export "memory") {declaration}))"#
+            ))
+            .unwrap();
+            let error = compile(&engine, source, 0, 65_535).err().unwrap();
+            assert!(
+                matches!(
+                    error,
+                    Error::Limit(Limit::MemorySize {
+                        required: 65_536,
+                        maximum: 65_535
+                    })
+                ),
+                "{declaration}"
+            );
+        }
     }
 
     #[test]
     fn memory_is_optional_and_invalid_section_order_is_rejected() {
         let engine = Engine::new(&engine_configuration(Translation::Eager));
         let no_memory = wat::parse_str(r#"(module (func (export "_start")))"#).unwrap();
-        assert!(compile(&engine, no_memory, 0).unwrap().1.is_none());
+        assert!(
+            compile(&engine, no_memory, 0, usize::MAX)
+                .unwrap()
+                .1
+                .is_none()
+        );
 
         let mut invalid = wat::parse_str(r#"(module (func (export "_start")))"#).unwrap();
         // An out-of-order memory section after the code section.
         invalid.extend_from_slice(&[5, 3, 1, 0, 0]);
-        assert!(compile(&engine, invalid, 0).is_err());
+        assert!(compile(&engine, invalid, 0, usize::MAX).is_err());
 
         let mut invalid = wat::parse_str(r#"(module (memory (export "memory") 0))"#).unwrap();
         // Duplicate, empty memory section after the export section.
         invalid.extend_from_slice(&[5, 1, 0]);
-        assert!(compile(&engine, invalid, 0).is_err());
+        assert!(compile(&engine, invalid, 0, usize::MAX).is_err());
     }
 }

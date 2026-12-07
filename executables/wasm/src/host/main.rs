@@ -9,7 +9,7 @@ use getargs_derive::GetArgs;
 use wasmi::{Caller, Engine, Linker, Store};
 use xila::{
     executable::{ExecutableContext, Standard},
-    file_system::{Kind, Path},
+    file_system::{AccessFlags, Kind, Path},
     log,
     virtual_file_system::File,
 };
@@ -17,7 +17,9 @@ use xila::{
 use crate::host::{
     engine::Translation,
     error::{Error, Result},
-    integrity, linear_memory,
+    integrity,
+    limits::{Limit, allocate_source, check_source_size},
+    linear_memory,
     store::GlobalStore,
     wasi::{self, DirectoryVariant, FileSystemItem, FileVariant, Prestat, WasiContext},
 };
@@ -164,6 +166,10 @@ struct WasmArguments<'a> {
 /// Options supplied by trusted native launchers for one guest.
 #[derive(Clone, Copy)]
 pub struct LaunchOptions {
+    /// Largest module file to read, in bytes.
+    pub source_limit: usize,
+    /// Largest linear memory block to reserve for the guest, in bytes.
+    pub memory_limit: usize,
     /// Extra bytes for guests without a declared memory maximum.
     pub memory_growth_allowance: usize,
     /// Grant access to per-task counters.
@@ -175,9 +181,15 @@ pub struct LaunchOptions {
 }
 
 impl LaunchOptions {
-    /// Default options with the given memory growth allowance.
-    pub const fn with_memory_growth_allowance(memory_growth_allowance: usize) -> Self {
+    /// Default options with the given board limits, in bytes.
+    pub const fn with_limits(
+        source_limit: usize,
+        memory_limit: usize,
+        memory_growth_allowance: usize,
+    ) -> Self {
         Self {
+            source_limit,
+            memory_limit,
             memory_growth_allowance,
             #[cfg(feature = "task_metrics")]
             allow_per_task_metrics: false,
@@ -189,7 +201,11 @@ impl LaunchOptions {
 
 impl Default for LaunchOptions {
     fn default() -> Self {
-        Self::with_memory_growth_allowance(super::DEFAULT_MEMORY_GROWTH_ALLOWANCE)
+        Self::with_limits(
+            super::DEFAULT_SOURCE_LIMIT,
+            super::DEFAULT_MEMORY_LIMIT,
+            super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
+        )
     }
 }
 
@@ -259,6 +275,10 @@ pub async fn execute_with_options(
             writeln!(standard.error(), "wasm: refusing to run {path}: {error}").ok();
             Err(NonZeroUsize::new(1).unwrap())
         }
+        Err(Error::Limit(error)) => {
+            writeln!(standard.error(), "wasm: refusing to run {path}: {error}").ok();
+            Err(NonZeroUsize::new(1).unwrap())
+        }
         Err(error) => {
             writeln!(standard.error(), "Error: {:?}", error).unwrap();
             Err(NonZeroUsize::new(1).unwrap())
@@ -281,7 +301,11 @@ fn split_guest_arguments(arguments: &[String]) -> (&[String], &[String]) {
     }
 }
 
-async fn read_file(path: &str, context: &'static ExecutableContext) -> Result<Vec<u8>> {
+async fn read_file(
+    path: &str,
+    maximum_size: usize,
+    context: &'static ExecutableContext,
+) -> Result<Vec<u8>> {
     let virtual_file_system = context.virtual_file_system;
 
     let task = context.task_manager.get_current_task_identifier().await;
@@ -294,12 +318,38 @@ async fn read_file(path: &str, context: &'static ExecutableContext) -> Result<Ve
         return Err(Error::NotAWasmFile);
     }
 
-    let capacity = (statistics.size as usize).saturating_add(linear_memory::SOURCE_HEADROOM);
-    let mut buffer = Vec::with_capacity(capacity);
+    // Check the size before allocating, then read at most that many bytes:
+    // a file that grows after the check cannot enlarge the buffer.
+    let length = check_source_size(statistics.size, maximum_size)?;
+    let mut buffer = allocate_source(length)?;
+    buffer.resize(length, 0);
 
-    File::read_from_path(virtual_file_system, task, &path, &mut buffer).await?;
+    let mut file = File::open(virtual_file_system, task, &path, AccessFlags::Read.into()).await?;
+    let result = read_up_to_file_size(&mut file, &mut buffer).await;
+    let closed = file.close(virtual_file_system).await;
+    let length = result?;
+    closed?;
+    buffer.truncate(length);
 
     Ok(buffer)
+}
+
+/// Fill `buffer` from `file` and return the bytes read. A shorter file is
+/// accepted. A longer file is refused.
+async fn read_up_to_file_size(file: &mut File<'_>, buffer: &mut [u8]) -> Result<usize> {
+    let mut received = 0;
+    while received < buffer.len() {
+        let count = file.read(&mut buffer[received..]).await?;
+        if count == 0 {
+            return Ok(received);
+        }
+        received += count;
+    }
+    let mut probe = [0_u8; 1];
+    if file.read(&mut probe).await? != 0 {
+        return Err(Limit::SourceGrew.into());
+    }
+    Ok(received)
 }
 
 /// Read the bytes to compile under the integrity policy described in
@@ -308,6 +358,7 @@ async fn read_file(path: &str, context: &'static ExecutableContext) -> Result<Ve
 async fn read_executable(
     path: &str,
     developer_mode: bool,
+    maximum_size: usize,
     context: &'static ExecutableContext,
 ) -> Result<Vec<u8>> {
     match integrity::classify(path)? {
@@ -321,12 +372,13 @@ async fn read_executable(
                 task,
                 identifier,
                 executable,
+                maximum_size,
             )
             .await?)
         }
         integrity::Origin::Unmanaged if developer_mode => {
             log::warning!("Running unverified WebAssembly executable {path} in developer mode");
-            read_file(path, context).await
+            read_file(path, maximum_size, context).await
         }
         integrity::Origin::Unmanaged => Err(integrity::IntegrityError::Unmanaged.into()),
     }
@@ -352,9 +404,13 @@ async fn main_inner(
 
     // Refuse an executable before provisioning anything on its behalf.
     let engine = Engine::new(&super::engine::configuration(translation));
-    let source = read_executable(path, developer_mode, context).await?;
-    let (module, memory_plan, initializer) =
-        linear_memory::compile(&engine, source, options.memory_growth_allowance)?;
+    let source = read_executable(path, developer_mode, options.source_limit, context).await?;
+    let (module, memory_plan, initializer) = linear_memory::compile(
+        &engine,
+        source,
+        options.memory_growth_allowance,
+        options.memory_limit,
+    )?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
     // not a VFS permission override. The filesystem enforces ordinary UID/GID
