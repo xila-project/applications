@@ -145,7 +145,7 @@
   "sudo": {
     "errors": {
       "aborted": "認証が中断されました",
-      "built_in": "sudo は外部コマンドのみ実行します。{arg0} は組み込みコマンドです",
+      "built_in": "sudo は組み込みコマンド {arg0} を実行できません",
       "busy": "このユーザーの別の sudo 試行が進行中です",
       "command_not_allowed": "sudo で実行できるのは /applications/executables のコマンドだけです (名前または絶対パスで指定): {arg0}",
       "echo_not_suppressed": "パスワードを要求できません: 標準入力でエコーをオフにできません ({arg0})",
@@ -171,6 +171,7 @@
     "errors": {
       "invalid": "無効なタイムゾーンです。POSIX TZ 文字列 (例: CET-1CEST,M3.5.0,M10.5.0/3) か、time_zone -l に表示されるゾーン名を指定してください。",
       "root_required": "システムのタイムゾーンを変更できるのは root だけです。sudo time_zone を使用してください。",
+      "target_not_root": "対象ユーザーは root ではありません。システムのタイムゾーンを変更できるのは root だけです。sudo -u root time_zone 値 を使用してください。",
       "failed_to_set": "タイムゾーンを保存できません: {arg0}"
     }
   },

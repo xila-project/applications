@@ -145,7 +145,7 @@
   "sudo": {
     "errors": {
       "aborted": "身份验证已中止",
-      "built_in": "sudo 只运行外部命令，而 {arg0} 是内置命令",
+      "built_in": "sudo 无法运行内置命令 {arg0}",
       "busy": "此用户的另一个 sudo 尝试正在进行",
       "command_not_allowed": "sudo 只能运行 /applications/executables 中的命令（按名称或绝对路径指定）：{arg0}",
       "echo_not_suppressed": "无法询问密码：标准输入无法关闭回显（{arg0}）",
@@ -171,6 +171,7 @@
     "errors": {
       "invalid": "无效的时区：请提供 POSIX TZ 字符串，例如 CET-1CEST,M3.5.0,M10.5.0/3，或 time_zone -l 列出的时区名称。",
       "root_required": "只有 root 可以更改系统时区。请使用 sudo time_zone。",
+      "target_not_root": "目标用户不是 root，只有 root 可以更改系统时区。请使用 sudo -u root time_zone 值。",
       "failed_to_set": "无法保存时区：{arg0}"
     }
   },

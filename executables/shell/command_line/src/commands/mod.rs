@@ -35,7 +35,7 @@ mod sleep;
 mod statistics;
 mod tail;
 #[cfg(feature = "time-zone-command")]
-mod time_zone;
+pub(crate) mod time_zone;
 mod touch;
 mod tree;
 #[cfg(feature = "time-commands")]

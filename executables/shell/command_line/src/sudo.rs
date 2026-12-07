@@ -477,7 +477,15 @@ impl Shell {
         let name = &command[0];
         let resolved = match resolve_user_command(name) {
             #[cfg(feature = "time-zone-command")]
-            Some(crate::commands::UserCommandKind::TimeZone) => Command::TimeZone,
+            Some(crate::commands::UserCommandKind::TimeZone) => {
+                if let Err(error) =
+                    crate::commands::time_zone::validate_sudo_arguments(&command[1..], target)
+                {
+                    audit(Outcome::InvalidUsage);
+                    return Err(error);
+                }
+                Command::TimeZone
+            }
             Some(_) => {
                 audit(Outcome::BuiltIn);
                 return Err(Error::SudoBuiltIn(name.clone()));

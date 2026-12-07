@@ -2361,6 +2361,52 @@ async fn sudo_refuses_time_zone_changes_from_a_nonmember_before_prompting() {
     );
 }
 
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn sudo_time_zone_checks_the_target_and_the_arguments_before_prompting() {
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_time_zone_target", true, b"secret\n").await;
+
+    // The target user is not root: the setting would be refused after the
+    // password, so it is refused before.
+    assert_eq!(
+        shell
+            .execute_line("sudo -u sudo_time_zone_target time_zone JST-9")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    let errors = sudo_errors(&mut shell).await;
+    assert_eq!(errors, format!("{}\n", crate::Error::TimeZoneTargetNotRoot));
+    assert!(!errors.contains("sudo time_zone"));
+    // Reading the errors made the Shell root.
+    let tasks = shell.context.task_manager;
+    tasks.set_user(shell.task, user).await.unwrap();
+    tasks.set_group(shell.task, group).await.unwrap();
+
+    // Arguments that cannot parse fail without a password prompt.
+    assert_eq!(
+        shell.execute_line("sudo time_zone --bogus").await.unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    assert!(sudo_errors(&mut shell).await.len() > errors.len());
+    tasks.set_user(shell.task, user).await.unwrap();
+    tasks.set_group(shell.task, group).await.unwrap();
+
+    // A target that is not root may still list and show the time zone.
+    assert_eq!(
+        shell
+            .execute_line("sudo -u sudo_time_zone_target time_zone")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert_eq!(shell_identity(&shell).await, (user, group));
+}
+
 #[task::test]
 async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_success", true, b"secret\n").await;

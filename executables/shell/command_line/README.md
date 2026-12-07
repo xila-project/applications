@@ -253,6 +253,8 @@ zone names available in the build. To set the system time zone as root, run
 `time_zone VALUE`. A member of the `sudo` group can run
 `sudo time_zone VALUE`, for example `sudo time_zone Europe/Paris` when that zone
 is available. A POSIX TZ string such as `JST-9` also works.
+`sudo` checks the `time_zone` arguments before it asks for the password. It
+also refuses to set the time zone with `-u USER` when `USER` is not root.
 
 ## Running a command as root
 

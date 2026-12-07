@@ -11,7 +11,7 @@
 //! The display reads the `TZ` variable of the Shell, not the configuration
 //! file: it shows the time zone that the Shell and the programs it starts use.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use core::fmt::Write;
 use getargs_derive::GetArgs;
 use xila::executable::ExecutableContext;
@@ -46,6 +46,22 @@ pub(crate) fn setting_for(value: &str) -> core::result::Result<Setting, local_ti
         Some(time_zone) => Setting::new(Some(value), time_zone),
         None => Setting::new(None, value),
     }
+}
+
+/// Check the arguments of `sudo time_zone` before the password prompt, so that
+/// a request that cannot succeed never asks for the password.
+pub(crate) fn validate_sudo_arguments(arguments: &[String], target: UserIdentifier) -> Result<()> {
+    let mut options = getargs::Options::new(arguments.iter().map(String::as_str));
+    let parsed = TimeZoneArguments::parse(&mut options)
+        .map_err(|error| Error::SudoInvalidArguments(Error::ArgumentParsing(error).to_string()))?;
+    if parsed.list || parsed.value.is_empty() {
+        return Ok(());
+    }
+    if target != UserIdentifier::ROOT {
+        return Err(Error::TimeZoneTargetNotRoot);
+    }
+    setting_for(parsed.value).map_err(|_| Error::InvalidTimeZoneSetting)?;
+    Ok(())
 }
 
 impl UserCommand for TimeZoneCommand {
@@ -106,7 +122,12 @@ impl Shell {
             })
             .await
             .map_err(|_| Error::FailedToExecuteCommand)?;
-        let output = handle.join().await?;
+        // The task runs as the target user, so a refusal means that the target
+        // is not root, not that the caller forgot `sudo`.
+        let output = handle.join().await.map_err(|error| match error {
+            Error::TimeZoneRequiresRoot => Error::TimeZoneTargetNotRoot,
+            error => error,
+        })?;
         write_all(self.standard.out(), output.as_bytes()).await?;
         Ok(0)
     }

@@ -51,6 +51,13 @@ pub enum Error<'a> {
     FailedToSetTimeZone(xila::io_error::Kind),
     #[cfg(feature = "time-zone-command")]
     TimeZoneRequiresRoot,
+    /// `sudo -u USER time_zone VALUE` where USER is not root.
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneTargetNotRoot,
+    /// Arguments of a `sudo` command that failed the check before the prompt.
+    /// The text is already rendered, because the parse error borrows the arguments.
+    #[cfg(feature = "time-zone-command")]
+    SudoInvalidArguments(alloc::string::String),
     FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
@@ -428,6 +435,12 @@ impl Display for Error<'_> {
             Error::TimeZoneRequiresRoot => {
                 write!(formatter, "{}", t!("time_zone.errors.root_required"))
             }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneTargetNotRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.target_not_root"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::SudoInvalidArguments(message) => write!(formatter, "{message}"),
             Error::FailedToSetTimeZone(error) => {
                 write!(
                     formatter,

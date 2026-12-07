@@ -81,9 +81,11 @@ When root chooses another editor, Settings replaces the previous one.
   two hours) and abbreviations (CET, CEST) that the offset form does not
   offer.
 
-Core stores the setting in `/configuration/system/time_zone.json`. Members
-of the `sudo` group can change it in the Shell with `sudo time_zone VALUE`
-until Settings has a [graphical elevation prompt](https://github.com/xila-project/applications/issues/302).
+Core stores the setting in `/configuration/system/time_zone.json`. Settings
+has no [graphical elevation prompt](https://github.com/xila-project/applications/issues/302).
+Members of the `sudo` group can change the time zone in the Shell with
+`sudo time_zone VALUE`, on boards that enable the `time-zone-command` feature
+of the Shell.
 Settings writes the file after it releases the graphics lock, then shows the
 result. Settings reads the setting in use from
 Core (`local_time::stored`), not from the file. Programs started after the
