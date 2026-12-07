@@ -1446,6 +1446,8 @@ struct LoginTerminalState {
     blocked: std::sync::Mutex<bool>,
     /// Fail one read after this many bytes have been read.
     read_error_after: std::sync::Mutex<Option<usize>>,
+    /// Keep reads pending once this many bytes have been read.
+    pause_after: std::sync::Mutex<Option<usize>>,
     /// When set, setting attributes reports success but changes nothing.
     ignores_changes: bool,
 }
@@ -1484,12 +1486,28 @@ impl LoginTerminalState {
             set_attempts: std::sync::Mutex::new(0),
             blocked: std::sync::Mutex::new(false),
             read_error_after: std::sync::Mutex::new(None),
+            pause_after: std::sync::Mutex::new(None),
             ignores_changes,
         }))
     }
 
     fn set_blocked(&self, blocked: bool) {
         *self.blocked.lock().unwrap() = blocked;
+    }
+
+    /// Keep reads pending once `count` bytes have been read, until
+    /// [`Self::resume`].
+    fn pause_after(&self, count: usize) {
+        *self.pause_after.lock().unwrap() = Some(count);
+    }
+
+    fn resume(&self) {
+        *self.pause_after.lock().unwrap() = None;
+    }
+
+    /// Number of bytes read so far.
+    fn read_count(&self) -> usize {
+        self.input.lock().unwrap().1.len()
     }
 
     /// Input not read yet.
@@ -1524,6 +1542,9 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         }
         let echo = self.0.attributes().is_echo_enabled();
         let (remaining, echo_per_byte) = &mut *self.0.input.lock().unwrap();
+        if *self.0.pause_after.lock().unwrap() == Some(echo_per_byte.len()) {
+            return core::task::Poll::Pending;
+        }
         let mut read_error_after = self.0.read_error_after.lock().unwrap();
         if *read_error_after == Some(echo_per_byte.len()) {
             *read_error_after = None;
@@ -1662,6 +1683,98 @@ async fn login_refuses_invalid_first_account_fields() {
         let (mut shell, _) = shell_without_account(input.as_bytes()).await;
         assert!(shell.authenticate().await.is_err(), "input: {input:?}");
     }
+}
+
+#[task::test]
+async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_first_account() {
+    use embassy_futures::join::join;
+
+    let other_password = "other-password";
+    // The first form reads three lines. Another login creates its account
+    // while the Shell waits for the confirmation. The second call is the next
+    // iteration of the login loop: a normal login of the other account.
+    let first_form = "alice\nfirst-password\n";
+    let input = format!("{first_form}first-password\nbob\n{other_password}\n");
+    let (mut shell, state) = shell_without_account(input.as_bytes()).await;
+    state.pause_after(first_form.len());
+    let context = shell.context;
+    let task = shell.task;
+
+    let (first_result, other_user) = join(shell.authenticate(), async {
+        // Wait until the Shell has read the first two lines and is at the
+        // confirmation prompt.
+        core::future::poll_fn(|context| {
+            if state.read_count() == first_form.len() {
+                core::task::Poll::Ready(())
+            } else {
+                context.waker().wake_by_ref();
+                core::task::Poll::Pending
+            }
+        })
+        .await;
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let user = xila::authentication::user::create_first_user(
+            &authentication_context,
+            "bob",
+            other_password,
+        )
+        .await
+        .unwrap();
+        state.resume();
+        // Poll the Shell again.
+        let mut yielded = false;
+        core::future::poll_fn(|context| {
+            if yielded {
+                core::task::Poll::Ready(())
+            } else {
+                yielded = true;
+                context.waker().wake_by_ref();
+                core::task::Poll::Pending
+            }
+        })
+        .await;
+        user
+    })
+    .await;
+
+    // The Shell reports the error and starts no session.
+    assert!(matches!(
+        first_result,
+        Err(crate::Error::AuthenticationFailed(
+            xila::authentication::Error::AccountAlreadyExists
+        ))
+    ));
+    assert!(
+        context
+            .users_manager
+            .get_user_identifier("alice")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        context.task_manager.get_user(task).await.unwrap(),
+        xila::users::UserIdentifier::ROOT
+    );
+
+    // The next iteration of the login loop asks for the normal login.
+    assert_eq!(shell.authenticate().await.unwrap().as_deref(), Some("bob"));
+    assert_eq!(
+        context.task_manager.get_user(task).await.unwrap(),
+        other_user
+    );
+    shell.standard.out().flush().await.unwrap();
+    let output = contents(&shell, "/shell-output").await;
+    let create_account = xila::internationalization::t!("authentication.prompts.create_account");
+    assert_eq!(
+        output.matches(create_account).count(),
+        1,
+        "the account creation form is shown once: {output:?}"
+    );
 }
 
 async fn shell_with_scripted_terminal(
