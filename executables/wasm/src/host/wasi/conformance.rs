@@ -185,6 +185,7 @@ impl Guest {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]

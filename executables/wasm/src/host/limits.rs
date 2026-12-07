@@ -1,10 +1,10 @@
 //! Board limits for one WebAssembly launch.
 //!
-//! The board sets two limits when it mounts the runner. The source limit
+//! The board sets resource limits when it mounts the runner. The source limit
 //! bounds the module file that the runner reads into RAM. The memory limit
 //! bounds the linear memory block that the runner reserves for one guest.
-//! Both are checked before the memory is allocated. Neither is a global:
-//! each launch carries its own copy in [`LaunchOptions`](super::LaunchOptions).
+//! The table limit bounds the number of elements in each guest table.
+//! Each launch carries its own limits in [`LaunchOptions`](super::LaunchOptions).
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -16,6 +16,9 @@ pub const DEFAULT_SOURCE_LIMIT: usize = 4 * 1024 * 1024;
 
 /// Default maximum linear memory block of one guest, in bytes.
 pub const DEFAULT_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+
+/// Default maximum number of elements in each guest table.
+pub const DEFAULT_TABLE_ELEMENT_LIMIT: usize = 65_536;
 
 /// Why a launch exceeds a board limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

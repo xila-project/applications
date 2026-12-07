@@ -6,7 +6,7 @@ use alloc::{
 };
 use core::fmt::Write;
 use getargs_derive::GetArgs;
-use wasmi::{Caller, Engine, Linker, Store};
+use wasmi::{Caller, Engine, Linker, Store, StoreLimitsBuilder};
 use xila::{
     executable::{ExecutableContext, Standard},
     file_system::{AccessFlags, Kind, Path},
@@ -172,6 +172,8 @@ pub struct LaunchOptions {
     pub memory_limit: usize,
     /// Extra bytes for guests without a declared memory maximum.
     pub memory_growth_allowance: usize,
+    /// Maximum number of elements in each guest table.
+    pub table_element_limit: usize,
     /// Grant access to per-task counters.
     #[cfg(feature = "task_metrics")]
     pub allow_per_task_metrics: bool,
@@ -181,16 +183,18 @@ pub struct LaunchOptions {
 }
 
 impl LaunchOptions {
-    /// Default options with the given board limits, in bytes.
+    /// Default options with the given byte limits and table element limit.
     pub const fn with_limits(
         source_limit: usize,
         memory_limit: usize,
         memory_growth_allowance: usize,
+        table_element_limit: usize,
     ) -> Self {
         Self {
             source_limit,
             memory_limit,
             memory_growth_allowance,
+            table_element_limit,
             #[cfg(feature = "task_metrics")]
             allow_per_task_metrics: false,
             #[cfg(feature = "task_metrics")]
@@ -205,6 +209,7 @@ impl Default for LaunchOptions {
             super::DEFAULT_SOURCE_LIMIT,
             super::DEFAULT_MEMORY_LIMIT,
             super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
+            super::DEFAULT_TABLE_ELEMENT_LIMIT,
         )
     }
 }
@@ -352,6 +357,46 @@ async fn read_up_to_file_size(file: &mut File<'_>, buffer: &mut [u8]) -> Result<
     Ok(received)
 }
 
+#[cfg(test)]
+mod source_tests {
+    extern crate std;
+    use super::*;
+    use xila::task;
+
+    #[task::test]
+    async fn refuses_source_larger_than_reported_size() {
+        use alloc::boxed::Box;
+
+        let task_manager = task::test_manager();
+        let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
+        let time_manager = Box::leak(Box::new(
+            xila::time::Manager::new(&testing_support::TimeDevice).unwrap(),
+        ));
+        let device = xila::file_system::MemoryDevice::<512>::new_static(1024 * 512);
+        let root =
+            xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
+                .unwrap();
+        let file_system =
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, root)
+                .unwrap();
+        let file_system = &file_system;
+        let task = task_manager.get_current_task_identifier().await;
+        let path = "/growing.wasm";
+        File::write_to_path(file_system, task, path, b"ab")
+            .await
+            .unwrap();
+
+        let mut file = File::open(file_system, task, path, AccessFlags::Read.into())
+            .await
+            .unwrap();
+        // The file now has two bytes. The earlier size check made room for one.
+        let mut source = [0; 1];
+        let result = read_up_to_file_size(&mut file, &mut source).await;
+        file.close(file_system).await.unwrap();
+        assert!(matches!(result, Err(Error::Limit(Limit::SourceGrew))));
+    }
+}
+
 /// Read the bytes to compile under the integrity policy described in
 /// [`integrity`]: installed package executables are always verified against
 /// their installed manifest; other executables need developer mode.
@@ -471,6 +516,9 @@ async fn main_inner(
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: StoreLimitsBuilder::new()
+                .table_elements(options.table_element_limit)
+                .build(),
             control,
             context,
             pending: None,
@@ -504,6 +552,8 @@ async fn main_inner(
             },
         },
     );
+
+    store.limiter(|data| &mut data.resource_limits);
 
     {
         let data = store.data_mut();

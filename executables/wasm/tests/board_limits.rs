@@ -10,6 +10,7 @@ use xila::{
 const SOURCE_LIMIT: usize = 400;
 const MEMORY_LIMIT: usize = 2 * 65_536;
 const GROWTH_ALLOWANCE: usize = 65_536;
+const TABLE_ELEMENT_LIMIT: usize = 2;
 /// Status of a launch that the runner refused.
 const REFUSED: isize = -1;
 const LIMITED: &str = "/applications/executables/limited";
@@ -66,7 +67,12 @@ async fn board_limits_refuse_oversized_launches() {
         &[
             (
                 LIMITED,
-                wasm::WasmExecutable::with_limits::<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE>()
+                wasm::WasmExecutable::with_limits::<
+                    SOURCE_LIMIT,
+                    MEMORY_LIMIT,
+                    GROWTH_ALLOWANCE,
+                    TABLE_ELEMENT_LIMIT,
+                >()
             ),
             (DEFAULT, wasm::WasmExecutable)
         ]
@@ -127,6 +133,27 @@ async fn board_limits_refuse_oversized_launches() {
         .await,
         REFUSED
     );
+
+    let table_growth = wat::parse_str(
+        r#"(module
+          (table 1 funcref)
+          (func (export "_start")
+            ref.null func i32.const 1 table.grow i32.const 1 i32.ne
+            if unreachable end
+            ref.null func i32.const 1 table.grow i32.const -1 i32.ne
+            if unreachable end))"#,
+    )
+    .unwrap();
+    let growth_path = "/applications/executables/table-growth.wasm";
+    write(growth_path, &table_growth).await;
+    assert_eq!(execute(&standard, LIMITED, growth_path).await, 0);
+
+    let oversized_table =
+        wat::parse_str(r#"(module (table 3 funcref) (func (export "_start")))"#).unwrap();
+    let initial_path = "/applications/executables/table-initial.wasm";
+    write(initial_path, &oversized_table).await;
+    assert_eq!(execute(&standard, LIMITED, initial_path).await, REFUSED);
+    assert_eq!(execute(&standard, DEFAULT, initial_path).await, 0);
 
     // A module file above the source limit is refused before it is read.
     // The same file runs on a runner with the default limits.

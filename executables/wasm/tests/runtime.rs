@@ -79,6 +79,7 @@ async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
@@ -140,6 +141,7 @@ fn looping_guest(
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control,
             context,
             #[cfg(feature = "graphics")]

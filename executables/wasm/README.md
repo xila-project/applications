@@ -55,16 +55,18 @@ The runner reserves one linear memory block per guest. Its size is the module's
 declared maximum, or the initial memory plus a growth allowance if the module
 has no maximum. The board can lower this size with its linear memory limit.
 The runner refuses a module whose initial memory exceeds that limit.
-The runner reserves and grows memory in whole guest pages. If a request exceeds the block, `memory.grow`
-returns `-1`. Growth keeps existing data at the same address.
+The runner reserves and grows memory in whole guest pages. If a request
+exceeds the block, `memory.grow` returns `-1`. Growth keeps existing data at the same address.
 The runner releases the block when the guest exits.
 
 Platforms can mount the runner with
-`WasmExecutable::with_limits::<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE>()`.
-Pass all three values in bytes. The defaults are 4 MiB for the module file,
-16 MiB for linear memory, and 64 KiB for the growth allowance. The runner
-checks the file size before it reserves a source buffer. Failure to allocate
-the source buffer or linear memory block ends the launch with an error.
+`WasmExecutable::with_limits::<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE, TABLE_ELEMENT_LIMIT>()`.
+Pass the first three values in bytes and the last in elements per table.
+The defaults are 4 MiB for the module file, 16 MiB for linear memory, 64 KiB
+for the growth allowance, and 65,536 elements per table. An initial table
+above the limit prevents instantiation. `table.grow` returns `-1` when the
+table would exceed the limit. The runner checks the file size before it
+reserves a source buffer. Failure to allocate the source buffer or linear memory block ends the launch with an error.
 Each launch has its own limits. Interpreter allocations and total heap use
 across guests need a separate admission policy.
 
