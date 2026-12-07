@@ -5,6 +5,7 @@ pub mod execution;
 #[cfg(feature = "graphics")]
 pub mod graphics;
 pub mod integrity;
+mod limits;
 mod linear_memory;
 mod main;
 mod metrics_call;
@@ -15,6 +16,7 @@ mod wasi;
 
 pub use engine::{Translation, configuration as engine_configuration};
 pub use executable::*;
+pub use limits::{DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, Limit};
 pub use main::{LaunchOptions, execute_with_control, execute_with_options};
 pub use metrics_call::add_task_metrics_to_linker;
 #[cfg(feature = "task_metrics")]
