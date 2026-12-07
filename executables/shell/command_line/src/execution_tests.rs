@@ -2391,7 +2391,26 @@ async fn sudo_time_zone_checks_the_target_and_the_arguments_before_prompting() {
         1
     );
     assert!(terminal.echo_per_byte().is_empty());
-    assert!(sudo_errors(&mut shell).await.len() > errors.len());
+    let after_bogus = sudo_errors(&mut shell).await;
+    let bogus = after_bogus.strip_prefix(errors.as_str()).unwrap();
+    assert!(bogus.contains("bogus"), "{bogus}");
+    tasks.set_user(shell.task, user).await.unwrap();
+    tasks.set_group(shell.task, group).await.unwrap();
+
+    // A time zone that does not exist fails without a password prompt.
+    assert_eq!(
+        shell
+            .execute_line("sudo time_zone Not/AZone")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    let after_invalid = sudo_errors(&mut shell).await;
+    assert_eq!(
+        after_invalid.strip_prefix(after_bogus.as_str()).unwrap(),
+        format!("{}\n", crate::Error::InvalidTimeZoneSetting)
+    );
     tasks.set_user(shell.task, user).await.unwrap();
     tasks.set_group(shell.task, group).await.unwrap();
 

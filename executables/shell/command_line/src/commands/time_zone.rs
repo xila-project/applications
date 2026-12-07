@@ -49,7 +49,7 @@ pub(crate) fn setting_for(value: &str) -> core::result::Result<Setting, local_ti
 }
 
 /// Check the arguments of `sudo time_zone` before the password prompt, so that
-/// a request that cannot succeed never asks for the password.
+/// a request that fails these checks never asks for the password.
 pub(crate) fn validate_sudo_arguments(arguments: &[String], target: UserIdentifier) -> Result<()> {
     let mut options = getargs::Options::new(arguments.iter().map(String::as_str));
     let parsed = TimeZoneArguments::parse(&mut options)
@@ -122,8 +122,9 @@ impl Shell {
             })
             .await
             .map_err(|_| Error::FailedToExecuteCommand)?;
-        // The task runs as the target user, so a refusal means that the target
-        // is not root, not that the caller forgot `sudo`.
+        // Defensive: `validate_sudo_arguments` already refuses a target that
+        // is not root. The task runs as the target user, so a refusal here
+        // means that the target is not root, not that the caller forgot `sudo`.
         let output = handle.join().await.map_err(|error| match error {
             Error::TimeZoneRequiresRoot => Error::TimeZoneTargetNotRoot,
             error => error,

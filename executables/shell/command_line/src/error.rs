@@ -80,7 +80,7 @@ pub enum Error<'a> {
     /// The caller is not a member of the sudo group.
     SudoNotAllowed,
     SudoUnknownUser(alloc::string::String),
-    /// `sudo` runs external commands only.
+    /// `sudo` runs external commands and the `time_zone` built-in only.
     SudoBuiltIn(alloc::string::String),
     /// Too many failed attempts: the caller must wait this many seconds.
     SudoLockedOut(u64),

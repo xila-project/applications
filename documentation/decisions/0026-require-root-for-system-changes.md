@@ -35,7 +35,10 @@ root check. The Shell keeps the caller's identity.
 
 The flash memory figures below are the sum of the `text` sections that
 `llvm-size` reports for the Shell library archive. The build is a release build
-for `thumbv7em-none-eabihf` with `--no-default-features`. The baseline is
+for `thumbv7em-none-eabihf`. The "off" column uses `--no-default-features`. The
+"on" column uses `--no-default-features --features time-zone-command`. Each
+figure is the sum of the `text` column of `llvm-size --totals` on the
+`libxila_command_line_shell.rlib` archive that the build writes. The baseline is
 `main` at commit `ee15887`, before this change.
 
 | Shell archive | `time-zone-command` off | `time-zone-command` on |
