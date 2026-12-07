@@ -1,6 +1,8 @@
 use wasmi::Caller;
+use xila::executable::GET_MAIN_FUNCTION;
 use xila::file_system::{
-    AccessFlags, ControlCommandIdentifier, ControlDirectionFlags, Position, StateFlags,
+    AccessFlags, ControlCommand, ControlCommandIdentifier, ControlDirectionFlags, Position,
+    StateFlags,
 };
 use xila::shared::AnyByLayout;
 
@@ -155,6 +157,10 @@ define_wasi_module! {
             let descriptor_number = u32::try_from(fd).map_err(|_| Error::Badf)?;
             caller.data_mut().wasi.file(fd)?;
             let command = ControlCommandIdentifier::from_raw(command);
+            // This command returns an owning host pointer.
+            if command == GET_MAIN_FUNCTION::IDENTIFIER {
+                return Err(Error::Notsup.into());
+            }
             let direction = command.get_direction();
             let needed = match direction {
                 ControlDirectionFlags::Read => right::FD_READ,
@@ -600,6 +606,31 @@ mod tests {
         );
         assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
         assert_eq!(&memory.data(&store)[48..52], &43u32.to_le_bytes());
+
+        let command = GET_MAIN_FUNCTION::IDENTIFIER;
+        let output_length = command.get_size();
+        memory.data_mut(&mut store)[48..48 + output_length].fill(0xa5);
+        assert_eq!(
+            run.call(
+                &mut store,
+                (
+                    4,
+                    command.raw() as i32,
+                    32,
+                    0,
+                    48,
+                    output_length as WasmUsize
+                ),
+            )
+            .unwrap(),
+            i32::from(Error::Notsup)
+        );
+        assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
+        assert!(
+            memory.data(&store)[48..48 + output_length]
+                .iter()
+                .all(|&byte| byte == 0xa5)
+        );
 
         let set_rights = instance
             .get_typed_func::<(i32, i64, i64), i32>(&store, "set_rights")
