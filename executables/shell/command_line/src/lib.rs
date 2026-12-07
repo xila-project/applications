@@ -132,6 +132,35 @@ pub async fn main(
 ) -> core::result::Result<(), NonZeroUsize> {
     Shell::new(standard).await.main(arguments).await
 }
+
+/// Read one input byte, or `None` once this task was asked to terminate.
+///
+/// Task signals have no wakeup yet, so a pending read is raced against a
+/// bounded sleep and the signal is checked between attempts. Dropping a
+/// pending device read is cancellation safe under the VFS I/O contract.
+async fn read_input_byte(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    byte: &mut [u8; 1],
+) -> Result<Option<usize>> {
+    use embassy_futures::select::{Either, select};
+    let manager = standard.context.task_manager;
+    loop {
+        if xila::lifecycle::tasks::termination_requested(manager, task).await {
+            return Ok(None);
+        }
+        match select(
+            standard.input().read(byte),
+            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
+        )
+        .await
+        {
+            Either::First(result) => return result.map(Some).map_err(Error::FailedToReadFile),
+            Either::Second(()) => {}
+        }
+    }
+}
+
 impl Shell {
     pub async fn new(standard: Standard<'static>) -> Self {
         let context = standard.context;
@@ -161,28 +190,8 @@ impl Shell {
             .write(self.standard.error(), format_args!("{error}\n"))
             .await;
     }
-    /// Read one input byte, or `None` once this task was asked to terminate.
-    ///
-    /// Task signals have no wakeup yet, so a pending read is raced against a
-    /// bounded sleep and the signal is checked between attempts. Dropping a
-    /// pending device read is cancellation safe under the VFS I/O contract.
     async fn read_input_byte(&mut self, byte: &mut [u8; 1]) -> Result<Option<usize>> {
-        use embassy_futures::select::{Either, select};
-        let manager = self.context.task_manager;
-        loop {
-            if xila::lifecycle::tasks::termination_requested(manager, self.task).await {
-                return Ok(None);
-            }
-            match select(
-                self.standard.input().read(byte),
-                xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
-            )
-            .await
-            {
-                Either::First(result) => return result.map(Some).map_err(Error::FailedToReadFile),
-                Either::Second(()) => {}
-            }
-        }
+        read_input_byte(&mut self.standard, self.task, byte).await
     }
 
     async fn main_stream(&mut self) -> Result<()> {

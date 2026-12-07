@@ -3421,3 +3421,58 @@ async fn the_new_commands_are_listed_in_help() {
         );
     }
 }
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_requires_root_and_complete_confirmation() {
+    use xila::users::UserIdentifier;
+
+    let mut shell = shell().await;
+    let context = shell.context;
+    let user = UserIdentifier::new(380);
+    context
+        .task_manager
+        .set_user(shell.task, user)
+        .await
+        .unwrap();
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+
+    context
+        .task_manager
+        .set_user(shell.task, UserIdentifier::ROOT)
+        .await
+        .unwrap();
+    assert!(contents(&shell, "/shell-output").await.is_empty());
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+    for answer in [&b""[..], b"yes", b"no\n", b"yes please\n"] {
+        write_file(&shell, "/temporary/reset-answer", answer).await;
+        assert_eq!(
+            shell
+                .execute_line("reset --factory < /temporary/reset-answer")
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(contents(&shell, personal_file).await, "keep");
+    }
+    assert!(shell.running);
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_keeps_data_if_restart_is_unavailable() {
+    let mut shell = shell().await;
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+    write_file(&shell, "/temporary/reset-answer", b"yes\r\n").await;
+
+    assert_ne!(
+        shell
+            .execute_line("reset --factory < /temporary/reset-answer")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(contents(&shell, personal_file).await, "keep");
+}

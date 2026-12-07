@@ -111,3 +111,17 @@ bytes, for the 144 names of America).
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)
+
+## Factory reset
+
+The optional `factory-reset` Cargo feature enables Core's `recovery` feature
+and adds a Factory reset entry to the General tab when Settings runs as
+root. Where Settings is installed in the sudo command directory, run
+`sudo settings`. Open the entry and select **Erase and restart** to erase local
+accounts, personal data, saved crash reports and Wi-Fi settings. The reset
+keeps mounted file systems and installed applications. If the restart
+request fails after the reset, restart the device manually.
+
+Firmware must prevent file system mounts during the reset and provide
+restart support before it enables this feature. Use firmware recovery at
+boot on other boards.

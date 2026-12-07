@@ -4,6 +4,23 @@ The shell runs built-in commands and native or WebAssembly executables through X
 
 Run a VFS script with `shell -s PATH`; relative paths use the shell's current directory. `shell -c COMMAND` continues to parse one explicit command string, and other already-separated executable arguments remain literal. Script lines use the same parser and commands as interactive input, including chaining, redirection, expansion, comments, quoting and escaping.
 
+## Factory reset
+
+The optional `factory-reset` Cargo feature adds `reset --factory` and
+enables Core's `recovery` feature. Run the command from a root shell, then
+type `yes` and press Enter. Where the shell executable is installed in the
+sudo command directory, use `sudo command_line_shell -c 'reset --factory'`.
+
+Factory reset erases local accounts, personal data, saved crash reports and
+Wi-Fi settings. It keeps mounted file systems and installed applications.
+The device restarts to the first-account screen. If the reset stops early,
+run it again to finish. If it completes and the restart request fails,
+restart the device manually.
+
+Firmware must prevent file system mounts during the reset and provide
+restart support before it enables this feature. Use firmware recovery at
+boot on other boards.
+
 ## Interactive editing
 
 The `line-editing`, `history` and `completion` Cargo features are enabled by

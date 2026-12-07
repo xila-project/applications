@@ -5,6 +5,10 @@ use xila::internationalization::t;
 use super::time_zone::TimeZoneSection;
 
 pub struct GeneralTab {
+    #[cfg(feature = "factory-reset")]
+    factory_reset: Option<super::factory_reset::FactoryResetSection>,
+    #[cfg(feature = "factory-reset")]
+    context: &'static xila::executable::ExecutableContext,
     tab_view: *mut lvgl::lv_obj_t,
     tab_container: *mut lvgl::lv_obj_t,
     /// Boxed: the section is the largest part of the Settings tabs.
@@ -17,6 +21,10 @@ impl GeneralTab {
 
     pub fn new(context: &'static xila::executable::ExecutableContext) -> Self {
         Self {
+            #[cfg(feature = "factory-reset")]
+            factory_reset: None,
+            #[cfg(feature = "factory-reset")]
+            context,
             tab_view: core::ptr::null_mut(),
             tab_container: core::ptr::null_mut(),
             time_zone: alloc::boxed::Box::new(TimeZoneSection::new(context)),
@@ -46,6 +54,21 @@ impl GeneralTab {
             lvgl::lv_label_set_text(value, locale.as_ptr());
             lvgl::lv_obj_set_style_text_opa(value, super::MUTED, 0);
             self.time_zone.create_ui(tab_container).await?;
+            #[cfg(feature = "factory-reset")]
+            {
+                let task = self
+                    .context
+                    .task_manager
+                    .get_current_task_identifier()
+                    .await;
+                if self.context.task_manager.get_user(task).await
+                    == Ok(xila::users::UserIdentifier::ROOT)
+                {
+                    self.factory_reset = Some(super::factory_reset::FactoryResetSection::new(
+                        tab_container,
+                    )?);
+                }
+            }
         }
 
         Ok(tab_container)
@@ -64,7 +87,25 @@ impl GeneralTab {
     }
 
     pub async fn handle_event(&mut self, event: &Event) -> bool {
+        #[cfg(feature = "factory-reset")]
+        if let Some(section) = &mut self.factory_reset
+            && section.handle_event(event)
+        {
+            return true;
+        }
         self.time_zone.handle_event(event)
+    }
+
+    /// Run a confirmed factory reset after releasing the graphics lock.
+    #[cfg(feature = "factory-reset")]
+    pub async fn run_pending_factory_reset(
+        &mut self,
+        graphics_manager: &'static xila::graphics::Manager,
+    ) -> bool {
+        if let Some(section) = &mut self.factory_reset {
+            return section.run_pending(self.context, graphics_manager).await;
+        }
+        false
     }
 
     /// Store a time zone that an event asked for. The caller must not hold the

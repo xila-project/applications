@@ -163,5 +163,14 @@
     "not_found": "未找到网络",
     "timeout": "连接超时",
     "connection_failed": "连接失败"
+  },
+  "factory_reset": {
+    "title": "恢复出厂设置",
+    "cancel": "取消",
+    "confirm": "清除并重新启动",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "restart_manually": "数据已清除。请手动重启设备。"
   }
 }

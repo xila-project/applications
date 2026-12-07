@@ -178,5 +178,14 @@
   },
   "which": {
     "built_in": "{arg0}: comando interno del intérprete"
+  },
+  "factory_reset": {
+    "usage": "Uso: reset --factory",
+    "confirm": "Escriba yes y pulse Intro para confirmar: ",
+    "cancelled": "Restablecimiento cancelado.",
+    "warning": "Se borrarán las cuentas, los datos personales, los informes de fallos guardados y los ajustes de Wi-Fi. Se conservarán los sistemas de archivos montados y las aplicaciones instaladas. El dispositivo se reiniciará.",
+    "restart_unavailable": "No se puede reiniciar el dispositivo. El restablecimiento no ha comenzado.",
+    "failed": "El restablecimiento se ha interrumpido. Vuelva a iniciarlo para terminar.",
+    "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
   }
 }

@@ -31,6 +31,8 @@ mod print_working_directory;
 #[cfg(feature = "time-commands")]
 mod real_time_clock;
 mod realpath;
+#[cfg(feature = "factory-reset")]
+mod reset;
 mod sleep;
 mod statistics;
 mod tail;
@@ -122,6 +124,8 @@ pub enum UserCommandKind {
     Exit,
     Poweroff,
     Reboot,
+    #[cfg(feature = "factory-reset")]
+    Reset,
     ChangeDirectory,
     Echo,
     List,
@@ -195,6 +199,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::Reboot,
         power::RebootArguments::HELP,
     ),
+    #[cfg(feature = "factory-reset")]
+    ("reset", UserCommandKind::Reset, reset::ResetArguments::HELP),
     (
         "cd",
         UserCommandKind::ChangeDirectory,
@@ -361,6 +367,8 @@ where
         UserCommandKind::Reboot => {
             power::execute(context, options, xila::lifecycle::Action::Restart).await
         }
+        #[cfg(feature = "factory-reset")]
+        UserCommandKind::Reset => reset::execute(context, options).await,
         UserCommandKind::Exit => ExitCommand.execute(context, options, paths).await,
         UserCommandKind::ChangeDirectory => {
             ChangeDirectoryCommand

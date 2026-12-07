@@ -35,6 +35,8 @@ history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
 network = ["xila/network", "dep:xila_http"]
+# Requires firmware that prevents file system mounts during the reset.
+factory-reset = ["xila/recovery", "dep:device"]
 # The date, uptime and real_time_clock commands. Off on flash-constrained
 # boards such as the Nano 33 BLE, which builds this shell with
 # default-features = false.

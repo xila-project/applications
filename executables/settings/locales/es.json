@@ -163,5 +163,14 @@
     "not_found": "Red no encontrada",
     "timeout": "Tiempo de conexión agotado",
     "connection_failed": "Error de conexión"
+  },
+  "factory_reset": {
+    "title": "Restablecimiento de fábrica",
+    "cancel": "Cancelar",
+    "confirm": "Borrar y reiniciar",
+    "warning": "Se borrarán las cuentas, los datos personales, los informes de fallos guardados y los ajustes de Wi-Fi. Se conservarán los sistemas de archivos montados y las aplicaciones instaladas. El dispositivo se reiniciará.",
+    "restart_unavailable": "No se puede reiniciar el dispositivo. El restablecimiento no ha comenzado.",
+    "failed": "El restablecimiento se ha interrumpido. Vuelva a iniciarlo para terminar.",
+    "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
   }
 }

@@ -178,5 +178,14 @@
   },
   "which": {
     "built_in": "{arg0} : commande intégrée au shell"
+  },
+  "factory_reset": {
+    "usage": "Utilisation : reset --factory",
+    "confirm": "Saisissez yes et appuyez sur Entrée pour confirmer : ",
+    "cancelled": "Réinitialisation annulée.",
+    "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera.",
+    "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
+    "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
+    "restart_manually": "Données effacées. Redémarrez l’appareil manuellement."
   }
 }

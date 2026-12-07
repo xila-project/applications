@@ -95,7 +95,7 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     BeforeBuildDate,
     /// The command is reserved to the root user.
-    #[cfg(feature = "time-commands")]
+    #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
     NotRoot,
     /// `TZ` is set but is not a valid POSIX time zone rule string.
     #[cfg(feature = "time-commands")]
@@ -121,6 +121,15 @@ pub enum Error<'a> {
     PermissionDenied,
     NotExecutable,
     CommandFailedToStart(xila::executable::Error),
+    /// `reset --factory` stopped before it completed. Run it again to finish.
+    #[cfg(feature = "factory-reset")]
+    FactoryReset(authentication::Error),
+    #[cfg(feature = "factory-reset")]
+    FactoryResetUsage,
+    #[cfg(feature = "factory-reset")]
+    FactoryResetRestartUnavailable,
+    #[cfg(feature = "factory-reset")]
+    FactoryResetRestartFailed(lifecycle::Error),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -480,8 +489,26 @@ impl Display for Error<'_> {
             Error::InvalidDateTime => write!(formatter, "{}", t!("errors.invalid_date_time")),
             #[cfg(feature = "time-commands")]
             Error::BeforeBuildDate => write!(formatter, "{}", t!("errors.before_build_date")),
-            #[cfg(feature = "time-commands")]
+            #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
             Error::NotRoot => write!(formatter, "{}", t!("errors.not_root")),
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryReset(error) => {
+                write!(formatter, "{} {error}", t!("factory_reset.failed"))
+            }
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetUsage => write!(formatter, "{}", t!("factory_reset.usage")),
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetRestartUnavailable => {
+                write!(formatter, "{}", t!("factory_reset.restart_unavailable"))
+            }
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetRestartFailed(error) => {
+                write!(
+                    formatter,
+                    "{} {error}",
+                    t!("factory_reset.restart_manually")
+                )
+            }
             #[cfg(feature = "time-commands")]
             Error::InvalidTimeZone(error) => write!(formatter, "{error}"),
             #[cfg(feature = "time-commands")]
