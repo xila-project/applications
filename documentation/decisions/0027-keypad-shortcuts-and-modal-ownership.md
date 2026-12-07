@@ -1,4 +1,4 @@
-# 0026. Keep a way out of every application on a keypad and leave modal keys to the modal
+# 0027. Keep a way out of every application on a keypad and leave modal keys to the modal
 
 - Status: Accepted
 - Date: 2026-12-06
