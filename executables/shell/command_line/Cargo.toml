@@ -21,6 +21,7 @@ default = [
   "network",
   "time-commands",
   "time-zone-command",
+  "wifi-command",
   "line-editing",
   "history",
   "completion",
@@ -48,10 +49,14 @@ time-commands = [
 # time zone code of Core (about 11 KB on Cortex-M); boards with little flash
 # leave it out.
 time-zone-command = ["xila/time_zone"]
+# The `wifi` command: scan, join, show and forget a Wi-Fi network from the
+# Shell. It needs the `network` feature and a Wi-Fi interface at run time.
+# Boards with little flash or without a radio leave it out.
+wifi-command = ["network", "dep:device"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }
-drivers_core = { workspace = true }
+drivers_core = { workspace = true, features = ["wifi_mock"] }
 drivers_peripherals = { workspace = true, features = ["real-time-clock"] }
 peripherals = { workspace = true, features = ["mock"] }
 time = { workspace = true }

@@ -32,6 +32,8 @@ mod resolver;
 mod screen;
 mod sudo;
 mod tokenizer;
+#[cfg(all(test, feature = "wifi-command"))]
+mod wifi_tests;
 use commands::CommandContext;
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;

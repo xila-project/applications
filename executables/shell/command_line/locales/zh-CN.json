@@ -175,5 +175,50 @@
   },
   "which": {
     "built_in": "{arg0}：Shell 内置命令"
+  },
+  "wifi": {
+    "channel": "信道",
+    "connected": "已连接到 {arg0}。",
+    "connecting_to": "正在连接到 {arg0}...",
+    "forgotten": "已删除保存的网络 {arg0}。",
+    "no_networks": "未找到网络。",
+    "errors": {
+      "connection_failed": "无法连接到 {arg0}：{arg1}。",
+      "control": "Wi-Fi 控制失败：{arg0}",
+      "echo_not_suppressed": "无法隐藏密码：{arg0}",
+      "invalid_name": "网络名称必须为 1 到 32 个字节。",
+      "invalid_password": "密码不适用于此网络。请使用 8 到 63 个可打印 ASCII 字符，或 64 位十六进制数字。",
+      "no_interface": "没有可用的 Wi-Fi 接口。",
+      "not_root": "只有 root 可以更改 Wi-Fi 网络。请使用 sudo 运行该命令。",
+      "not_saved": "{arg0} 不是已保存的网络。",
+      "password_too_long": "密码超过 64 个字节。",
+      "scan_failed": "扫描失败。",
+      "timeout": "Wi-Fi 控制器未及时响应。",
+      "unsupported_security": "此无线电不支持该网络的安全类型。",
+      "usage": "用法：wifi scan、wifi status、wifi connect 名称 或 wifi forget 名称。"
+    },
+    "prompts": {
+      "password": "{arg0} 的密码："
+    },
+    "reasons": {
+      "association": "接入点拒绝了连接",
+      "authentication": "密码错误或安全类型不匹配",
+      "driver": "驱动程序失败",
+      "not_found": "网络不在范围内",
+      "radio": "无线电失败",
+      "timeout": "接入点未响应",
+      "unsupported": "不支持该配置"
+    },
+    "security": {
+      "open": "开放",
+      "unsupported": "不支持"
+    },
+    "status": {
+      "connecting": "正在连接。",
+      "disconnected": "未连接。",
+      "disconnecting": "正在断开连接。",
+      "last_error": "上一个错误：{arg0}。",
+      "radio_off": "Wi-Fi 已关闭。"
+    }
   }
 }

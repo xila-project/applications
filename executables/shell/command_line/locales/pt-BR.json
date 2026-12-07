@@ -178,5 +178,50 @@
   },
   "which": {
     "built_in": "{arg0}: comando interno do shell"
+  },
+  "wifi": {
+    "channel": "canal",
+    "connected": "Conectado a {arg0}.",
+    "connecting_to": "Conectando a {arg0}...",
+    "forgotten": "A rede salva {arg0} foi removida.",
+    "no_networks": "Nenhuma rede encontrada.",
+    "errors": {
+      "connection_failed": "Não foi possível conectar a {arg0}: {arg1}.",
+      "control": "O controle do Wi-Fi falhou: {arg0}",
+      "echo_not_suppressed": "Não foi possível ocultar a senha: {arg0}",
+      "invalid_name": "O nome da rede deve ter de 1 a 32 bytes.",
+      "invalid_password": "A senha não serve para esta rede. Use de 8 a 63 caracteres ASCII imprimíveis, ou 64 dígitos hexadecimais.",
+      "no_interface": "Nenhuma interface Wi-Fi disponível.",
+      "not_root": "Somente o root pode alterar a rede Wi-Fi. Execute o comando com sudo.",
+      "not_saved": "{arg0} não é a rede salva.",
+      "password_too_long": "A senha tem mais de 64 bytes.",
+      "scan_failed": "A busca falhou.",
+      "timeout": "O controlador Wi-Fi não respondeu a tempo.",
+      "unsupported_security": "Este rádio não oferece suporte à segurança da rede.",
+      "usage": "Uso: wifi scan, wifi status, wifi connect NOME ou wifi forget NOME."
+    },
+    "prompts": {
+      "password": "Senha de {arg0}: "
+    },
+    "reasons": {
+      "association": "o ponto de acesso recusou a conexão",
+      "authentication": "a senha está errada ou a segurança não corresponde",
+      "driver": "o driver falhou",
+      "not_found": "a rede está fora de alcance",
+      "radio": "o rádio falhou",
+      "timeout": "o ponto de acesso não respondeu",
+      "unsupported": "a configuração não é compatível"
+    },
+    "security": {
+      "open": "aberta",
+      "unsupported": "não compatível"
+    },
+    "status": {
+      "connecting": "Conectando.",
+      "disconnected": "Desconectado.",
+      "disconnecting": "Desconectando.",
+      "last_error": "Último erro: {arg0}.",
+      "radio_off": "O Wi-Fi está desligado."
+    }
   }
 }

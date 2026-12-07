@@ -311,3 +311,27 @@ as `USER`, for example
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+
+## Wi-Fi
+
+The `wifi-command` Cargo feature adds the `wifi` built-in. It is enabled
+by default. To omit it, disable default features and select the other
+features your board needs. The command needs a Wi-Fi device in
+`/devices/network`.
+
+- `wifi scan` lists the networks in range. It can turn on the radio and
+  requires write access to the Wi-Fi device. Use `sudo wifi scan` if
+  the device denies access.
+- `wifi status` shows the radio and connection state. It requires read
+  access to the Wi-Fi device.
+- `sudo wifi connect NAME` joins a network. Quote a name that contains
+  spaces. Scan first to identify the security of the network. The shell
+  reads the password from standard input with terminal echo off. For a
+  network absent from the scan results, submit an empty line for an open
+  network or a password for WPA2 Personal. The Espressif driver saves a
+  successful connection.
+- `sudo wifi forget NAME` removes the matching Espressif profile and
+  disconnects it if it is active. The driver can still retain the profile
+  in memory until the next firmware restart.
+
+See the [Wi-Fi command design decision](../../../documentation/decisions/0027-wifi-shell-built-in.md).

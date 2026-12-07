@@ -43,6 +43,8 @@ mod uptime;
 #[cfg(feature = "network")]
 mod web_request;
 mod which;
+#[cfg(feature = "wifi-command")]
+pub(crate) mod wifi;
 mod word_count;
 
 use crate::Result;
@@ -55,6 +57,8 @@ use xila::{
     task::TaskIdentifier,
 };
 
+#[cfg(feature = "wifi-command")]
+use self::wifi::WifiCommand;
 use self::{
     change_directory::ChangeDirectoryCommand,
     chmod::ChmodCommand,
@@ -152,6 +156,8 @@ pub enum UserCommandKind {
     Tail,
     #[cfg(feature = "time-zone-command")]
     TimeZone,
+    #[cfg(feature = "wifi-command")]
+    Wifi,
     Touch,
     Sleep,
     Help,
@@ -302,6 +308,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::TimeZone,
         time_zone::TimeZoneArguments::HELP,
     ),
+    #[cfg(feature = "wifi-command")]
+    ("wifi", UserCommandKind::Wifi, wifi::WifiArguments::HELP),
     ("help", UserCommandKind::Help, help::HelpArguments::HELP),
     ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
     ("find", UserCommandKind::Find, find::FindArguments::HELP),
@@ -428,6 +436,8 @@ where
                 .execute(context, options, paths)
                 .await
         }
+        #[cfg(feature = "wifi-command")]
+        UserCommandKind::Wifi => WifiCommand.execute(context, options, paths).await,
         UserCommandKind::Touch => TouchCommand.execute(context, options, paths).await,
         UserCommandKind::Sleep => SleepCommand.execute(context, options, paths).await,
         UserCommandKind::Help => help::HelpCommand.execute(context, options, paths).await,
