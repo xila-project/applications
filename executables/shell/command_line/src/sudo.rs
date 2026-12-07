@@ -1,4 +1,4 @@
-//! `sudo [-u USER] COMMAND [ARGUMENT]...`: run one external command as another
+//! `sudo [-u USER] COMMAND [ARGUMENT]...`: run a command as another
 //! user (`root` by default) after authenticating the calling user again.
 //!
 //! - Only members of the sudo group may use it. Anyone else is
@@ -9,7 +9,8 @@
 //! - One attempt per user at a time, across every Shell. Each attempt counts
 //!   as a failure before the password is checked and is cleared only by a
 //!   success, and consecutive failures lock the caller out for a growing delay.
-//! - The command is a direct entry of [`SECURE_PATH`]. It runs in its own task
+//! - An external command is a direct entry of [`SECURE_PATH`]. The only supported
+//!   built-in is `time_zone`. The command runs in its own task
 //!   with the target identity and a fixed, minimal environment that does not
 //!   depend on the caller's, plus the system `TZ` of the root task. The Shell's own task never changes identity.
 //! - WebAssembly guests never run under `sudo`: Core marks the command's task
@@ -35,7 +36,7 @@ use xila::{
     authentication,
     executable::{Launch, execute_with},
     file_system::{
-        Kind, Path,
+        Kind, Path, PathOwned,
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
     },
     internationalization::t,
@@ -243,6 +244,13 @@ pub(crate) fn secure_entry(name: &str) -> Option<&str> {
         None => name,
     };
     (!entry.is_empty() && !entry.contains('/') && entry != "." && entry != "..").then_some(entry)
+}
+
+/// A command that may run after authentication.
+enum Command {
+    External(PathOwned),
+    #[cfg(feature = "time-zone-command")]
+    TimeZone,
 }
 
 /// Result of one `sudo` attempt, as written to the system log.
@@ -465,36 +473,47 @@ impl Shell {
             return Err(Error::SudoUnknownUser(target_name.to_string()));
         };
 
-        // - Command: a direct entry of the secure path, never a built-in.
+        // Resolve external commands in the fixed directory before prompting.
         let name = &command[0];
-        if resolve_user_command(name).is_some() {
-            audit(Outcome::BuiltIn);
-            return Err(Error::SudoBuiltIn(name.clone()));
-        }
-        let Some(entry) = secure_entry(name) else {
-            audit(Outcome::CommandNotAllowed);
-            return Err(Error::SudoCommandNotAllowed(name.clone()));
-        };
-        // Require the caller to be able to list the secure directory.
-        let virtual_file_system = context.virtual_file_system;
-        let Ok(directory) = Directory::open(virtual_file_system, self.task, SECURE_PATH).await
-        else {
-            audit(Outcome::CommandNotFound);
-            return Err(Error::CommandNotFound);
-        };
-        let _ = directory.close(virtual_file_system).await;
-
-        // Resolved with the target identity, since the command runs as it, not
-        // as the caller.
-        let path = match resolve(context, self.task, target, Path::ROOT, entry, SECURE_PATH).await {
-            Ok(path) => path,
-            Err(error) => {
-                audit(if matches!(error, Error::CommandNotFound) {
-                    Outcome::CommandNotFound
-                } else {
-                    Outcome::FailedToStart
-                });
-                return Err(error);
+        let resolved = match resolve_user_command(name) {
+            #[cfg(feature = "time-zone-command")]
+            Some(crate::commands::UserCommandKind::TimeZone) => {
+                if let Err(error) =
+                    crate::commands::time_zone::validate_sudo_arguments(&command[1..], target)
+                {
+                    audit(Outcome::InvalidUsage);
+                    return Err(error);
+                }
+                Command::TimeZone
+            }
+            Some(_) => {
+                audit(Outcome::BuiltIn);
+                return Err(Error::SudoBuiltIn(name.clone()));
+            }
+            None => {
+                let Some(entry) = secure_entry(name) else {
+                    audit(Outcome::CommandNotAllowed);
+                    return Err(Error::SudoCommandNotAllowed(name.clone()));
+                };
+                let virtual_file_system = context.virtual_file_system;
+                let Ok(directory) =
+                    Directory::open(virtual_file_system, self.task, SECURE_PATH).await
+                else {
+                    audit(Outcome::CommandNotFound);
+                    return Err(Error::CommandNotFound);
+                };
+                let _ = directory.close(virtual_file_system).await;
+                match resolve(context, self.task, target, Path::ROOT, entry, SECURE_PATH).await {
+                    Ok(path) => Command::External(path),
+                    Err(error) => {
+                        audit(if matches!(error, Error::CommandNotFound) {
+                            Outcome::CommandNotFound
+                        } else {
+                            Outcome::FailedToStart
+                        });
+                        return Err(error);
+                    }
+                }
             }
         };
 
@@ -573,31 +592,47 @@ impl Shell {
             environment.push(time_zone);
         }
 
-        let standard = self
-            .standard
-            .duplicate()
-            .await
-            .map_err(Error::FailedToOpenFile)?;
-        let launch = Launch::default()
-            .with_environment(environment)
-            .with_identity(target, target_group);
-        let handle = match execute_with(
-            context,
-            &path,
-            command[1..].to_vec(),
-            standard,
-            None,
-            launch,
-        )
-        .await
-        {
-            Ok(handle) => handle,
-            Err(error) => {
-                audit(Outcome::FailedToStart);
-                return Err(Error::SudoFailedToExecute(error));
+        let status = match resolved {
+            #[cfg(feature = "time-zone-command")]
+            Command::TimeZone => match self
+                .sudo_time_zone(&command[1..], target, target_group, environment)
+                .await
+            {
+                Ok(status) => status,
+                Err(error) => {
+                    let status = error.command_status();
+                    audit(Outcome::Completed(status));
+                    return Err(error);
+                }
+            },
+            Command::External(path) => {
+                let standard = self
+                    .standard
+                    .duplicate()
+                    .await
+                    .map_err(Error::FailedToOpenFile)?;
+                let launch = Launch::default()
+                    .with_environment(environment)
+                    .with_identity(target, target_group);
+                let handle = match execute_with(
+                    context,
+                    &path,
+                    command[1..].to_vec(),
+                    standard,
+                    None,
+                    launch,
+                )
+                .await
+                {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        audit(Outcome::FailedToStart);
+                        return Err(Error::SudoFailedToExecute(error));
+                    }
+                };
+                handle.join().await.unsigned_abs().min(255)
             }
         };
-        let status = handle.join().await.unsigned_abs().min(255);
         audit(Outcome::Completed(status));
         Ok(status)
     }

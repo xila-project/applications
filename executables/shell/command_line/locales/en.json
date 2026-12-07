@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Authentication aborted",
-      "built_in": "sudo runs external commands only, and {arg0} is a built-in command",
+      "built_in": "sudo cannot run the {arg0} built-in command",
       "busy": "Another sudo attempt is in progress for this user",
       "command_not_allowed": "Only commands in /applications/executables can be run with sudo, given by name or absolute path: {arg0}",
       "echo_not_suppressed": "Cannot ask for the password: standard input cannot turn echo off ({arg0})",
@@ -173,6 +173,8 @@
     "saved": "Time zone saved. Programs started from now on use it.",
     "errors": {
       "invalid": "Invalid time zone: give a POSIX TZ string, for example CET-1CEST,M3.5.0,M10.5.0/3, or a zone name listed by time_zone -l.",
+      "root_required": "Changing the system time zone requires root. Use sudo time_zone.",
+      "target_not_root": "The target user is not root, and only root can change the system time zone. Use sudo -u root time_zone VALUE.",
       "failed_to_set": "Cannot save the time zone: {arg0}"
     }
   },

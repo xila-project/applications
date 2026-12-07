@@ -2200,6 +2200,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-drivers-peripherals",
  "xila-little-fs",
+ "xila-package-application",
  "xila-peripherals",
  "xila-task",
  "xila-testing",
@@ -2551,6 +2552,7 @@ name = "xila-package-application"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embedded-i18n",
  "getargs",
  "getargs-derive",
  "portable-atomic",
