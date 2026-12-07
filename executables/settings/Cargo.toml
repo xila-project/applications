@@ -29,6 +29,8 @@ task = { workspace = true, features = ["test_harness"] }
 [features]
 default = ["network-settings", "time-zone-offset-form"]
 network-settings = ["xila/network"]
+# Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
+screen_idle = ["xila/screen_idle"]
 test_harness = ["task/test_harness"]
 # The UTC offset form of the time zone section, which builds a TZ string from
 # an offset and daylight saving rules. Without it, Settings offers the zone

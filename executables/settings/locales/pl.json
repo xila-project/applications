@@ -39,7 +39,18 @@
       "brightness": "Jasność",
       "dark_mode": "Tryb ciemny",
       "primary_color": "Kolor podstawowy",
+      "screen_dim": "Przyciemnij ekran po",
+      "screen_off": "Wyłącz ekran po",
       "secondary_color": "Kolor dodatkowy"
+    },
+    "idle": {
+      "minutes_1": "1 minucie",
+      "minutes_10": "10 minutach",
+      "minutes_2": "2 minutach",
+      "minutes_30": "30 minutach",
+      "minutes_5": "5 minutach",
+      "never": "Nigdy",
+      "seconds_30": "30 sekundach"
     }
   },
   "actions": {
