@@ -155,6 +155,29 @@ async fn board_limits_refuse_oversized_launches() {
     assert_eq!(execute(&standard, LIMITED, initial_path).await, REFUSED);
     assert_eq!(execute(&standard, DEFAULT, initial_path).await, 0);
 
+    let default_table_growth = wat::parse_str(
+        r#"(module
+          (table 65536 funcref)
+          (func (export "_start")
+            ref.null func i32.const 1 table.grow i32.const -1 i32.ne
+            if unreachable end
+            table.size i32.const 65536 i32.ne
+            if unreachable end))"#,
+    )
+    .unwrap();
+    let default_growth_path = "/applications/executables/default-table-growth.wasm";
+    write(default_growth_path, &default_table_growth).await;
+    assert_eq!(execute(&standard, DEFAULT, default_growth_path).await, 0);
+
+    let oversized_default_table =
+        wat::parse_str(r#"(module (table 65537 funcref) (func (export "_start")))"#).unwrap();
+    let default_initial_path = "/applications/executables/default-table-initial.wasm";
+    write(default_initial_path, &oversized_default_table).await;
+    assert_eq!(
+        execute(&standard, DEFAULT, default_initial_path).await,
+        REFUSED
+    );
+
     // A module file above the source limit is refused before it is read.
     // The same file runs on a runner with the default limits.
     let mut large = growing_guest("1");
