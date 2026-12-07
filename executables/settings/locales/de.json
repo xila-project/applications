@@ -106,10 +106,10 @@
       "other_region": "Andere",
       "saved": "Zeitzone gespeichert. Ab jetzt gestartete Anwendungen verwenden sie.",
       "unsynchronized": "Die Uhr ist nicht gestellt.",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone in der Shell.",
       "errors": {
         "invalid": "Dies ist keine gültige POSIX-TZ-Zeichenkette.",
         "too_long": "Diese TZ-Zeichenkette ist zu lang.",
-        "permission_denied": "Nur ein Administrator kann die Zeitzone ändern.",
         "save_failed": "Die Zeitzone konnte nicht gespeichert werden."
       },
       "editor": "Auswahl nach",

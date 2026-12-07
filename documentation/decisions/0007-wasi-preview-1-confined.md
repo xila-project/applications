@@ -22,6 +22,18 @@ that exceed the parent's inheriting rights before opening the path and drops
 file-only base rights on directories. The root preopen and standard streams
 retain their full launch rights while the launch policy is under review.
 
+Vectored I/O copies the bounded vector table to the stack before transferring
+data. Buffers can overlap the table or each other. The host processes buffers
+in table order and writes the result count last. The snapshot keeps the
+validated offsets and lengths stable if a read overwrites the guest table.
+See [applications#318](https://github.com/xila-project/applications/issues/318).
+
+Directory enumeration uses backend positions as cookies. A request at the
+current position continues without a seek. A seek to another position can
+walk backend metadata, for example when a guest retries a partial LittleFS
+record. The host keeps only the current record in memory.
+See [applications#330](https://github.com/xila-project/applications/issues/330).
+
 The Xila `fd_control` import uses the command direction to require read or
 write rights. It requires both rights if the command has both direction flags
 or has no direction flag. The virtual file system still checks the open mode

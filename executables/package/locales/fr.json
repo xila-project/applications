@@ -1,0 +1,5 @@
+{
+  "errors": {
+    "root_required": "Seul root peut modifier les paquets ou les dépôts. Utilisez sudo package."
+  }
+}

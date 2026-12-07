@@ -330,6 +330,12 @@ impl Login {
         }
     }
 
+    /// Whether the form creates the first account of the device.
+    #[cfg(test)]
+    pub(crate) fn is_creating_first_account(&self) -> bool {
+        self.creating_first_account
+    }
+
     /// Whether the login asks for the first password of the account.
     #[cfg(test)]
     pub(crate) fn is_setting_first_password(&self) -> bool {
