@@ -13,14 +13,17 @@ use core::time::Duration;
 use embassy_time::with_deadline;
 use embedded_i18n::t;
 use executable::Standard;
-use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path};
+use file_system::{
+    AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Statistics,
+    character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
+};
 use sha2::{Digest, Sha256};
 use task::TaskIdentifier;
 use transfer_protocol::{
-    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, Message, VERSION,
-    encode_frame,
+    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_TEXT, Message,
+    VERSION, encode_frame,
 };
-use users::UserIdentifier;
+use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{Directory, DirectoryCapability, File, RemovalMode, VirtualFileSystem};
 
 /// A session ends after this time without a valid request, so that a host
@@ -44,6 +47,7 @@ struct Write {
     directory: DirectoryCapability<'static>,
     target: String,
     temporary: String,
+    ownership: Option<(String, UserIdentifier, GroupIdentifier)>,
     expected: u64,
     written: u64,
     hasher: Sha256,
@@ -59,24 +63,45 @@ struct Session<'s> {
     task: TaskIdentifier,
     privileged: bool,
     write: Option<Write>,
+    terminal: Option<TerminalAttributes>,
     line: [u8; MAXIMUM_LINE],
 }
 
 pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Result<(), String> {
+    let terminal = match standard.input().control(GET_TERMINAL_ATTRIBUTES, &()).await {
+        Ok(attributes) => Some(attributes),
+        Err(io_error::Kind::Unsupported | io_error::Kind::InappropriateIoControl) => None,
+        Err(error) => return Err(terminal_error(error)),
+    };
     let privileged = session_is_privileged(standard, task).await;
     let mut session = Session {
         standard,
         task,
         privileged,
         write: None,
+        terminal,
         line: [0; MAXIMUM_LINE],
     };
+    let result = match session.set_terminal(TerminalAttributes::RAW).await {
+        Ok(()) => serve_requests(&mut session).await,
+        Err(error) => Err(error),
+    };
+    session.abort_write().await;
+    let restored = session.restore_terminal().await;
+    result.and(restored)
+}
+
+fn terminal_error(error: io_error::Kind) -> String {
+    t!("errors.terminal_attributes", error = error).to_string()
+}
+
+async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
     session.send(&session.welcome()).await?;
 
     let mut decoder = LineDecoder::new();
     let mut input = [0u8; 64];
     let mut deadline = task::deadline_after_nanoseconds(IDLE_TIMEOUT_NANOSECONDS);
-    let result = 'session: loop {
+    'session: loop {
         // A ready read can win over an expired deadline when input is continuous.
         if embassy_time::Instant::now() >= deadline {
             break Ok(());
@@ -107,9 +132,7 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
                 Err(error) => break 'session Err(error),
             }
         }
-    };
-    session.abort_write().await;
-    result
+    }
 }
 
 /// Whether the session user and the user of the invoking task are root or
@@ -196,6 +219,45 @@ fn absolute(path: &str) -> Result<&Path, Failure> {
     Ok(parsed)
 }
 
+async fn write_console(output: &mut File<'_>, bytes: &[u8]) -> Result<(), String> {
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let written = output
+            .write(&bytes[offset..])
+            .await
+            .map_err(|error| t!("errors.console_write", error = error).to_string())?;
+        if written == 0 {
+            return Err(t!("errors.console_write", error = io_error::Kind::WriteZero).to_string());
+        }
+        offset += written;
+    }
+    output
+        .flush()
+        .await
+        .map_err(|error| t!("errors.console_write", error = error).to_string())
+}
+
+fn list_entry_name(name: &str) -> alloc::borrow::Cow<'_, str> {
+    if name.len() <= MAXIMUM_TEXT {
+        return name.into();
+    }
+    let end = name.floor_char_boundary(MAXIMUM_TEXT - 3);
+    format!("{}...", &name[..end]).into()
+}
+
+fn removal_command(path: &str) -> String {
+    let mut command = String::from("rm ");
+    // Quote the shell metacharacters that are valid in a transfer path.
+    for character in path.chars() {
+        if matches!(character, '\'' | '`' | '$' | '&' | ';') {
+            command.push('\\');
+        }
+        command.push(character);
+    }
+    command.push_str(TEMPORARY_SUFFIX);
+    command
+}
+
 impl Session<'_> {
     fn welcome(&self) -> Message<'static> {
         Message::Welcome {
@@ -209,34 +271,32 @@ impl Session<'_> {
         self.standard.context.virtual_file_system
     }
 
+    async fn set_terminal(&mut self, attributes: TerminalAttributes) -> Result<(), String> {
+        if self.terminal.is_some() {
+            self.standard
+                .input()
+                .control(SET_TERMINAL_ATTRIBUTES, &attributes)
+                .await
+                .map_err(terminal_error)?;
+        }
+        Ok(())
+    }
+
+    async fn restore_terminal(&mut self) -> Result<(), String> {
+        if let Some(attributes) = self.terminal {
+            self.set_terminal(attributes).await?;
+        }
+        Ok(())
+    }
+
     async fn send(&mut self, message: &Message<'_>) -> Result<(), String> {
         let length = encode_frame(message, &mut self.line)
             .map_err(|error| t!("errors.encode", error = error).to_string())?;
-        let output = self.standard.out();
-        let mut offset = 0;
-        while offset < length {
-            let written = output
-                .write(&self.line[offset..length])
-                .await
-                .map_err(|error| t!("errors.console_write", error = error).to_string())?;
-            if written == 0 {
-                return Err(
-                    t!("errors.console_write", error = io_error::Kind::WriteZero).to_string(),
-                );
-            }
-            offset += written;
-        }
-        output
-            .flush()
-            .await
-            .map_err(|error| t!("errors.console_write", error = error).to_string())
+        write_console(self.standard.out(), &self.line[..length]).await
     }
 
     async fn send_failure(&mut self, (code, text): Failure) -> Result<(), String> {
-        let mut end = text.len().min(transfer_protocol::MAXIMUM_TEXT);
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(MAXIMUM_TEXT);
         self.send(&Message::Failure {
             code,
             text: &text[..end],
@@ -327,10 +387,11 @@ impl Session<'_> {
             if entry.name == "." || entry.name == ".." {
                 continue;
             }
+            let name = list_entry_name(&entry.name);
             let message = Message::Entry {
                 kind: entry_kind(entry.kind),
                 size: entry.size,
-                name: &entry.name,
+                name: &name,
             };
             if let Err(error) = self.send(&message).await {
                 break Err(error);
@@ -343,6 +404,19 @@ impl Session<'_> {
     async fn read(&mut self, path: &str) -> Result<Result<(), String>, Failure> {
         let path = absolute(path)?;
         let virtual_file_system = self.virtual_file_system();
+        let not_regular = || {
+            (
+                FailureCode::InvalidRequest,
+                String::from(t!("errors.regular_file_required")),
+            )
+        };
+        let statistics = virtual_file_system
+            .get_statistics_for_task(self.task, &path)
+            .await
+            .map_err(|error| failure(t!("errors.statistics"), error))?;
+        if statistics.kind != Kind::File {
+            return Err(not_regular());
+        }
         let mut file = File::open(
             virtual_file_system,
             self.task,
@@ -351,6 +425,15 @@ impl Session<'_> {
         )
         .await
         .map_err(|error| failure(t!("errors.open_file"), error))?;
+        // The name can change between the metadata lookup and the open.
+        if !file
+            .get_statistics()
+            .await
+            .is_ok_and(|statistics| statistics.kind == Kind::File)
+        {
+            let _ = file.close(virtual_file_system).await;
+            return Err(not_regular());
+        }
         let mut hasher = Sha256::new();
         let mut buffer = [0u8; MAXIMUM_DATA];
         let result = loop {
@@ -407,8 +490,16 @@ impl Session<'_> {
             .pin_directory(self.task, Path::from_str(parent))
             .await
             .map_err(|error| failure(t!("errors.open_directory"), error))?;
+        let target = match directory
+            .get_statistics(self.task, Path::from_str(name), false)
+            .await
+        {
+            Ok(statistics) if statistics.kind == Kind::File => Some(statistics),
+            Ok(_) | Err(io_error::Kind::NotFound) => None,
+            Err(error) => return Err(failure(t!("errors.statistics"), error)),
+        };
         let temporary = format!("{name}{TEMPORARY_SUFFIX}");
-        let file = directory
+        let file = match directory
             .open_file(
                 self.task,
                 Path::from_str(&temporary),
@@ -420,23 +511,71 @@ impl Session<'_> {
                 false,
             )
             .await
-            .map_err(|error| match error {
-                io_error::Kind::AlreadyExists | io_error::Kind::SymlinkLoop => (
-                    FailureCode::Failed,
-                    String::from(t!("errors.temporary_exists")),
-                ),
-                _ => failure(t!("errors.create_temporary"), error),
-            })?;
+        {
+            Ok(file) => file,
+            Err(io_error::Kind::AlreadyExists | io_error::Kind::SymlinkLoop) => {
+                let command = removal_command(path);
+                let mut text = t!("errors.temporary_exists", command = command).to_string();
+                if text.len() > MAXIMUM_TEXT {
+                    text.push('\n');
+                    if let Err(error) = write_console(self.standard.out(), text.as_bytes()).await {
+                        return Ok(Err(error));
+                    }
+                    text = String::from(t!("errors.temporary_exists_console"));
+                }
+                return Err((FailureCode::Failed, text));
+            }
+            Err(error) => return Err(failure(t!("errors.create_temporary"), error)),
+        };
         self.write = Some(Write {
             file,
             directory,
             target: name.to_string(),
             temporary,
+            ownership: None,
             expected: size,
             written: 0,
             hasher: Sha256::new(),
         });
+        if let Err(error) = self.prepare_staging_file(target, path).await {
+            self.abort_write().await;
+            return Err(failure(t!("errors.temporary_metadata"), error));
+        }
         Ok(self.send(&Message::Done).await)
+    }
+
+    async fn prepare_staging_file(
+        &mut self,
+        target: Option<Statistics>,
+        path: &str,
+    ) -> io_error::Result<()> {
+        let write = self.write.as_mut().unwrap();
+        let mode = target
+            .as_ref()
+            .map_or(0o644, |target| target.permissions.as_u16() & 0o777);
+        write
+            .file
+            .set_permissions(Permissions::from_octal(mode).unwrap())
+            .await?;
+        if let Some(target) = target
+            && self
+                .standard
+                .context
+                .task_manager
+                .get_user(self.task)
+                .await?
+                == UserIdentifier::ROOT
+        {
+            let staged = write.file.get_statistics().await?;
+            if (target.user, target.group) != (staged.user, staged.group) {
+                write.ownership = Some((
+                    format!("{path}{TEMPORARY_SUFFIX}"),
+                    target.user,
+                    target.group,
+                ));
+            }
+        }
+        Ok(())
     }
 
     async fn write_data(&mut self, data: &[u8]) -> Result<Result<(), String>, Failure> {
@@ -485,6 +624,7 @@ impl Session<'_> {
             directory,
             target,
             temporary,
+            ownership,
             expected,
             written,
             hasher,
@@ -509,6 +649,13 @@ impl Session<'_> {
             closed.map_err(|error| failure(t!("errors.close_file"), error))
         };
         let temporary = Path::from_str(&temporary);
+        let check = match (check, ownership) {
+            (Ok(()), Some((path, user, group))) => self
+                .preserve_ownership(&path, user, group)
+                .await
+                .map_err(|error| failure(t!("errors.temporary_metadata"), error)),
+            (result, _) => result,
+        };
         let result = match check {
             Ok(()) => directory
                 .rename(self.task, temporary, &directory, Path::from_str(&target))
@@ -523,6 +670,40 @@ impl Session<'_> {
             return Err(error);
         }
         Ok(self.send(&Message::Done).await)
+    }
+
+    async fn preserve_ownership(
+        &self,
+        path: &str,
+        user: UserIdentifier,
+        group: GroupIdentifier,
+    ) -> io_error::Result<()> {
+        let file_system = self.virtual_file_system();
+        let (parent, _) = path.rsplit_once('/').unwrap();
+        // Core only supports changing ownership by path. Each component
+        // must be a directory controlled by root to protect the lookup.
+        self.check_root_directory("/").await?;
+        for (index, _) in parent.match_indices('/').skip(1) {
+            self.check_root_directory(&parent[..index]).await?;
+        }
+        if !parent.is_empty() {
+            self.check_root_directory(parent).await?;
+        }
+        file_system
+            .set_ownership(self.task, path, Some(user), Some(group))
+            .await
+    }
+
+    async fn check_root_directory(&self, path: &str) -> io_error::Result<()> {
+        let statistics = self
+            .virtual_file_system()
+            .get_link_statistics_for_task(self.task, &path)
+            .await?;
+        if crate::root_controls(statistics, Kind::Directory) {
+            Ok(())
+        } else {
+            Err(io_error::Kind::PermissionDenied)
+        }
     }
 
     /// Close and remove the temporary file of an unfinished write.
@@ -580,19 +761,30 @@ impl Session<'_> {
             .duplicate()
             .await
             .map_err(|error| failure(t!("errors.duplicate_streams"), error))?;
-        let handle = executable::execute(self.standard.context, path, arguments, standard, None)
-            .await
-            .map_err(|error| {
-                (
-                    FailureCode::Failed,
-                    t!("errors.start", path = path.as_str(), error = error).to_string(),
-                )
-            })?;
-        if let Err(error) = self.send(&Message::Done).await {
+        if let Err(error) = self.restore_terminal().await {
             return Ok(Err(error));
         }
-        let status = handle.join().await;
-        let status = i32::try_from(status).unwrap_or(i32::MIN);
+        let started =
+            executable::execute(self.standard.context, path, arguments, standard, None).await;
+        let status = match started {
+            Ok(handle) => {
+                let acknowledged = self.send(&Message::Done).await;
+                // The program still owns the terminal if the acknowledgement fails.
+                let status = handle.join().await;
+                if let Err(error) = acknowledged {
+                    return Ok(Err(error));
+                }
+                Ok(status)
+            }
+            Err(error) => Err((
+                FailureCode::Failed,
+                t!("errors.start", path = path.as_str(), error = error).to_string(),
+            )),
+        };
+        if let Err(error) = self.set_terminal(TerminalAttributes::RAW).await {
+            return Ok(Err(error));
+        }
+        let status = i32::try_from(status?).unwrap_or(i32::MIN);
         Ok(self.send(&Message::Exited { status }).await)
     }
 }

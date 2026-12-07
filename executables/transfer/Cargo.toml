@@ -34,6 +34,8 @@ users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
+memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 testing = { workspace = true }
 testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
