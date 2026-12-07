@@ -180,5 +180,50 @@
   },
   "which": {
     "built_in": "{arg0}: comando interno del intérprete"
+  },
+  "wifi": {
+    "channel": "canal",
+    "connected": "Conectado a {arg0}.",
+    "connecting_to": "Conectando a {arg0}...",
+    "forgotten": "Se eliminó la red guardada {arg0}.",
+    "no_networks": "No se encontró ninguna red.",
+    "errors": {
+      "connection_failed": "No se puede conectar a {arg0}: {arg1}.",
+      "control": "Falló el control Wi-Fi: {arg0}",
+      "echo_not_suppressed": "No se puede ocultar la contraseña: {arg0}",
+      "invalid_name": "El nombre de la red debe tener de 1 a 32 bytes.",
+      "invalid_password": "La contraseña no sirve para esta red. Use de 8 a 63 caracteres ASCII imprimibles, o 64 dígitos hexadecimales.",
+      "no_interface": "No hay ninguna interfaz Wi-Fi disponible.",
+      "not_root": "Solo root puede cambiar la red Wi-Fi. Abra una consola de root con sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} no es la red guardada.",
+      "password_too_long": "La contraseña tiene más de 64 bytes.",
+      "scan_failed": "Falló la búsqueda.",
+      "timeout": "El controlador Wi-Fi no respondió a tiempo.",
+      "unsupported_security": "Esta radio no admite la seguridad de la red.",
+      "usage": "Uso: wifi scan, wifi status, wifi connect NOMBRE o wifi forget NOMBRE."
+    },
+    "prompts": {
+      "password": "Contraseña de {arg0}: "
+    },
+    "reasons": {
+      "association": "el punto de acceso rechazó la conexión",
+      "authentication": "la contraseña es incorrecta o la seguridad no coincide",
+      "driver": "falló el controlador",
+      "not_found": "la red no está al alcance",
+      "radio": "falló la radio",
+      "timeout": "el punto de acceso no respondió",
+      "unsupported": "la configuración no es compatible"
+    },
+    "security": {
+      "open": "abierta",
+      "unsupported": "no compatible"
+    },
+    "status": {
+      "connecting": "Conectando.",
+      "disconnected": "Sin conexión.",
+      "disconnecting": "Desconectando.",
+      "last_error": "Último error: {arg0}.",
+      "radio_off": "El Wi-Fi está apagado."
+    }
   }
 }

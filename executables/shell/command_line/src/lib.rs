@@ -32,6 +32,8 @@ mod resolver;
 mod screen;
 mod sudo;
 mod tokenizer;
+#[cfg(all(test, feature = "wifi-command"))]
+mod wifi_tests;
 use commands::CommandContext;
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;
@@ -40,6 +42,30 @@ const SCRIPT_DEPTH_VARIABLE: &str = "XILA_SHELL_DEPTH";
 const MAX_SHELL_DEPTH: usize = 4;
 /// Bound on how long a blocked read delays noticing a termination request.
 const SIGNAL_POLL_INTERVAL: core::time::Duration = core::time::Duration::from_millis(100);
+
+/// Read one input byte while checking for a task termination request.
+async fn read_input_byte(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    byte: &mut [u8; 1],
+) -> core::result::Result<Option<usize>, xila::io_error::Kind> {
+    use embassy_futures::select::{Either, select};
+    let manager = standard.context.task_manager;
+    loop {
+        if xila::lifecycle::tasks::termination_requested(manager, task).await {
+            return Ok(None);
+        }
+        match select(
+            standard.input().read(byte),
+            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
+        )
+        .await
+        {
+            Either::First(result) => return result.map(Some),
+            Either::Second(()) => {}
+        }
+    }
+}
 
 pub struct Shell {
     context: &'static executable::ExecutableContext,
@@ -167,22 +193,9 @@ impl Shell {
     /// bounded sleep and the signal is checked between attempts. Dropping a
     /// pending device read is cancellation safe under the VFS I/O contract.
     async fn read_input_byte(&mut self, byte: &mut [u8; 1]) -> Result<Option<usize>> {
-        use embassy_futures::select::{Either, select};
-        let manager = self.context.task_manager;
-        loop {
-            if xila::lifecycle::tasks::termination_requested(manager, self.task).await {
-                return Ok(None);
-            }
-            match select(
-                self.standard.input().read(byte),
-                xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
-            )
+        read_input_byte(&mut self.standard, self.task, byte)
             .await
-            {
-                Either::First(result) => return result.map(Some).map_err(Error::FailedToReadFile),
-                Either::Second(()) => {}
-            }
-        }
+            .map_err(Error::FailedToReadFile)
     }
 
     async fn main_stream(&mut self) -> Result<()> {
