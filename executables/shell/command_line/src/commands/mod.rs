@@ -35,7 +35,7 @@ mod sleep;
 mod statistics;
 mod tail;
 #[cfg(feature = "time-zone-command")]
-mod time_zone;
+pub(crate) mod time_zone;
 mod touch;
 mod tree;
 #[cfg(feature = "time-commands")]
@@ -331,7 +331,7 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     (
         "sudo",
         UserCommandKind::Sudo,
-        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun one external command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. COMMAND is an entry of /applications/executables, given by name or absolute path, and runs with a fixed, minimal environment. WebAssembly guests do not run under sudo.",
+        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone built-in is supported when enabled. WebAssembly guests do not run under sudo.",
     ),
 ];
 

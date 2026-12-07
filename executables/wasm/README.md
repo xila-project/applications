@@ -178,7 +178,8 @@ confinement root.
 | Import | Behavior |
 |---|---|
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
-| `fd_tell` | Current cursor; `ESPIPE` for standard streams |
+| `fd_tell` | Current cursor. `FD_SEEK` implies `FD_TELL`. Standard streams return `ESPIPE`. |
+| `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. Retrying a partial record can require a backend seek. |
 | `fd_sync`, `fd_datasync` | Flush the file (a directory has nothing to flush) |
 | `fd_advise` | Validates the advice (`EINVAL` outside 0-5) and succeeds: there is no page cache |
 | `fd_allocate` | Like `posix_fallocate`: grows to `offset + len`, never shrinks, `len == 0` is `EINVAL`, overflow `EFBIG`, read-only `EBADF` |
@@ -199,16 +200,24 @@ confinement root.
 The host gives the standard streams and the root preopen their existing full
 rights. `path_open` ignores bits outside the Preview 1 snapshot and returns
 `ENOTCAPABLE` if either requested mask exceeds the parent's inheriting rights.
-It removes file-only base rights from new directories. It returns `EINVAL`
-for the unsupported `DSYNC`, `RSYNC`, and `SYNC` descriptor flags before
-opening the path. The effective base mask selects the file access mode.
+It removes file-only base rights from new directories. The base mask selects
+the file access mode.
+
+`path_open` rejects unknown flag bits with `EINVAL` and unsupported
+synchronization flags with `ENOTSUP`. It applies append and nonblocking
+to files. Directory opens reject descriptor flags with `ENOTSUP`.
+Truncation without creation requires an existing writable file. Exclusive
+open requires creation. A directory open cannot create or truncate.
 
 `fd_fdstat_get` reports both effective masks. `fd_fdstat_set_rights` can only
-remove rights. Operations that require a missing right return `ENOTCAPABLE`.
+remove rights. The call ignores reserved bits in the request. Operations
+that require a missing right return `ENOTCAPABLE`.
 The Xila `fd_control` import requires `FD_READ` for read commands and
 `FD_WRITE` for write commands. Commands with both or neither direction flag
 require both rights. The virtual file system also checks the file access mode
 for write commands.
+`fd_control` refuses `GET_MAIN_FUNCTION` with `ENOTSUP`, because its output
+is a host function address.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so

@@ -184,7 +184,7 @@ for (const file of readdirSync(mappingRoot)
         }
       }
     }
-    if (!baseline) continue;
+    if (!baseline || destinations.length === 0) continue;
     const before = baselineCatalog(file);
     for (const [oldKey, oldValue] of Object.entries(before)) {
       const candidateRoot = pluralRoot(oldKey);

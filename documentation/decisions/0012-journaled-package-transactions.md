@@ -1,6 +1,6 @@
 # 0012. Upgrade, remove and recover packages through journaled transactions
 
-- Status: Accepted
+- Status: Accepted. Authorization rule superseded by [0026](0026-require-root-for-system-changes.md).
 - Date: 2026-11-22
 - Source: Recorded (https://github.com/xila-project/applications/pull/166)
 - Crates: xila-package-application
