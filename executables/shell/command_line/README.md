@@ -236,8 +236,8 @@ IANA table), and the UTC synchronization status and source: unsynchronized,
 build date, real-time clock, network, manual or host. `date --set TIME` sets UTC
 from an ISO 8601 UTC time such as `2026-11-26T12:34:56Z`; only root may set it,
 and a successful set is written back to the real-time clock by the firmware's
-write-back task. Setting the time needs a root login: `sudo` runs external
-commands only, so `sudo date --set ...` does not work.
+write-back task. Set the UTC time from a root login. `date` runs in the
+current Shell and `sudo` cannot run it.
 
 `uptime` prints the time since boot, read from the monotonic clock. Timers and
 deadlines never use the real-time clock.
@@ -248,15 +248,22 @@ clock holds, or that it holds no valid time. `system_to_clock` sets the clock
 from the system UTC time, and `clock_to_system` sets the system UTC time from
 the clock (recorded with the real-time clock source); both are root only.
 
+`time_zone` shows the time zone of the current Shell. `time_zone -l` lists the
+zone names available in the build. To set the system time zone as root, run
+`time_zone VALUE`. A member of the `sudo` group can run
+`sudo time_zone VALUE`, for example `sudo time_zone Europe/Paris` when that zone
+is available. A POSIX TZ string such as `JST-9` also works.
+`sudo` checks the `time_zone` arguments before it asks for the password. It
+also refuses to set the time zone with `-u USER` when `USER` is not root.
+
 ## Running a command as root
 
 When the device has no account, login first prints an account setup prompt.
 Enter a user name, a password, and the password confirmation. The new account
 is added to the `sudo` group and the Shell starts its session after creation.
 
-`sudo [-u USER] COMMAND [ARGUMENT]...` runs one external command as root, or
-as `USER`, for example
-`sudo /applications/executables/package install dev.xila.text-editor`.
+`sudo [-u USER] COMMAND [ARGUMENT]...` runs a command as root or as
+`USER`. For example, run `sudo package install dev.xila.text-editor`.
 
 - Only members of the `sudo` group may use it. Anyone else is refused
   before any prompt. A root caller is not prompted.
@@ -282,14 +289,17 @@ as `USER`, for example
   its password is read until it succeeds, so interrupting the check cannot hide
   a failure. After 3 failures in a row, the user is locked out for 30 seconds,
   doubled by each further failure up to 5 minutes.
-- The command is an entry of `/applications/executables`, given by name or by
+- An external command is an entry of `/applications/executables`, given by name or by
   absolute path (`/applications/executables/NAME`). Relative paths, other
-  directories, `..` components and built-ins are refused before the prompt. The
+  directories and `..` components are refused before the prompt. The
   caller must have permission to list `/applications/executables`. If the
   directory cannot be opened by the caller, `sudo` returns 127 before prompting.
   `sudo` uses its fixed directory regardless of the caller's environment or
   working directory. If the loader cannot start the command, `sudo` returns
   126.
+- `time_zone` is the only supported built-in. It runs in its own task with the
+  target identity and needs root to write the setting. The Shell refuses other
+  built-ins before the password prompt.
 - The command runs in its own task with the target user and its primary group.
   Its environment is fixed: `User` and `HOME` from the target's account, `Host`
   set to `xila`, `PATH` set to `/applications/executables`, `Sudo_user` set to
@@ -338,4 +348,5 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0026. Require root for package and time zone changes](../../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0030. Provide Wi-Fi commands in the command-line shell](../../../documentation/decisions/0030-wifi-shell-built-in.md)

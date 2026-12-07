@@ -1,0 +1,5 @@
+{
+  "errors": {
+    "root_required": "Nur root kann Pakete oder Paketquellen ändern. Verwenden Sie sudo package."
+  }
+}

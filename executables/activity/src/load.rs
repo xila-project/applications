@@ -1,9 +1,11 @@
+use crate::task_list::{self, TaskList};
 use xila::task::{
     Manager,
-    metrics::{ENABLED, ExecutorMetrics, ExecutorMetricsSlot, MetricsError},
+    metrics::{ENABLED, ExecutorMetrics, ExecutorMetricsSlot, MetricsError, TaskMetrics},
 };
 use xila_task_metrics::{
-    EXECUTOR_RECORD_LIMIT, ExecutorRecord, IDLE_UNMEASURED, executor_load, total_load,
+    EXECUTOR_RECORD_LIMIT, ExecutorRecord, IDLE_UNMEASURED, NO_EXECUTOR, TaskRecord, executor_load,
+    total_load,
 };
 
 /// Shortest window that gives new loads. A control action forces a refresh,
@@ -36,43 +38,85 @@ pub struct ExecutorLoad {
     pub load: Option<u16>,
 }
 
-/// Computes loads from successive samples of executor counters. It keeps only
-/// the executor counters of one sample, not the task list.
+/// Computes loads from successive samples of executor and task counters. It
+/// keeps the executor counters and the task counters of one sample.
 #[derive(Default)]
 pub struct Sampler {
     previous: [ExecutorRecord; CAPACITY],
     count: usize,
     timestamp: u64,
     loads: [ExecutorLoad; CAPACITY],
+    tasks: TaskList,
+    /// The state that [`Sampler::latest`] reports.
+    fresh: bool,
+    unavailable: bool,
 }
 
 impl Sampler {
-    pub fn sample(&mut self, manager: &Manager) -> Load<'_> {
+    /// Reads one sample. Read the result with [`Sampler::latest`] and
+    /// [`Sampler::tasks`].
+    pub fn sample(&mut self, manager: &Manager) {
         if !ENABLED {
-            return Load::Unavailable;
+            self.unavailable = true;
+            return;
         }
         let mut executors = [ExecutorMetricsSlot::default(); CAPACITY];
-        let result = manager.sample_metrics(&mut executors, &mut []);
+        // One call reads both sets, so that they share one window.
+        let mut tasks = [TaskMetrics::default(); task_list::CAPACITY];
+        let result = manager.sample_metrics(&mut executors, &mut tasks);
         let count = result.map_or(0, |sample| sample.executor_count);
-        self.update(
+        let task_count = result.map_or(0, |sample| sample.task_count);
+        let mut records = [TaskRecord::default(); task_list::CAPACITY];
+        let records = &mut records[..task_count.min(tasks.len())];
+        for (record, task) in records.iter_mut().zip(&tasks) {
+            *record = task_record(task);
+        }
+        let _ = self.update(
             result.map(|sample| sample.timestamp_nanoseconds),
             executors[..count.min(executors.len())]
                 .iter()
                 .filter_map(ExecutorMetricsSlot::metrics)
                 .map(record),
-        )
+            records,
+        );
+    }
+
+    /// The loads of the last sample.
+    pub fn latest(&self) -> Load<'_> {
+        if self.unavailable {
+            Load::Unavailable
+        } else {
+            self.load(self.fresh)
+        }
+    }
+
+    /// The busiest tasks of the last sample.
+    pub fn tasks(&self) -> &TaskList {
+        &self.tasks
+    }
+
+    /// The busiest tasks of the last sample, to name them.
+    pub fn tasks_mut(&mut self) -> &mut TaskList {
+        &mut self.tasks
     }
 
     fn update(
         &mut self,
         timestamp: Result<u64, MetricsError>,
         executors: impl Iterator<Item = ExecutorRecord> + Clone,
+        tasks: &[TaskRecord],
     ) -> Load<'_> {
+        self.unavailable = false;
         let timestamp = match timestamp {
             Ok(timestamp) => timestamp,
-            Err(MetricsError::Busy) => return self.load(false),
+            Err(MetricsError::Busy) => {
+                self.fresh = false;
+                return self.load(false);
+            }
             Err(MetricsError::Unavailable) => {
                 self.count = 0;
+                self.tasks.reset();
+                self.unavailable = true;
                 return Load::Unavailable;
             }
         };
@@ -94,7 +138,9 @@ impl Sampler {
                 self.count += 1;
             }
             self.timestamp = timestamp;
+            self.tasks.update(timestamp, tasks);
         }
+        self.fresh = fresh;
         self.load(fresh)
     }
 
@@ -114,6 +160,20 @@ fn record(executor: &ExecutorMetrics) -> ExecutorRecord {
         busy_nanoseconds: executor.busy_nanoseconds,
         idle_nanoseconds: executor.idle_nanoseconds.unwrap_or(IDLE_UNMEASURED),
         timestamp_nanoseconds: executor.timestamp_nanoseconds,
+    }
+}
+
+/// The inner identifier has 16 bits on a 32-bit target and 32 bits on a 64-bit target.
+#[allow(clippy::unnecessary_cast)]
+fn task_record(task: &TaskMetrics) -> TaskRecord {
+    TaskRecord {
+        busy_nanoseconds: task.busy_nanoseconds,
+        identifier: task.identifier.into_inner() as u32,
+        reserved: 0,
+        generation: task.generation,
+        executor: task
+            .executor
+            .map_or(NO_EXECUTOR, |executor| executor as u64),
     }
 }
 
@@ -138,6 +198,7 @@ mod tests {
                     idle_nanoseconds: idle.unwrap_or(IDLE_UNMEASURED),
                     timestamp_nanoseconds: timestamp,
                 }),
+            &[],
         )
     }
 
@@ -149,7 +210,7 @@ mod tests {
     fn missing_metrics_are_unavailable_and_drop_the_baseline() {
         let mut sampler = Sampler::default();
         assert_eq!(
-            sampler.update(Err(MetricsError::Unavailable), core::iter::empty()),
+            sampler.update(Err(MetricsError::Unavailable), core::iter::empty(), &[]),
             Load::Unavailable
         );
         assert_eq!(
@@ -161,7 +222,7 @@ mod tests {
             }
         );
         assert_eq!(
-            sampler.update(Err(MetricsError::Unavailable), core::iter::empty()),
+            sampler.update(Err(MetricsError::Unavailable), core::iter::empty(), &[]),
             Load::Unavailable
         );
         assert_eq!(
@@ -227,7 +288,7 @@ mod tests {
             timestamp_nanoseconds: early,
         };
         assert_eq!(
-            sampler.update(Ok(early), core::iter::once(record)),
+            sampler.update(Ok(early), core::iter::once(record), &[]),
             Load::Available {
                 total: Some(500),
                 executors: &[load(1, Some(500))],
@@ -235,7 +296,7 @@ mod tests {
             }
         );
         assert_eq!(
-            sampler.update(Err(MetricsError::Busy), core::iter::once(record)),
+            sampler.update(Err(MetricsError::Busy), core::iter::once(record), &[]),
             Load::Available {
                 total: Some(500),
                 executors: &[load(1, Some(500))],
@@ -243,5 +304,56 @@ mod tests {
             }
         );
         assert_eq!(snapshot(&mut sampler, 3, &[(1, SECOND, None)]), expected);
+    }
+
+    #[test]
+    fn tasks_follow_the_window_of_the_executors() {
+        let task = |identifier, busy| TaskRecord {
+            busy_nanoseconds: busy,
+            identifier,
+            reserved: 0,
+            generation: 1,
+            executor: 1,
+        };
+        let executor = |timestamp| ExecutorRecord {
+            executor: 1,
+            busy_nanoseconds: 0,
+            idle_nanoseconds: IDLE_UNMEASURED,
+            timestamp_nanoseconds: timestamp,
+        };
+        let mut sampler = Sampler::default();
+        let _ = sampler.update(
+            Ok(SECOND),
+            core::iter::once(executor(SECOND)),
+            &[task(1, 0), task(2, 0)],
+        );
+        assert!(!sampler.tasks().ready());
+        let _ = sampler.update(
+            Ok(2 * SECOND),
+            core::iter::once(executor(2 * SECOND)),
+            &[task(1, SECOND / 5), task(2, SECOND / 2)],
+        );
+        assert!(sampler.tasks().ready());
+        assert_eq!(
+            sampler
+                .tasks()
+                .rows()
+                .iter()
+                .map(|row| row.share)
+                .collect::<alloc::vec::Vec<_>>(),
+            [500, 200]
+        );
+        // A refresh without a new window keeps the rows.
+        let _ = sampler.update(
+            Ok(2 * SECOND + 1000),
+            core::iter::once(executor(2 * SECOND + 1000)),
+            &[task(1, SECOND), task(2, SECOND)],
+        );
+        assert_eq!(sampler.tasks().rows().len(), 2);
+        assert!(!sampler.fresh);
+        let _ = sampler.update(Err(MetricsError::Unavailable), core::iter::empty(), &[]);
+        assert_eq!(sampler.latest(), Load::Unavailable);
+        assert!(!sampler.tasks().ready());
+        assert!(sampler.tasks().rows().is_empty());
     }
 }

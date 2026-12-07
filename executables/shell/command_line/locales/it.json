@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Autenticazione interrotta",
-      "built_in": "sudo esegue solo comandi esterni, e {arg0} è un comando integrato",
+      "built_in": "sudo non può eseguire il comando integrato {arg0}",
       "busy": "È in corso un altro tentativo sudo per questo utente",
       "command_not_allowed": "Con sudo si possono eseguire solo comandi di /applications/executables, indicati per nome o percorso assoluto: {arg0}",
       "echo_not_suppressed": "Impossibile chiedere la password: l'input standard non può disattivare l'eco ({arg0})",
@@ -173,6 +173,8 @@
     "saved": "Fuso orario salvato. I programmi avviati da ora in poi lo usano.",
     "errors": {
       "invalid": "Fuso orario non valido: indica una stringa TZ POSIX, ad esempio CET-1CEST,M3.5.0,M10.5.0/3, o un nome di fuso elencato da time_zone -l.",
+      "root_required": "Solo root può modificare il fuso orario di sistema. Usa sudo time_zone.",
+      "target_not_root": "L’utente di destinazione non è root, e solo root può modificare il fuso orario di sistema. Usa sudo -u root time_zone VALORE.",
       "failed_to_set": "Impossibile salvare il fuso orario: {arg0}"
     }
   },

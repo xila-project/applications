@@ -14,7 +14,7 @@ use xila::graphics::{
     logo::{Logo, LogoStyle},
     lvgl, theme,
 };
-use xila::internationalization::t;
+use xila::{internationalization::t, log::warning};
 
 use crate::{
     desk::ShortcutEntry,
@@ -204,12 +204,28 @@ pub(crate) struct Panels {
     /// The rise of the pill, in pixels, when it rests in the strip.
     dock: i32,
     targets: [i32; 2],
+    /// The input group of the shell views. Compare it, never dereference it:
+    /// the views delete the group after the input callbacks stop.
+    keyboard: *mut lvgl::lv_group_t,
     /// The background logo of the desk, or null when it does not fit.
     logo: Cell<Object>,
     logo_factor: Cell<u8>,
 }
 
 impl Panels {
+    /// True when the group belongs to the shell: the group of the shell views
+    /// or the group of the applications. A Core modal that holds the keypad
+    /// uses its own group, and the shell must leave that keypad alone.
+    ///
+    /// # Safety
+    ///
+    /// The caller holds the graphics lock.
+    pub(crate) unsafe fn owns_keypad(&self, group: *mut lvgl::lv_group_t) -> bool {
+        // SAFETY: the caller holds the lock. The comparison reads no group.
+        !group.is_null()
+            && (group == self.keyboard || group == unsafe { lvgl::lv_group_get_default() })
+    }
+
     pub(crate) unsafe fn height(&self) -> i32 {
         // SAFETY: the caller holds the lock and the root is live.
         unsafe { lvgl::lv_obj_get_height(self.root).max(1) }
@@ -541,6 +557,7 @@ impl Views {
                 cancel: false,
                 dock: 0,
                 targets: [FULL, 0],
+                keyboard: keyboard.as_ptr(),
                 logo: Cell::new(null_mut()),
                 logo_factor: Cell::new(0),
             });
@@ -579,8 +596,11 @@ impl Views {
                 Some(update_dots),
                 self.dots.cast(),
             );
-            if let Some(keyboard) = self.keyboard.take() {
-                let _ = guard.with_lvgl(|session| keyboard.delete(session));
+            if let Some(keyboard) = self.keyboard.take()
+                && let Err(error) = guard.with_lvgl(|session| keyboard.delete(session))
+            {
+                // The group stays in Core's registry until the shutdown sweep.
+                warning!("Failed to delete the keyboard group: {error:?}");
             }
             lvgl::lv_obj_delete(self.panels.pill);
             lvgl::lv_obj_delete(self.panels.root);

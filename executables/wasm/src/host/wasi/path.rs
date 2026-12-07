@@ -7,7 +7,7 @@ use xila::{
     file_system::{
         AccessFlags, CreateFlags, Flags, Kind, Path, PathOwned, StateFlags, Statistics, Time,
     },
-    virtual_file_system::VirtualFileSystem,
+    virtual_file_system::{RemovalMode, VirtualFileSystem},
 };
 
 use crate::{
@@ -31,16 +31,16 @@ use crate::{
     },
 };
 
-pub(crate) fn kind_to_filetype(kind: &xila::file_system::Kind) -> u8 {
-    use xila::file_system::Kind;
+/// Encode a Core entry kind as a Preview 1 file type. A pipe has no
+/// corresponding type. Core does not distinguish socket types here.
+pub(crate) fn kind_to_filetype(kind: &Kind) -> u8 {
     match kind {
-        Kind::Directory => 3,
-        Kind::CharacterDevice => 2,
         Kind::BlockDevice => 1,
-        Kind::Pipe => 10,
-        Kind::Socket => 11,
+        Kind::CharacterDevice => 2,
+        Kind::Directory => 3,
+        Kind::File => 4,
         Kind::SymbolicLink => 7,
-        _ => 4,
+        Kind::Pipe | Kind::Socket => 0,
     }
 }
 
@@ -334,23 +334,22 @@ async fn get_statistics(
         .map_err(kind_error)
 }
 
+// The kind check and the removal run under one namespace lock, so a rename
+// between them cannot make `path_unlink_file` remove a directory or
+// `path_remove_directory` remove a file (xila-project/applications#340).
 #[inline(never)]
 async fn remove(
     vfs: &VirtualFileSystem,
     target: Confined,
     directory: bool,
 ) -> Result<Completion, Error> {
-    let relative = target.relative()?;
-    let statistics = get_statistics(vfs, &target, relative, false).await?;
-    if (statistics.kind == Kind::Directory) != directory {
-        return Err(if directory {
-            Error::Notdir
-        } else {
-            Error::Isdir
-        });
-    }
+    let mode = if directory {
+        RemovalMode::Directory
+    } else {
+        RemovalMode::NonDirectory
+    };
     unit_completion(
-        vfs.remove_beneath(target.task, relative, &target.root)
+        vfs.remove_beneath_with_mode(target.task, target.relative()?, &target.root, mode)
             .await,
     )
 }
@@ -651,6 +650,59 @@ pub(super) fn set_directory_times(
     Ok(())
 }
 
+/// `oflags` bits of `path_open`.
+mod oflags {
+    pub const CREATE: u32 = 1 << 0;
+    pub const DIRECTORY: u32 = 1 << 1;
+    pub const EXCLUSIVE: u32 = 1 << 2;
+    pub const TRUNCATE: u32 = 1 << 3;
+    pub const ALL: u32 = CREATE | DIRECTORY | EXCLUSIVE | TRUNCATE;
+}
+
+/// The decoded `oflags` and `fdflags` of a `path_open` call.
+#[derive(Debug, PartialEq, Eq)]
+struct OpenRequest {
+    directory: bool,
+    create: CreateFlags,
+    state: StateFlags,
+}
+
+impl OpenRequest {
+    /// Decode the flags before the open can change the file system.
+    fn decode(open: i32, descriptor: i32) -> Result<Self, Error> {
+        let open = open as u32;
+        if open & !oflags::ALL != 0 {
+            return Err(Error::Inval);
+        }
+        let directory = open & oflags::DIRECTORY != 0;
+        if directory && open != oflags::DIRECTORY {
+            return Err(Error::Inval);
+        }
+        if open & (oflags::CREATE | oflags::EXCLUSIVE) == oflags::EXCLUSIVE {
+            return Err(Error::Inval);
+        }
+        let state = fdflags::decode(descriptor)?;
+        if directory && !state.is_empty() {
+            return Err(Error::Notsup);
+        }
+        let mut create = CreateFlags::empty();
+        if open & oflags::CREATE != 0 {
+            create |= CreateFlags::Create;
+            if open & oflags::EXCLUSIVE != 0 {
+                create |= CreateFlags::Exclusive;
+            }
+        }
+        if open & oflags::TRUNCATE != 0 {
+            create |= CreateFlags::Truncate;
+        }
+        Ok(Self {
+            directory,
+            create,
+            state,
+        })
+    }
+}
+
 /// `lookupflags`: the only defined bit is `SYMLINK_FOLLOW`.
 fn follow_symlinks(lookup: i32) -> Result<bool, Error> {
     match lookup {
@@ -784,11 +836,12 @@ define_wasi_module! {
 
     fn path_open(caller: Caller<GlobalStore>, fd: i32, dirflags: i32, path_ptr: WasmUsize, path_len: WasmUsize, oflags: i32, rights_base: i64, rights_inheriting: i64, fdflags: i32, opened_fd_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
+            let request = OpenRequest::decode(oflags, fdflags)?;
             let mut needed = right::PATH_OPEN;
-            if oflags & 1 != 0 {
+            if request.create.contains(CreateFlags::Create) {
                 needed |= right::PATH_CREATE_FILE;
             }
-            if oflags & 8 != 0 {
+            if request.create.contains(CreateFlags::Truncate) {
                 needed |= right::PATH_FILESTAT_SET_SIZE;
             }
             let (_, inheriting) = caller.data().wasi.require_rights(fd, needed)?;
@@ -797,11 +850,11 @@ define_wasi_module! {
             if (rights_base | rights_inheriting) & !inheriting != 0 {
                 return Err(Error::Notcapable.into());
             }
-            if fdflags as u32 & fdflags::SYNCHRONIZATION != 0 {
-                return Err(Error::Inval.into());
-            }
-            let rights_base = if oflags & 2 != 0 { rights_base & rights::DIRECTORY_BASE } else { rights_base };
+            let rights_base = if request.directory { rights_base & rights::DIRECTORY_BASE } else { rights_base };
             let follow = follow_symlinks(dirflags)?;
+            // The descriptor number is checked before the path is opened, so a
+            // full table never creates or truncates a file (xila-project/applications#338).
+            caller.data().wasi.available_descriptor().ok_or(Error::Mfile)?;
             let mut caller = caller;
             let path_len = check_path_length(path_len)?;
             let target = resolve_path(&mut caller, fd, path_ptr, path_len)?;
@@ -811,15 +864,18 @@ define_wasi_module! {
             let read = rights_base & right::FD_READ != 0;
             let write = rights_base & right::FD_WRITE != 0;
             let access = match (read, write) { (true, true) => AccessFlags::READ_WRITE, (true, false) => AccessFlags::Read, (false, true) => AccessFlags::Write, (false, false) => AccessFlags::Read };
-            let create = if oflags & 1 != 0 { Some(if oflags & 4 != 0 { CreateFlags::CREATE_EXCLUSIVE } else if oflags & 8 != 0 { CreateFlags::CREATE_TRUNCATE } else { CreateFlags::Create }) } else { None };
-            let state = if fdflags as u32 & fdflags::APPEND != 0 { Some(StateFlags::Append) } else { None };
-            suspend_path(&mut caller, PathOperation::Open { target, directory: oflags & 2 != 0, follow, flags: Flags::new(access, create, state), rights: (rights_base, rights_inheriting), memory, pointer: opened_fd_out })?;
+            let create = (!request.create.is_empty()).then_some(request.create);
+            let state = (!request.state.is_empty()).then_some(request.state);
+            suspend_path(&mut caller, PathOperation::Open { target, directory: request.directory, follow, flags: Flags::new(access, create, state), rights: (rights_base, rights_inheriting), memory, pointer: opened_fd_out })?;
             Ok(())
         })
     }
 
     fn path_filestat_get(caller: Caller<GlobalStore>, fd: i32, flags: i32, path_ptr: WasmUsize, path_len: WasmUsize, buf_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
+            // Undefined lookup bits are `EINVAL`, as in the other lookups
+            // (xila-project/applications#325).
+            let follow = follow_symlinks(flags)?;
             caller.data().wasi.require_rights(fd, right::PATH_FILESTAT_GET)?;
             let mut caller = caller;
             let path_len = check_path_length(path_len)?;
@@ -827,7 +883,6 @@ define_wasi_module! {
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let pointer = GuestPointer::<Filestat>::new(buf_ptr);
             borrow_memory(&memory, &mut caller).validate_pointer(pointer).ok_or(Error::Fault)?;
-            let follow = flags & 1 != 0;
             suspend_path(&mut caller, PathOperation::Statistics { target, follow, memory, pointer })?;
             Ok(())
         })
@@ -887,6 +942,20 @@ mod tests {
         // WASI `ctim` is the last status change time, not the creation time.
         assert_eq!(filestat.ctime, 200 * 1_000_000_000);
         assert_ne!(filestat.ctime, 100 * 1_000_000_000);
+    }
+
+    #[test]
+    fn file_types_stay_in_the_preview_one_enumeration() {
+        // xila-project/applications#326: `filetype` has values 0 to 7 only.
+        use super::kind_to_filetype;
+        use xila::file_system::Kind;
+        assert_eq!(kind_to_filetype(&Kind::BlockDevice), 1);
+        assert_eq!(kind_to_filetype(&Kind::CharacterDevice), 2);
+        assert_eq!(kind_to_filetype(&Kind::Directory), 3);
+        assert_eq!(kind_to_filetype(&Kind::File), 4);
+        assert_eq!(kind_to_filetype(&Kind::SymbolicLink), 7);
+        assert_eq!(kind_to_filetype(&Kind::Pipe), 0);
+        assert_eq!(kind_to_filetype(&Kind::Socket), 0);
     }
 
     #[test]
@@ -1257,9 +1326,10 @@ mod tests {
             call(open, &mut store, (0, ptr, len, 0)).await,
             Error::Loop as i32
         );
+        // A directory open cannot also create: EINVAL before the lookup.
         assert_eq!(
             call(open, &mut store, (0, ptr, len, 1 | 2 | 4)).await,
-            Error::Loop as i32
+            Error::Inval as i32
         );
         assert_eq!(call(open, &mut store, (1, ptr, len, 2)).await, 0);
 

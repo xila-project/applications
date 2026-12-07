@@ -183,7 +183,6 @@ pub fn describe(recovery: &Recovery) -> Option<String> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::privilege;
     use xila::task;
     use xila::{file_system::Permissions, users::UserIdentifier};
     use xila_package_manager::installation::{Activated, Mode, Outcome};
@@ -262,38 +261,43 @@ mod tests {
 
     #[task::test]
     async fn package_operations_on_the_virtual_file_system() {
-        let standard = testing::initialize(false, false).await;
+        let mut standard = testing::initialize(false, false).await;
         let context = standard.context;
         let vfs = context.virtual_file_system;
         let tasks = context.task_manager;
         let task = tasks.get_current_task_identifier().await;
 
-        // Administrators become root for the operation only; others are refused.
-        let administrator = context
+        // The account created by the test harness is a member of sudo.
+        let user = context
             .users_manager
             .get_user_identifier("administrator")
             .await
             .unwrap();
-        tasks.set_user(task, administrator).await.unwrap();
-        let elevation = privilege::elevate(&standard).await.unwrap();
-        assert_eq!(tasks.get_user(task).await.unwrap(), UserIdentifier::ROOT);
-        elevation.restore(&standard).await;
-        assert_eq!(tasks.get_user(task).await.unwrap(), administrator);
-        let guest = UserIdentifier::new(42);
-        let guest_group = xila::users::GroupIdentifier::new(42);
-        context
-            .users_manager
-            .add_group(guest_group, "guest", &[])
-            .await
-            .unwrap();
-        context
-            .users_manager
-            .add_user(guest, "guest", guest_group, "/users/guest")
-            .await
-            .unwrap();
-        tasks.set_user(task, guest).await.unwrap();
-        assert!(privilege::elevate(&standard).await.is_err());
-        assert_eq!(tasks.get_user(task).await.unwrap(), guest);
+        assert!(
+            context
+                .users_manager
+                .is_in_group(user, xila::users::names::SUDO_GROUP_IDENTIFIER)
+                .await
+        );
+        tasks.set_user(task, user).await.unwrap();
+        for command in [
+            &["install", "dev.xila.clock"][..],
+            &["upgrade", "dev.xila.clock"],
+            &["remove", "dev.xila.clock"],
+            &["recover"],
+            &["repository", "add", "community", "https://example.com"],
+            &["repository", "remove", "community"],
+        ] {
+            let arguments = command
+                .iter()
+                .map(|word| String::from(*word))
+                .collect::<Vec<_>>();
+            let error = crate::run(&mut standard, &arguments).await.unwrap_err();
+            assert!(error.contains("sudo package"), "{command:?}: {error}");
+            assert_eq!(tasks.get_user(task).await.unwrap(), user);
+        }
+        let arguments = ["repository", "list"].map(String::from);
+        crate::run(&mut standard, &arguments).await.unwrap();
         tasks.set_user(task, UserIdentifier::ROOT).await.unwrap();
 
         File::write_to_path(vfs, task, Path::from_str(DATA), b"{\"alarm\":7}")
@@ -391,10 +395,10 @@ mod tests {
         assert_eq!(origin.version, "0.2.0");
 
         // Removal deletes the sealed bundle and its origin, never user data.
-        let removed = installation::remove(&mut session.storage, &LAYOUT, NAME)
-            .await
-            .unwrap();
-        assert_eq!(removed.unwrap().version, "0.2.0");
+        drop(session);
+        let arguments = ["remove", NAME].map(String::from);
+        crate::run(&mut standard, &arguments).await.unwrap();
+        let mut session = begin(vfs, task).await.unwrap();
         assert!(!session.storage.exists(&LAYOUT.bundle(NAME)).await.unwrap());
         assert!(
             installation::origin(&mut session.storage, &LAYOUT, NAME)

@@ -14,19 +14,29 @@ lock. Window events do not reset the sampling deadline.
 
 ## Interface
 
-Uptime, registered tasks and allocator usage are shown as cards; the memory card
+Uptime, registered tasks and allocator usage are shown as cards; the tasks card
+adds the number of registered devices and the memory card
 adds the share of the reported capacity as a bar. A line chart keeps the last
 60 allocator samples and scales its axis to them.
 
 The processor card shows the total load and the load of each executor. It shows
 `...` for the total until it has enough samples, and "Unavailable" when the
 system collects no task metrics. The labels use executor numbers because the
-metrics do not report the mapping between executors and processor cores.
+metrics do not report the mapping between executors and processor cores. The
+number of an executor is the number of its chart slot, so the number and the
+color of an executor stay the same while the executor exists. Another executor
+can reuse the number of an executor that disappeared.
 
 The processor chart keeps the last 60 samples on a fixed 0 to 100 percent axis.
 It charts up to four executors. Each series holds one byte per sample, uses the
 same color as its label, and is freed when the executor disappears. Executors
 above the chart limit still have labels. Missing loads leave gaps in the chart.
+The tasks card lists the five busiest tasks of the last window, each with its
+name and its share of the time of its executor. A task needs at least one
+percent to appear. The card shows `...` until two samples exist, and a message
+when no task reaches one percent. A task name that Core does not return appears
+as `#` and the task identifier. Names are cut at 24 bytes.
+
 Windows smaller than 560×360 use a denser layout and scroll.
 
 ## Metric sources and limits
@@ -38,7 +48,8 @@ Windows smaller than 560×360 use a denser layout and scroll.
 | Allocator used bytes | `memory::global_manager().get_used()` | Xila allocator usage, not process RSS or per-app memory |
 | Allocator capacity | `memory::global_manager().get_total_size()` | Reported allocator capacity; unavailable when zero or inconsistent |
 | CPU load | `task::Manager::sample_metrics()` | Share of the last sample window that each executor spent busy; the total is the mean over the executors |
-| Registered devices | No suitable provider | Not shown |
+| Busiest tasks | `task::Manager::sample_metrics()`, `task::Manager::get_name()` | Share of the time of its executor in the last window, from `task_shares`; the name is read once when the task enters the list |
+| Registered devices | Directory `/devices` | Number of nodes `/devices/<class>/<name>`, counted every 5 seconds; "-" when the directory is not readable |
 
 ### Processor load
 
@@ -53,7 +64,10 @@ uses `1 - Δidle / Δtimestamp` when the platform measures executor idle time.
 Otherwise, it uses `Δbusy / Δtimestamp`. Busy time is wall-clock time in task
 polls. A busy sample or a refresh less than 50 ms after the previous sample
 keeps the previous loads and adds no chart sample. Activity keeps 32 bytes
-of counters for each executor between samples.
+of counters for each executor and 32 bytes for each task between samples. It
+reads at most 32 tasks, in identifier order, as one call with the executors.
+The task list needs about 1.3 KiB of state and about 2.6 KiB of stack during a
+sample. Both are zero without task metrics.
 
 Samples are observations taken in sequence, not an atomic system snapshot.
 Native allocation regions may be retained after freeing, so capacity can grow
@@ -110,3 +124,4 @@ primary locale through `[package.metadata.i18n].strict = true`.
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
 - [0024. Draw processor history from byte samples](../../documentation/decisions/0024-draw-processor-history-from-byte-samples.md)
+- [0028. Name tasks and count devices in the native Activity application only](../../documentation/decisions/0028-name-tasks-and-count-devices-in-native-activity.md)

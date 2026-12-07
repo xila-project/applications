@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Authentifizierung abgebrochen",
-      "built_in": "sudo führt nur externe Befehle aus, und {arg0} ist ein eingebauter Befehl",
+      "built_in": "sudo kann den integrierten Befehl {arg0} nicht ausführen",
       "busy": "Für diesen Benutzer läuft bereits ein anderer sudo-Versuch",
       "command_not_allowed": "Mit sudo können nur Befehle aus /applications/executables ausgeführt werden, angegeben per Name oder absolutem Pfad: {arg0}",
       "echo_not_suppressed": "Passwortabfrage nicht möglich: Die Standardeingabe kann das Echo nicht abschalten ({arg0})",
@@ -173,6 +173,8 @@
     "saved": "Zeitzone gespeichert. Ab jetzt gestartete Programme verwenden sie.",
     "errors": {
       "invalid": "Ungültige Zeitzone: Geben Sie eine POSIX-TZ-Zeichenkette an, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3, oder einen Zonennamen aus time_zone -l.",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone.",
+      "target_not_root": "Der Zielbenutzer ist nicht root, und nur root kann die Systemzeitzone ändern. Verwenden Sie sudo -u root time_zone WERT.",
       "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}"
     }
   },

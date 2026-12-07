@@ -154,7 +154,7 @@
   "sudo": {
     "errors": {
       "aborted": "Uwierzytelnianie przerwane",
-      "built_in": "sudo uruchamia tylko polecenia zewnętrzne, a {arg0} jest poleceniem wbudowanym",
+      "built_in": "sudo nie może uruchomić polecenia wbudowanego {arg0}",
       "busy": "Trwa już inna próba sudo dla tego użytkownika",
       "command_not_allowed": "Za pomocą sudo można uruchamiać tylko polecenia z /applications/executables, podane nazwą lub ścieżką bezwzględną: {arg0}",
       "echo_not_suppressed": "Nie można zapytać o hasło: wejście standardowe nie może wyłączyć echa ({arg0})",
@@ -179,6 +179,8 @@
     "saved": "Zapisano strefę czasową. Programy uruchamiane od teraz będą jej używać.",
     "errors": {
       "invalid": "Nieprawidłowa strefa czasowa: podaj ciąg TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3, lub nazwę strefy z time_zone -l.",
+      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone.",
+      "target_not_root": "Użytkownik docelowy nie jest rootem, a tylko root może zmienić strefę czasową systemu. Użyj sudo -u root time_zone WARTOŚĆ.",
       "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}"
     }
   },

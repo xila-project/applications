@@ -59,11 +59,20 @@ Use the arrow keys to select a shortcut or card. Press Enter to open it.
 Delete or Backspace requests that the selected application close in the
 overview. Escape returns to the previous view.
 
-A focused application widget keeps Home, End, Tab, Page Down and Page Up.
-On keypad-only devices, keys cannot reach the shell while a widget has focus.
-[Issue #270 tracks a dedicated shell shortcut](https://github.com/xila-project/applications/issues/270).
+A focused application widget keeps Page Down and Page Up, which move the
+focus inside the application. Home and End always reach the shell, so a device
+with only a keypad can leave every application. One exception exists: a
+focused text input keeps Home and End while the key moves the cursor. Home
+moves the cursor to the start of the text and End moves it to the end. At that
+position the key has no effect on the text, and the shell takes it. Press the
+key twice to leave a text input. A keypad driver for a board with few buttons
+must map one button to Home.
 
-See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md).
+A Core modal, for example a dialog or a file browser, keeps the keypad while it
+is open. The shell takes no key and does not move the keypad until the modal
+closes.
+
+See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md) and [0027. Keep a way out of every application on a keypad and leave modal keys to the modal](decisions/0027-keypad-shortcuts-and-modal-ownership.md).
 
 The pages, the strip and the cards exist only while their panel is visible,
 also during a gesture. The shell moves objects and changes the opacity of the
