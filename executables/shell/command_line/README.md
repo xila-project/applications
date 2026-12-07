@@ -305,13 +305,6 @@ as `USER`, for example
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
 
-## Design decisions
-
-- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../../documentation/decisions/0005-per-application-releases.md)
-- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
-- [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
-- [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
-
 ## Wi-Fi
 
 The `wifi-command` Cargo feature adds the `wifi` built-in. It is enabled
@@ -328,7 +321,9 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
 - `wifi status` shows the radio and connection state. It requires read
   access to the Wi-Fi device.
 - `wifi connect NAME` joins a network. Quote a name that contains
-  spaces. Scan first to identify the security of the network. The shell
+  spaces. Scan first to identify the security of the network. When a name
+  appears on both open and secured access points, the command selects a
+  secured one. The shell
   reads the password from standard input with terminal echo off. For a
   network absent from the scan results, submit an empty line for an open
   network or a password for WPA2 Personal. The Espressif driver saves a
@@ -337,4 +332,10 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
   disconnects it if it is active. The driver can still retain the profile
   in memory until the next firmware restart.
 
-See the [Wi-Fi command design decision](../../../documentation/decisions/0027-wifi-shell-built-in.md).
+## Design decisions
+
+- [0005. Release each Wasm application separately with release-plz and a signed bundle](../../../documentation/decisions/0005-per-application-releases.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
+- [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0030. Provide Wi-Fi commands in the command-line shell](../../../documentation/decisions/0030-wifi-shell-built-in.md)

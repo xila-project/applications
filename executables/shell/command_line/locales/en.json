@@ -192,7 +192,7 @@
       "invalid_name": "The network name must have 1 to 32 bytes.",
       "invalid_password": "The password does not fit this network. Use 8 to 63 printable ASCII characters, or 64 hexadecimal digits.",
       "no_interface": "No Wi-Fi interface is available.",
-      "not_root": "Only root can change the Wi-Fi network. Run the command with sudo.",
+      "not_root": "Only root can change the Wi-Fi network. Open a root shell with sudo /applications/executables/command_line_shell.",
       "not_saved": "{arg0} is not the saved network.",
       "password_too_long": "The password has more than 64 bytes.",
       "scan_failed": "The scan failed.",

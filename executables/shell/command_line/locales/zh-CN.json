@@ -189,7 +189,7 @@
       "invalid_name": "网络名称必须为 1 到 32 个字节。",
       "invalid_password": "密码不适用于此网络。请使用 8 到 63 个可打印 ASCII 字符，或 64 位十六进制数字。",
       "no_interface": "没有可用的 Wi-Fi 接口。",
-      "not_root": "只有 root 可以更改 Wi-Fi 网络。请使用 sudo 运行该命令。",
+      "not_root": "只有 root 可以更改 Wi-Fi 网络。请使用 sudo /applications/executables/command_line_shell 打开 root shell。",
       "not_saved": "{arg0} 不是已保存的网络。",
       "password_too_long": "密码超过 64 个字节。",
       "scan_failed": "扫描失败。",

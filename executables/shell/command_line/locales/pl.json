@@ -198,7 +198,7 @@
       "invalid_name": "Nazwa sieci musi mieć od 1 do 32 bajtów.",
       "invalid_password": "Hasło nie pasuje do tej sieci. Użyj od 8 do 63 drukowalnych znaków ASCII lub 64 cyfr szesnastkowych.",
       "no_interface": "Brak dostępnego interfejsu Wi-Fi.",
-      "not_root": "Tylko root może zmienić sieć Wi-Fi. Uruchom polecenie przez sudo.",
+      "not_root": "Tylko root może zmienić sieć Wi-Fi. Otwórz powłokę roota za pomocą sudo /applications/executables/command_line_shell.",
       "not_saved": "{arg0} nie jest zapisaną siecią.",
       "password_too_long": "Hasło ma więcej niż 64 bajty.",
       "scan_failed": "Wyszukiwanie nie powiodło się.",

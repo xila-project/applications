@@ -465,6 +465,10 @@ where
             context.write_out_fmt(format_args!("{error}\n")).await?;
             Ok(())
         }
+        #[cfg(feature = "wifi-command")]
+        Err(crate::Error::ArgumentParsing(_)) if matches!(kind, UserCommandKind::Wifi) => {
+            Err(crate::Error::Wifi(wifi::WifiError::Usage))
+        }
         result => result,
     }
 }
@@ -568,6 +572,8 @@ mod tests {
             ("dns_resolve", UserCommandKind::DnsResolve),
             #[cfg(feature = "network")]
             ("ip", UserCommandKind::Ip),
+            #[cfg(feature = "wifi-command")]
+            ("wifi", UserCommandKind::Wifi),
         ] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),

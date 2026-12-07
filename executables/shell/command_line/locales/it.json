@@ -192,7 +192,7 @@
       "invalid_name": "Il nome della rete deve avere da 1 a 32 byte.",
       "invalid_password": "La password non è adatta a questa rete. Usa da 8 a 63 caratteri ASCII stampabili, oppure 64 cifre esadecimali.",
       "no_interface": "Nessuna interfaccia Wi-Fi disponibile.",
-      "not_root": "Solo root può cambiare la rete Wi-Fi. Esegui il comando con sudo.",
+      "not_root": "Solo root può cambiare la rete Wi-Fi. Apri una shell di root con sudo /applications/executables/command_line_shell.",
       "not_saved": "{arg0} non è la rete salvata.",
       "password_too_long": "La password ha più di 64 byte.",
       "scan_failed": "La ricerca non è riuscita.",

@@ -189,7 +189,7 @@
       "invalid_name": "ネットワーク名は 1 から 32 バイトにしてください。",
       "invalid_password": "このネットワークに合わないパスワードです。印字可能な ASCII 文字 8 から 63 文字、または 16 進数 64 桁を使ってください。",
       "no_interface": "使用できる Wi-Fi インターフェースがありません。",
-      "not_root": "Wi-Fi ネットワークを変更できるのは root だけです。sudo を付けて実行してください。",
+      "not_root": "Wi-Fi ネットワークを変更できるのは root だけです。sudo /applications/executables/command_line_shell で root シェルを開いてください。",
       "not_saved": "{arg0} は保存されたネットワークではありません。",
       "password_too_long": "パスワードが 64 バイトを超えています。",
       "scan_failed": "スキャンに失敗しました。",

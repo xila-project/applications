@@ -192,7 +192,7 @@
       "invalid_name": "O nome da rede deve ter de 1 a 32 bytes.",
       "invalid_password": "A senha não serve para esta rede. Use de 8 a 63 caracteres ASCII imprimíveis, ou 64 dígitos hexadecimais.",
       "no_interface": "Nenhuma interface Wi-Fi disponível.",
-      "not_root": "Somente o root pode alterar a rede Wi-Fi. Execute o comando com sudo.",
+      "not_root": "Somente root pode alterar a rede Wi-Fi. Abra um shell de root com sudo /applications/executables/command_line_shell.",
       "not_saved": "{arg0} não é a rede salva.",
       "password_too_long": "A senha tem mais de 64 bytes.",
       "scan_failed": "A busca falhou.",

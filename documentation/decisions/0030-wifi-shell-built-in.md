@@ -1,4 +1,4 @@
-# 0027. Provide Wi-Fi commands in the command-line shell
+# 0030. Provide Wi-Fi commands in the command-line shell
 
 - Status: Accepted
 - Date: 2026-12-07

@@ -6,14 +6,15 @@
 //! a driver that keeps the connection profile (the Espressif driver writes
 //! `/configuration/system/wifi`, owner root, mode 600) saves it after a
 //! connection succeeds. `connect` and `forget` change the system network, so
-//! they need root, reached through `sudo`. `scan` and `status` are open to
-//! users with the necessary device permissions.
+//! run them in a root shell. Open it with
+//! `sudo /applications/executables/command_line_shell`. `scan` and `status`
+//! use the device permissions.
 //!
 //! `connect` reads the password from standard input with terminal echo off.
 //! It never takes the password from an argument, because arguments appear in
 //! history and in task listings.
 
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 use core::{fmt, fmt::Write, time::Duration};
 use device::wifi::{
     CONNECT_WIFI_CLIENT, DISCONNECT_WIFI_CLIENT, GET_WIFI_CAPABILITIES, GET_WIFI_CONNECTION_INFO,
@@ -36,14 +37,16 @@ use xila::{
 };
 
 use super::{CommandContext, UserCommand};
-use crate::Error;
+use crate::{
+    Error,
+    sudo::{Password, PasswordReadError, read_hidden_line},
+};
 
 /// Where a driver keeps the saved network: the network name on the first line.
 const PROFILE_PATH: &str = "/configuration/system/wifi";
 /// The longest network name is 32 bytes. Two more bytes hold a CRLF line end.
 const NAME_LINE_CAPACITY: usize = 34;
-/// The longest password is 64 bytes. One more byte holds its line end.
-const PASSWORD_LINE_CAPACITY: usize = 65;
+const MAXIMUM_PASSWORD_BYTES: usize = 64;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Active scans take a few seconds on a radio that scans every channel.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -56,7 +59,7 @@ pub struct WifiCommand;
 #[derive(GetArgs)]
 #[command(
     name = "wifi",
-    about = "Set up Wi-Fi. ACTION is scan (list the networks in range), status (show the connection), connect (join the network NAME and save it) or forget (remove the saved network NAME). connect reads the password from standard input with echo off. connect and forget need root, reached through sudo."
+    about = "Set up Wi-Fi. ACTION is scan (list the networks in range), status (show the connection), connect (join the network NAME and save it) or forget (remove the saved network NAME). connect reads the password from standard input with echo off. For connect and forget, open a root shell with sudo /applications/executables/command_line_shell."
 )]
 pub(super) struct WifiArguments<'a> {
     action: &'a str,
@@ -202,7 +205,7 @@ impl UserCommand for WifiCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        let arguments = WifiArguments::parse(options).map_err(|_| Error::Wifi(WifiError::Usage))?;
+        let arguments = WifiArguments::parse(options)?;
         run(context, arguments.action, arguments.name)
             .await
             .map_err(Error::Wifi)
@@ -419,7 +422,15 @@ async fn find_access_point(
     for index in 0..count.count {
         let candidate = access_point(interface, count.generation, index).await?;
         if candidate.ssid.as_bytes().ok() == Some(name.as_bytes())
-            && strongest.is_none_or(|current| candidate.rssi > current.rssi)
+            && strongest.is_none_or(|current| {
+                (
+                    candidate.authentication != WifiAuthentication::OPEN,
+                    candidate.rssi,
+                ) > (
+                    current.authentication != WifiAuthentication::OPEN,
+                    current.rssi,
+                )
+            })
         {
             strongest = Some(candidate);
         }
@@ -442,13 +453,13 @@ async fn connect<C: CommandContext>(
     // network. A hidden network is not in the results: its security follows
     // from the password.
     let known = find_access_point(interface, name).await?;
-    let mut password = SecretLine::new();
+    let mut password = Password::with_capacity(MAXIMUM_PASSWORD_BYTES);
     if known.is_none_or(|known| known.authentication != WifiAuthentication::OPEN) {
-        read_secret_line(context, &mut password.0, display_name).await?;
+        read_secret_line(context, &mut password, display_name).await?;
     }
     let authentication = known.map_or_else(
         || {
-            if password.0.is_empty() {
+            if password.as_bytes().is_empty() {
                 WifiAuthentication::OPEN
             } else {
                 WifiAuthentication::WPA2_PERSONAL
@@ -456,16 +467,22 @@ async fn connect<C: CommandContext>(
         },
         |known| known.authentication,
     );
+    let authentication = if authentication == WifiAuthentication::WPA2_WPA3_PERSONAL
+        && !capabilities.supports(authentication)
+    {
+        WifiAuthentication::WPA2_PERSONAL
+    } else {
+        authentication
+    };
     if !capabilities.supports(authentication) {
         return Err(WifiError::UnsupportedSecurity);
     }
     let mut configuration =
-        WifiClientConfiguration::new(name.as_bytes(), authentication, &password.0).map_err(
-            |error| match error {
+        WifiClientConfiguration::new(name.as_bytes(), authentication, password.as_bytes())
+            .map_err(|error| match error {
                 Kind::Unsupported => WifiError::UnsupportedSecurity,
                 _ => WifiError::InvalidPassword,
-            },
-        )?;
+            })?;
     drop(password);
     if let Some(known) = known {
         configuration.use_bssid = 1;
@@ -603,22 +620,6 @@ async fn profile_matches(file: &mut File<'_>, name: &[u8]) -> Result<bool, Kind>
     Ok(false)
 }
 
-/// A password line, overwritten when it is dropped. Its buffer never grows,
-/// so no reallocation leaves a copy behind.
-struct SecretLine(Vec<u8>);
-
-impl SecretLine {
-    fn new() -> Self {
-        Self(Vec::with_capacity(PASSWORD_LINE_CAPACITY))
-    }
-}
-
-impl Drop for SecretLine {
-    fn drop(&mut self) {
-        crate::sudo::wipe(&mut self.0);
-    }
-}
-
 fn is_unsupported(error: Kind) -> bool {
     matches!(error, Kind::Unsupported | Kind::InappropriateIoControl)
 }
@@ -628,10 +629,10 @@ fn is_unsupported(error: Kind) -> bool {
 /// A standard input without terminal attributes (a pipe or a file) is read
 /// as it is. Any other failure to turn echo off ends the command before it
 /// reads the password. The previous attributes come back whatever the result.
-/// The end of the input also ends the line.
+/// End of input or a termination request aborts the connection.
 async fn read_secret_line<C: CommandContext>(
     context: &mut C,
-    buffer: &mut Vec<u8>,
+    password: &mut Password,
     name: &str,
 ) -> Result<(), WifiError> {
     let input = context.standard().input();
@@ -667,7 +668,16 @@ async fn read_secret_line<C: CommandContext>(
             .write_out_fmt(format_args!("{}", t!("wifi.prompts.password", arg0 = name)))
             .await?;
         context.standard().out().flush().await?;
-        read_line_bytes(context.standard().input(), buffer).await
+        let task = context.task_id();
+        match read_hidden_line(context.standard(), task, password, true).await {
+            Ok(()) => Ok(()),
+            Err(PasswordReadError::Aborted) => Err(WifiError::Control(Kind::Interrupted)),
+            Err(PasswordReadError::TooLong) => Err(WifiError::PasswordTooLong),
+            Err(PasswordReadError::Input(error)) => {
+                context.stop();
+                Err(WifiError::Control(error))
+            }
+        }
     }
     .await;
     if let Some(attributes) = restore {
@@ -676,32 +686,11 @@ async fn read_secret_line<C: CommandContext>(
             .control(SET_TERMINAL_ATTRIBUTES, &attributes)
             .await
             .is_err()
+            && let Err(error) = input.control(SET_TERMINAL_ATTRIBUTES, &attributes).await
         {
-            input.control(SET_TERMINAL_ATTRIBUTES, &attributes).await?;
+            context.stop();
+            return Err(WifiError::Control(error));
         }
     }
     result
-}
-
-async fn read_line_bytes(input: &mut File<'_>, buffer: &mut Vec<u8>) -> Result<(), WifiError> {
-    let mut byte = [0u8; 1];
-    let mut too_long = false;
-    loop {
-        let read = input.read(&mut byte).await;
-        let value = byte[0];
-        // SAFETY: the reference is valid. The volatile write clears the byte on every exit.
-        unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
-        match read? {
-            0 => break,
-            _ if value == b'\n' => break,
-            _ if value == b'\r' => {}
-            _ if buffer.len() < PASSWORD_LINE_CAPACITY - 1 => buffer.push(value),
-            _ => too_long = true,
-        }
-    }
-    if too_long {
-        Err(WifiError::PasswordTooLong)
-    } else {
-        Ok(())
-    }
 }

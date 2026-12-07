@@ -33,13 +33,13 @@ use core::{cell::RefCell, fmt, fmt::Write, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use xila::{
     authentication,
-    executable::{Launch, execute_with},
+    executable::{Launch, Standard, execute_with},
     file_system::{
         Kind, Path,
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
     },
     internationalization::t,
-    task::EnvironmentVariable,
+    task::{EnvironmentVariable, TaskIdentifier},
     users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_NAME},
     virtual_file_system::Directory,
 };
@@ -350,12 +350,21 @@ pub(crate) struct Password(Vec<u8>);
 
 impl Password {
     pub(crate) fn new() -> Self {
-        Self(Vec::with_capacity(MAXIMUM_PASSWORD_BYTES))
+        Self::with_capacity(MAXIMUM_PASSWORD_BYTES)
+    }
+
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+
+    #[cfg(feature = "wifi-command")]
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
     }
 
     /// Append `byte`, or return `false` when the password is full.
     pub(crate) fn push(&mut self, byte: u8) -> bool {
-        if self.0.len() == MAXIMUM_PASSWORD_BYTES {
+        if self.0.len() == self.0.capacity() {
             return false;
         }
         self.0.push(byte);
@@ -364,6 +373,48 @@ impl Password {
 
     fn as_str(&self) -> Option<&str> {
         core::str::from_utf8(&self.0).ok()
+    }
+}
+
+pub(crate) enum PasswordReadError {
+    Aborted,
+    TooLong,
+    Input(xila::io_error::Kind),
+}
+
+/// Read a complete password line. Drain overlong input to its line ending.
+pub(crate) async fn read_hidden_line(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    password: &mut Password,
+    ignore_carriage_return: bool,
+) -> core::result::Result<(), PasswordReadError> {
+    let mut byte = [0; 1];
+    let mut too_long = false;
+    loop {
+        let read = crate::read_input_byte(standard, task, &mut byte).await;
+        let value = byte[0];
+        // SAFETY: The reference is valid. The volatile write clears the byte on every exit.
+        unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
+        match read.map_err(PasswordReadError::Input)? {
+            Some(1) if value != 4 => {}
+            _ if too_long => return Err(PasswordReadError::TooLong),
+            _ => return Err(PasswordReadError::Aborted),
+        }
+        if value == b'\n' {
+            return if too_long {
+                Err(PasswordReadError::TooLong)
+            } else {
+                Ok(())
+            };
+        }
+        if ignore_carriage_return && value == b'\r' {
+            continue;
+        }
+        if !too_long && !password.push(value) {
+            too_long = true;
+            wipe(&mut password.0);
+        }
     }
 }
 
@@ -661,36 +712,13 @@ impl Shell {
         )?;
         let _ = self.standard.out().flush().await;
 
-        let mut byte = [0_u8; 1];
-        let mut too_long = false;
-        loop {
-            let read = self.read_input_byte(&mut byte).await;
-            let value = byte[0];
-            // SAFETY: `byte` is a live local array.
-            unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
-            let read = match read {
-                Ok(read) => read,
-                Err(error) => {
-                    self.running = false;
-                    return Err(error);
-                }
-            };
-            match read {
-                Some(count) if count > 0 => {}
-                // The input ended or the task was asked to stop.
-                _ if too_long => return Err(Error::SudoPasswordTooLong),
-                _ => return Err(Error::SudoAborted),
-            }
-            if value == b'\n' {
-                return if too_long {
-                    Err(Error::SudoPasswordTooLong)
-                } else {
-                    Ok(())
-                };
-            }
-            if !too_long && !password.push(value) {
-                too_long = true;
-                wipe(&mut password.0);
+        match read_hidden_line(&mut self.standard, self.task, password, false).await {
+            Ok(()) => Ok(()),
+            Err(PasswordReadError::Aborted) => Err(Error::SudoAborted),
+            Err(PasswordReadError::TooLong) => Err(Error::SudoPasswordTooLong),
+            Err(PasswordReadError::Input(error)) => {
+                self.running = false;
+                Err(Error::FailedToReadFile(error))
             }
         }
     }

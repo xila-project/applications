@@ -192,7 +192,7 @@
       "invalid_name": "Le nom du réseau doit contenir de 1 à 32 octets.",
       "invalid_password": "Le mot de passe ne convient pas à ce réseau. Utilisez 8 à 63 caractères ASCII imprimables, ou 64 chiffres hexadécimaux.",
       "no_interface": "Aucune interface Wi-Fi n’est disponible.",
-      "not_root": "Seul root peut modifier le réseau Wi-Fi. Lancez la commande avec sudo.",
+      "not_root": "Seul root peut modifier le réseau Wi-Fi. Ouvrez un terminal root avec sudo /applications/executables/command_line_shell.",
       "not_saved": "{arg0} n’est pas le réseau enregistré.",
       "password_too_long": "Le mot de passe dépasse 64 octets.",
       "scan_failed": "La recherche a échoué.",

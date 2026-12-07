@@ -11,10 +11,13 @@ use xila::{
 
 /// A shell on the mock interface `wlan0`. `input` is the content of standard input.
 async fn shell(input: &[u8]) -> Shell {
+    shell_with_fixture(input, MockWifiConfiguration::demo()).await
+}
+
+async fn shell_with_fixture(input: &[u8], mut fixture: MockWifiConfiguration) -> Shell {
     let mut standard = testing::initialize(false, true).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    let mut fixture = MockWifiConfiguration::demo();
     fixture.scan_latency = Duration::from_millis(10);
     fixture.connect_latency = Duration::from_millis(10);
     let (controller, runner) = MockWifiController::new(fixture).unwrap();
@@ -296,7 +299,12 @@ async fn status_works_with_read_only_device_access() {
     assert_eq!(statuses[1], 0, "{errors}");
     assert_ne!(statuses[2], 0);
     assert_ne!(statuses[3], 0);
-    assert_eq!(errors.matches("Run the command with sudo.").count(), 2);
+    assert_eq!(
+        errors
+            .matches("sudo /applications/executables/command_line_shell")
+            .count(),
+        2
+    );
 }
 
 #[task::test]
@@ -306,7 +314,52 @@ async fn wrong_arguments_print_the_usage() {
         assert_ne!(shell.execute_line(line).await.unwrap(), 0, "{line}");
     }
     let errors = contents(&shell, "/shell-errors").await;
-    assert!(errors.matches("Usage: wifi scan").count() >= 3, "{errors}");
+    assert!(errors.matches("Usage: wifi scan").count() >= 2, "{errors}");
     // A password never comes from an argument.
     assert_ne!(shell.execute_line("wifi connect x y").await.unwrap(), 0);
+}
+
+#[task::test]
+async fn password_end_of_input_aborts_an_unscanned_connection() {
+    for input in [b"".as_slice(), b"\x04".as_slice()] {
+        let mut shell = shell(input).await;
+        assert_ne!(
+            shell
+                .execute_line("wifi -- connect -fixture")
+                .await
+                .unwrap(),
+            0
+        );
+        let output = contents(&shell, "/shell-output").await;
+        assert!(output.contains("Password for -fixture"));
+        assert!(!output.contains("Connecting to"));
+    }
+}
+
+#[task::test]
+async fn scan_does_not_prefer_a_stronger_open_twin() {
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.access_points[1].access_point.ssid = fixture.access_points[0].access_point.ssid;
+    fixture.access_points[1].access_point.rssi = -15;
+    let mut input = fixture.access_points[0]
+        .credential
+        .as_bytes()
+        .unwrap()
+        .to_vec();
+    input.push(b'\n');
+    let mut shell = shell_with_fixture(&input, fixture).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("-42 dBm, channel 6, WPA2\n")
+    );
 }
