@@ -180,5 +180,50 @@
   },
   "which": {
     "built_in": "{arg0}: comando interno della shell"
+  },
+  "wifi": {
+    "channel": "canale",
+    "connected": "Connesso a {arg0}.",
+    "connecting_to": "Connessione a {arg0}...",
+    "forgotten": "Rete salvata {arg0} rimossa.",
+    "no_networks": "Nessuna rete trovata.",
+    "errors": {
+      "connection_failed": "Impossibile connettersi a {arg0}: {arg1}.",
+      "control": "Controllo Wi-Fi non riuscito: {arg0}",
+      "echo_not_suppressed": "Impossibile nascondere la password: {arg0}",
+      "invalid_name": "Il nome della rete deve avere da 1 a 32 byte.",
+      "invalid_password": "La password non è adatta a questa rete. Usa da 8 a 63 caratteri ASCII stampabili, oppure 64 cifre esadecimali.",
+      "no_interface": "Nessuna interfaccia Wi-Fi disponibile.",
+      "not_root": "Solo root può cambiare la rete Wi-Fi. Apri una shell di root con sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} non è la rete salvata.",
+      "password_too_long": "La password ha più di 64 byte.",
+      "scan_failed": "La ricerca non è riuscita.",
+      "timeout": "Il controller Wi-Fi non ha risposto in tempo.",
+      "unsupported_security": "Questa radio non supporta la sicurezza della rete.",
+      "usage": "Uso: wifi scan, wifi status, wifi connect NOME oppure wifi forget NOME."
+    },
+    "prompts": {
+      "password": "Password per {arg0}: "
+    },
+    "reasons": {
+      "association": "il punto di accesso ha rifiutato la connessione",
+      "authentication": "la password è errata o la sicurezza non corrisponde",
+      "driver": "il driver è andato in errore",
+      "not_found": "la rete non è nel raggio",
+      "radio": "la radio è andata in errore",
+      "timeout": "il punto di accesso non ha risposto",
+      "unsupported": "la configurazione non è supportata"
+    },
+    "security": {
+      "open": "aperta",
+      "unsupported": "non supportata"
+    },
+    "status": {
+      "connecting": "Connessione in corso.",
+      "disconnected": "Non connesso.",
+      "disconnecting": "Disconnessione in corso.",
+      "last_error": "Ultimo errore: {arg0}.",
+      "radio_off": "Il Wi-Fi è spento."
+    }
   }
 }

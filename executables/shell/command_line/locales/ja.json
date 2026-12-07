@@ -177,5 +177,50 @@
   },
   "which": {
     "built_in": "{arg0}: シェル組み込みコマンド"
+  },
+  "wifi": {
+    "channel": "チャンネル",
+    "connected": "{arg0} に接続しました。",
+    "connecting_to": "{arg0} に接続しています...",
+    "forgotten": "保存されたネットワーク {arg0} を削除しました。",
+    "no_networks": "ネットワークが見つかりません。",
+    "errors": {
+      "connection_failed": "{arg0} に接続できません: {arg1}。",
+      "control": "Wi-Fi の制御に失敗しました: {arg0}",
+      "echo_not_suppressed": "パスワードを隠せません: {arg0}",
+      "invalid_name": "ネットワーク名は 1 から 32 バイトにしてください。",
+      "invalid_password": "このネットワークに合わないパスワードです。印字可能な ASCII 文字 8 から 63 文字、または 16 進数 64 桁を使ってください。",
+      "no_interface": "使用できる Wi-Fi インターフェースがありません。",
+      "not_root": "Wi-Fi ネットワークを変更できるのは root だけです。sudo /applications/executables/command_line_shell で root シェルを開いてください。",
+      "not_saved": "{arg0} は保存されたネットワークではありません。",
+      "password_too_long": "パスワードが 64 バイトを超えています。",
+      "scan_failed": "スキャンに失敗しました。",
+      "timeout": "Wi-Fi コントローラーが時間内に応答しませんでした。",
+      "unsupported_security": "この無線機はネットワークのセキュリティに対応していません。",
+      "usage": "使い方: wifi scan、wifi status、wifi connect 名前、wifi forget 名前"
+    },
+    "prompts": {
+      "password": "{arg0} のパスワード: "
+    },
+    "reasons": {
+      "association": "アクセスポイントが接続を拒否しました",
+      "authentication": "パスワードが違うか、セキュリティが一致しません",
+      "driver": "ドライバーが失敗しました",
+      "not_found": "ネットワークが圏外です",
+      "radio": "無線機が失敗しました",
+      "timeout": "アクセスポイントが応答しませんでした",
+      "unsupported": "この設定には対応していません"
+    },
+    "security": {
+      "open": "オープン",
+      "unsupported": "非対応"
+    },
+    "status": {
+      "connecting": "接続しています。",
+      "disconnected": "未接続です。",
+      "disconnecting": "切断しています。",
+      "last_error": "直前のエラー: {arg0}。",
+      "radio_off": "Wi-Fi はオフです。"
+    }
   }
 }

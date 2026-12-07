@@ -130,6 +130,9 @@ pub enum Error<'a> {
     PermissionDenied,
     NotExecutable,
     CommandFailedToStart(xila::executable::Error),
+    /// A `wifi` action failed.
+    #[cfg(feature = "wifi-command")]
+    Wifi(crate::commands::wifi::WifiError),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -536,6 +539,8 @@ impl Display for Error<'_> {
             Error::PermissionDenied => {
                 write!(formatter, "{}", t!("errors.permission_denied"))
             }
+            #[cfg(feature = "wifi-command")]
+            Error::Wifi(error) => write!(formatter, "{error}"),
             Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {
                 write!(

@@ -315,6 +315,33 @@ is added to the `sudo` group and the Shell starts its session after creation.
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
 
+## Wi-Fi
+
+The `wifi-command` Cargo feature adds the `wifi` built-in. It is enabled
+by default. To omit it, disable default features and select the other
+features your board needs. The command needs a Wi-Fi device in
+`/devices/network`.
+
+Run connection changes and profile removal from a root shell. To start
+one from a user session, run `sudo /applications/executables/command_line_shell`.
+
+- `wifi scan` lists the networks in range. It can turn on the radio and
+  requires write access to the Wi-Fi device. Use a root shell if the
+  device denies access.
+- `wifi status` shows the radio and connection state. It requires read
+  access to the Wi-Fi device.
+- `wifi connect NAME` joins a network. Quote a name that contains
+  spaces. Scan first to identify the security of the network. When a name
+  appears on both open and secured access points, the command selects a
+  secured one. The shell
+  reads the password from standard input with terminal echo off. For a
+  network absent from the scan results, submit an empty line for an open
+  network or a password for WPA2 Personal. The Espressif driver saves a
+  successful connection.
+- `wifi forget NAME` removes the matching Espressif profile and
+  disconnects it if it is active. The driver can still retain the profile
+  in memory until the next firmware restart.
+
 ## Design decisions
 
 - [0005. Release each Wasm application separately with release-plz and a signed bundle](../../../documentation/decisions/0005-per-application-releases.md)
@@ -322,3 +349,4 @@ is added to the `sudo` group and the Shell starts its session after creation.
 - [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0026. Require root for package and time zone changes](../../../documentation/decisions/0026-require-root-for-system-changes.md)
+- [0030. Provide Wi-Fi commands in the command-line shell](../../../documentation/decisions/0030-wifi-shell-built-in.md)
