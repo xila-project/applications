@@ -198,6 +198,8 @@ The Xila `fd_control` import requires `FD_READ` for read commands and
 `FD_WRITE` for write commands. Commands with both or neither direction flag
 require both rights. The virtual file system also checks the file access mode
 for write commands.
+`fd_control` refuses `GET_MAIN_FUNCTION` with `ENOTSUP`, because its output
+is a host function address.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so
