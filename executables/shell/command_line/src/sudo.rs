@@ -397,9 +397,18 @@ pub(crate) async fn read_hidden_line(
         // SAFETY: The reference is valid. The volatile write clears the byte on every exit.
         unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
         match read.map_err(PasswordReadError::Input)? {
-            Some(1) if value != 4 => {}
+            Some(1) => {}
             _ if too_long => return Err(PasswordReadError::TooLong),
             _ => return Err(PasswordReadError::Aborted),
+        }
+        // Control+D (end of transmission) aborts only on an empty line. In the
+        // middle of a line it is ignored, so the rest of the line can never
+        // reach the shell with echo on.
+        if value == 4 {
+            if !too_long && password.0.is_empty() {
+                return Err(PasswordReadError::Aborted);
+            }
+            continue;
         }
         if value == b'\n' {
             return if too_long {

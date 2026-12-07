@@ -337,6 +337,24 @@ async fn password_end_of_input_aborts_an_unscanned_connection() {
 }
 
 #[task::test]
+async fn password_end_of_transmission_in_a_line_is_ignored() {
+    // Control+D in the middle of a line must not abort: the rest of the line
+    // would then reach the shell with echo on. The byte is dropped.
+    let mut shell = shell(b"xila-\x04demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("Connected to Xila demo."), "{output}");
+}
+
+#[task::test]
 async fn scan_does_not_prefer_a_stronger_open_twin() {
     let mut fixture = MockWifiConfiguration::demo();
     fixture.access_points[1].access_point.ssid = fixture.access_points[0].access_point.ssid;
