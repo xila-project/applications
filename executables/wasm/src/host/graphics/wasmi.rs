@@ -43,6 +43,26 @@ fn call(
     if !context_manager.is_some_and(|context| core::ptr::eq(context, manager)) {
         return Ok(GraphicsError::Unavailable as i32);
     }
+    if function == Function::WindowWaitEvent.id() {
+        let bytes = memory.data_mut(&mut caller);
+        let mut guest_memory = GuestMemory::new(bytes);
+        let mut linear =
+            xila::graphics::call::LinearMemory::new(guest_memory.as_mut_slice(), WasmUsize::BITS);
+        if let Err(error) = xila::graphics::call::prepare(&mut linear, &super::native_call(call)) {
+            return Ok(error as i32);
+        }
+        if call.arguments[1] != 0 {
+            if let Some(mut guard) = manager.try_lock() {
+                let result = super::complete_call(&mut guard, &mut caller, memory, call);
+                if result != GraphicsError::End as i32 {
+                    return Ok(result);
+                }
+            }
+            debug_assert!(caller.data().pending.is_none());
+            caller.data_mut().pending = Some(PendingCall::WindowWaitEvent { call });
+            return Err(wasmi::Error::host(Suspend));
+        }
+    }
     if let Some(mut guard) = manager.try_lock() {
         return Ok(super::complete_call(&mut guard, &mut caller, memory, call));
     }

@@ -12,6 +12,7 @@ use xila::graphics::call::{self, Call, LinearMemory, Word};
 pub use xila::graphics::call::{Error as GraphicsError, Function, State as GraphicsState};
 
 /// One call as the guest passed it, in guest words.
+#[derive(Clone, Copy)]
 pub struct GraphicsCall {
     pub function: u32,
     pub arguments: [WasmUsize; 7],
@@ -54,7 +55,7 @@ pub(super) fn complete_call(
     .map_or_else(|error| error as i32, |()| 0)
 }
 
-fn native_call(call: GraphicsCall) -> Call {
+pub(super) fn native_call(call: GraphicsCall) -> Call {
     Call {
         function: call.function,
         arguments: call.arguments.map(|word| word as Word),

@@ -663,7 +663,46 @@ impl Interface {
             if self.settings.is_none() {
                 self.update_status()?;
             }
-            sleep(Duration::from_millis(50));
+            let timeout = if self
+                .settings
+                .as_ref()
+                .is_some_and(|settings| settings.is_importing())
+            {
+                50
+            } else if self.settings.is_some() {
+                WAIT_WITHOUT_TIME_LIMIT
+            } else {
+                let now = Instant::now();
+                let mut deadline = self.next_refresh;
+                if self.action_error.is_none()
+                    && self.error.is_none()
+                    && let Some(last) = self.last_refresh
+                {
+                    let elapsed = now.saturating_duration_since(last).as_secs();
+                    let next_step = if elapsed < 60 {
+                        elapsed + 1
+                    } else if elapsed < 3_600 {
+                        (elapsed / 60 + 1) * 60
+                    } else {
+                        (elapsed / 3_600 + 1) * 3_600
+                    };
+                    let age_deadline = last + Duration::from_secs(next_step);
+                    deadline = Some(match deadline {
+                        Some(existing) => existing.min(age_deadline),
+                        None => age_deadline,
+                    });
+                }
+                match deadline {
+                    Some(deadline) => deadline
+                        .saturating_duration_since(now)
+                        .as_millis()
+                        .min(u128::from(u32::MAX)) as u32,
+                    None => WAIT_WITHOUT_TIME_LIMIT,
+                }
+            };
+            if timeout != 0 {
+                wait_window_event(self.window, timeout)?;
+            }
         }
     }
 }

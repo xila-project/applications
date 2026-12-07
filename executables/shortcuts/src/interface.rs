@@ -8,7 +8,6 @@
 use core::ffi::CStr;
 use std::{
     ffi::CString,
-    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -716,8 +715,10 @@ impl Interface {
             }
             // Bound the work per turn even if an input device floods the
             // window queue.
+            let mut queue_empty = false;
             for _ in 0..32 {
                 let Some(event) = next_window_event(self.window)? else {
+                    queue_empty = true;
                     break;
                 };
                 if event.kind == EVENT_CLOSE_REQUESTED {
@@ -735,7 +736,19 @@ impl Interface {
             if Instant::now() >= self.next_poll {
                 self.poll_status();
             }
-            sleep(Duration::from_millis(50));
+            if queue_empty {
+                let timeout = if self.device.is_some() {
+                    self.next_poll
+                        .saturating_duration_since(Instant::now())
+                        .as_millis()
+                        .min(u128::from(u32::MAX)) as u32
+                } else {
+                    WAIT_WITHOUT_TIME_LIMIT
+                };
+                if timeout != 0 {
+                    wait_window_event(self.window, timeout)?;
+                }
+            }
         }
     }
 }

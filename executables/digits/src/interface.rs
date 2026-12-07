@@ -1,7 +1,7 @@
 use crate::device::{Classifier, Prediction};
 use embedded_i18n::t;
 use pixel_painter::drawing::{Drawing, HEIGHT, Viewport, WIDTH};
-use std::{ffi::CString, thread::sleep, time::Duration};
+use std::ffi::CString;
 use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
@@ -22,6 +22,7 @@ pub fn run() -> wasm::Result<()> {
     let mut ui = unsafe { Interface::new()? };
     loop {
         let (mut repaint, mut predict) = (false, false);
+        let mut queue_empty = false;
         for _ in 0..32 {
             let Some(EventRecord {
                 kind: code,
@@ -34,6 +35,7 @@ pub fn run() -> wasm::Result<()> {
                 ..
             }) = next_window_event(ui.window)?
             else {
+                queue_empty = true;
                 break;
             };
             if code == EVENT_CLOSE_REQUESTED {
@@ -88,7 +90,9 @@ pub fn run() -> wasm::Result<()> {
         if predict {
             ui.predict()?;
         }
-        sleep(Duration::from_millis(16));
+        if queue_empty {
+            wait_window_event(ui.window, WAIT_WITHOUT_TIME_LIMIT)?;
+        }
     }
 }
 

@@ -23,6 +23,7 @@ pub use store::GlobalStore;
 pub use wasi::WasiContext;
 pub use wasi::register::add_wasi_to_linker;
 
+use embassy_sync::waitqueue::AtomicWaker;
 use portable_atomic::{AtomicBool, Ordering};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -44,17 +45,31 @@ pub(crate) fn shutdown_requested() -> bool {
 
 /// A monotonic cancellation token owned by one execution, suitable for hot reload.
 /// Clone the Arc before launching to retain a supervisor handle.
-#[derive(Default)]
-pub struct ExecutionControl(AtomicBool);
+pub struct ExecutionControl {
+    stopped: AtomicBool,
+    waker: AtomicWaker,
+}
+impl Default for ExecutionControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl ExecutionControl {
     pub const fn new() -> Self {
-        Self(AtomicBool::new(false))
+        Self {
+            stopped: AtomicBool::new(false),
+            waker: AtomicWaker::new(),
+        }
     }
     pub fn request_stop(&self) {
-        self.0.store(true, Ordering::Release);
+        self.stopped.store(true, Ordering::Release);
+        self.waker.wake();
     }
     pub fn is_stopped(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.stopped.load(Ordering::Acquire)
+    }
+    pub(crate) fn register_waker(&self, waker: &core::task::Waker) {
+        self.waker.register(waker);
     }
 }
 

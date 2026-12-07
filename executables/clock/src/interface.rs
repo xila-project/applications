@@ -5,8 +5,7 @@ use clock::{
 use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
-    thread::sleep,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use wasm::*;
 
@@ -128,12 +127,14 @@ pub fn run() -> wasm::Result<()> {
         let now = epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         let wall = wall_now();
         let mut dirty = ui.tick(now, wall);
+        let mut queue_empty = false;
         // Bound work per turn even if an input device floods the window queue.
         for _ in 0..32 {
             let Some(EventRecord {
                 kind: code, target, ..
             }) = next_window_event(ui.window)?
             else {
+                queue_empty = true;
                 break;
             };
             if code == EVENT_CLOSE_REQUESTED {
@@ -183,14 +184,24 @@ pub fn run() -> wasm::Result<()> {
             }
         }
         alarm_sound.update(ui.alarm_alert.is_ringing() || ui.timer.finished());
-        // There is no blocking guest window-event API yet. Cooperatively wait
-        // between bounded event checks; elapsed durations do not count polls.
-        // A ringing tone needs short turns to keep the audio queue filled.
-        sleep(Duration::from_millis(if alarm_sound.is_active() {
-            5
-        } else {
-            100
-        }));
+        if queue_empty {
+            // A ringing tone needs short turns to keep the audio queue filled.
+            let timeout = if alarm_sound.is_active() {
+                5
+            } else {
+                let refresh_wait =
+                    interval.saturating_sub(now.saturating_sub(last_refresh.unwrap_or(now)));
+                let timer_wait = if ui.timer.is_running() {
+                    ui.timer.remaining(now)
+                } else {
+                    u64::MAX
+                };
+                refresh_wait.min(timer_wait).min(u64::from(u32::MAX)) as u32
+            };
+            if timeout != 0 {
+                wait_window_event(ui.window, timeout)?;
+            }
+        }
     }
 }
 

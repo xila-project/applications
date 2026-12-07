@@ -1,4 +1,4 @@
-use std::{ffi::CString, string::ToString, thread::sleep, time::Duration};
+use std::{ffi::CString, string::ToString};
 
 use embedded_i18n::t;
 use nanoaudio_synth::Waveform;
@@ -363,12 +363,14 @@ impl Interface {
 
     pub unsafe fn run(&mut self) -> wasm::Result<()> {
         loop {
+            let mut queue_empty = false;
             // Drain a bounded number of events before producing the next PCM block.
             for _ in 0..32 {
                 let Some(EventRecord {
                     kind: code, target, ..
                 }) = next_window_event(self.window)?
                 else {
+                    queue_empty = true;
                     break;
                 };
                 if code == EVENT_CLOSE_REQUESTED {
@@ -412,7 +414,14 @@ impl Interface {
                 self.audio = None;
                 self.render_status()?;
             }
-            sleep(Duration::from_millis(2));
+            if queue_empty {
+                let timeout = if self.audio.is_some() {
+                    2
+                } else {
+                    WAIT_WITHOUT_TIME_LIMIT
+                };
+                wait_window_event(self.window, timeout)?;
+            }
         }
     }
 }

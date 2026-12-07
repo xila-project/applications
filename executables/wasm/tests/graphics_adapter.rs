@@ -519,7 +519,7 @@ async fn memory32_guest_uses_the_frozen_graphics_contract() {
     store.data_mut().graphics = GraphicsState::new(Some(manager));
     drop(guard);
     let bytes = memory.data(&store);
-    assert_eq!(&bytes[16..24], &[16, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(&bytes[16..24], &[16, 0, 0, 0, 1, 0, 1, 0]);
     assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()) & 1, 1);
 
     for name in ["window", "textarea", "set_text"] {
@@ -588,4 +588,180 @@ async fn memory32_guest_uses_the_frozen_graphics_contract() {
     assert_eq!(invoke_guest(pop, &mut store, 40).await, 10);
     assert_eq!(&memory.data(&store)[4..8], &[0xa5; 4]);
     assert_eq!(&memory.data(&store)[16..56], &[0xa5; 40]);
+}
+
+#[task::test]
+async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
+    use core::time::Duration;
+
+    let standard = testing::initialize(false, false).await;
+    let manager = support::manager().await;
+    let context = support::context(&standard, Some(manager));
+    let engine = Engine::new(Config::default().consume_fuel(true));
+    let mut linker = Linker::new(&engine);
+    add_to_linker(&mut linker).unwrap();
+    let (word, extend) = if cfg!(feature = "memory_64") {
+        ("i64", "i64.extend_i32_u")
+    } else {
+        ("i32", "")
+    };
+    let import = format!(
+        r#"(import "host" "xila_graphics_call" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
+    );
+    let wasm = wat::parse_str(format!(
+        r#"(module {import} (memory (export "memory") 1)
+        (func (export "create_window") (result i32)
+            i32.const {create} {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0
+            {word}.const 0 {word}.const 0 {word}.const 0 i32.const 0 {word}.const 16 call $call)
+        (func (export "pop") (result i32)
+            i32.const {pop} (i32.load (i32.const 16)) {extend}
+            {word}.const 1 {word}.const 64 {word}.const 40 {word}.const 32
+            {word}.const 0 {word}.const 0 i32.const 5 {word}.const 0 call $call)
+        (func (export "wait") (param i32) (result i32)
+            i32.const {wait} (i32.load (i32.const 16)) {extend}
+            local.get 0 {extend}
+            {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0
+            i32.const 2 {word}.const 0 call $call))"#,
+        create = Function::WindowCreate.id(),
+        pop = Function::WindowPopEvent.id(),
+        wait = Function::WindowWaitEvent.id(),
+    ))
+    .unwrap();
+    let module = Module::new(&engine, &wasm[..]).unwrap();
+
+    // 1. Immediate timeout, bounded timeout, and window event wakeup without holding the lock.
+    let mut store_one = self::store(context, &engine).await;
+    let instance = linker
+        .instantiate_and_start(&mut store_one, &module)
+        .unwrap();
+    let create_window = instance
+        .get_typed_func::<(), i32>(&store_one, "create_window")
+        .unwrap();
+    let pop = instance
+        .get_typed_func::<(), i32>(&store_one, "pop")
+        .unwrap();
+    let wait = instance
+        .get_typed_func::<u32, i32>(&store_one, "wait")
+        .unwrap();
+    assert_eq!(invoke_guest(create_window, &mut store_one, ()).await, 0);
+    while invoke_guest(pop, &mut store_one, ()).await == 0 {}
+    assert_eq!(invoke_guest(wait, &mut store_one, 0).await, 10);
+    assert_eq!(invoke_guest(wait, &mut store_one, 10).await, 10);
+
+    let root = manager
+        .with_lvgl(|access| manager.get_window_identifier(access, 0))
+        .await
+        .unwrap();
+    let spawner = context
+        .task_manager
+        .get_spawner(context.task_manager.get_current_task_identifier().await)
+        .await
+        .unwrap();
+    let current = context.task_manager.get_current_task_identifier().await;
+    let (sender_handle, _) = context
+        .task_manager
+        .spawn(
+            current,
+            "Event sender",
+            Some(spawner),
+            move |_| async move {
+                task::sleep(Duration::from_millis(10)).await;
+                // The graphics lock must remain available while the guest waits.
+                manager
+                    .with_lvgl(|access| manager.send_window_close_request(access, root))
+                    .await
+                    .unwrap();
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(invoke_guest(wait, &mut store_one, u32::MAX).await, 0);
+    sender_handle.join().await;
+    assert_eq!(invoke_guest(pop, &mut store_one, ()).await, 0);
+    drop(store_one);
+
+    // 2. ExecutionControl::request_stop wakes an indefinite wait.
+    let mut store_two = self::store(context, &engine).await;
+    let instance_two = linker
+        .instantiate_and_start(&mut store_two, &module)
+        .unwrap();
+    let create_two = instance_two
+        .get_typed_func::<(), i32>(&store_two, "create_window")
+        .unwrap();
+    let pop_two = instance_two
+        .get_typed_func::<(), i32>(&store_two, "pop")
+        .unwrap();
+    let wait_two = instance_two
+        .get_typed_func::<u32, i32>(&store_two, "wait")
+        .unwrap();
+    assert_eq!(invoke_guest(create_two, &mut store_two, ()).await, 0);
+    while invoke_guest(pop_two, &mut store_two, ()).await == 0 {}
+    let control = store_two.data().control.clone();
+    let (stop_handle, _) = context
+        .task_manager
+        .spawn(
+            current,
+            "Stop controller",
+            Some(spawner),
+            move |_| async move {
+                task::sleep(Duration::from_millis(10)).await;
+                control.request_stop();
+            },
+        )
+        .await
+        .unwrap();
+    let result = run_with_arguments(
+        &mut store_two,
+        wait_two,
+        u32::MAX,
+        NonZeroU32::new(100_000).unwrap(),
+    )
+    .await;
+    assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+    stop_handle.join().await;
+    drop(store_two);
+
+    // 3. Task signal wakes an indefinite wait.
+    let mut store_three = self::store(context, &engine).await;
+    let instance_three = linker
+        .instantiate_and_start(&mut store_three, &module)
+        .unwrap();
+    let create_three = instance_three
+        .get_typed_func::<(), i32>(&store_three, "create_window")
+        .unwrap();
+    let pop_three = instance_three
+        .get_typed_func::<(), i32>(&store_three, "pop")
+        .unwrap();
+    let wait_three = instance_three
+        .get_typed_func::<u32, i32>(&store_three, "wait")
+        .unwrap();
+    assert_eq!(invoke_guest(create_three, &mut store_three, ()).await, 0);
+    while invoke_guest(pop_three, &mut store_three, ()).await == 0 {}
+    let task_manager = context.task_manager;
+    let (signal_handle, _) = context
+        .task_manager
+        .spawn(
+            current,
+            "Signal sender",
+            Some(spawner),
+            move |_| async move {
+                task::sleep(Duration::from_millis(10)).await;
+                task_manager
+                    .send_signal(current, xila::task::signal::Signal::Termination)
+                    .await
+                    .unwrap();
+            },
+        )
+        .await
+        .unwrap();
+    let result = run_with_arguments(
+        &mut store_three,
+        wait_three,
+        u32::MAX,
+        NonZeroU32::new(100_000).unwrap(),
+    )
+    .await;
+    assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+    signal_handle.join().await;
+    let _ = context.task_manager.pop_signal(current).await;
 }
