@@ -861,7 +861,7 @@ async fn failed_service_shows_error_after_refresh() {
     fixture.server.hold_next_response();
     tap(manager, &text("controls.toggle")).await;
     fixture.finish_refresh(SERVICE_REQUEST).await;
-    wait_label(manager, "Home Assistant error 500").await;
+    wait_label(manager, &text("errors.http").replace("{status}", "500")).await;
     close_and_join(manager, guest).await;
     fixture.server.requests(9);
 }
