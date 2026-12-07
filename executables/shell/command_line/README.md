@@ -319,18 +319,21 @@ by default. To omit it, disable default features and select the other
 features your board needs. The command needs a Wi-Fi device in
 `/devices/network`.
 
+Run connection changes and profile removal from a root shell. To start
+one from a user session, run `sudo /applications/executables/command_line_shell`.
+
 - `wifi scan` lists the networks in range. It can turn on the radio and
-  requires write access to the Wi-Fi device. Use `sudo wifi scan` if
-  the device denies access.
+  requires write access to the Wi-Fi device. Use a root shell if the
+  device denies access.
 - `wifi status` shows the radio and connection state. It requires read
   access to the Wi-Fi device.
-- `sudo wifi connect NAME` joins a network. Quote a name that contains
+- `wifi connect NAME` joins a network. Quote a name that contains
   spaces. Scan first to identify the security of the network. The shell
   reads the password from standard input with terminal echo off. For a
   network absent from the scan results, submit an empty line for an open
   network or a password for WPA2 Personal. The Espressif driver saves a
   successful connection.
-- `sudo wifi forget NAME` removes the matching Espressif profile and
+- `wifi forget NAME` removes the matching Espressif profile and
   disconnects it if it is active. The driver can still retain the profile
   in memory until the next firmware restart.
 
