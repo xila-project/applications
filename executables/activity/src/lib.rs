@@ -6,10 +6,12 @@ extern crate std;
 
 xila::internationalization::i18n!("locales");
 
+mod devices;
 mod interface;
 mod load;
 mod model;
 mod processor_history;
+mod task_list;
 
 #[cfg(all(test, target_os = "linux"))]
 testing_support::instantiate_global_allocator!();
@@ -19,6 +21,7 @@ use core::{num::NonZeroUsize, time::Duration};
 use interface::{Action, View};
 use model::{Config, MemorySample};
 use xila::executable::{self, ExecutableTrait, Standard};
+use xila::task::TaskIdentifier;
 
 pub struct ActivityExecutable;
 impl ExecutableTrait for ActivityExecutable {
@@ -35,6 +38,9 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
     let mut shown_controls = None;
     let mut next_sample = Duration::ZERO;
     let mut sampler = load::Sampler::default();
+    let task = context.task_manager.get_current_task_identifier().await;
+    let mut devices = None;
+    let mut next_devices = Duration::ZERO;
     loop {
         if let Some(action) = view.action().await {
             match action {
@@ -53,8 +59,21 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
             let count = context.task_manager.get_task_count().await;
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
-            let load = sampler.sample(context.task_manager);
-            view.refresh(now.as_secs(), count, memory, load).await;
+            sampler.sample(context.task_manager);
+            name_tasks(&mut sampler, context.task_manager).await;
+            if now >= next_devices {
+                devices = devices::count(context.virtual_file_system, task).await;
+                next_devices = now + devices::PERIOD;
+            }
+            view.refresh(
+                now.as_secs(),
+                count,
+                memory,
+                devices,
+                sampler.latest(),
+                sampler.tasks(),
+            )
+            .await;
             next_sample = now + Duration::from_millis(config.interval_ms);
         }
         if shown_controls != Some(config.interval_ms) {
@@ -63,6 +82,21 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
         }
         let delay = model::bounded_wait(next_sample, context.time_manager.uptime());
         view.wait(delay).await;
+    }
+}
+
+/// Asks Core for the name of each row that has none. A row keeps its name
+/// while its task stays in the list, so most refreshes ask nothing.
+async fn name_tasks(sampler: &mut load::Sampler, manager: &xila::task::Manager) {
+    for index in 0..task_list::ROWS {
+        let Some(identifier) = sampler.tasks().unnamed(index) else {
+            continue;
+        };
+        let name = manager
+            .get_name(TaskIdentifier::from(identifier as usize))
+            .await
+            .ok();
+        sampler.tasks_mut().set_name(index, name.as_deref());
     }
 }
 

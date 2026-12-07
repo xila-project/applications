@@ -31,3 +31,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0025](0025-limit-guest-task-metrics.md) | Limit access to guest task metrics | Accepted | 2026-12-02 |
 | [0026](0026-require-root-for-system-changes.md) | Require root for package and time zone changes | Accepted | 2026-12-02 |
 | [0027](0027-keypad-shortcuts-and-modal-ownership.md) | Keep a way out of every application on a keypad and leave modal keys to the modal | Accepted | 2026-12-06 |
+| [0028](0028-name-tasks-and-count-devices-in-native-activity.md) | Name tasks and count devices in the native Activity application only | Accepted | 2026-12-06 |
