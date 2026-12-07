@@ -121,8 +121,27 @@ async fn stop_requested(store: &Store<GlobalStore>) -> bool {
     xila::lifecycle::tasks::termination_requested(manager, task).await
 }
 
-// Core locks, ExecutionControl and task signals wake the task directly, so no
-// periodic poll timer is needed.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn shutdown_poll_deadline(
+    deadline: Option<embassy_time::Instant>,
+) -> Option<embassy_time::Instant> {
+    let cap = embassy_time::Instant::now()
+        + embassy_time::Duration::from_millis(super::SHUTDOWN_POLL_INTERVAL.as_millis() as u64);
+    Some(match deadline {
+        Some(deadline) => deadline.min(cap),
+        None => cap,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn shutdown_poll_deadline(
+    deadline: Option<embassy_time::Instant>,
+) -> Option<embassy_time::Instant> {
+    deadline
+}
+
+// Core locks, ExecutionControl and task signals wake the task directly. Standard
+// native hosts also poll the signal-handler shutdown flag at a bounded interval.
 async fn wait_for_operation<F: Future>(
     store: &Store<GlobalStore>,
     operation: F,
@@ -132,6 +151,7 @@ async fn wait_for_operation<F: Future>(
         if stop_requested(store).await {
             return Err(Error::Interrupted);
         }
+        let mut shutdown_timer = shutdown_poll_deadline(None).map(embassy_time::Timer::at);
         let mut polled = false;
         let outcome = core::future::poll_fn(|context| {
             store.data().control.register_waker(context.waker());
@@ -140,6 +160,11 @@ async fn wait_for_operation<F: Future>(
             }
             if let core::task::Poll::Ready(output) = operation.as_mut().poll(context) {
                 return core::task::Poll::Ready(Some(Ok(output)));
+            }
+            if let Some(timer) = shutdown_timer.as_mut()
+                && Future::poll(core::pin::Pin::new(timer), context).is_ready()
+            {
+                return core::task::Poll::Ready(None);
             }
             if core::mem::replace(&mut polled, true) {
                 return core::task::Poll::Ready(None);
@@ -243,8 +268,9 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                     PollWait::Sleep(delay) => {
                                         let nanoseconds =
                                             u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
-                                        let deadline =
-                                            xila::task::deadline_after_nanoseconds(nanoseconds);
+                                        let deadline = shutdown_poll_deadline(Some(
+                                            xila::task::deadline_after_nanoseconds(nanoseconds),
+                                        ));
                                         let waker = core::future::poll_fn(|context| {
                                             core::task::Poll::Ready(context.waker().clone())
                                         })
@@ -255,7 +281,7 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                         {
                                             return Err(Error::Interrupted);
                                         }
-                                        xila::task::wait_for_wake(Some(deadline)).await;
+                                        xila::task::wait_for_wake(deadline).await;
                                     }
                                     PollWait::Throttled => xila::task::yield_throttled().await,
                                     PollWait::Yield => xila::task::yield_now().await,
@@ -317,24 +343,45 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                     .await;
                                     let mut guard =
                                         wait_for_operation(store, manager.lock()).await?;
-                                    if stop_requested(store).await {
-                                        return Err(Error::Interrupted);
-                                    }
-                                    match xila::graphics::call::register_event_waker(
+                                    let registered = xila::graphics::call::register_event_waker(
                                         &mut guard,
                                         &store.data().graphics,
                                         &native,
                                         &waker,
-                                    ) {
+                                    );
+                                    drop(guard);
+                                    match registered {
                                         Ok(true) => break 0,
                                         Ok(false) => (),
                                         Err(error) => break error as i32,
                                     }
-                                    drop(guard);
                                     if deadline.is_some_and(|deadline| {
                                         embassy_time::Instant::now() >= deadline
                                     }) {
                                         break super::graphics::GraphicsError::End as i32;
+                                    }
+                                    // Check task signals without holding the graphics lock. If
+                                    // checking yielded, re-check the queue rather than sleeping
+                                    // after a missed wakeup.
+                                    let mut stop = core::pin::pin!(stop_requested(store));
+                                    let mut yielded = false;
+                                    let stopped = core::future::poll_fn(|context| {
+                                        match stop.as_mut().poll(context) {
+                                            core::task::Poll::Ready(stopped) => {
+                                                core::task::Poll::Ready(stopped)
+                                            }
+                                            core::task::Poll::Pending => {
+                                                yielded = true;
+                                                core::task::Poll::Pending
+                                            }
+                                        }
+                                    })
+                                    .await;
+                                    if stopped {
+                                        return Err(Error::Interrupted);
+                                    }
+                                    if yielded {
+                                        continue;
                                     }
                                     store.data().control.register_waker(&waker);
                                     if store.data().control.is_stopped()
@@ -342,7 +389,8 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                     {
                                         return Err(Error::Interrupted);
                                     }
-                                    xila::task::wait_for_wake(deadline).await;
+                                    xila::task::wait_for_wake(shutdown_poll_deadline(deadline))
+                                        .await;
                                 }
                             } else {
                                 super::graphics::GraphicsError::Unavailable as i32

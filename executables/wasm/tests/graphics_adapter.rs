@@ -765,3 +765,92 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
     signal_handle.join().await;
     let _ = context.task_manager.pop_signal(current).await;
 }
+
+#[task::test]
+async fn request_shutdown_interrupts_an_indefinite_window_wait() {
+    use core::time::Duration;
+
+    struct ShutdownGuard;
+    impl ShutdownGuard {
+        fn new() -> Self {
+            wasm::clear_shutdown_request();
+            Self
+        }
+    }
+    impl Drop for ShutdownGuard {
+        fn drop(&mut self) {
+            wasm::clear_shutdown_request();
+        }
+    }
+
+    let _guard = ShutdownGuard::new();
+    let standard = testing::initialize(false, false).await;
+    let manager = support::manager().await;
+    let context = support::context(&standard, Some(manager));
+    let engine = Engine::new(Config::default().consume_fuel(true));
+    let mut linker = Linker::new(&engine);
+    add_to_linker(&mut linker).unwrap();
+    let (word, extend) = if cfg!(feature = "memory_64") {
+        ("i64", "i64.extend_i32_u")
+    } else {
+        ("i32", "")
+    };
+    let import = format!(
+        r#"(import "host" "xila_graphics_call" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
+    );
+    let wasm = wat::parse_str(format!(
+        r#"(module {import} (memory (export "memory") 1)
+        (func (export "create_window") (result i32)
+            i32.const {create} {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0
+            {word}.const 0 {word}.const 0 {word}.const 0 i32.const 0 {word}.const 16 call $call)
+        (func (export "pop") (result i32)
+            i32.const {pop} (i32.load (i32.const 16)) {extend}
+            {word}.const 1 {word}.const 64 {word}.const 40 {word}.const 32
+            {word}.const 0 {word}.const 0 i32.const 5 {word}.const 0 call $call)
+        (func (export "wait") (param i32) (result i32)
+            i32.const {wait} (i32.load (i32.const 16)) {extend}
+            local.get 0 {extend}
+            {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0 {word}.const 0
+            i32.const 2 {word}.const 0 call $call))"#,
+        create = Function::WindowCreate.id(),
+        pop = Function::WindowPopEvent.id(),
+        wait = Function::WindowWaitEvent.id(),
+    ))
+    .unwrap();
+    let module = Module::new(&engine, &wasm[..]).unwrap();
+    let mut store = self::store(context, &engine).await;
+    let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+    let create_window = instance
+        .get_typed_func::<(), i32>(&store, "create_window")
+        .unwrap();
+    let pop = instance.get_typed_func::<(), i32>(&store, "pop").unwrap();
+    let wait = instance.get_typed_func::<u32, i32>(&store, "wait").unwrap();
+    assert_eq!(invoke_guest(create_window, &mut store, ()).await, 0);
+    while invoke_guest(pop, &mut store, ()).await == 0 {}
+
+    let current = context.task_manager.get_current_task_identifier().await;
+    let spawner = context.task_manager.get_spawner(current).await.unwrap();
+    let (shutdown_handle, _) = context
+        .task_manager
+        .spawn(
+            current,
+            "Request shutdown",
+            Some(spawner),
+            move |_| async move {
+                task::sleep(Duration::from_millis(20)).await;
+                wasm::request_shutdown();
+            },
+        )
+        .await
+        .unwrap();
+
+    let result = run_with_arguments(
+        &mut store,
+        wait,
+        u32::MAX,
+        NonZeroU32::new(100_000).unwrap(),
+    )
+    .await;
+    assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+    shutdown_handle.join().await;
+}
