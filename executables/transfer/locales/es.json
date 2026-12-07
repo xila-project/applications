@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "absolute_path": "Use una ruta absoluta del dispositivo sin componentes vacíos, . ni ..",
+    "close_file": "No se puede cerrar el archivo",
+    "commit_write": "No se puede sustituir el archivo de destino",
+    "console_read": "No se puede leer la consola ({error})",
+    "console_write": "No se puede escribir en la consola ({error})",
+    "create_temporary": "No se puede crear el archivo temporal",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "El resumen SHA-256 no coincide",
+    "disabled": "La transferencia está desactivada. Ejecute sudo transfer enable para habilitarla.",
+    "duplicate_streams": "No se pueden duplicar los flujos estándar",
+    "encode": "No se puede codificar la respuesta ({error})",
+    "file_name": "Indique una ruta con un nombre de archivo",
+    "marker_parent": "Los directorios del archivo marcador deben pertenecer a root y solo root o el grupo root pueden escribir en ellos",
+    "marker_update": "No se puede actualizar {path} ({error})",
+    "no_write": "No hay ninguna escritura en curso",
+    "open_directory": "No se puede abrir el directorio",
+    "open_file": "No se puede abrir el archivo",
+    "privilege": "Esta operación requiere ser root o pertenecer al grupo sudo",
+    "read_directory": "No se puede leer el directorio",
+    "read_file": "No se puede leer el archivo",
+    "remove": "No se puede eliminar la entrada",
+    "reserved_suffix": "El sufijo .transfer se reserva para archivos temporales",
+    "root_required": "Ejecute este comando como root",
+    "run_path": "Indique una ruta absoluta del dispositivo o un nombre de ejecutable",
+    "size_mismatch": "Se recibieron {written} de {expected} bytes",
+    "start": "No se puede iniciar {path} ({error})",
+    "statistics": "No se pueden leer las estadísticas del archivo",
+    "temporary_exists": "Ya existe una entrada .transfer. Si quedó de una escritura interrumpida, elimínela en la consola del dispositivo y vuelva a intentarlo.",
+    "too_many_bytes": "Se recibieron más bytes de los indicados",
+    "unexpected_message": "Mensaje inesperado",
+    "write_file": "No se puede escribir en el archivo"
+  },
+  "help": {
+    "usage": "Uso: transfer serve | enable | disable | status\nserve    Inicia una sesión de transferencia en esta consola.\nenable   Permite las sesiones de transferencia (solo root).\ndisable  Bloquea nuevas sesiones de transferencia (solo root).\nstatus   Muestra si están permitidas las sesiones de transferencia."
+  },
+  "status": {
+    "disabled": "desactivada",
+    "enabled": "activada"
+  }
+}

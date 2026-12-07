@@ -2821,6 +2821,30 @@ version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#d885fb89f4ef6a3044a588f7c9b36e7d366119d4"
 
 [[package]]
+name = "xila-transfer-application"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-time",
+ "embedded-i18n",
+ "sha2",
+ "xila-executable",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-task",
+ "xila-testing",
+ "xila-testing-support",
+ "xila-transfer-protocol",
+ "xila-users",
+ "xila-virtual-file-system",
+]
+
+[[package]]
+name = "xila-transfer-protocol"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/core?branch=device-transfer#cb6f2aceaf7bdc0bfd6ecad68c1fea8bdebd0021"
+
+[[package]]
 name = "xila-users"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#d885fb89f4ef6a3044a588f7c9b36e7d366119d4"

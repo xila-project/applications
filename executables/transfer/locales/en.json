@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "absolute_path": "Use an absolute device path without empty, dot or dot-dot components",
+    "close_file": "Cannot close the file",
+    "commit_write": "Cannot replace the target file",
+    "console_read": "Cannot read the console ({error})",
+    "console_write": "Cannot write to the console ({error})",
+    "create_temporary": "Cannot create the temporary file",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "The SHA-256 digest does not match",
+    "disabled": "Device transfer is disabled. Run sudo transfer enable to allow it.",
+    "duplicate_streams": "Cannot duplicate the standard streams",
+    "encode": "Cannot encode the response ({error})",
+    "file_name": "Give a path with a file name",
+    "marker_parent": "The marker directories must be root-owned and writable only by root or the root group",
+    "marker_update": "Cannot update {path} ({error})",
+    "no_write": "No write in progress",
+    "open_directory": "Cannot open the directory",
+    "open_file": "Cannot open the file",
+    "privilege": "This operation requires root or membership in the sudo group",
+    "read_directory": "Cannot read the directory",
+    "read_file": "Cannot read the file",
+    "remove": "Cannot remove the entry",
+    "reserved_suffix": "The .transfer suffix is reserved for temporary files",
+    "root_required": "Run this command as root",
+    "run_path": "Give an absolute device path or an executable name",
+    "size_mismatch": "Received {written} of {expected} bytes",
+    "start": "Cannot start {path} ({error})",
+    "statistics": "Cannot read the file statistics",
+    "temporary_exists": "A .transfer entry already exists. If it is left over from an interrupted write, remove it in the device shell and retry.",
+    "too_many_bytes": "Received more bytes than announced",
+    "unexpected_message": "Unexpected message",
+    "write_file": "Cannot write to the file"
+  },
+  "help": {
+    "usage": "Usage: transfer serve | enable | disable | status\nserve    Start a transfer session on this console.\nenable   Allow transfer sessions (root only).\ndisable  Block new transfer sessions (root only).\nstatus   Show whether transfer sessions are allowed."
+  },
+  "status": {
+    "disabled": "disabled",
+    "enabled": "enabled"
+  }
+}

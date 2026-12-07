@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "absolute_path": "Użyj ścieżki bezwzględnej urządzenia bez pustych składników, kropki ani dwóch kropek",
+    "close_file": "Nie można zamknąć pliku",
+    "commit_write": "Nie można zastąpić pliku docelowego",
+    "console_read": "Nie można odczytać danych z konsoli ({error})",
+    "console_write": "Nie można zapisać danych w konsoli ({error})",
+    "create_temporary": "Nie można utworzyć pliku tymczasowego",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "Skrót SHA-256 jest niezgodny",
+    "disabled": "Przesyłanie jest wyłączone. Aby je włączyć, uruchom sudo transfer enable.",
+    "duplicate_streams": "Nie można powielić standardowych strumieni",
+    "encode": "Nie można zakodować odpowiedzi ({error})",
+    "file_name": "Podaj ścieżkę z nazwą pliku",
+    "marker_parent": "Katalogi pliku znacznika muszą należeć do użytkownika root i tylko root lub grupa root mogą w nich zapisywać",
+    "marker_update": "Nie można zaktualizować {path} ({error})",
+    "no_write": "Nie trwa żadna operacja zapisu",
+    "open_directory": "Nie można otworzyć katalogu",
+    "open_file": "Nie można otworzyć pliku",
+    "privilege": "Ta operacja wymaga konta root lub członkostwa w grupie sudo",
+    "read_directory": "Nie można odczytać katalogu",
+    "read_file": "Nie można odczytać pliku",
+    "remove": "Nie można usunąć wpisu",
+    "reserved_suffix": "Przyrostek .transfer jest zarezerwowany dla plików tymczasowych",
+    "root_required": "Uruchom to polecenie jako root",
+    "run_path": "Podaj ścieżkę bezwzględną urządzenia lub nazwę pliku wykonywalnego",
+    "size_mismatch": "Odebrano {written} z {expected} bajtów",
+    "start": "Nie można uruchomić {path} ({error})",
+    "statistics": "Nie można odczytać statystyk pliku",
+    "temporary_exists": "Wpis .transfer już istnieje. Jeśli pozostał po przerwanym zapisie, usuń go w powłoce urządzenia i spróbuj ponownie.",
+    "too_many_bytes": "Odebrano więcej bajtów, niż zapowiedziano",
+    "unexpected_message": "Nieoczekiwany komunikat",
+    "write_file": "Nie można zapisać danych do pliku"
+  },
+  "help": {
+    "usage": "Użycie: transfer serve | enable | disable | status\nserve    Uruchamia sesję przesyłania w tej konsoli.\nenable   Zezwala na sesje przesyłania (tylko root).\ndisable  Blokuje nowe sesje przesyłania (tylko root).\nstatus   Pokazuje, czy sesje przesyłania są dozwolone."
+  },
+  "status": {
+    "disabled": "wyłączone",
+    "enabled": "włączone"
+  }
+}

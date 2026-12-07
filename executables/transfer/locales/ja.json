@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "absolute_path": "空の要素や . または .. を含まないデバイスの絶対パスを指定してください",
+    "close_file": "ファイルを閉じられません",
+    "commit_write": "対象ファイルを置き換えられません",
+    "console_read": "コンソールから読み取れません（{error}）",
+    "console_write": "コンソールに書き込めません（{error}）",
+    "create_temporary": "一時ファイルを作成できません",
+    "detail": "{operation}（{error}）",
+    "digest_mismatch": "SHA-256 ダイジェストが一致しません",
+    "disabled": "デバイス転送は無効です。有効にするには sudo transfer enable を実行してください。",
+    "duplicate_streams": "標準ストリームを複製できません",
+    "encode": "応答を符号化できません（{error}）",
+    "file_name": "ファイル名を含むパスを指定してください",
+    "marker_parent": "マーカーファイルのディレクトリは root が所有し、root または root グループのみが書き込める必要があります",
+    "marker_update": "{path} を更新できません（{error}）",
+    "no_write": "書き込みは進行していません",
+    "open_directory": "ディレクトリを開けません",
+    "open_file": "ファイルを開けません",
+    "privilege": "この操作には root または sudo グループのメンバーであることが必要です",
+    "read_directory": "ディレクトリを読み取れません",
+    "read_file": "ファイルを読み取れません",
+    "remove": "項目を削除できません",
+    "reserved_suffix": "拡張子 .transfer は一時ファイル専用です",
+    "root_required": "このコマンドを root として実行してください",
+    "run_path": "デバイスの絶対パスまたは実行ファイル名を指定してください",
+    "size_mismatch": "予定の {expected} バイトのうち {written} バイトを受信しました",
+    "start": "{path} を起動できません（{error}）",
+    "statistics": "ファイルの情報を読み取れません",
+    "temporary_exists": ".transfer 項目は既にあります。中断した書き込みの残りであれば、デバイスのシェルで削除して再試行してください。",
+    "too_many_bytes": "通知されたサイズを超えるデータを受信しました",
+    "unexpected_message": "予期しないメッセージです",
+    "write_file": "ファイルに書き込めません"
+  },
+  "help": {
+    "usage": "使用法: transfer serve | enable | disable | status\nserve    このコンソールで転送セッションを開始します。\nenable   転送セッションを許可します（root のみ）。\ndisable  新しい転送セッションを拒否します（root のみ）。\nstatus   転送セッションが許可されているかを表示します。"
+  },
+  "status": {
+    "disabled": "無効",
+    "enabled": "有効"
+  }
+}

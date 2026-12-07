@@ -1,0 +1,43 @@
+[package]
+name = "xila-transfer-application"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Device transfer responder: file copy, listing and execution over the console"
+
+[features]
+development_transfer = [
+  "dep:embedded-i18n",
+  "dep:embassy-time",
+  "dep:executable",
+  "dep:file_system",
+  "dep:io_error",
+  "dep:sha2",
+  "dep:task",
+  "dep:transfer_protocol",
+  "dep:users",
+  "dep:virtual_file_system",
+]
+
+[dependencies]
+embedded-i18n = { workspace = true, optional = true }
+embassy-time = { version = "0.5", optional = true }
+executable = { workspace = true, optional = true }
+file_system = { workspace = true, optional = true }
+io_error = { workspace = true, optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }
+task = { workspace = true, optional = true }
+transfer_protocol = { workspace = true, optional = true }
+users = { workspace = true, optional = true }
+virtual_file_system = { workspace = true, optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+testing = { workspace = true }
+testing_support = { workspace = true }
+critical-section = { workspace = true, features = ["std"] }
+task = { workspace = true, features = ["test_harness"] }
+
+[lib]
+name = "transfer_application"

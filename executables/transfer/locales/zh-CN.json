@@ -1,0 +1,42 @@
+{
+  "errors": {
+    "absolute_path": "请使用设备上的绝对路径，路径不得含有空组件、. 或 ..",
+    "close_file": "无法关闭文件",
+    "commit_write": "无法替换目标文件",
+    "console_read": "无法读取控制台（{error}）",
+    "console_write": "无法写入控制台（{error}）",
+    "create_temporary": "无法创建临时文件",
+    "detail": "{operation}（{error}）",
+    "digest_mismatch": "SHA-256 摘要不匹配",
+    "disabled": "设备传输已禁用。请运行 sudo transfer enable 启用。",
+    "duplicate_streams": "无法复制标准流",
+    "encode": "无法编码响应（{error}）",
+    "file_name": "请提供包含文件名的路径",
+    "marker_parent": "标记文件的目录必须归 root 所有，且仅 root 或 root 组可写入",
+    "marker_update": "无法更新 {path}（{error}）",
+    "no_write": "没有正在进行的写入操作",
+    "open_directory": "无法打开目录",
+    "open_file": "无法打开文件",
+    "privilege": "此操作需要使用 root 账户或加入 sudo 组",
+    "read_directory": "无法读取目录",
+    "read_file": "无法读取文件",
+    "remove": "无法删除此项",
+    "reserved_suffix": ".transfer 后缀保留给临时文件",
+    "root_required": "请以 root 身份运行此命令",
+    "run_path": "请提供设备上的绝对路径或可执行文件名",
+    "size_mismatch": "已接收 {written} 字节，预期 {expected} 字节",
+    "start": "无法启动 {path}（{error}）",
+    "statistics": "无法读取文件统计信息",
+    "temporary_exists": ".transfer 项已存在。如果是写入中断后留下的，请在设备的命令行中删除该项并重试。",
+    "too_many_bytes": "收到的字节数超过声明的大小",
+    "unexpected_message": "收到意外消息",
+    "write_file": "无法写入文件"
+  },
+  "help": {
+    "usage": "用法：transfer serve | enable | disable | status\nserve    在此控制台启动传输会话。\nenable   允许传输会话（仅限 root）。\ndisable  阻止新的传输会话（仅限 root）。\nstatus   显示是否允许传输会话。"
+  },
+  "status": {
+    "disabled": "已禁用",
+    "enabled": "已启用"
+  }
+}

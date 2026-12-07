@@ -40,11 +40,14 @@ users = { package = "xila-users", git = "https://github.com/xila-project/core", 
 memory = { package = "xila-memory", git = "https://github.com/xila-project/core", branch = "main" }
 executable = { package = "xila-executable", git = "https://github.com/xila-project/core", branch = "main" }
 file_system = { package = "xila-file-system", git = "https://github.com/xila-project/core", branch = "main" }
+io_error = { package = "xila-io-error", git = "https://github.com/xila-project/core", branch = "main" }
 authentication = { package = "xila-authentication", git = "https://github.com/xila-project/core", branch = "main" }
 log = { package = "xila-log", git = "https://github.com/xila-project/core", branch = "main" }
 shared = { package = "xila-shared", git = "https://github.com/xila-project/core", branch = "main" }
 network = { package = "xila-network", git = "https://github.com/xila-project/core", branch = "main" }
 debug_protocol = { package = "xila-debug-protocol", git = "https://github.com/xila-project/core", branch = "main" }
+# Temporary: the protocol is on the Core pull request branch until xila-project/core#1106 is merged.
+transfer_protocol = { package = "xila-transfer-protocol", git = "https://github.com/xila-project/core", branch = "device-transfer" }
 peripherals = { package = "xila-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
 bootsplash = { package = "xila-bootsplash", git = "https://github.com/xila-project/core", branch = "main" }
 embedded-i18n = { version = "=0.2.0", default-features = false, features = [
@@ -69,6 +72,7 @@ wasm = { package = "xila-wasm", path = "executables/wasm", default-features = fa
 terminal = { package = "xila-terminal", path = "executables/terminal" }
 settings = { package = "xila-settings", path = "executables/settings" }
 debug_application = { package = "xila-debug-application", path = "executables/debug" }
+transfer_application = { package = "xila-transfer-application", path = "executables/transfer" }
 activity = { package = "xila-activity", path = "executables/activity" }
 pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_painter" }
 text_editor = { package = "xila-text-editor", path = "executables/text_editor" }
@@ -138,6 +142,7 @@ members = [
   "executables/synth",
   "executables/terminal",
   "executables/text_editor",
+  "executables/transfer",
   "executables/weather",
   "executables/dashboard",
   "executables/home_assistant",
