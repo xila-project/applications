@@ -327,12 +327,13 @@ mod tests {
             core::iter::once(executor(SECOND)),
             &[task(1, 0), task(2, 0)],
         );
-        assert!(sampler.tasks().ready());
+        assert!(!sampler.tasks().ready());
         let _ = sampler.update(
             Ok(2 * SECOND),
             core::iter::once(executor(2 * SECOND)),
             &[task(1, SECOND / 5), task(2, SECOND / 2)],
         );
+        assert!(sampler.tasks().ready());
         assert_eq!(
             sampler
                 .tasks()

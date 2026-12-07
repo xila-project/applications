@@ -68,6 +68,7 @@ pub struct TaskList {
     previous_timestamp: u64,
     /// A first sample gives no shares: tasks need two samples.
     baseline: bool,
+    shares_computed: bool,
     rows: [Row; ROWS],
     row_count: usize,
 }
@@ -79,6 +80,7 @@ impl Default for TaskList {
             previous_count: 0,
             previous_timestamp: 0,
             baseline: false,
+            shares_computed: false,
             rows: [Row::EMPTY; ROWS],
             row_count: 0,
         }
@@ -88,7 +90,7 @@ impl Default for TaskList {
 impl TaskList {
     /// True when the rows come from two samples.
     pub fn ready(&self) -> bool {
-        self.baseline
+        self.shares_computed
     }
 
     /// Rows in decreasing order of share. A row has at least one percent.
@@ -100,6 +102,7 @@ impl TaskList {
     pub fn reset(&mut self) {
         self.previous_count = 0;
         self.baseline = false;
+        self.shares_computed = false;
         self.row_count = 0;
     }
 
@@ -117,6 +120,7 @@ impl TaskList {
                 timestamp.saturating_sub(self.previous_timestamp),
                 &mut shares,
             );
+            self.shares_computed = true;
         }
         self.select(tasks, &shares);
         self.previous[..tasks.len()].copy_from_slice(tasks);
@@ -211,7 +215,7 @@ mod tests {
         let mut list = TaskList::default();
         assert!(!list.ready());
         list.update(SECOND, &[task(1, 1, 0)]);
-        assert!(list.ready());
+        assert!(!list.ready());
         assert!(list.rows().is_empty());
     }
 
@@ -249,6 +253,7 @@ mod tests {
         };
         // 4 thousandths round to 0 %, below the smallest percentage shown.
         list.update(2 * SECOND, &[task(1, 1, 0), task(2, 1, SECOND / 250), busy]);
+        assert!(list.ready());
         assert!(list.rows().is_empty());
     }
 

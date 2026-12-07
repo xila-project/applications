@@ -124,4 +124,4 @@ primary locale through `[package.metadata.i18n].strict = true`.
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
 - [0024. Draw processor history from byte samples](../../documentation/decisions/0024-draw-processor-history-from-byte-samples.md)
-- [0026. Name tasks and count devices in the native Activity application only](../../documentation/decisions/0026-name-tasks-and-count-devices-in-native-activity.md)
+- [0028. Name tasks and count devices in the native Activity application only](../../documentation/decisions/0028-name-tasks-and-count-devices-in-native-activity.md)

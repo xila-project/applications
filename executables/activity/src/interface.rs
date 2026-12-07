@@ -617,6 +617,13 @@ unsafe extern "C" fn processor_chart_event(event: *mut lvgl::lv_event_t) {
     }
 }
 
+fn processor_sample_columns(area: &lvgl::lv_area_t) -> Option<impl Fn(usize) -> i32> {
+    // LVGL includes both ends. Leave one column at each end for the 2 pixel line.
+    let width = area.x2 - area.x1 - 2;
+    let first = area.x1 + 1;
+    (width > 0).then_some(move |index| first + index as i32 * width / (HISTORY as i32 - 1))
+}
+
 /// Draw from the byte rings. Native LVGL chart series keep an i32 per point.
 unsafe fn draw_processor_series(
     chart: *mut lvgl::lv_obj_t,
@@ -626,11 +633,11 @@ unsafe fn draw_processor_series(
     unsafe {
         let mut area = lvgl::lv_area_t::default();
         lvgl::lv_obj_get_content_coords(chart, &mut area);
-        // LVGL areas include both ends. The first and the last sample sit one
-        // column inside, so that the 2 pixel line stays inside the chart.
-        let width = area.x2 - area.x1 + 1 - 2;
+        let Some(sample_column) = processor_sample_columns(&area) else {
+            return;
+        };
         let height = area.y2 - area.y1;
-        if width <= 0 || height <= 0 {
+        if height <= 0 {
             return;
         }
         let mut line = lvgl::lv_draw_line_dsc_t::default();
@@ -646,7 +653,7 @@ unsafe fn draw_processor_series(
                         previous = None;
                         continue;
                     }
-                    let x = area.x1 + 1 + index as i32 * width / (HISTORY as i32 - 1);
+                    let x = sample_column(index);
                     let y = area.y2 - i32::from(sample) * height / i32::from(MAXIMUM_PERCENT);
                     let (left, top) = previous.unwrap_or(((x - 1).max(area.x1 + 1), y));
                     line.p1.x = left;
@@ -747,6 +754,20 @@ unsafe fn text(label: *mut lvgl::lv_obj_t, value: &str) {
 }
 
 const WINDOW_ICON_COLOR: graphics::color::Color = graphics::color::Color::new(0, 150, 136);
+
+#[cfg(test)]
+#[test]
+fn processor_samples_stay_one_column_inside_the_chart() {
+    let area = lvgl::lv_area_t {
+        x1: 10,
+        x2: 110,
+        y1: 20,
+        y2: 60,
+    };
+    let sample_column = processor_sample_columns(&area).unwrap();
+    assert_eq!(sample_column(0), area.x1 + 1);
+    assert_eq!(sample_column(HISTORY - 1), area.x2 - 1);
+}
 
 #[cfg(test)]
 #[test]

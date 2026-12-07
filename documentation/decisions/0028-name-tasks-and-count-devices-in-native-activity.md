@@ -1,4 +1,4 @@
-# 0026. Name tasks and count devices in the native Activity application only
+# 0028. Name tasks and count devices in the native Activity application only
 
 - Status: Accepted
 - Date: 2026-12-06
