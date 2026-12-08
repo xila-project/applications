@@ -114,9 +114,11 @@ out-of-bounds memory access trap instead of corrupting its data. The deepest
 call chain of the bundled guests is the calculator's: an expression nested to
 the parser's limit of 32 levels needs between 16 and 20 KiB of stack, and a
 host test evaluates one, so Calculator keeps a 32 KiB stack (`32768`). The
-other bundled guests used at most 11.3 KiB in the host tests (the synthesizer,
-then 10.3 KiB for the text editor), so each sets a 16 KiB stack (`16384`). A
-guest with a deeper call chain can set a larger `-zstack-size`.
+eight other guests with host tests used at most 11.3 KiB (the synthesizer, then
+10.3 KiB for the text editor). Digits and Weather have no host tests; static
+inspection gives a maximum call depth of 7,984 and 3,184 bytes. Each of these
+guests sets a 16 KiB stack (`16384`). A guest with a deeper call chain can set a
+larger `-zstack-size`.
 
 Third-party guests opt in the same way. For Rust 1.97.0 targeting
 `wasm32-wasip1`, pass these linker arguments, for example from a build script
