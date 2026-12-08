@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Source: Recorded ([Issue 389](https://github.com/xila-project/applications/issues/389))
-- Crates: xila-settings, xila-graphical-shell, xila-terminal
+- Crates: xila-settings, xila-graphical-shell, xila-terminal, xila-file-manager, xila-wasm
 - Review trigger: no destructor waits for the graphics lock with `task::block_on`, or Core provides a graphics lock that a destructor can safely wait for
 
 ## Context
