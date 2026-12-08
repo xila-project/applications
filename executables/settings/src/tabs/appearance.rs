@@ -43,7 +43,8 @@ const fn brightness_to_percent(level: u8) -> u8 {
 impl AppearanceTab {
     pub async fn new(context: &'static ExecutableContext) -> Self {
         let task = context.task_manager.get_current_task_identifier().await;
-        let loaded = Appearance::load(context.virtual_file_system, task).await;
+        let loaded =
+            Appearance::load(graphics::ffi_manager(), context.virtual_file_system, task).await;
         if let Err(error) = &loaded {
             xila::log::warning!("Could not read appearance preferences: {}", error);
         }
@@ -409,7 +410,7 @@ pub(crate) mod tests {
             );
             let task = context.task_manager.get_current_task_identifier().await;
             assert_eq!(
-                Appearance::load(context.virtual_file_system, task)
+                Appearance::load(graphics, context.virtual_file_system, task)
                     .await
                     .unwrap(),
                 expected
@@ -418,7 +419,7 @@ pub(crate) mod tests {
             // The slider applies brightness while it is dragged, and saves
             // it once released.
             let load = || async {
-                Appearance::load(context.virtual_file_system, task)
+                Appearance::load(graphics, context.virtual_file_system, task)
                     .await
                     .unwrap()
             };

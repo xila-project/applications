@@ -483,7 +483,6 @@ impl Shell {
 
         let caller = task_manager
             .get_user(self.task)
-            .await
             .map_err(Error::FailedToGetTaskUser)?;
         let caller_name = users_manager
             .get_user_name(caller)
@@ -505,7 +504,7 @@ impl Shell {
         //   about users or commands and is never prompted.
         if caller != UserIdentifier::ROOT {
             let allowed = match users_manager.get_group_identifier(SUDO_GROUP_NAME).await {
-                Ok(group) => users_manager.is_in_group(caller, group).await,
+                Ok(group) => users_manager.is_in_group(caller, group),
                 Err(_) => false,
             };
             if !allowed {
@@ -526,7 +525,7 @@ impl Shell {
             ));
         }
         let (Ok(target_group), Ok(target_home)) = (
-            users_manager.get_user_primary_group(target).await,
+            users_manager.get_user_primary_group(target),
             users_manager.get_user_home(target).await,
         ) else {
             audit(Outcome::UnknownTargetUser);
@@ -647,7 +646,6 @@ impl Shell {
         if let Ok(time_zone) = context
             .task_manager
             .get_environment_variable(xila::task::Manager::ROOT_TASK_IDENTIFIER, "TZ")
-            .await
         {
             environment.push(time_zone);
         }
@@ -786,14 +784,8 @@ impl Shell {
                     let Some(text) = password.as_str() else {
                         return Verification::Rejected(authentication::Error::InvalidPassword);
                     };
-                    if task_manager
-                        .set_user(task, UserIdentifier::ROOT)
-                        .await
-                        .is_err()
-                        || task_manager
-                            .set_group(task, GroupIdentifier::ROOT)
-                            .await
-                            .is_err()
+                    if task_manager.set_user(task, UserIdentifier::ROOT).is_err()
+                        || task_manager.set_group(task, GroupIdentifier::ROOT).is_err()
                     {
                         return Verification::Failed;
                     }

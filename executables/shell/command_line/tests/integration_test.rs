@@ -58,7 +58,6 @@ async fn boolean_command_status_and_interactive_continuation() {
     context
         .task_manager
         .set_environment_variable(task, "User", "administrator")
-        .await
         .unwrap();
     let filesystem = &context.virtual_file_system;
     let flags = Flags::new(AccessFlags::READ_WRITE, Some(CreateFlags::Create), None);

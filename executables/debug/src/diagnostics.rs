@@ -32,15 +32,15 @@ trait TaskSource {
 
 impl TaskSource for task::Manager {
     async fn children(&self, task: TaskIdentifier) -> Result<Vec<TaskIdentifier>, task::Error> {
-        self.get_children(task).await
+        self.get_children(task)
     }
 
     async fn name(&self, task: TaskIdentifier) -> Result<String, task::Error> {
-        self.get_name(task).await
+        self.get_name(task)
     }
 
     async fn parent(&self, task: TaskIdentifier) -> Result<TaskIdentifier, task::Error> {
-        self.get_parent(task).await
+        self.get_parent(task)
     }
 }
 

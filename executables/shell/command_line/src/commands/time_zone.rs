@@ -112,11 +112,9 @@ impl Shell {
             .spawn(self.task, "time_zone", None, move |task| async move {
                 tasks
                     .grant_identity(task, user, group)
-                    .await
                     .map_err(Error::FailedToSetTaskUser)?;
                 tasks
                     .replace_environment_variables(task, environment)
-                    .await
                     .map_err(|_| Error::FailedToExecuteCommand)?;
                 output(executable, task, &value, list).await
             })
@@ -160,7 +158,6 @@ async fn output(
         let user = executable
             .task_manager
             .get_user(task)
-            .await
             .map_err(Error::FailedToGetTaskUser)?;
         if user != UserIdentifier::ROOT {
             return Err(Error::TimeZoneRequiresRoot);
@@ -181,7 +178,6 @@ async fn output(
     let time_zone = executable
         .task_manager
         .get_environment_variable(task, local_time::ENVIRONMENT_VARIABLE)
-        .await
         .ok();
     let time_zone = time_zone
         .as_ref()

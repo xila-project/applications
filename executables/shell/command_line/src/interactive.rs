@@ -34,7 +34,6 @@ impl Shell {
                 .context
                 .task_manager
                 .get_environment_variable(self.task, HISTORY_CAPACITY_VARIABLE)
-                .await
                 .ok()
                 .and_then(|value| value.get_value().parse().ok())
                 .unwrap_or(DEFAULT_HISTORY_CAPACITY);

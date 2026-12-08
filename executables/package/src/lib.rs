@@ -420,7 +420,7 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
             repository_command(standard, cli::RepositoryOperation::List).await?;
         }
         command => {
-            privilege::require_root(standard.context, task).await?;
+            privilege::require_root(standard.context, task)?;
             change(standard, command).await?;
         }
     }

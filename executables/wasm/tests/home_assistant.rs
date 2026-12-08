@@ -626,11 +626,7 @@ impl Fixture {
             .ensure_user_home(task, administrator)
             .await
             .unwrap();
-        context
-            .task_manager
-            .set_user(task, administrator)
-            .await
-            .unwrap();
+        context.task_manager.set_user(task, administrator).unwrap();
 
         Self {
             standard,

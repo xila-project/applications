@@ -277,9 +277,8 @@ mod tests {
             context
                 .users_manager
                 .is_in_group(user, xila::users::names::SUDO_GROUP_IDENTIFIER)
-                .await
         );
-        tasks.set_user(task, user).await.unwrap();
+        tasks.set_user(task, user).unwrap();
         for command in [
             &["install", "dev.xila.clock"][..],
             &["upgrade", "dev.xila.clock"],
@@ -294,11 +293,11 @@ mod tests {
                 .collect::<Vec<_>>();
             let error = crate::run(&mut standard, &arguments).await.unwrap_err();
             assert!(error.contains("sudo package"), "{command:?}: {error}");
-            assert_eq!(tasks.get_user(task).await.unwrap(), user);
+            assert_eq!(tasks.get_user(task).unwrap(), user);
         }
         let arguments = ["repository", "list"].map(String::from);
         crate::run(&mut standard, &arguments).await.unwrap();
-        tasks.set_user(task, UserIdentifier::ROOT).await.unwrap();
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
 
         File::write_to_path(vfs, task, Path::from_str(DATA), b"{\"alarm\":7}")
             .await

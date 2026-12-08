@@ -22,7 +22,6 @@ impl Shell {
                 "Current_directory",
                 self.current_directory.as_str(),
             )
-            .await
             .map_err(Error::FailedToSetCurrentDirectory)?;
 
         let mut arguments = input.into_iter();

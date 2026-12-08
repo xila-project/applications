@@ -425,11 +425,7 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
         .ensure_user_home(task, administrator)
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(task, administrator)
-        .await
-        .unwrap();
+    context.task_manager.set_user(task, administrator).unwrap();
     let launch = |standard| {
         xila::executable::execute(
             context,

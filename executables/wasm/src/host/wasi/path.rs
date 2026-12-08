@@ -1644,7 +1644,7 @@ mod tests {
                 .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
-        let spawner = task_manager.get_spawner(task).await.unwrap();
+        let spawner = task_manager.get_spawner(task).unwrap();
         vfs.create_directory(task, &"/sandbox").await.unwrap();
         xila::virtual_file_system::File::write_to_path(vfs, task, "/sandbox/keep", b"data")
             .await
