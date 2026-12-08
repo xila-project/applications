@@ -181,6 +181,13 @@ impl Stack {
         }
     }
 
+    /// Give the keypad to the application or to the shell views.
+    ///
+    /// A keypad with another group belongs to a Core modal, for example a
+    /// dialog or a file browser. The modal restores its own previous group
+    /// when it closes. The next call then moves the keypad to the current view.
+    /// A keypad without a group has none left: the shell took it for a shortcut,
+    /// or a modal that closed in a nested order could not restore it.
     unsafe fn sync_keyboard(&self) {
         // SAFETY: the groups and devices stay live under the graphics lock.
         unsafe {
@@ -189,13 +196,14 @@ impl Stack {
             } else {
                 self.keyboard
             };
-            Self::assign_keyboard(group, None);
+            Self::assign_keyboard(group, None, &*self.panels);
         }
     }
 
     unsafe fn assign_keyboard(
         group: *mut lvgl::lv_group_t,
         previous: Option<*mut lvgl::lv_group_t>,
+        panels: &Panels,
     ) {
         // SAFETY: the caller holds the lock and keeps the input groups live.
         unsafe {
@@ -203,7 +211,11 @@ impl Stack {
             while !device.is_null() {
                 if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD {
                     let current = lvgl::lv_indev_get_group(device);
-                    if current != group && previous.is_none_or(|previous| current == previous) {
+                    let movable = current.is_null() || panels.owns_keypad(current);
+                    if movable
+                        && current != group
+                        && previous.is_none_or(|previous| current == previous)
+                    {
                         lvgl::lv_indev_set_group(device, group);
                     }
                 }
@@ -457,12 +469,13 @@ impl Desk {
     pub(crate) async fn run(&mut self, home: &mut Home) {
         let (launch, refresh) = {
             let mut guard = self.manager.lock().await;
-            let launch = home.take_action(&mut guard).and_then(|action| {
-                let result = self.apply(&mut guard, action);
-                // SAFETY: the guard protects the live input devices and groups.
-                unsafe { self.stack.sync_keyboard() };
-                result
-            });
+            let launch = home
+                .take_action(&mut guard)
+                .and_then(|action| self.apply(&mut guard, action));
+            // Also without an action: a modal that closed may have restored a
+            // group of an earlier view.
+            // SAFETY: the guard protects the live input devices and groups.
+            unsafe { self.stack.sync_keyboard() };
             (launch, self.update_views(&mut guard))
         };
         if let Some(path) = launch
@@ -834,7 +847,11 @@ impl Drop for Desk {
                 lvgl::lv_obj_set_y(window, 0);
             }
             // An open modal keeps its devices and restores focus when it closes.
-            Stack::assign_keyboard(lvgl::lv_group_get_default(), Some(stack.keyboard));
+            Stack::assign_keyboard(
+                lvgl::lv_group_get_default(),
+                Some(stack.keyboard),
+                &self.views.panels,
+            );
             self.views.delete(&mut guard);
         }
     }

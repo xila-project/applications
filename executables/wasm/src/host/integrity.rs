@@ -17,6 +17,7 @@
 //! for compilation. It does not re-verify resources on each access, and it is
 //! not a runtime integrity guarantee like fs-verity.
 
+use super::limits::{allocate_source, check_source_size};
 use alloc::{vec, vec::Vec};
 use core::fmt;
 use manifest::{EXECUTABLES_DIRECTORY, MANIFEST_PATH, MAX_MANIFEST_BYTES};
@@ -74,6 +75,8 @@ pub enum IntegrityError {
     DigestMismatch,
     /// Reading the bundle failed.
     FileSystem(xila::io_error::Kind),
+    /// The executable exceeds a board limit.
+    Limit(super::limits::Limit),
 }
 
 impl fmt::Display for IntegrityError {
@@ -107,6 +110,7 @@ impl fmt::Display for IntegrityError {
                 formatter.write_str("its SHA-256 does not match its installed package manifest")
             }
             Self::FileSystem(error) => write!(formatter, "its package cannot be read ({error})"),
+            Self::Limit(limit) => limit.fmt(formatter),
         }
     }
 }
@@ -323,11 +327,15 @@ async fn expected_content(
 /// of the file makes the digest differ. Working memory beyond that buffer is the
 /// transient manifest (at most `MAX_MANIFEST_BYTES`, released before the
 /// executable is read) and the fixed-size SHA-256 state.
+///
+/// An executable larger than `maximum_size` bytes is refused before its
+/// buffer is allocated.
 pub async fn read_package_executable(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     identifier: &str,
     executable: &str,
+    maximum_size: usize,
 ) -> Result<Vec<u8>> {
     let bundle = join(BUNDLES_DIRECTORY, identifier)?;
     // The bundle and the directories holding the manifest and the
@@ -363,6 +371,7 @@ pub async fn read_package_executable(
 
     let (expected_size, expected_digest) =
         expected_content(virtual_file_system, task, &bundle, identifier, executable).await?;
+    let length = check_source_size(expected_size, maximum_size).map_err(IntegrityError::Limit)?;
 
     let path = join(bundle.as_str(), executable)?;
     let (mut file, size) = open_protected(
@@ -376,11 +385,9 @@ pub async fn read_package_executable(
         if size != expected_size {
             return Err(IntegrityError::SizeMismatch);
         }
-        let length = usize::try_from(expected_size).map_err(|_| IntegrityError::SizeMismatch)?;
         let mut verifier = ContentVerifier::new(expected_size, expected_digest)
             .map_err(|_| IntegrityError::SizeMismatch)?;
-        let mut buffer =
-            Vec::with_capacity(length.saturating_add(super::linear_memory::SOURCE_HEADROOM));
+        let mut buffer = allocate_source(length).map_err(IntegrityError::Limit)?;
         buffer.resize(length, 0);
         read_exact_and_end(&mut file, &mut buffer, |chunk| {
             verifier

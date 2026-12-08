@@ -75,6 +75,7 @@ async fn host_call_applies_task_metrics_policy() {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 pending: None,

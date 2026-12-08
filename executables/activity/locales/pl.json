@@ -1,24 +1,20 @@
 {
   "app": {
     "title": "Aktywność systemu",
-    "sources": "Zegar, rejestr zadań i alokator Xila"
+    "sources": "Zegar, rejestr zadań, urządzenia i alokator Xila"
   },
   "metrics": {
-    "uptime": "Czas działania: {arg0} s",
-    "tasks": "Zadania w rejestrze: {arg0}",
-    "memory_used": "Użycie alokatora (bajty): {arg0}",
-    "memory_capacity": "Pojemność alokatora (bajty): {arg0}",
     "capacity_unavailable": "Pojemność alokatora: niedostępna",
     "unsupported": "Niedostępne"
-  },
-  "actions": {
-    "interval": "Odświeżanie: {arg0} ms (zmień)"
   },
   "cards": {
     "uptime": "Czas działania",
     "processor_load": "Obciążenie CPU",
     "processor_executor": "Wykonawca {arg0}: {arg1}",
     "tasks": "Zadania",
+    "busiest_tasks": "Najaktywniejsze zadania",
+    "tasks_idle": "Żadne zadanie nie używa procesora",
+    "devices": "Urządzenia: {arg0}",
     "memory": "Pamięć",
     "memory_share": "{arg0} % z {arg1}",
     "history": "Historia pamięci"

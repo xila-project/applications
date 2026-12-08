@@ -14,6 +14,8 @@ pub enum Error {
     NotAWasmFile,
     /// The executable was refused before compilation.
     Integrity(super::integrity::IntegrityError),
+    /// The executable exceeds a board limit.
+    Limit(super::limits::Limit),
 }
 
 impl From<wasmi::Error> for Error {
@@ -43,6 +45,12 @@ impl From<xila::task::Error> for Error {
 impl From<super::integrity::IntegrityError> for Error {
     fn from(error: super::integrity::IntegrityError) -> Self {
         Self::Integrity(error)
+    }
+}
+
+impl From<super::limits::Limit> for Error {
+    fn from(error: super::limits::Limit) -> Self {
+        Self::Limit(error)
     }
 }
 

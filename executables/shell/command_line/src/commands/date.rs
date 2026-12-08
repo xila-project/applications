@@ -155,7 +155,7 @@ async fn show_local_time<C: CommandContext>(
     nanoseconds: u32,
 ) -> Result<()> {
     let task_manager = context.executable_context().task_manager;
-    let Ok(variable) = task_manager.get_environment_variable(task, "TZ").await else {
+    let Ok(variable) = task_manager.get_environment_variable(task, "TZ") else {
         return Ok(());
     };
     let zone = match xila::time_zone::TimeZone::parse(variable.get_value()) {

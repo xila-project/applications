@@ -117,10 +117,10 @@
       "other_region": "Otras",
       "saved": "Zona horaria guardada. Las aplicaciones que se abran a partir de ahora la usan.",
       "unsynchronized": "El reloj no está ajustado.",
+      "root_required": "Solo root puede cambiar la zona horaria del sistema. Use sudo time_zone en la consola.",
       "errors": {
         "invalid": "No es una cadena TZ POSIX válida.",
         "too_long": "Esta cadena TZ es demasiado larga.",
-        "permission_denied": "Solo un administrador puede cambiar la zona horaria.",
         "save_failed": "No se pudo guardar la zona horaria."
       },
       "editor": "Elegir por",

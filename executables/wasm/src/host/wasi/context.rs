@@ -6,6 +6,9 @@ use xila::{
     virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
 
+/// Largest descriptor number a Preview 1 call can return (`i32::MAX`).
+const MAXIMUM_DESCRIPTOR: u32 = i32::MAX as u32;
+
 pub struct WasiContext {
     pub files: BTreeMap<u32, Descriptor>,
     pub next_fd: u32,
@@ -23,13 +26,23 @@ impl WasiContext {
         self.insert_descriptor(item.into())
     }
 
-    /// Allocate and insert the next available descriptor.
-    pub(crate) fn insert_descriptor(&mut self, descriptor: Descriptor) -> Option<u32> {
+    /// The number that `insert_descriptor` gives next, or `None` if no number
+    /// below 2^31 is free. Preview 1 returns descriptors as signed 32-bit
+    /// values. `path_open` checks this before it opens the path, so a full
+    /// table never changes the file system (xila-project/applications#338).
+    pub(crate) fn available_descriptor(&self) -> Option<u32> {
+        let mut fd = self.next_fd;
         // Descriptors are only ever created here, but a table filled directly
         // (tests, embedders) may already hold the next number.
-        while self.files.contains_key(&self.next_fd) {
-            self.next_fd = self.next_fd.checked_add(1)?;
+        while self.files.contains_key(&fd) {
+            fd = fd.checked_add(1)?;
         }
+        (fd <= MAXIMUM_DESCRIPTOR).then_some(fd)
+    }
+
+    /// Allocate and insert the next available descriptor.
+    pub(crate) fn insert_descriptor(&mut self, descriptor: Descriptor) -> Option<u32> {
+        self.next_fd = self.available_descriptor()?;
         let fd = allocate_descriptor_id(&mut self.next_fd)?;
         self.files.insert(fd, descriptor);
         Some(fd)

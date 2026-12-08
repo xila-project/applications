@@ -5,22 +5,22 @@ builder. It deliberately has no graphical interface, host filesystem access
 or launcher registration.
 
 ```text
-package install dev.xila.clock
-package install dev.xila.clock@0.1.0 --repository xila
-package install /temporary/clock.xpk
-package install /temporary/clock.xpk --public-key /temporary/developer.pub
-package install /temporary/clock.xpk --allow-untrusted
-package upgrade dev.xila.clock
-package upgrade /temporary/clock-0.2.0.xpk
-package remove dev.xila.clock
-package recover
+sudo package install dev.xila.clock
+sudo package install dev.xila.clock@0.1.0 --repository xila
+sudo package install /temporary/clock.xpk
+sudo package install /temporary/clock.xpk --public-key /temporary/developer.pub
+sudo package install /temporary/clock.xpk --allow-untrusted
+sudo package upgrade dev.xila.clock
+sudo package upgrade /temporary/clock-0.2.0.xpk
+sudo package remove dev.xila.clock
+sudo package recover
 package list
 package info dev.xila.clock
 package info dev.xila.clock@0.2.0 --repository xila
 package search clock
-package repository add community https://registry.xila.example
+sudo package repository add community https://registry.xila.example
 package repository list
-package repository remove community
+sudo package repository remove community
 ```
 
 The package command requests HTTPS URLs. The HTTPS-only redirect guarantee
@@ -152,13 +152,11 @@ entries declare dependencies.
 
 ## Who may change packages
 
-Root and the members of the `administrator` group may install, upgrade and
-remove packages, and add or remove repositories. The `package` task checks the
-invoking user (and the parent task, so a set-user-ID mount cannot let other
-users in), becomes root for the operation, then gets its identity back. The
-system package directories stay writable by root only; do not make them
-world-writable. `package list` and `package repository list` need no
-privilege.
+Only root can install, upgrade, remove or recover packages, or add or remove
+repositories. Members of the `sudo` group can run these commands through
+`sudo`. For example, run `sudo package install dev.xila.text-editor`.
+The system package directories are writable by root only. Read-only commands
+such as `package list` and `package repository list` need no elevation.
 
 Application entrypoints are installed at e.g.
 `/applications/bundles/dev.xila.clock/executables/clock.wasm` and can be run
@@ -179,3 +177,4 @@ The application must be explicitly registered in each native platform's
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0017. The package front end also provides the read-only info and search commands](../../documentation/decisions/0017-package-info-and-search-commands.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)

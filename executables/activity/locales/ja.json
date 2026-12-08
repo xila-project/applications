@@ -1,24 +1,20 @@
 {
   "app": {
     "title": "システムアクティビティ",
-    "sources": "Xilaの時刻、タスク一覧、アロケーター"
+    "sources": "Xilaの時刻、タスク一覧、デバイス、アロケーター"
   },
   "metrics": {
-    "uptime": "稼働時間: {arg0} 秒",
-    "tasks": "登録タスク: {arg0}",
-    "memory_used": "使用メモリ: {arg0} バイト",
-    "memory_capacity": "メモリ容量: {arg0} バイト",
     "capacity_unavailable": "メモリ容量: 利用不可",
     "unsupported": "利用不可"
-  },
-  "actions": {
-    "interval": "更新間隔: {arg0} ミリ秒（変更）"
   },
   "cards": {
     "uptime": "稼働時間",
     "processor_load": "CPU負荷",
     "processor_executor": "実行器 {arg0}: {arg1}",
     "tasks": "タスク",
+    "busiest_tasks": "負荷の高いタスク",
+    "tasks_idle": "プロセッサーを使用しているタスクはありません",
+    "devices": "デバイス: {arg0}",
     "memory": "メモリ",
     "memory_share": "{arg1} の {arg0} %",
     "history": "メモリ履歴"
