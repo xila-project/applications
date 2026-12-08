@@ -2902,7 +2902,7 @@ dependencies = [
 [[package]]
 name = "xila-transfer-protocol"
 version = "0.1.0"
-source = "git+https://github.com/xila-project/core?branch=main#03b58f4a58b25cca0349cfd900538c175d5aa86c"
+source = "git+https://github.com/xila-project/core?branch=main#96527a5afe53f34ec07856cfde8ae8fa2a17e51e"
 
 [[package]]
 name = "xila-users"
