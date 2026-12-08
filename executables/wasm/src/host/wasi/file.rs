@@ -1,6 +1,8 @@
 use wasmi::Caller;
+use xila::executable::GET_MAIN_FUNCTION;
 use xila::file_system::{
-    AccessFlags, ControlCommandIdentifier, ControlDirectionFlags, Position, StateFlags,
+    AccessFlags, ControlCommand, ControlCommandIdentifier, ControlDirectionFlags, Position,
+    StateFlags,
 };
 use xila::shared::AnyByLayout;
 
@@ -8,7 +10,9 @@ use crate::{
     define_wasi_module,
     host::{
         store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasiVector, WasmUsize, borrow_memory, get_memory},
+        translation::{
+            GuestMemory, GuestPointer, GuestSlice, WasiVector, WasmUsize, borrow_memory, get_memory,
+        },
         wasi::{
             Error,
             context::{FileSystemItem, FileVariant},
@@ -29,6 +33,9 @@ struct AlignedControlPayload([u8; MAX_CONTROL_PAYLOAD]);
 
 const CONTROL_PAYLOAD_ALIGNMENT: usize = core::mem::align_of::<AlignedControlPayload>();
 
+/// Whether two byte ranges share at least one byte. An empty range contains no
+/// byte, so it overlaps nothing, wherever it starts (xila-project/applications#333).
+/// `None` if an end does not fit `usize`, so the caller can report `EFAULT`.
 fn spans_overlap(
     first_start: usize,
     first_length: usize,
@@ -37,7 +44,47 @@ fn spans_overlap(
 ) -> Option<bool> {
     let first_end = first_start.checked_add(first_length)?;
     let second_end = second_start.checked_add(second_length)?;
-    Some(first_start < second_end && second_start < first_end)
+    Some(
+        first_length != 0
+            && second_length != 0
+            && first_start < second_end
+            && second_start < first_end,
+    )
+}
+
+/// Copy the first `MAXIMUM_IOVECS` entries of the iovec table at `table` and
+/// validate the output pointer and every buffer, before any byte moves.
+///
+/// The transfer then uses only this copy (xila-project/applications#318). A
+/// data buffer may overlap the table: bytes read into it change guest memory,
+/// but not the vectors of the call in progress. The buffers are processed in
+/// table order. The result count is written after the transfer and may overlap
+/// the table or a data buffer. Entries past `MAXIMUM_IOVECS` are never read; the short count
+/// tells the guest to continue.
+pub(super) fn snapshot_vectors<'snapshot>(
+    guest: &GuestMemory<'_>,
+    table: WasmUsize,
+    count: WasmUsize,
+    output: WasmUsize,
+    snapshot: &'snapshot mut [WasiVector; MAXIMUM_IOVECS],
+) -> Result<&'snapshot [WasiVector], Error> {
+    guest
+        .validate_pointer(GuestPointer::<WasmUsize>::new(output))
+        .ok_or(Error::Fault)?;
+    // Cap the count before converting it, so the behaviour does not depend on
+    // the host width.
+    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
+    let vectors = &mut snapshot[..count as usize];
+    let table = guest
+        .values(GuestSlice::<WasiVector>::new(table, count))
+        .ok_or(Error::Fault)?;
+    for (destination, vector) in vectors.iter_mut().zip(table) {
+        guest
+            .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
+            .ok_or(Error::Fault)?;
+        *destination = vector;
+    }
+    Ok(vectors)
 }
 
 /// Shared body of `fd_read` and `fd_write`.
@@ -65,26 +112,14 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
-    // Cap the vector count before converting it, so the behaviour does not depend
-    // on the host width: a count that does not fit `usize` still means the first
-    // MAXIMUM_IOVECS vectors are processed, with a short count. The descriptors
-    // of the vectors beyond the limit are never read.
-    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
-    let table = GuestSlice::<WasiVector>::new(iovs, count);
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let count_usize = usize::try_from(count).map_err(|_| Error::Fault)?;
-    {
-        let guest = borrow_memory(&memory, &mut caller);
-        guest
-            .validate_pointer(GuestPointer::<WasmUsize>::new(output))
-            .ok_or(Error::Fault)?;
-        for (index, vector) in guest.values(table).ok_or(Error::Fault)?.enumerate() {
-            guest
-                .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
-                .ok_or(Error::Fault)?;
-            snapshot[index] = vector;
-        }
-    }
+    let vectors = snapshot_vectors(
+        &borrow_memory(&memory, &mut caller),
+        iovs,
+        count,
+        output,
+        &mut snapshot,
+    )?;
     let needed_access = if write {
         AccessFlags::Write
     } else {
@@ -100,11 +135,10 @@ fn transfer(
     }
 
     let mut total = 0u64;
-    for vector in snapshot.iter().take(count_usize) {
+    for &vector in vectors {
         if total >= MAXIMUM_IO_BYTES as u64 {
             break;
         }
-        let vector = *vector;
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
         let length = usize::try_from(vector.length).map_err(|_| Error::Fault)?;
         let length = length.min(MAXIMUM_IO_BYTES - total as usize);
@@ -155,6 +189,10 @@ define_wasi_module! {
             let descriptor_number = u32::try_from(fd).map_err(|_| Error::Badf)?;
             caller.data_mut().wasi.file(fd)?;
             let command = ControlCommandIdentifier::from_raw(command);
+            // This command returns an owning host pointer.
+            if command == GET_MAIN_FUNCTION::IDENTIFIER {
+                return Err(Error::Notsup.into());
+            }
             let direction = command.get_direction();
             let needed = match direction {
                 ControlDirectionFlags::Read => right::FD_READ,
@@ -168,6 +206,7 @@ define_wasi_module! {
             if input_length > MAX_CONTROL_PAYLOAD || output_length > MAX_CONTROL_PAYLOAD {
                 return Err(Error::Inval.into());
             }
+            // Empty payloads still require aligned addresses in linear memory.
             let input_start = usize::try_from(input_ptr).map_err(|_| Error::Fault)?;
             let output_start = usize::try_from(output_ptr).map_err(|_| Error::Fault)?;
             if input_start % CONTROL_PAYLOAD_ALIGNMENT != 0
@@ -228,19 +267,24 @@ define_wasi_module! {
 
     fn fd_seek(caller: Caller<GlobalStore>, fd: i32, offset: i64, whence: i32, newoffset_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
         wrap_function!({
-            // Learning the current position (`lseek(fd, 0, SEEK_CUR)`) needs only FD_TELL.
+            // Learning the current position (`lseek(fd, 0, SEEK_CUR)`) needs only
+            // FD_TELL, which FD_SEEK implies (`require_rights`).
             let tell_only = offset == 0 && whence == 1;
             caller.data().wasi.require_rights(fd, if tell_only { right::FD_TELL } else { right::FD_SEEK })?;
             let mut caller = caller;
             let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let position = match whence { 0 if offset >= 0 => Position::Start(offset as u64), 0 => Err(Error::Inval)?, 1 => Position::Current(offset), 2 => Position::End(offset), _ => Err(Error::Inval)? };
+            // Check the whole 8-byte result before the cursor moves, so `EFAULT`
+            // leaves the descriptor unchanged (xila-project/applications#323).
+            let output = GuestPointer::<u64>::new(newoffset_ptr);
+            borrow_memory(&memory, &mut caller).validate_pointer(output).ok_or(Error::Fault)?;
             let is_directory = caller.data().wasi.is_directory(fd as u32);
             let new_position = match caller.data_mut().wasi.get_synchronous_file(fd as u32) {
                 Some(file) => file.set_position(&position).map_err(kind_error)?,
                 None if is_directory => return Err(Error::Isdir.into()),
                 None => return Err(Error::Badf.into()),
             };
-            borrow_memory(&memory, &mut caller).write(GuestPointer::new(newoffset_ptr), new_position).ok_or(Error::Fault)?;
+            borrow_memory(&memory, &mut caller).write(output, new_position).ok_or(Error::Fault)?;
             Ok(())
         })
     }
@@ -503,6 +547,7 @@ mod tests {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 pending: None,
@@ -601,6 +646,31 @@ mod tests {
         assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
         assert_eq!(&memory.data(&store)[48..52], &43u32.to_le_bytes());
 
+        let command = GET_MAIN_FUNCTION::IDENTIFIER;
+        let output_length = command.get_size();
+        memory.data_mut(&mut store)[48..48 + output_length].fill(0xa5);
+        assert_eq!(
+            run.call(
+                &mut store,
+                (
+                    4,
+                    command.raw() as i32,
+                    32,
+                    0,
+                    48,
+                    output_length as WasmUsize
+                ),
+            )
+            .unwrap(),
+            i32::from(Error::Notsup)
+        );
+        assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 2);
+        assert!(
+            memory.data(&store)[48..48 + output_length]
+                .iter()
+                .all(|&byte| byte == 0xa5)
+        );
+
         let set_rights = instance
             .get_typed_func::<(i32, i64, i64), i32>(&store, "set_rights")
             .unwrap();
@@ -633,6 +703,17 @@ mod tests {
             i32::from(Error::Notcapable)
         );
         assert_eq!(CONTROL_CALLS.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn empty_payloads_overlap_nothing() {
+        // xila-project/applications#333.
+        assert_eq!(spans_overlap(16, 0, 0, 32), Some(false));
+        assert_eq!(spans_overlap(0, 32, 16, 0), Some(false));
+        assert_eq!(spans_overlap(16, 0, 16, 0), Some(false));
+        assert_eq!(spans_overlap(0, 32, 16, 4), Some(true));
+        assert_eq!(spans_overlap(0, 16, 16, 16), Some(false));
+        assert_eq!(spans_overlap(usize::MAX, 2, 0, 1), None);
     }
 
     #[test]
@@ -880,6 +961,7 @@ mod tests {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 pending: None,

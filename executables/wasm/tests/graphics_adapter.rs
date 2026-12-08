@@ -34,6 +34,7 @@ async fn store(
     Store::new(
         engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control: Default::default(),
             context,
             pending: None,
@@ -519,7 +520,7 @@ async fn memory32_guest_uses_the_frozen_graphics_contract() {
     store.data_mut().graphics = GraphicsState::new(Some(manager));
     drop(guard);
     let bytes = memory.data(&store);
-    assert_eq!(&bytes[16..24], &[16, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(&bytes[16..24], &[16, 0, 0, 0, 1, 0, 1, 0]);
     assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()) & 1, 1);
 
     for name in ["window", "textarea", "set_text"] {

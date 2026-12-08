@@ -185,6 +185,7 @@ impl Guest {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
@@ -637,11 +638,67 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     let (status, bytes) = readdir(&mut guest, 24 + 5, 2);
     assert_eq!(status, 0);
     assert_eq!(directory_records(&bytes), all[2..3]);
+    let cursor = guest
+        .store
+        .data_mut()
+        .wasi
+        .get_synchronous_directory(directory as u32)
+        .unwrap();
+    assert_eq!(cursor.get_position().unwrap(), all[2].0);
+    let (status, bytes) = readdir(&mut guest, 512, all[2].0 as i64);
+    assert_eq!(status, 0);
+    assert_eq!(directory_records(&bytes), all[3..]);
 
     // The end-of-directory cookie reports no bytes without touching the directory.
     let (status, bytes) = readdir(&mut guest, 512, -1);
     assert_eq!(status, 0);
     assert!(bytes.is_empty());
+}
+
+#[task::test]
+async fn fd_readdir_resumes_at_memory_file_system_positions() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "memory"), 0);
+    guest
+        .vfs
+        .mount_file_system(
+            xila::memory_file_system::FileSystem::new(),
+            &"/sandbox/memory",
+            guest.task,
+        )
+        .await
+        .unwrap();
+    for path in ["memory/removed", "memory/first", "memory/second"] {
+        assert_eq!(guest.with_path("path_create_directory", ROOT, path), 0);
+    }
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "memory/removed"),
+        0
+    );
+
+    let directory = guest.open_directory("memory", right::FD_READDIR);
+    let read = |guest: &mut Guest, length: i32, cookie: u64| {
+        assert_eq!(
+            guest.call(
+                "fd_readdir",
+                &[i(directory), i(2000), i(length), l(cookie as i64), i(1300)],
+            ),
+            0
+        );
+        let written = guest.u32_at(1300) as usize;
+        directory_records(&guest.get(2000, written))
+    };
+
+    let first_page = read(&mut guest, 25 + 26 + 24 + 5, 0);
+    assert_eq!(first_page.len(), 3);
+    assert_eq!(first_page[2].2, "first");
+    let cookie = first_page[2].0;
+    assert!(cookie > 3);
+    let second_page = read(&mut guest, 512, cookie);
+    assert_eq!(second_page.len(), 1);
+    assert_eq!(second_page[0].2, "second");
+    // Restore the same position after moving past it.
+    assert_eq!(read(&mut guest, 512, cookie), second_page);
 }
 
 #[task::test]
@@ -1282,6 +1339,7 @@ async fn path_open_drops_file_only_base_rights_on_directories() {
 
 #[task::test]
 async fn path_open_rejects_synchronization_flags_before_creating() {
+    // `ENOTSUP`, as `fd_fdstat_set_flags` (xila-project/applications#341).
     let mut guest = Guest::new().await;
     for flag in [DSYNC, 8, SYNC] {
         let [pointer, length] = guest.text(0, "new");
@@ -1300,7 +1358,7 @@ async fn path_open_rejects_synchronization_flags_before_creating() {
                     i(8000)
                 ]
             ),
-            errno(Error::Inval)
+            errno(Error::Notsup)
         );
     }
     assert!(!guest.exists("new").await);
@@ -2105,7 +2163,9 @@ async fn path_open_follows_a_final_link_only_with_symlink_follow() {
     // Without it, a final link is never opened, whatever it points to and
     // whatever the open flags ask for.
     for link in ["file_link", "directory_link", "dangling"] {
-        for oflags in [0, CREATE, CREATE | TRUNCATE, DIRECTORY, CREATE | DIRECTORY] {
+        // `CREATE | DIRECTORY` is `EINVAL` before any lookup, see
+        // `path_open_decodes_every_flag_before_opening`.
+        for oflags in [0, CREATE, CREATE | TRUNCATE, DIRECTORY] {
             assert_eq!(
                 guest.open_lookup(NO_FOLLOW, link, oflags, READ | WRITE),
                 Err(looping),
@@ -2437,5 +2497,259 @@ async fn a_preopen_reached_through_a_link_is_resolved_once() {
         DirectoryVariant::preopen(guest.vfs, guest.task, "/dangling")
             .await
             .is_err()
+    );
+}
+
+/// `path_open` below the preopen with explicit `oflags` and `fdflags`.
+fn open_flags(
+    guest: &mut Guest,
+    path: &str,
+    oflags: i32,
+    rights: i64,
+    fdflags: i32,
+) -> Result<i32, i32> {
+    let [pointer, length] = guest.text(0, path);
+    let status = guest.call(
+        "path_open",
+        &[
+            i(ROOT),
+            i(FOLLOW),
+            pointer,
+            length,
+            i(oflags),
+            l(rights),
+            l(0),
+            i(fdflags),
+            i(8000),
+        ],
+    );
+    match status {
+        0 => Ok(guest.u32_at(8000) as i32),
+        error => Err(error),
+    }
+}
+
+#[task::test]
+async fn positioned_reads_use_the_vectors_validated_before_the_transfer() {
+    // xila-project/applications#318: the first buffer overlaps the iovec table.
+    // The bytes it receives rewrite the second entry to point at 2000, but the
+    // call must keep the second vector it validated (1500, 4 bytes).
+    let mut guest = Guest::new().await;
+    let mut content = Vec::new();
+    content.extend_from_slice(&1024u32.to_le_bytes());
+    content.extend_from_slice(&16u32.to_le_bytes());
+    content.extend_from_slice(&2000u32.to_le_bytes());
+    content.extend_from_slice(&4u32.to_le_bytes());
+    content.extend_from_slice(b"WXYZ");
+    let fd = guest.file_with("vectors", &content);
+    for (address, buffer, length) in [(1024, 1024u32, 16u32), (1032, 1500, 4)] {
+        guest.put(address, &buffer.to_le_bytes());
+        guest.put(address + 4, &length.to_le_bytes());
+    }
+    guest.put(1500, &[0; 4]);
+    guest.put(2000, &[0; 4]);
+    assert_eq!(
+        guest.call("fd_pread", &[i(fd), i(1024), i(2), l(0), i(1100)]),
+        0
+    );
+    assert_eq!(guest.u32_at(1100), 20);
+    assert_eq!(guest.get(1500, 4), b"WXYZ");
+    assert_eq!(guest.get(2000, 4), [0; 4]);
+}
+
+#[task::test]
+async fn fd_seek_with_a_bad_result_address_leaves_the_cursor() {
+    // xila-project/applications#323.
+    let mut guest = Guest::new().await;
+    let fd = guest.file_with("seek", b"0123456789");
+    assert_eq!(
+        guest.call("fd_seek", &[i(fd), l(5), i(0), i(65536 - 4)]),
+        errno(Error::Fault)
+    );
+    assert_eq!(guest.tell(fd), Ok(0));
+}
+
+#[task::test]
+async fn fd_seek_rights_imply_fd_tell_rights() {
+    // xila-project/applications#327: `FD_SEEK` implies `FD_TELL` in Preview 1.
+    let mut guest = Guest::new().await;
+    guest.file_with("seek", b"0123456789");
+    let fd = guest.open("seek", READ | SEEK).unwrap();
+    assert_eq!(guest.call("fd_seek", &[i(fd), l(4), i(0), i(1100)]), 0);
+    assert_eq!(guest.tell(fd), Ok(4));
+    assert_eq!(guest.call("fd_seek", &[i(fd), l(0), i(1), i(1100)]), 0);
+    assert_eq!(guest.u64_at(1100), 4);
+    // Without either right, both position queries are refused.
+    let fd = guest.open("seek", READ).unwrap();
+    assert_eq!(guest.tell(fd), Err(errno(Error::Notcapable)));
+}
+
+#[task::test]
+async fn path_open_decodes_every_flag_before_opening() {
+    // xila-project/applications#324 and #341.
+    let mut guest = Guest::new().await;
+    let fd = guest.file_with("data", b"hello");
+    assert_eq!(guest.call("fd_close", &[i(fd)]), 0);
+
+    // TRUNCATE without CREATE truncates an existing file.
+    let fd = open_flags(&mut guest, "data", TRUNCATE, READ | WRITE, 0).unwrap();
+    assert_eq!(guest.call("fd_close", &[i(fd)]), 0);
+    assert_eq!(guest.stat("data").await.unwrap().0, 0);
+    // and still requires the file to exist.
+    assert_eq!(
+        open_flags(&mut guest, "missing", TRUNCATE, READ | WRITE, 0),
+        Err(errno(Error::Noent))
+    );
+
+    // NONBLOCK is applied, not dropped.
+    let fd = open_flags(&mut guest, "data", 0, READ, NONBLOCK).unwrap();
+    assert_eq!(guest.fdstat(fd).unwrap().1, NONBLOCK as u16);
+
+    // Undefined bits and contradictory requests change nothing.
+    for (oflags, fdflags) in [
+        (16, 0),
+        (EXCLUSIVE, 0),
+        (DIRECTORY | CREATE, 0),
+        (DIRECTORY | TRUNCATE, 0),
+        (DIRECTORY | EXCLUSIVE, 0),
+        (CREATE, 32),
+    ] {
+        assert_eq!(
+            open_flags(&mut guest, "new", oflags, READ | WRITE, fdflags),
+            Err(errno(Error::Inval)),
+            "{oflags} {fdflags}"
+        );
+    }
+    assert!(!guest.exists("new").await);
+    assert_eq!(
+        open_flags(&mut guest, ".", DIRECTORY, 0, NONBLOCK),
+        Err(errno(Error::Notsup))
+    );
+}
+
+#[task::test]
+async fn fd_fdstat_set_rights_ignores_reserved_bits_of_the_request() {
+    // xila-project/applications#341: a descriptor opened with `-1` holds the
+    // defined rights, and repeating `-1` keeps them.
+    let mut guest = Guest::new().await;
+    let fd = guest.open_with("all", CREATE, -1).unwrap();
+    let before = guest.fdstat(fd).unwrap();
+    assert_eq!(before.2, u64::from(super::rights::DEFINED));
+    assert_eq!(guest.call("fd_fdstat_set_rights", &[i(fd), l(-1), l(0)]), 0);
+    assert_eq!(guest.fdstat(fd).unwrap(), before);
+    // A defined right the descriptor lost cannot be requested back, also not
+    // through `-1`.
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(READ), l(0)]),
+        0
+    );
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(-1), l(0)]),
+        errno(Error::Notcapable)
+    );
+    assert_eq!(guest.fdstat(fd).unwrap().2, READ as u64);
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(READ | WRITE), l(0)]),
+        errno(Error::Notcapable)
+    );
+}
+
+#[task::test]
+async fn path_filestat_get_rejects_undefined_lookup_flags() {
+    // xila-project/applications#325.
+    let mut guest = Guest::new().await;
+    guest.file_with("data", b"x");
+    for flags in [2, 3, -1] {
+        let [pointer, length] = guest.text(0, "data");
+        assert_eq!(
+            guest.call(
+                "path_filestat_get",
+                &[i(ROOT), i(flags), pointer, length, i(1300)]
+            ),
+            errno(Error::Inval),
+            "{flags}"
+        );
+    }
+}
+
+#[task::test]
+async fn fd_readdir_rejects_a_file_for_every_cookie() {
+    // xila-project/applications#334.
+    let mut guest = Guest::new().await;
+    guest.file_with("data", b"x");
+    let fd = guest.open("data", READ | right::FD_READDIR as i64).unwrap();
+    for cookie in [0, 1, -1] {
+        assert_eq!(
+            guest.call("fd_readdir", &[i(fd), i(2000), i(512), l(cookie), i(1300)]),
+            errno(Error::Notdir),
+            "{cookie}"
+        );
+    }
+}
+
+#[task::test]
+async fn fd_readdir_with_an_empty_buffer_does_not_read_the_directory() {
+    // xila-project/applications#330: nothing fits, so no entry is read, even
+    // for a cookie that a read would find past the end.
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "list"), 0);
+    let directory = guest.open_directory("list", right::FD_READDIR);
+    guest.put(1300, &[0xee; 4]);
+    assert_eq!(
+        guest.call(
+            "fd_readdir",
+            &[i(directory), i(2000), i(0), l(1000), i(1300)]
+        ),
+        0
+    );
+    assert_eq!(guest.u32_at(1300), 0);
+}
+
+#[task::test]
+async fn path_open_checks_the_descriptor_number_before_opening() {
+    // xila-project/applications#338: Preview 1 descriptors are below 2^31.
+    let mut guest = Guest::new().await;
+    let keep = guest.file_with("keep", b"data");
+    assert_eq!(guest.call("fd_close", &[i(keep)]), 0);
+    guest.store.data_mut().wasi.next_fd = 1 << 31;
+    assert_eq!(
+        guest.open_with("new", CREATE, READ | WRITE),
+        Err(errno(Error::Mfile))
+    );
+    assert_eq!(
+        guest.open_with("keep", TRUNCATE, READ | WRITE),
+        Err(errno(Error::Mfile))
+    );
+    assert!(!guest.exists("new").await);
+    assert_eq!(guest.contents("keep").await, b"data");
+    // The last number a guest can receive is still given.
+    guest.store.data_mut().wasi.next_fd = i32::MAX as u32;
+    assert_eq!(guest.open_with("keep", 0, READ), Ok(i32::MAX));
+    assert_eq!(guest.open_with("keep", 0, READ), Err(errno(Error::Mfile)));
+}
+
+#[task::test]
+async fn removal_calls_check_the_entry_kind_in_the_removal() {
+    // xila-project/applications#340: the kind is checked by the removal itself.
+    let mut guest = Guest::new().await;
+    assert_eq!(
+        guest.with_path("path_create_directory", ROOT, "directory"),
+        0
+    );
+    guest.file_with("file", b"x");
+    assert_eq!(
+        guest.with_path("path_unlink_file", ROOT, "directory"),
+        errno(Error::Isdir)
+    );
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "file"),
+        errno(Error::Notdir)
+    );
+    assert!(guest.exists("directory").await);
+    assert!(guest.exists("file").await);
+    assert_eq!(guest.with_path("path_unlink_file", ROOT, "file"), 0);
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "directory"),
+        0
     );
 }

@@ -7,6 +7,7 @@ license.workspace = true
 description = "Native, CLI-only Xila package installer (verified once at installation)"
 
 [dependencies]
+embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true }
 xila_http = { workspace = true }
 xila_version = { workspace = true }
@@ -31,3 +32,9 @@ testing = { workspace = true }
 testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 task = { workspace = true, features = ["test_harness"] }
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

@@ -15,7 +15,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0009   | Never start a guest with a granted identity                                                         | Accepted | 2026-11-22 |
 | 0010   | Release the WebAssembly source bytes after compilation                                              | Accepted | 2026-11-22 |
 | 0011   | Offer lazy translation with free translation fuel                                                   | Accepted | 2026-11-22 |
-| 0012   | Upgrade, remove and recover packages through journaled transactions                                 | Accepted | 2026-11-22 |
+| 0012   | Upgrade, remove and recover packages through journaled transactions                                 | Accepted (authorization superseded by 0026) | 2026-11-22 |
 | 0013   | Link guests with byte-sized memory pages and a 32 KiB stack                                         | Accepted | 2026-11-24 |
 | 0014   | Shrink release guests with a size profile and wasm-opt                                              | Accepted | 2026-11-24 |
 | 0015   | Reserve one linear memory block per guest                                                           | Accepted | 2026-11-28 |
@@ -29,4 +29,9 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0023](0023-task-metrics-as-fixed-size-records.md) | Give guests task metrics as fixed-size records | Accepted | 2026-12-02 |
 | [0024](0024-draw-processor-history-from-byte-samples.md) | Draw processor history from byte samples | Accepted | 2026-12-02 |
 | [0025](0025-limit-guest-task-metrics.md) | Limit access to guest task metrics | Accepted | 2026-12-02 |
+| [0026](0026-require-root-for-system-changes.md) | Require root for package and time zone changes | Accepted | 2026-12-02 |
+| [0027](0027-keypad-shortcuts-and-modal-ownership.md) | Keep a way out of every application on a keypad and leave modal keys to the modal | Accepted | 2026-12-06 |
+| [0028](0028-name-tasks-and-count-devices-in-native-activity.md) | Name tasks and count devices in the native Activity application only | Accepted | 2026-12-06 |
+| [0029](0029-bound-webassembly-guest-resources.md) | Bound WebAssembly source, linear memory and tables per guest | Accepted | 2026-12-07 |
+| [0030](0030-wifi-shell-built-in.md) | Provide Wi-Fi commands in the command-line shell | Accepted | 2026-12-07 |
 | [0031](0031-recover-interrupted-device-transfers.md) | Recover interrupted device transfers in the shell | Accepted | 2026-12-07 |

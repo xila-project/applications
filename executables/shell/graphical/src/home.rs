@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use core::ptr::null_mut;
+use core::{ffi::CStr, ptr::null_mut};
 
 use xila::graphics::{self, input::Key, lvgl};
 
@@ -508,6 +508,55 @@ impl State {
         }
     }
 
+    /// The visible text input that has the focus of the device, or null.
+    unsafe fn focused_text_input(device: *mut lvgl::lv_indev_t) -> *mut lvgl::lv_obj_t {
+        // SAFETY: the caller holds the graphics lock. The input and group own
+        // the live focus object.
+        unsafe {
+            let group = lvgl::lv_indev_get_group(device);
+            if group.is_null() {
+                return null_mut();
+            }
+            let widget = lvgl::lv_group_get_focused(group);
+            if !widget.is_null()
+                && lvgl::lv_obj_check_type(widget, &raw const lvgl::lv_textarea_class)
+                && lvgl::lv_obj_is_visible(widget)
+            {
+                widget
+            } else {
+                null_mut()
+            }
+        }
+    }
+
+    /// True when the application has the key that moves the cursor of its
+    /// focused text input, because the key still changes the cursor.
+    ///
+    /// Home goes to the start of the text and End to its end, so a press at
+    /// that position changes nothing. The shell then takes the key. This keeps
+    /// a way out of an application that has a text input with the focus.
+    unsafe fn text_input_uses(device: *mut lvgl::lv_indev_t, key: Key) -> bool {
+        // SAFETY: the caller holds the graphics lock.
+        unsafe {
+            let input = Self::focused_text_input(device);
+            if input.is_null() {
+                return false;
+            }
+            let cursor = lvgl::lv_textarea_get_cursor_pos(input) as usize;
+            match key {
+                Key::Home => cursor > 0,
+                Key::End => {
+                    let text = CStr::from_ptr(lvgl::lv_textarea_get_text(input)).to_bytes();
+                    // The cursor counts characters, not bytes. Skip the
+                    // continuation bytes of UTF-8 sequences.
+                    let length = text.iter().filter(|byte| **byte & 0xC0 != 0x80).count();
+                    cursor < length
+                }
+                _ => false,
+            }
+        }
+    }
+
     unsafe fn application_owns_focus(
         root: *mut lvgl::lv_obj_t,
         device: *mut lvgl::lv_indev_t,
@@ -515,18 +564,15 @@ impl State {
         // SAFETY: the caller holds the graphics lock. The input and group own
         // the live focus object, and the layout owns the desktop parent.
         unsafe {
+            if !Self::focused_text_input(device).is_null() {
+                return true;
+            }
             let group = lvgl::lv_indev_get_group(device);
             if group.is_null() {
                 return false;
             }
-            let mut widget = lvgl::lv_group_get_focused(group);
-            if !widget.is_null()
-                && lvgl::lv_obj_check_type(widget, &raw const lvgl::lv_textarea_class)
-                && lvgl::lv_obj_is_visible(widget)
-            {
-                return true;
-            }
             let windows = lvgl::lv_obj_get_parent(root);
+            let mut widget = lvgl::lv_group_get_focused(group);
             while !widget.is_null()
                 && !lvgl::lv_obj_has_flag(widget, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
             {
@@ -579,11 +625,22 @@ impl State {
                         == lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED =>
                 {
                     let panels = &*(*this).panels;
+                    // LVGL sends this event before it reads the group of the
+                    // device. Take no key while a Core modal owns the keypad:
+                    // the modal needs Escape, Enter and the arrow keys.
+                    if !panels.owns_keypad(lvgl::lv_indev_get_group(device)) {
+                        return;
+                    }
                     let shell = !panels.application;
                     let key = Key::from(lvgl::lv_indev_get_key(device));
                     if !shell
-                        && matches!(key, Key::Home | Key::End | Key::Next | Key::Previous)
-                        && Self::application_owns_focus(panels.root, device)
+                        && match key {
+                            Key::Home | Key::End => Self::text_input_uses(device, key),
+                            Key::Next | Key::Previous => {
+                                Self::application_owns_focus(panels.root, device)
+                            }
+                            _ => false,
+                        }
                     {
                         return;
                     }

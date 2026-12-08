@@ -281,7 +281,6 @@ mod tests {
             .context
             .task_manager
             .set_user(task, xila::users::UserIdentifier::MINIMUM)
-            .await
             .unwrap();
         let denied = walk(
             vfs,
@@ -295,7 +294,6 @@ mod tests {
             .context
             .task_manager
             .set_user(task, xila::users::UserIdentifier::ROOT)
-            .await
             .unwrap();
         assert!(matches!(denied, Err(Error::FailedToOpenDirectory(_))));
     }

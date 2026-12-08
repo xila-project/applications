@@ -63,6 +63,15 @@ pub(crate) const DIRECTORY_BASE: u32 = right::FD_DATASYNC
     | right::PATH_REMOVE_DIRECTORY
     | right::PATH_UNLINK_FILE;
 
+/// Base rights with the implications of the Preview 1 `rights` type applied.
+fn effective(base: u32) -> u32 {
+    if base & right::FD_SEEK != 0 {
+        base | right::FD_TELL
+    } else {
+        base
+    }
+}
+
 pub(crate) fn from_wasi(mask: i64) -> u32 {
     mask as u32 & DEFINED
 }
@@ -75,24 +84,30 @@ pub(crate) fn to_wasi(mask: u32) -> u64 {
     }
 }
 
+/// Reduce a held mask to the defined rights in the request.
 pub(crate) fn reduce(held: u32, requested: i64) -> Result<u32, Error> {
-    if requested as u64 & !to_wasi(held) != 0 {
+    let defined = from_wasi(requested);
+    if defined & !held != 0 {
         return Err(Error::Notcapable);
     }
-    // A guest can repeat the original full mask without changing the grant.
-    Ok(if requested == -1 {
+    // Preserve the full launch grant if the guest repeats it.
+    Ok(if requested == -1 && held == ALL {
         ALL
     } else {
-        from_wasi(requested)
+        defined
     })
 }
 
 impl WasiContext {
-    /// Return the effective masks if the descriptor holds all needed base rights.
+    /// Return the stored masks if the descriptor holds all needed base rights.
     /// Return `EBADF` if it is closed or `ENOTCAPABLE` if a right is missing.
+    ///
+    /// Preview 1 defines `FD_SEEK` to imply `FD_TELL`, so a descriptor that
+    /// holds `FD_SEEK` passes a `FD_TELL` check (xila-project/applications#327).
+    /// The stored mask is unchanged: `fd_fdstat_get` reports the rights as granted.
     pub(crate) fn require_rights(&self, fd: i32, needed: u32) -> Result<(u32, u32), Error> {
         let descriptor = self.files.get(&(fd as u32)).ok_or(Error::Badf)?;
-        if descriptor.rights.0 & needed != needed {
+        if effective(descriptor.rights.0) & needed != needed {
             return Err(Error::Notcapable);
         }
         Ok(descriptor.rights)

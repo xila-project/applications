@@ -144,13 +144,13 @@ pub(super) async fn session_is_privileged(
 ) -> bool {
     let tasks = standard.context.task_manager;
     let users = standard.context.users_manager;
-    let Ok(user) = tasks.get_user(task).await else {
+    let Ok(user) = tasks.get_user(task) else {
         return false;
     };
-    let Ok(parent) = tasks.get_parent(task).await else {
+    let Ok(parent) = tasks.get_parent(task) else {
         return false;
     };
-    let Ok(parent_user) = tasks.get_user(parent).await else {
+    let Ok(parent_user) = tasks.get_user(parent) else {
         return false;
     };
     is_privileged(users, user).await && is_privileged(users, parent_user).await
@@ -558,13 +558,7 @@ impl Session<'_> {
             .set_permissions(Permissions::from_octal(mode).unwrap())
             .await?;
         if let Some(target) = target
-            && self
-                .standard
-                .context
-                .task_manager
-                .get_user(self.task)
-                .await?
-                == UserIdentifier::ROOT
+            && self.standard.context.task_manager.get_user(self.task)? == UserIdentifier::ROOT
         {
             let staged = write.file.get_statistics().await?;
             if (target.user, target.group) != (staged.user, staged.group) {

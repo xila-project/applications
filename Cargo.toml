@@ -46,8 +46,7 @@ log = { package = "xila-log", git = "https://github.com/xila-project/core", bran
 shared = { package = "xila-shared", git = "https://github.com/xila-project/core", branch = "main" }
 network = { package = "xila-network", git = "https://github.com/xila-project/core", branch = "main" }
 debug_protocol = { package = "xila-debug-protocol", git = "https://github.com/xila-project/core", branch = "main" }
-# Temporary: the protocol is on the Core pull request branch until xila-project/core#1106 is merged.
-transfer_protocol = { package = "xila-transfer-protocol", git = "https://github.com/xila-project/core", branch = "device-transfer" }
+transfer_protocol = { package = "xila-transfer-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 peripherals = { package = "xila-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
 bootsplash = { package = "xila-bootsplash", git = "https://github.com/xila-project/core", branch = "main" }
 embedded-i18n = { version = "=0.2.0", default-features = false, features = [

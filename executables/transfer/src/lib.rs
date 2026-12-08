@@ -110,7 +110,7 @@ async fn set_enabled(
     enabled: bool,
 ) -> Result<(), String> {
     if !matches!(
-        standard.context.task_manager.get_user(task).await,
+        standard.context.task_manager.get_user(task),
         Ok(UserIdentifier::ROOT)
     ) || !responder::session_is_privileged(standard, task).await
     {

@@ -79,6 +79,7 @@ async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
@@ -140,6 +141,7 @@ fn looping_guest(
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control,
             context,
             #[cfg(feature = "graphics")]
@@ -194,7 +196,6 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
 
     manager
         .send_signal(signaled_task, xila::task::signal::Signal::Termination)
-        .await
         .unwrap();
     assert!(signaled.join().await, "signaled guest was not interrupted");
     // The signal targeted one task: the other guest is still running.

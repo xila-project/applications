@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Authentification interrompue",
-      "built_in": "sudo n’exécute que des commandes externes, et {arg0} est une commande intégrée",
+      "built_in": "sudo ne peut pas exécuter la commande intégrée {arg0}",
       "busy": "Une autre tentative sudo est en cours pour cet utilisateur",
       "command_not_allowed": "Seules les commandes de /applications/executables, données par leur nom ou leur chemin absolu, peuvent être exécutées avec sudo : {arg0}",
       "echo_not_suppressed": "Impossible de demander le mot de passe : l’entrée standard ne peut pas désactiver l’écho ({arg0})",
@@ -173,10 +173,57 @@
     "saved": "Fuseau horaire enregistré. Les programmes lancés à partir de maintenant l’utilisent.",
     "errors": {
       "invalid": "Fuseau horaire invalide : donnez une chaîne TZ POSIX, par exemple CET-1CEST,M3.5.0,M10.5.0/3, ou un nom de fuseau listé par time_zone -l.",
+      "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone.",
+      "target_not_root": "L’utilisateur cible n’est pas root, et seul root peut modifier le fuseau horaire du système. Utilisez sudo -u root time_zone VALEUR.",
       "failed_to_set": "Impossible d’enregistrer le fuseau horaire : {arg0}"
     }
   },
   "which": {
     "built_in": "{arg0} : commande intégrée au shell"
+  },
+  "wifi": {
+    "channel": "canal",
+    "connected": "Connecté à {arg0}.",
+    "connecting_to": "Connexion à {arg0}...",
+    "forgotten": "Réseau enregistré {arg0} supprimé.",
+    "no_networks": "Aucun réseau trouvé.",
+    "errors": {
+      "connection_failed": "Impossible de se connecter à {arg0} : {arg1}.",
+      "control": "Échec du contrôle Wi-Fi : {arg0}",
+      "echo_not_suppressed": "Impossible de masquer le mot de passe : {arg0}",
+      "invalid_name": "Le nom du réseau doit contenir de 1 à 32 octets.",
+      "invalid_password": "Le mot de passe ne convient pas à ce réseau. Utilisez 8 à 63 caractères ASCII imprimables, ou 64 chiffres hexadécimaux.",
+      "no_interface": "Aucune interface Wi-Fi n’est disponible.",
+      "not_root": "Seul root peut modifier le réseau Wi-Fi. Ouvrez un terminal root avec sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} n’est pas le réseau enregistré.",
+      "password_too_long": "Le mot de passe dépasse 64 octets.",
+      "scan_failed": "La recherche a échoué.",
+      "timeout": "Le contrôleur Wi-Fi n’a pas répondu à temps.",
+      "unsupported_security": "Cette radio ne prend pas en charge la sécurité du réseau.",
+      "usage": "Usage : wifi scan, wifi status, wifi connect NOM ou wifi forget NOM."
+    },
+    "prompts": {
+      "password": "Mot de passe pour {arg0} : "
+    },
+    "reasons": {
+      "association": "le point d’accès a refusé la connexion",
+      "authentication": "le mot de passe est faux ou la sécurité ne correspond pas",
+      "driver": "le pilote a échoué",
+      "not_found": "le réseau n’est pas à portée",
+      "radio": "la radio a échoué",
+      "timeout": "le point d’accès n’a pas répondu",
+      "unsupported": "la configuration n’est pas prise en charge"
+    },
+    "security": {
+      "open": "ouvert",
+      "unsupported": "non pris en charge"
+    },
+    "status": {
+      "connecting": "Connexion en cours.",
+      "disconnected": "Non connecté.",
+      "disconnecting": "Déconnexion en cours.",
+      "last_error": "Dernière erreur : {arg0}.",
+      "radio_off": "Le Wi-Fi est désactivé."
+    }
   }
 }

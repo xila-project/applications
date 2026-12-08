@@ -106,10 +106,10 @@
       "other_region": "Autres",
       "saved": "Fuseau horaire enregistré. Les applications lancées à partir de maintenant l’utilisent.",
       "unsynchronized": "L’horloge n’est pas réglée.",
+      "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone dans le shell.",
       "errors": {
         "invalid": "Ce n’est pas une chaîne TZ POSIX valide.",
         "too_long": "Cette chaîne TZ est trop longue.",
-        "permission_denied": "Seul un administrateur peut changer le fuseau horaire.",
         "save_failed": "Le fuseau horaire n’a pas pu être enregistré."
       },
       "editor": "Choisir par",

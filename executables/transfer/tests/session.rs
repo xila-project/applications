@@ -119,7 +119,7 @@ async fn transfer_as(
         .await
         .unwrap();
     let standard = Standard::new(context, input_file, output, errors);
-    context.task_manager.set_user(task, user).await.unwrap();
+    context.task_manager.set_user(task, user).unwrap();
     let status = execute(
         context,
         "/applications/executables/transfer",
@@ -137,7 +137,6 @@ async fn transfer_as(
     context
         .task_manager
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     let mut output = File::open(file_system, task, "/output", AccessFlags::Read.into())
         .await
