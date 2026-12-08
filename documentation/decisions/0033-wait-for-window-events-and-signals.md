@@ -24,7 +24,7 @@ Adopt graphics ABI minor version `1.1` from Core (`window_wait_event` and `regis
 - RAM: `embassy_sync::waitqueue::AtomicWaker` inside `ExecutionControl` holds an `Option<Waker>` (8 bytes on a 32-bit target); no per-guest allocation.
 - Flash memory: one `PendingCall` variant and guest helper; guests drop polling sleep calls where idle.
 - CPU time: an idle Calculator guest drops from 100 graphics calls and 100 host wakeups per second to 0 while waiting for events on devices.
-- Security and stability: the graphics lock is never held across a wait, and guests verify `ABI_MINOR >= 1` via `require_graphics` at startup.
+- Security and stability: the graphics lock is never held across a wait, and guests check at startup that the host provides graphics minor 1 or newer (`require_graphics(GUEST_MINIMUM_MINOR, ...)` with `GUEST_MINIMUM_MINOR = 1`).
 - Maintainability: pure event-driven guests use one helper, and periodic guests compute their remaining delay explicitly.
 
 ## Alternatives that were rejected
@@ -35,7 +35,7 @@ Adopt graphics ABI minor version `1.1` from Core (`window_wait_event` and `regis
 
 ## Consequences
 
-Every graphical guest rebuilt against this ABI requires Core graphics interface `1.1` or newer at startup (`require_graphics(ABI_MINOR, ...)`). Guests that open the file picker (`pixel_painter`, `text_editor`, `home_assistant`), run audio streams (`clock` while ringing, `synth` while audio is open), or refresh on a timer (`clock`, `dashboard`, `home_assistant`, `shortcuts`) pass their next deadline as the wait timeout.
+Every graphical guest rebuilt against this ABI requires Core graphics interface `1.1` or newer at startup (`require_graphics(GUEST_MINIMUM_MINOR, ...)`). On an older host, `require_graphics` returns status 4 (`Unsupported`) and the guest exits before it opens a window. Guests that open the file picker (`pixel_painter`, `text_editor`, `home_assistant`), run audio streams (`clock` while ringing, `synth` while audio is open), or refresh on a timer (`clock`, `dashboard`, `home_assistant`, `shortcuts`) pass their next deadline as the wait timeout.
 
 Absolute `CLOCK_REALTIME` subscriptions in `poll_oneoff` compute a monotonic delay once before sleeping and no longer observe a forward wall-clock step (for example from network time synchronization) until that computed delay ends; waking `CLOCK_REALTIME` waiters when the wall clock changes is tracked in [Issue 380](https://github.com/xila-project/applications/issues/380).
 

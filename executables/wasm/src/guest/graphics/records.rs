@@ -17,8 +17,8 @@ const STATUS_INVALID_VALUE: i32 = 7;
 ///
 /// Minor 1 added `window_wait_event`, which every guest calls when its event queue
 /// is empty (record 0033). A host with minor 0 has no such function, so the guest
-/// must fail at the version check with a clear error instead of exiting at its
-/// first wait. Raise this when a guest starts to call a newer function.
+/// must fail at the version check with status 4 (`Unsupported`) instead of
+/// exiting at its first wait. Raise this when a guest starts to call a newer function.
 pub const GUEST_MINIMUM_MINOR: u16 = 1;
 
 /// Check the graphics version and features before the first display call.
