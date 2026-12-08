@@ -45,7 +45,7 @@ description = "Test application crates on the host"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_transfer
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 """
 
