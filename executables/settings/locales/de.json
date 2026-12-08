@@ -39,7 +39,18 @@
       "brightness": "Helligkeit",
       "dark_mode": "Dunkler Modus",
       "primary_color": "Primärfarbe",
+      "screen_dim": "Bildschirm abdunkeln nach",
+      "screen_off": "Bildschirm ausschalten nach",
       "secondary_color": "Sekundärfarbe"
+    },
+    "idle": {
+      "minutes_1": "1 Minute",
+      "minutes_10": "10 Minuten",
+      "minutes_2": "2 Minuten",
+      "minutes_30": "30 Minuten",
+      "minutes_5": "5 Minuten",
+      "never": "Nie",
+      "seconds_30": "30 Sekunden"
     }
   },
   "actions": {

@@ -39,7 +39,18 @@
       "brightness": "明るさ",
       "dark_mode": "ダークモード",
       "primary_color": "メインカラー",
+      "screen_dim": "画面を暗くするまでの時間",
+      "screen_off": "画面を消すまでの時間",
       "secondary_color": "サブカラー"
+    },
+    "idle": {
+      "minutes_1": "1分",
+      "minutes_10": "10分",
+      "minutes_2": "2分",
+      "minutes_30": "30分",
+      "minutes_5": "5分",
+      "never": "しない",
+      "seconds_30": "30秒"
     }
   },
   "actions": {

@@ -38,6 +38,14 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## Screen idle
+
+The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**
+on screens with brightness control. Each timeout starts after the last input.
+Both default to **Never**. If the screen turns off before the dim timeout,
+it skips dimming. Input restores the selected brightness. The input that
+wakes a dark screen is withheld from the application.
+
 ## Network settings
 
 The `network-settings` feature enables the Network tab. It is on by default.

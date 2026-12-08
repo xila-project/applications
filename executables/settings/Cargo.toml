@@ -31,6 +31,8 @@ task = { workspace = true, features = ["test_harness"] }
 [features]
 default = ["network-settings", "time-zone-offset-form"]
 network-settings = ["xila/network"]
+# Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
+screen_idle = ["xila/screen_idle"]
 # Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery"]
 test_harness = ["task/test_harness"]

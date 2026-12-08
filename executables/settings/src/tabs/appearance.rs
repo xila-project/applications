@@ -22,6 +22,30 @@ pub struct AppearanceTab {
     /// Whether the brightness on screen is the saved one.
     brightness_saved: bool,
     status: *mut lvgl::lv_obj_t,
+    /// Present only when the screen has brightness control.
+    #[cfg(feature = "screen_idle")]
+    idle: IdleControls,
+}
+
+/// The controls for the screen idle timeouts.
+#[cfg(feature = "screen_idle")]
+struct IdleControls {
+    dim: *mut lvgl::lv_obj_t,
+    off: *mut lvgl::lv_obj_t,
+}
+
+/// The timeouts that the dropdowns offer, in seconds. Zero is never.
+#[cfg(feature = "screen_idle")]
+const IDLE_CHOICES: [u16; 7] = [0, 30, 60, 120, 300, 600, 1800];
+
+/// The dropdown position of the choice nearest to a saved timeout.
+#[cfg(feature = "screen_idle")]
+fn idle_position(seconds: u16) -> u32 {
+    IDLE_CHOICES
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, choice)| choice.abs_diff(seconds))
+        .map_or(0, |(position, _)| position as u32)
 }
 
 /// Lowest slider position, in percent: the slider can dim the screen but
@@ -63,6 +87,11 @@ impl AppearanceTab {
             has_brightness,
             brightness_saved: true,
             status: null_mut(),
+            #[cfg(feature = "screen_idle")]
+            idle: IdleControls {
+                dim: null_mut(),
+                off: null_mut(),
+            },
         }
     }
 
@@ -115,6 +144,28 @@ impl AppearanceTab {
                     0,
                 );
             }
+            #[cfg(feature = "screen_idle")]
+            if self.has_brightness {
+                // LVGL copies this options string.
+                let options = CString::new(alloc::format!(
+                    "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                    t!("appearance.idle.never"),
+                    t!("appearance.idle.seconds_30"),
+                    t!("appearance.idle.minutes_1"),
+                    t!("appearance.idle.minutes_2"),
+                    t!("appearance.idle.minutes_5"),
+                    t!("appearance.idle.minutes_10"),
+                    t!("appearance.idle.minutes_30")
+                ))?;
+                let row = super::setting_row(tab, t!(c"appearance.fields.screen_dim"))?;
+                self.idle.dim = check(lvgl::lv_dropdown_create(row))?;
+                lvgl::lv_dropdown_set_options(self.idle.dim, options.as_ptr());
+                lvgl::lv_obj_set_width(self.idle.dim, width);
+                let row = super::setting_row(tab, t!(c"appearance.fields.screen_off"))?;
+                self.idle.off = check(lvgl::lv_dropdown_create(row))?;
+                lvgl::lv_dropdown_set_options(self.idle.off, options.as_ptr());
+                lvgl::lv_obj_set_width(self.idle.off, width);
+            }
             self.sync_controls();
             self.status = create_label(tab, c"")?;
             lvgl::lv_obj_set_width(self.status, lvgl::lv_pct(100));
@@ -150,6 +201,15 @@ impl AppearanceTab {
                 return true;
             }
             return false;
+        }
+        #[cfg(feature = "screen_idle")]
+        if event.code == EventKind::ValueChanged
+            && !self.idle.dim.is_null()
+            && (event.is_target(self.idle.dim) || event.is_target(self.idle.off))
+        {
+            self.change_idle(event.is_target(self.idle.dim), guard)
+                .await;
+            return true;
         }
         if event.code != EventKind::ValueChanged
             || ![self.dark_mode, self.primary, self.secondary]
@@ -213,6 +273,28 @@ impl AppearanceTab {
         }
     }
 
+    #[cfg(feature = "screen_idle")]
+    async fn change_idle(&mut self, dim_changed: bool, guard: &mut graphics::GraphicsGuard<'_>) {
+        let control = if dim_changed {
+            self.idle.dim
+        } else {
+            self.idle.off
+        };
+        // SAFETY: the caller holds the graphics lock and the control is live.
+        let position = unsafe { lvgl::lv_dropdown_get_selected(control) } as usize;
+        let Some(&seconds) = IDLE_CHOICES.get(position) else {
+            return;
+        };
+        let idle = &mut self.appearance.screen_idle;
+        if dim_changed {
+            idle.dim_seconds = seconds;
+        } else {
+            idle.off_seconds = seconds;
+        }
+        graphics::ffi_manager().set_screen_idle(guard, *idle);
+        self.save().await;
+    }
+
     /// Saves the current appearance and reports the outcome.
     async fn save(&self) {
         let task = self
@@ -260,6 +342,12 @@ impl AppearanceTab {
                     .max(MINIMUM_BRIGHTNESS_PERCENT);
                 lvgl::lv_slider_set_value(self.brightness, i32::from(percent), false);
                 self.show_brightness(percent);
+            }
+            #[cfg(feature = "screen_idle")]
+            if !self.idle.dim.is_null() {
+                let idle = self.appearance.screen_idle;
+                lvgl::lv_dropdown_set_selected(self.idle.dim, idle_position(idle.dim_seconds));
+                lvgl::lv_dropdown_set_selected(self.idle.off, idle_position(idle.off_seconds));
             }
         }
     }
@@ -499,6 +587,26 @@ pub(crate) mod tests {
                 }
             );
 
+            #[cfg(feature = "screen_idle")]
+            {
+                assert_eq!(lvgl::lv_dropdown_get_selected(tab.idle.dim), 0);
+                assert_eq!(lvgl::lv_dropdown_get_selected(tab.idle.off), 0);
+                for (control, selected) in [(tab.idle.dim, 2), (tab.idle.off, 1)] {
+                    lvgl::lv_dropdown_set_selected(control, selected);
+                    assert!(
+                        tab.handle_event(
+                            &Event::new(EventKind::ValueChanged, control, None),
+                            &mut guard,
+                        )
+                        .await
+                    );
+                }
+                let saved = load().await;
+                assert_eq!(saved.screen_idle.dim_seconds, 60);
+                assert_eq!(saved.screen_idle.off_seconds, 30);
+                assert_eq!(saved.brightness, minimum);
+            }
+
             let mut reopened = AppearanceTab::new(context).await;
             reopened.create_ui(tabview).await.unwrap();
             assert_eq!(
@@ -511,6 +619,11 @@ pub(crate) mod tests {
                 reopened.dark_mode,
                 lvgl::LV_STATE_CHECKED
             ));
+            #[cfg(feature = "screen_idle")]
+            {
+                assert_eq!(lvgl::lv_dropdown_get_selected(reopened.idle.dim), 2);
+                assert_eq!(lvgl::lv_dropdown_get_selected(reopened.idle.off), 1);
+            }
             // OwnedWindow::drop acquires the graphics lock itself.
             drop(guard);
             core::mem::ManuallyDrop::drop(&mut other);

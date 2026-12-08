@@ -39,7 +39,18 @@
       "brightness": "Brilho",
       "dark_mode": "Modo escuro",
       "primary_color": "Cor primária",
+      "screen_dim": "Reduzir o brilho da tela após",
+      "screen_off": "Desligar a tela após",
       "secondary_color": "Cor secundária"
+    },
+    "idle": {
+      "minutes_1": "1 minuto",
+      "minutes_10": "10 minutos",
+      "minutes_2": "2 minutos",
+      "minutes_30": "30 minutos",
+      "minutes_5": "5 minutos",
+      "never": "Nunca",
+      "seconds_30": "30 segundos"
     }
   },
   "actions": {
