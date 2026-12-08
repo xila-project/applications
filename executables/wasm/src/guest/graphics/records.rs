@@ -15,10 +15,11 @@ const STATUS_INVALID_VALUE: i32 = 7;
 
 /// The lowest graphics minor version that the guests of this repository need.
 ///
-/// Minor 1 added `window_wait_event`, which no guest calls yet (#378). A guest that
-/// asks only for the minor version it uses keeps running on a host built with an
-/// older Core. Raise this when a guest starts to call a newer function.
-pub const GUEST_MINIMUM_MINOR: u16 = 0;
+/// Minor 1 added `window_wait_event`, which every guest calls when its event queue
+/// is empty (record 0033). A host with minor 0 has no such function, so the guest
+/// must fail at the version check with a clear error instead of exiting at its
+/// first wait. Raise this when a guest starts to call a newer function.
+pub const GUEST_MINIMUM_MINOR: u16 = 1;
 
 /// Check the graphics version and features before the first display call.
 pub fn require_graphics(minimum_minor: u16, required_features: u64) -> Result<()> {
