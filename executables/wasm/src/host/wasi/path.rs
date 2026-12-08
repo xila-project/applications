@@ -1059,9 +1059,7 @@ mod tests {
             )
             .into(),
         );
-        let engine = Engine::new(&crate::host::engine_configuration(
-            crate::host::Translation::Eager,
-        ));
+        let engine = Engine::new(&crate::host::engine_configuration());
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
         let word = if cfg!(feature = "memory_64") {
@@ -1500,9 +1498,7 @@ mod tests {
             )
             .into(),
         );
-        let engine = Engine::new(&crate::host::engine_configuration(
-            crate::host::Translation::Eager,
-        ));
+        let engine = Engine::new(&crate::host::engine_configuration());
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
         let word = if cfg!(feature = "memory_64") {
@@ -1729,9 +1725,7 @@ mod tests {
             (func (export "unlink") (result i32)
                 call $enter i32.const 3 {word}.const 32 {word}.const 4 call $unlink)
         )"#)).unwrap();
-        let engine = Engine::new(&crate::host::engine_configuration(
-            crate::host::Translation::Eager,
-        ));
+        let engine = Engine::new(&crate::host::engine_configuration());
         let entries = Arc::new(portable_atomic::AtomicUsize::new(0));
         let mut linker = Linker::new(&engine);
         crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();

@@ -227,13 +227,15 @@ at least the amount required to resume it.
 
 ### Translation
 
-`--translation eager` (the default) translates every function to Wasmi's
-internal code while the module loads; `--translation lazy` translates each
-function at its first call, which lowers the load peak and the resident size
-of guests that never call most of their code, at the cost of a pause at each
-first call. Building with the `lazy_translation` feature makes lazy the
-default, so a target where the peak matters most can opt in. Either way the
-whole module is validated before it is instantiated.
+The host selects the translation mode at build time. By default, it
+translates every function to Wasmi's internal code while the module loads.
+Enable the `lazy_translation` Cargo feature to translate each function at its
+first call. Lazy translation reduces peak heap use at load and delays the
+translation work until the guest calls the function. Both modes validate all
+functions before the host instantiates the module.
+
+The runner no longer accepts `--translation`. Rebuild the host to change the
+mode. Wasmi still links the code for both modes.
 
 Wasmi charges lazy translation to the running guest's fuel, and in Wasmi 2.0
 running out of fuel while translating a callee is a plain error, not a
@@ -518,3 +520,4 @@ such as fs-verity.
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
 - [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)
+- [0036. Select WebAssembly translation at build time](../../documentation/decisions/0036-select-webassembly-translation-at-build-time.md)

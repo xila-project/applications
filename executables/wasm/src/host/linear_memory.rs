@@ -293,7 +293,7 @@ impl Drop for MemoryBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{Translation, engine_configuration};
+    use crate::host::engine_configuration;
     use alloc::format;
 
     fn check_growth(
@@ -318,45 +318,43 @@ mod tests {
                     local.get 0 memory.grow))"#
         ))
         .unwrap();
-        for translation in [Translation::Eager, Translation::Lazy] {
-            let engine = Engine::new(&engine_configuration(translation));
-            let (module, plan, initializer) =
-                compile(&engine, source.clone(), allowance, memory_limit).unwrap();
-            let mut buffer = MemoryBuffer::allocate(plan.unwrap()).unwrap();
-            assert_eq!(buffer.bytes.len(), capacity);
-            let mut store = Store::new(&engine, false);
-            let mut linker = Linker::new(&engine);
-            if with_import {
-                linker
-                    .func_wrap("host", "called", |mut caller: wasmi::Caller<'_, bool>| {
-                        *caller.data_mut() = true;
-                    })
-                    .unwrap();
-            }
-            // SAFETY: Link once. The store and linker drop before the buffer.
-            unsafe { buffer.link(&mut store, &mut linker) }.unwrap();
-            store.set_fuel(10_000).unwrap();
-            let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
-            if let Some(initializer) = initializer {
-                instance
-                    .get_typed_func::<(), ()>(&store, &initializer)
-                    .unwrap()
-                    .call(&mut store, ())
-                    .unwrap();
-            }
-            assert_eq!(*store.data(), with_import);
-            let memory = instance.get_memory(&store, "memory").unwrap();
-            let grow = instance.get_typed_func::<i32, i32>(&store, "grow").unwrap();
-            let pointer = memory.data(&store).as_ptr();
-            assert_eq!(memory.size(&store), initial as u64);
-            assert_eq!(grow.call(&mut store, growth).unwrap(), initial);
-            assert_eq!(grow.call(&mut store, 1).unwrap(), -1);
-            assert_eq!(memory.size(&store), (initial + growth) as u64);
-            let data = memory.data(&store);
-            assert_eq!(data.as_ptr(), pointer);
-            assert_eq!(data[0], b'x');
-            assert!(data[1..].iter().all(|&byte| byte == 0));
+        let engine = Engine::new(&engine_configuration());
+        let (module, plan, initializer) =
+            compile(&engine, source.clone(), allowance, memory_limit).unwrap();
+        let mut buffer = MemoryBuffer::allocate(plan.unwrap()).unwrap();
+        assert_eq!(buffer.bytes.len(), capacity);
+        let mut store = Store::new(&engine, false);
+        let mut linker = Linker::new(&engine);
+        if with_import {
+            linker
+                .func_wrap("host", "called", |mut caller: wasmi::Caller<'_, bool>| {
+                    *caller.data_mut() = true;
+                })
+                .unwrap();
         }
+        // SAFETY: Link once. The store and linker drop before the buffer.
+        unsafe { buffer.link(&mut store, &mut linker) }.unwrap();
+        store.set_fuel(10_000).unwrap();
+        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+        if let Some(initializer) = initializer {
+            instance
+                .get_typed_func::<(), ()>(&store, &initializer)
+                .unwrap()
+                .call(&mut store, ())
+                .unwrap();
+        }
+        assert_eq!(*store.data(), with_import);
+        let memory = instance.get_memory(&store, "memory").unwrap();
+        let grow = instance.get_typed_func::<i32, i32>(&store, "grow").unwrap();
+        let pointer = memory.data(&store).as_ptr();
+        assert_eq!(memory.size(&store), initial as u64);
+        assert_eq!(grow.call(&mut store, growth).unwrap(), initial);
+        assert_eq!(grow.call(&mut store, 1).unwrap(), -1);
+        assert_eq!(memory.size(&store), (initial + growth) as u64);
+        let data = memory.data(&store);
+        assert_eq!(data.as_ptr(), pointer);
+        assert_eq!(data[0], b'x');
+        assert!(data[1..].iter().all(|&byte| byte == 0));
     }
 
     #[test]
@@ -384,7 +382,7 @@ mod tests {
 
     #[test]
     fn initial_memory_above_the_limit_is_refused_before_compilation() {
-        let engine = Engine::new(&engine_configuration(Translation::Eager));
+        let engine = Engine::new(&engine_configuration());
         for declaration in ["1", "1 4", "65536 (pagesize 1)"] {
             let source = wat::parse_str(format!(
                 r#"(module (memory (export "memory") {declaration}))"#
@@ -406,7 +404,7 @@ mod tests {
 
     #[test]
     fn memory_is_optional_and_invalid_section_order_is_rejected() {
-        let engine = Engine::new(&engine_configuration(Translation::Eager));
+        let engine = Engine::new(&engine_configuration());
         let no_memory = wat::parse_str(r#"(module (func (export "_start")))"#).unwrap();
         assert!(
             compile(&engine, no_memory, 0, usize::MAX)

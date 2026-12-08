@@ -27,13 +27,11 @@
 //!
 //! # Translation
 //!
-//! Guests are always validated in full before anything is instantiated, so
-//! only Wasmi's validator ever sees bytes that were not accepted. What
-//! [`Translation`] chooses is when each function body is translated to
-//! Wasmi's internal code: all of them while loading ([`Translation::Eager`]),
-//! or each one at its first call ([`Translation::Lazy`]). Lazy translation
-//! lowers the load peak and the resident size of guests that never call most
-//! of their code, at the cost of a translation pause on each first call.
+//! The engine validates all guest functions before instantiation. By default,
+//! it translates them while the module loads. With `lazy_translation`, it
+//! translates each function at its first call. This reduces the peak heap
+//! needed to load the module and delays translation work until the guest
+//! calls the function.
 //!
 //! Translation charges no fuel (see [`configuration`]), so it runs to its end
 //! without yielding to the executor. The pause at a first call is bounded:
@@ -49,46 +47,20 @@
 //! one go inside `Module::new`, which never yields either. A guest therefore
 //! cannot hold the executor any longer than loading it eagerly already does.
 
-use getargs_derive::ValueEnum;
 use wasmi::{CompilationMode, Config, CustomFuelCosts};
-
-/// When function bodies are translated to Wasmi's internal code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Translation {
-    /// Translate every function while the module loads.
-    Eager,
-    /// Translate each function at its first call.
-    Lazy,
-}
-
-impl Translation {
-    /// The mode used when the command line does not choose one: lazy when the
-    /// `lazy_translation` feature is enabled, so a target can make it its
-    /// default, and eager otherwise.
-    pub const DEFAULT: Self = if cfg!(feature = "lazy_translation") {
-        Self::Lazy
-    } else {
-        Self::Eager
-    };
-
-    fn compilation_mode(self) -> CompilationMode {
-        match self {
-            Self::Eager => CompilationMode::Eager,
-            // Validation stays eager: a module is accepted or refused as a
-            // whole before it is instantiated, never halfway through a run.
-            Self::Lazy => CompilationMode::LazyTranslation,
-        }
-    }
-}
 
 /// Wasmi's default for copying bytes (`memory.copy`, `table.grow`, ...).
 const BYTES_COPIED_PER_FUEL: u32 = 64;
 
 /// Engine configuration shared by every guest instance.
-pub fn configuration(translation: Translation) -> Config {
+pub fn configuration() -> Config {
     let mut configuration = Config::default();
     configuration.consume_fuel(true);
-    configuration.compilation_mode(translation.compilation_mode());
+    configuration.compilation_mode(if cfg!(feature = "lazy_translation") {
+        CompilationMode::LazyTranslation
+    } else {
+        CompilationMode::Eager
+    });
     // Fuel is a scheduling slice here, not a budget. Wasmi charges lazy
     // translation to the running guest's fuel, and in Wasmi 2.0 running out of
     // fuel while translating a callee is a plain error rather than a resumable
@@ -125,20 +97,16 @@ pub fn configuration(translation: Translation) -> Config {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use super::{Translation, configuration};
+    use super::configuration;
     use wasmi::{Engine, Linker, Module, Store};
 
-    /// Validation does not depend on the translation mode: both must agree.
     fn validates(text: &str) -> bool {
         let bytes = wat::parse_str(text).unwrap();
-        let eager = Module::new(&Engine::new(&configuration(Translation::Eager)), &bytes[..]);
-        let lazy = Module::new(&Engine::new(&configuration(Translation::Lazy)), &bytes[..]);
-        assert_eq!(eager.is_ok(), lazy.is_ok(), "{text}");
-        eager.is_ok()
+        Module::new(&Engine::new(&configuration()), &bytes[..]).is_ok()
     }
 
     #[test]
-    fn lazy_translation_still_validates_every_function_body() {
+    fn validates_every_function_body() {
         // The invalid body is never called, but the module is still refused.
         assert!(!validates(
             "(module (func (export \"_start\")) (func (result i32) (i64.const 0)))"
@@ -207,24 +175,22 @@ mod tests {
         )
         .unwrap();
 
-        for translation in [Translation::Eager, Translation::Lazy] {
-            let engine = Engine::new(&configuration(translation));
-            let module = Module::new(&engine, &binary[..]).unwrap();
-            let mut store = Store::new(&engine, ());
-            store.set_fuel(10_000).unwrap();
-            let instance = Linker::new(&engine)
-                .instantiate_and_start(&mut store, &module)
-                .unwrap();
-            let size = instance.get_typed_func::<(), i32>(&store, "size").unwrap();
-            let grow = instance.get_typed_func::<i32, i32>(&store, "grow").unwrap();
-            let memory = instance.get_memory(&store, "memory").unwrap();
+        let engine = Engine::new(&configuration());
+        let module = Module::new(&engine, &binary[..]).unwrap();
+        let mut store = Store::new(&engine, ());
+        store.set_fuel(10_000).unwrap();
+        let instance = Linker::new(&engine)
+            .instantiate_and_start(&mut store, &module)
+            .unwrap();
+        let size = instance.get_typed_func::<(), i32>(&store, "size").unwrap();
+        let grow = instance.get_typed_func::<i32, i32>(&store, "grow").unwrap();
+        let memory = instance.get_memory(&store, "memory").unwrap();
 
-            assert_eq!(size.call(&mut store, ()).unwrap(), 12);
-            assert_eq!(grow.call(&mut store, 4).unwrap(), 12);
-            assert_eq!(grow.call(&mut store, 1).unwrap(), -1);
-            assert_eq!(size.call(&mut store, ()).unwrap(), 16);
-            assert_eq!(&memory.data(&store)[11..], b"x\0\0\0\0");
-        }
+        assert_eq!(size.call(&mut store, ()).unwrap(), 12);
+        assert_eq!(grow.call(&mut store, 4).unwrap(), 12);
+        assert_eq!(grow.call(&mut store, 1).unwrap(), -1);
+        assert_eq!(size.call(&mut store, ()).unwrap(), 16);
+        assert_eq!(&memory.data(&store)[11..], b"x\0\0\0\0");
     }
 
     #[test]

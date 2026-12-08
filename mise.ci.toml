@@ -37,6 +37,11 @@ extends = "ci:rust-wasi"
 [tasks."test:workspace"]
 extends = "ci:rust-wasi"
 
+[tasks."ci:test-wasm-lazy"]
+description = "Test the WebAssembly runner with lazy translation"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = "cargo test --locked -p xila-wasm --features lazy_translation,xila/graphics_rendering_xrgb8888 --lib --test run"
+
 [tasks."ci:abi"]
 description = "Run the locked WebAssembly ABI translation tests, including documentation tests"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
