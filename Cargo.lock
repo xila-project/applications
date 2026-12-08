@@ -2701,6 +2701,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
+ "embassy-sync",
  "embedded-i18n",
  "embedded-io",
  "xila",

@@ -31,9 +31,11 @@ impl GeneralTab {
         }
     }
 
-    pub async fn create_ui(
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
+        is_root: bool,
     ) -> Result<*mut lvgl::lv_obj_t> {
         let tab_container =
             unsafe { lvgl::lv_tabview_add_tab(parent_tabview, t!(c"tabs.general").as_ptr()) };
@@ -53,20 +55,12 @@ impl GeneralTab {
             let value = super::check(lvgl::lv_label_create(row))?;
             lvgl::lv_label_set_text(value, locale.as_ptr());
             lvgl::lv_obj_set_style_text_opa(value, super::MUTED, 0);
-            self.time_zone.create_ui(tab_container).await?;
+            self.time_zone.create_ui(tab_container, is_root)?;
             #[cfg(feature = "factory-reset")]
-            {
-                let task = self
-                    .context
-                    .task_manager
-                    .get_current_task_identifier()
-                    .await;
-                if self.context.task_manager.get_user(task) == Ok(xila::users::UserIdentifier::ROOT)
-                {
-                    self.factory_reset = Some(super::factory_reset::FactoryResetSection::new(
-                        tab_container,
-                    )?);
-                }
+            if is_root {
+                self.factory_reset = Some(super::factory_reset::FactoryResetSection::new(
+                    tab_container,
+                )?);
             }
         }
 
@@ -85,7 +79,7 @@ impl GeneralTab {
         self.time_zone.refresh();
     }
 
-    pub async fn handle_event(&mut self, event: &Event) -> bool {
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         #[cfg(feature = "factory-reset")]
         if let Some(section) = &mut self.factory_reset
             && section.handle_event(event)
@@ -95,24 +89,23 @@ impl GeneralTab {
         self.time_zone.handle_event(event)
     }
 
-    /// Run a confirmed factory reset after releasing the graphics lock.
-    #[cfg(feature = "factory-reset")]
-    pub async fn run_pending_factory_reset(
+    /// Run a confirmed factory reset and store a requested time zone. The
+    /// caller must not hold the graphics lock. Return true when the system
+    /// accepts the restart.
+    pub async fn run_pending(
         &mut self,
         graphics_manager: &'static xila::graphics::Manager,
     ) -> bool {
-        if let Some(section) = &mut self.factory_reset {
-            return section.run_pending(self.context, graphics_manager).await;
+        #[cfg(feature = "factory-reset")]
+        if let Some(section) = &mut self.factory_reset
+            && section.run_pending(self.context, graphics_manager).await
+        {
+            return true;
         }
-        false
-    }
-
-    /// Store a time zone that an event asked for. The caller must not hold the
-    /// graphics lock.
-    pub async fn save_pending(&mut self, graphics_manager: &'static xila::graphics::Manager) {
         if self.time_zone.has_pending_save() {
             self.time_zone.save_pending(graphics_manager).await;
         }
+        false
     }
 }
 
@@ -127,16 +120,16 @@ pub(crate) mod tests {
     ) {
         let manager = context.task_manager;
         let task = manager.get_current_task_identifier().await;
+        // The reset itself needs root.
+        manager.set_user(task, UserIdentifier::ROOT).unwrap();
         let lock = graphics.lock().await;
         let tab_view = unsafe { lvgl::lv_tabview_create(lvgl::lv_screen_active()) };
         let mut user_tab = GeneralTab::new(context);
-        manager.set_user(task, UserIdentifier::new(42)).unwrap();
-        user_tab.create_ui(tab_view).await.unwrap();
+        user_tab.create_ui(tab_view, false).unwrap();
         assert!(user_tab.factory_reset.is_none());
 
-        manager.set_user(task, UserIdentifier::ROOT).unwrap();
         let mut root_tab = GeneralTab::new(context);
-        root_tab.create_ui(tab_view).await.unwrap();
+        root_tab.create_ui(tab_view, true).unwrap();
         let section = root_tab
             .factory_reset
             .as_mut()

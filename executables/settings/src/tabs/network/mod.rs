@@ -1,12 +1,16 @@
 mod interface;
 
 use crate::{Error, Result};
-use alloc::{ffi::CString, string::ToString};
+use alloc::{
+    ffi::CString,
+    string::{String, ToString},
+    vec::Vec,
+};
 use core::{ffi::CStr, ptr::null_mut, time::Duration};
 use interface::*;
 use xila::{
     file_system::{AccessFlags, Path},
-    graphics::{Event, EventKind, lvgl, symbol},
+    graphics::{self, Event, EventKind, lvgl, symbol},
     internationalization::t,
     log,
     network::{self, InterfaceKind},
@@ -19,6 +23,8 @@ pub struct NetworkTab {
     interfaces_list: *mut lvgl::lv_obj_t,
     last_update: Option<Duration>,
     configuration_panel: Option<InterfacePanel>,
+    /// The interface whose panel an event asked for.
+    requested_panel: Option<String>,
     parent_tabview: *mut lvgl::lv_obj_t,
 }
 
@@ -32,6 +38,7 @@ impl NetworkTab {
             interfaces_list: null_mut(),
             last_update: None,
             configuration_panel: None,
+            requested_panel: None,
             parent_tabview: null_mut(),
         }
     }
@@ -63,12 +70,7 @@ impl NetworkTab {
         file.close(virtual_file_system).await?;
         Ok(status?)
     }
-    pub async fn update_interfaces(&mut self) -> Result<()> {
-        // Clear existing list items
-        unsafe {
-            lvgl::lv_obj_clean(self.interfaces_list);
-        }
-
+    async fn read_interfaces(&self) -> Result<Vec<(String, InterfaceKind, bool)>> {
         let virtual_file_system = &self.context.virtual_file_system;
 
         let task_manager = &self.context.task_manager;
@@ -78,6 +80,7 @@ impl NetworkTab {
         let mut directory =
             Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES).await?;
 
+        let mut interfaces = Vec::new();
         while let Some(entry) = directory.read().await? {
             if entry.name == "." || entry.name == ".." {
                 continue;
@@ -87,8 +90,28 @@ impl NetworkTab {
                 continue;
             };
 
+            log::information!(
+                "Interface {} is {:?}, link is {}",
+                entry.name,
+                kind,
+                if is_up { "up" } else { "down" }
+            );
+            interfaces.push((String::from(entry.name.as_str()), kind, is_up));
+        }
+
+        Ok(interfaces)
+    }
+
+    /// Replace the content of the list. The caller holds the graphics lock.
+    fn show_interfaces(&mut self, interfaces: &[(String, InterfaceKind, bool)]) -> Result<()> {
+        // Clear existing list items
+        unsafe {
+            lvgl::lv_obj_clean(self.interfaces_list);
+        }
+
+        for (name, kind, is_up) in interfaces {
             let label_text =
-                CString::new(entry.name.as_str()).map_err(|_| Error::FailedToCreateUiElement)?;
+                CString::new(name.as_str()).map_err(|_| Error::FailedToCreateUiElement)?;
 
             let symbol = match kind {
                 InterfaceKind::Ethernet => symbol::NETWORK_WIRED,
@@ -113,14 +136,7 @@ impl NetworkTab {
 
                 let switch = lvgl::lv_switch_create(button);
 
-                log::information!(
-                    "Interface {} is {:?}, link is {}",
-                    entry.name,
-                    kind,
-                    if is_up { "up" } else { "down" }
-                );
-
-                lvgl::lv_obj_set_state(switch, lvgl::LV_STATE_CHECKED as _, is_up);
+                lvgl::lv_obj_set_state(switch, lvgl::LV_STATE_CHECKED as _, *is_up);
             }
         }
 
@@ -137,7 +153,9 @@ impl NetworkTab {
         Ok(())
     }
 
-    pub async fn create_ui(
+    /// Build the tab. The caller holds the graphics lock. The first
+    /// [`Self::refresh`] fills the list.
+    pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
     ) -> crate::error::Result<*mut lvgl::lv_obj_t> {
@@ -168,8 +186,6 @@ impl NetworkTab {
             lvgl::lv_obj_set_flex_grow(self.interfaces_list, 1); // Take remaining vertical space
         }
 
-        self.update_interfaces().await?;
-
         Ok(self.tab_container)
     }
 
@@ -183,8 +199,11 @@ impl NetworkTab {
             .is_some_and(InterfacePanel::needs_refresh)
     }
 
-    pub async fn refresh(&mut self) {
+    /// Update the panel or the list. The caller must not hold the graphics
+    /// lock.
+    pub async fn refresh(&mut self, graphics_manager: &'static graphics::Manager) {
         if let Some(panel) = &mut self.configuration_panel {
+            let _guard = graphics_manager.lock().await;
             panel.refresh();
         } else {
             let now = self.context.time_manager.monotonic_now();
@@ -194,16 +213,24 @@ impl NetworkTab {
             {
                 return;
             }
-            if let Err(error) = self.update_interfaces().await {
+            let result = match self.read_interfaces().await {
+                Ok(interfaces) => {
+                    let _guard = graphics_manager.lock().await;
+                    self.show_interfaces(&interfaces)
+                }
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
                 log::error!("Failed to update network interfaces: {:?}", error);
             }
             self.last_update = Some(now);
         }
     }
 
-    pub async fn handle_event(&mut self, event: &Event) -> bool {
+    /// Handle an event. The caller holds the graphics lock.
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         if let Some(panel) = &mut self.configuration_panel {
-            if !panel.handle_event(event).await {
+            if !panel.handle_event(event) {
                 self.configuration_panel.take();
             }
 
@@ -241,8 +268,25 @@ impl NetworkTab {
             interface.to_string()
         };
 
+        self.requested_panel = Some(interface);
+        true
+    }
+
+    /// Open the panel that an event asked for. The caller must not hold the
+    /// graphics lock.
+    pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
+        let Some(interface) = self.requested_panel.take() else {
+            return;
+        };
         log::information!("Opening configuration panel for interface: {}", interface);
-        match InterfacePanel::new(self.context, interface, self.tab_container).await {
+        match InterfacePanel::new(
+            self.context,
+            interface,
+            self.tab_container,
+            graphics_manager,
+        )
+        .await
+        {
             Ok(panel) => {
                 self.configuration_panel.replace(panel);
             }
@@ -250,8 +294,6 @@ impl NetworkTab {
                 log::error!("Failed to create configuration panel: {:?}", e);
             }
         }
-
-        true
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::error::Result;
-use alloc::ffi::CString;
+use alloc::{ffi::CString, string::String};
 use xila::authentication;
-use xila::graphics::{Event, EventKind, lvgl};
+use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
 
 pub struct PasswordTab {
@@ -12,6 +12,21 @@ pub struct PasswordTab {
     confirm_password_text_area: *mut lvgl::lv_obj_t,
     change_password_button: *mut lvgl::lv_obj_t,
     password_status_label: *mut lvgl::lv_obj_t,
+    change_requested: bool,
+}
+
+/// A copy of a password field, overwritten with zeros when dropped.
+struct Secret(String);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        // SAFETY: zero bytes are valid UTF-8.
+        for byte in unsafe { self.0.as_bytes_mut() } {
+            // SAFETY: `byte` is a valid reference. Volatile writes are not
+            // optimized away.
+            unsafe { core::ptr::write_volatile(byte, 0) };
+        }
+    }
 }
 
 impl PasswordTab {
@@ -24,142 +39,113 @@ impl PasswordTab {
             confirm_password_text_area: core::ptr::null_mut(),
             change_password_button: core::ptr::null_mut(),
             password_status_label: core::ptr::null_mut(),
+            change_requested: false,
         }
     }
 
-    async fn handle_password_change(&mut self) {
-        // Get the current user
+    /// Fill the form and click the button. The caller holds the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn submit(&self, current: &core::ffi::CStr, new: &core::ffi::CStr) {
+        unsafe {
+            lvgl::lv_textarea_set_text(self.current_password_text_area, current.as_ptr());
+            lvgl::lv_textarea_set_text(self.new_password_text_area, new.as_ptr());
+            lvgl::lv_textarea_set_text(self.confirm_password_text_area, new.as_ptr());
+            lvgl::lv_obj_send_event(
+                self.change_password_button,
+                lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                core::ptr::null_mut(),
+            );
+        }
+    }
+
+    /// Check the fields and copy the current and the new password. The caller
+    /// holds the graphics lock.
+    fn read_passwords(&self) -> core::result::Result<(Secret, Secret), &'static str> {
+        // SAFETY: the text areas are live and the caller holds the lock.
+        let read = |text_area| unsafe {
+            core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(text_area)).to_str()
+        };
+        let current = read(self.current_password_text_area)
+            .map_err(|_| "Invalid characters in current password")?;
+        let new =
+            read(self.new_password_text_area).map_err(|_| "Invalid characters in new password")?;
+        let confirm = read(self.confirm_password_text_area)
+            .map_err(|_| "Invalid characters in confirm password")?;
+
+        if current.is_empty() {
+            return Err("Current password cannot be empty");
+        }
+        if new.is_empty() {
+            return Err("New password cannot be empty");
+        }
+        if new != confirm {
+            return Err("New passwords do not match");
+        }
+        if new.len() < 4 {
+            return Err("Password must be at least 4 characters");
+        }
+        Ok((Secret(String::from(current)), Secret(String::from(new))))
+    }
+
+    /// Change the password of the current user. This function does not use
+    /// LVGL.
+    async fn change_password(
+        &self,
+        current: &str,
+        new: &str,
+    ) -> core::result::Result<(), &'static str> {
         let task_manager = &self.context.task_manager;
-        let current_task = task_manager.get_current_task_identifier().await;
-
-        let user_id = match task_manager.get_user(current_task) {
-            Ok(user_id) => user_id,
-            Err(_) => {
-                self.set_password_status("Failed to get current user", true)
-                    .await;
-                return;
-            }
-        };
-
+        let task = task_manager.get_current_task_identifier().await;
+        let user = task_manager
+            .get_user(task)
+            .map_err(|_| "Failed to get current user")?;
         let users_manager = &self.context.users_manager;
-        let username = match users_manager.get_user_name(user_id).await {
-            Ok(name) => name,
-            Err(_) => {
-                self.set_password_status("Failed to get username", true)
-                    .await;
-                return;
-            }
-        };
+        let user_name = users_manager
+            .get_user_name(user)
+            .await
+            .map_err(|_| "Failed to get username")?;
 
-        // Get passwords from text areas
-        let (current_password, new_password, confirm_password) = unsafe {
-            let current = core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(
-                self.current_password_text_area,
-            ));
-            let new =
-                core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(self.new_password_text_area));
-            let confirm = core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(
-                self.confirm_password_text_area,
-            ));
-
-            let current = match current.to_str() {
-                Ok(s) => s,
-                Err(_) => {
-                    self.set_password_status("Invalid characters in current password", true)
-                        .await;
-                    return;
-                }
-            };
-
-            let new = match new.to_str() {
-                Ok(s) => s,
-                Err(_) => {
-                    self.set_password_status("Invalid characters in new password", true)
-                        .await;
-                    return;
-                }
-            };
-
-            let confirm = match confirm.to_str() {
-                Ok(s) => s,
-                Err(_) => {
-                    self.set_password_status("Invalid characters in confirm password", true)
-                        .await;
-                    return;
-                }
-            };
-
-            (current, new, confirm)
-        };
-
-        // Validate inputs
-        if current_password.is_empty() {
-            self.set_password_status("Current password cannot be empty", true)
-                .await;
-            return;
-        }
-
-        if new_password.is_empty() {
-            self.set_password_status("New password cannot be empty", true)
-                .await;
-            return;
-        }
-
-        if new_password != confirm_password {
-            self.set_password_status("New passwords do not match", true)
-                .await;
-            return;
-        }
-
-        if new_password.len() < 4 {
-            self.set_password_status("Password must be at least 4 characters", true)
-                .await;
-            return;
-        }
-
-        // Authenticate current password
         let authentication_context = authentication::Context {
             virtual_file_system: self.context.virtual_file_system,
             task_manager,
             users_manager,
-            task: current_task,
+            task,
         };
-        match authentication::user::authenticate_user(
-            &authentication_context,
-            &username,
-            current_password,
-        )
-        .await
-        {
-            Ok(_) => {
-                // Password is correct, proceed to change it
-                match authentication::user::change_user_password(
-                    &authentication_context,
-                    &username,
-                    new_password,
-                )
-                .await
-                {
-                    Ok(_) => {
-                        self.set_password_status("Password changed successfully!", false)
-                            .await;
-                        // Clear all password fields
-                        self.clear_password_fields().await;
-                    }
-                    Err(_) => {
-                        self.set_password_status("Failed to change password", true)
-                            .await;
-                    }
-                }
+        authentication::user::authenticate_user(&authentication_context, &user_name, current)
+            .await
+            .map_err(|_| "Current password is incorrect")?;
+        authentication::user::change_user_password(&authentication_context, &user_name, new)
+            .await
+            .map_err(|_| "Failed to change password")?;
+        Ok(())
+    }
+
+    /// Change the password if an event asked for it. The caller must not hold
+    /// the graphics lock: the change reads and writes the account files.
+    pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
+        if !core::mem::take(&mut self.change_requested) {
+            return;
+        }
+        let passwords = {
+            let _guard = graphics_manager.lock().await;
+            self.read_passwords()
+        };
+        let result = match passwords {
+            Ok((current, new)) => self.change_password(&current.0, &new.0).await,
+            Err(message) => Err(message),
+        };
+
+        let _guard = graphics_manager.lock().await;
+        match result {
+            Ok(()) => {
+                self.set_password_status("Password changed successfully!", false);
+                self.clear_password_fields();
             }
-            Err(_) => {
-                self.set_password_status("Current password is incorrect", true)
-                    .await;
-            }
+            Err(message) => self.set_password_status(message, true),
         }
     }
 
-    async fn set_password_status(&mut self, message: &str, is_error: bool) {
+    fn set_password_status(&mut self, message: &str, is_error: bool) {
         let message_cstr = CString::new(message).unwrap_or_default();
         unsafe {
             lvgl::lv_label_set_text(self.password_status_label, message_cstr.as_ptr());
@@ -168,7 +154,7 @@ impl PasswordTab {
         }
     }
 
-    async fn clear_password_fields(&mut self) {
+    fn clear_password_fields(&mut self) {
         unsafe {
             lvgl::lv_textarea_set_text(self.current_password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_text(self.new_password_text_area, c"".as_ptr());
@@ -178,7 +164,8 @@ impl PasswordTab {
 }
 
 impl PasswordTab {
-    pub async fn create_ui(
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
     ) -> Result<*mut lvgl::lv_obj_t> {
@@ -256,10 +243,10 @@ impl PasswordTab {
         Ok(tab_container)
     }
 
-    pub async fn handle_event(&mut self, event: &Event) -> bool {
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         // Handle password change button click
         if event.code == EventKind::Clicked && event.is_target(self.change_password_button) {
-            self.handle_password_change().await;
+            self.change_requested = true;
             return true; // Event was handled
         }
 

@@ -136,3 +136,4 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 - [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
+- [0034. Release the graphics lock before an await that can suspend](../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)

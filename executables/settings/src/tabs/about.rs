@@ -3,10 +3,7 @@ use alloc::{ffi::CString, format, string::ToString, vec::Vec};
 use core::{ffi::CStr, ptr::null_mut, str};
 use xila::{
     about,
-    graphics::{
-        Event,
-        lvgl::{self},
-    },
+    graphics::lvgl::{self},
     internationalization::{self, t},
     memory,
     shared::unit::{BYTES_SUFFIX, Unit},
@@ -17,18 +14,24 @@ pub struct AboutTab {
     context: &'static xila::executable::ExecutableContext,
     container: *mut lvgl::lv_obj_t,
     list: *mut lvgl::lv_obj_t,
+    /// Read before the interface is built, and empty afterwards.
+    cpu_summary: alloc::string::String,
 }
 
 impl AboutTab {
-    pub fn new(context: &'static xila::executable::ExecutableContext) -> Self {
-        Self {
+    pub async fn new(context: &'static xila::executable::ExecutableContext) -> Self {
+        let mut tab = Self {
             context,
             container: null_mut() as *mut _,
             list: null_mut() as *mut _,
-        }
+            cpu_summary: alloc::string::String::new(),
+        };
+        tab.cpu_summary = tab.get_cpu_summary().await;
+        tab
     }
 
-    pub async fn create_ui(
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
     ) -> Result<*mut lvgl::lv_obj_t> {
@@ -91,7 +94,7 @@ impl AboutTab {
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.memory"), &memory)?;
 
-        let cpu_summary = CString::new(self.get_cpu_summary().await)
+        let cpu_summary = CString::new(core::mem::take(&mut self.cpu_summary))
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.cpu"), &cpu_summary)?;
 
@@ -182,10 +185,5 @@ impl AboutTab {
         }
 
         Ok(())
-    }
-
-    pub async fn handle_event(&mut self, _event: &Event) -> bool {
-        // For now, the about tab doesn't handle any specific events
-        false
     }
 }

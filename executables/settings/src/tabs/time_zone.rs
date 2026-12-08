@@ -27,7 +27,6 @@ use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
 use xila::io_error::Kind;
 use xila::local_time::{self, Setting, SettingError, TimeZone};
-use xila::users::UserIdentifier;
 
 /// Why a setting was not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,15 +200,11 @@ impl TimeZoneSection {
     ///
     /// # Safety
     /// `parent` must be live and the caller must hold the graphics lock.
-    pub async unsafe fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<()> {
+    pub unsafe fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t, can_edit: bool) -> Result<()> {
         // The setting in use, kept in RAM by Core: no file read here.
         let setting = local_time::stored();
         self.preview = setting.time_zone();
         self.stored_name = setting.name().map(String::from);
-
-        let tasks = self.context.task_manager;
-        let task = tasks.get_current_task_identifier().await;
-        let can_edit = tasks.get_user(task) == Ok(UserIdentifier::ROOT);
 
         unsafe {
             let card = super::card(parent)?;
@@ -512,7 +507,7 @@ pub(crate) mod tests {
         let mut read_only = TimeZoneSection::new(context);
         graphics::lock!(graphics, {
             let screen = unsafe { lvgl::lv_screen_active() };
-            unsafe { read_only.create_ui(screen).await.unwrap() };
+            unsafe { read_only.create_ui(screen, false).unwrap() };
             assert!(!read_only.current_label.is_null());
             assert!(!read_only.preview_label.is_null());
             assert!(read_only.editor.is_null());
@@ -531,7 +526,7 @@ pub(crate) mod tests {
         let mut section = TimeZoneSection::new(context);
         let screen = graphics::lock!(graphics, {
             let screen = unsafe { lvgl::lv_screen_active() };
-            unsafe { section.create_ui(screen).await.unwrap() };
+            unsafe { section.create_ui(screen, true).unwrap() };
             unsafe { section.build_editor(Editor::String).unwrap() };
             screen
         });

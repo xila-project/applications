@@ -93,30 +93,50 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub async fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
+        &mut self,
+        parent: *mut lvgl::lv_obj_t,
+        is_root: bool,
+    ) -> Result<*mut lvgl::lv_obj_t> {
         match self {
-            Tab::General(tab) => tab.create_ui(parent).await,
-            Tab::Appearance(tab) => tab.create_ui(parent).await,
-            Tab::Password(tab) => tab.create_ui(parent).await,
-            Tab::About(tab) => tab.create_ui(parent).await,
+            Tab::General(tab) => tab.create_ui(parent, is_root),
+            Tab::Appearance(tab) => tab.create_ui(parent),
+            Tab::Password(tab) => tab.create_ui(parent),
+            Tab::About(tab) => tab.create_ui(parent),
             #[cfg(feature = "network-settings")]
-            Tab::Network(tab) => tab.create_ui(parent).await,
+            Tab::Network(tab) => tab.create_ui(parent),
         }
     }
 
-    pub async fn handle_event(
+    /// Handle an event. The caller holds the graphics lock. Work that can
+    /// suspend is recorded for [`Self::run_pending`].
+    pub fn handle_event(&mut self, event: &Event) -> bool {
+        match self {
+            Tab::General(tab) => tab.handle_event(event),
+            Tab::Appearance(tab) => tab.handle_event(event),
+            Tab::Password(tab) => tab.handle_event(event),
+            Tab::About(_) => false,
+            #[cfg(feature = "network-settings")]
+            Tab::Network(tab) => tab.handle_event(event),
+        }
+    }
+
+    /// Run the work that an event recorded. The caller must not hold the
+    /// graphics lock. Return true when Settings must close.
+    pub async fn run_pending(
         &mut self,
-        event: &Event,
-        guard: &mut xila::graphics::GraphicsGuard<'_>,
+        graphics_manager: &'static xila::graphics::Manager,
     ) -> bool {
         match self {
-            Tab::General(tab) => tab.handle_event(event).await,
-            Tab::Appearance(tab) => tab.handle_event(event, guard).await,
-            Tab::Password(tab) => tab.handle_event(event).await,
-            Tab::About(tab) => tab.handle_event(event).await,
+            Tab::General(tab) => return tab.run_pending(graphics_manager).await,
+            Tab::Appearance(tab) => tab.run_pending(graphics_manager).await,
+            Tab::Password(tab) => tab.run_pending(graphics_manager).await,
+            Tab::About(_) => {}
             #[cfg(feature = "network-settings")]
-            Tab::Network(tab) => tab.handle_event(event).await,
+            Tab::Network(tab) => tab.run_pending(graphics_manager).await,
         }
+        false
     }
 }
 

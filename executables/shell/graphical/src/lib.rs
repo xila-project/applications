@@ -673,7 +673,16 @@ mod tests {
 
             EVENT_LOG.lock().unwrap().clear();
 
-            let error = run_with_timeout("Shell::new_with", Duration::from_secs(5), move || {
+            // `Login::new_with` reads the accounts, so the shell is built on
+            // this task and not on a thread of `run_with_timeout`.
+            let (finished, watchdog) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                if watchdog.recv_timeout(Duration::from_secs(5)).is_err() {
+                    std::eprintln!("Shell::new_with hung (likely deadlocked on the graphics lock)");
+                    std::process::exit(1)
+                }
+            });
+            let error = {
                 let layout = Layout::new(standard.context);
                 let login = Login::new_with(standard.context, manager, |window, _guard| {
                     // SAFETY: the guard held by `Login::new_with` owns the
@@ -689,8 +698,9 @@ mod tests {
                     }
                     Err(Error::FailedToCreateObject)
                 });
-                xila::task::block_on(Shell::new_with(standard, layout, login)).err()
-            });
+                Shell::new_with(standard, layout, login).await.err()
+            };
+            finished.send(()).unwrap();
 
             assert!(matches!(error, Some(Error::FailedToCreateObject)));
             assert_eq!(
@@ -952,9 +962,8 @@ mod tests {
             let context = context_without_account(&standard, manager).await;
             let mut login = Login::new(context).await.unwrap();
             assert!(login.is_creating_first_account());
-            let guard = manager.lock().await;
             let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
-            login.set_fields(c"alice", &password, &password);
+            login.set_fields(c"alice", &password, &password).await;
             login.authenticate().await.unwrap();
             assert_eq!(
                 login.get_logged_user(),
@@ -966,7 +975,6 @@ mod tests {
                         .unwrap()
                 )
             );
-            drop(guard);
         }
 
         #[task::test]
@@ -978,7 +986,6 @@ mod tests {
             let context = context_without_account(&standard, manager).await;
             let task = context.task_manager.get_current_task_identifier().await;
             let mut login = Login::new(context).await.unwrap();
-            let guard = manager.lock().await;
             let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
             let other =
                 alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
@@ -986,26 +993,26 @@ mod tests {
 
             let empty = alloc::ffi::CString::default();
 
-            login.set_fields(c"", &password, &password);
+            login.set_fields(c"", &password, &password).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
                     AuthenticationError::InvalidUserName
                 ))
             ));
-            login.set_fields(c"alice", &empty, &empty);
+            login.set_fields(c"alice", &empty, &empty).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
                     AuthenticationError::EmptyPassword
                 ))
             ));
-            login.set_fields(c"alice", &password, &other);
+            login.set_fields(c"alice", &password, &other).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::PasswordsDoNotMatch)
             ));
-            login.set_fields(c"1alice", &password, &password);
+            login.set_fields(c"1alice", &password, &password).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1036,10 +1043,9 @@ mod tests {
             );
 
             // A valid form then creates the account.
-            login.set_fields(c"alice", &password, &password);
+            login.set_fields(c"alice", &password, &password).await;
             login.authenticate().await.unwrap();
             assert!(login.get_logged_user().is_some());
-            drop(guard);
         }
 
         #[task::test]
@@ -1069,10 +1075,8 @@ mod tests {
             )
             .await
             .unwrap();
-
-            let guard = manager.lock().await;
             let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
-            login.set_fields(c"alice", &password, &password);
+            login.set_fields(c"alice", &password, &password).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1097,16 +1101,15 @@ mod tests {
             // The normal login of the other account works.
             let other_password = alloc::ffi::CString::new(other_password).unwrap();
             let empty = alloc::ffi::CString::default();
-            login.set_fields(c"bob", &other_password, &empty);
+            login.set_fields(c"bob", &other_password, &empty).await;
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(other));
-            drop(guard);
         }
 
         #[task::test]
         async fn login_sets_a_first_password_before_the_session_starts() {
             let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
+            headless_graphics_manager().await;
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
@@ -1139,19 +1142,18 @@ mod tests {
             let empty = alloc::ffi::CString::default();
 
             let mut login = Login::new(context).await.unwrap();
-            let guard = manager.lock().await;
 
-            login.set_fields(c"administrator", &empty, &empty);
+            login.set_fields(c"administrator", &empty, &empty).await;
             login.authenticate().await.unwrap();
             assert!(login.is_setting_first_password());
             assert_eq!(login.get_logged_user(), None);
 
-            login.set_fields(c"administrator", &chosen, &other);
+            login.set_fields(c"administrator", &chosen, &other).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::PasswordsDoNotMatch)
             ));
-            login.set_fields(c"administrator", &empty, &empty);
+            login.set_fields(c"administrator", &empty, &empty).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1161,11 +1163,10 @@ mod tests {
             assert_eq!(login.get_logged_user(), None);
             assert_eq!(context.task_manager.get_user(task).unwrap(), initial_user);
 
-            login.set_fields(c"administrator", &chosen, &chosen);
+            login.set_fields(c"administrator", &chosen, &chosen).await;
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(administrator));
             assert_eq!(context.task_manager.get_user(task).unwrap(), administrator);
-            drop(guard);
             drop(login);
             // Account records are readable by root only.
             context
@@ -1193,7 +1194,7 @@ mod tests {
         #[task::test]
         async fn login_leaves_the_first_password_when_another_login_set_one() {
             let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
+            headless_graphics_manager().await;
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
@@ -1226,8 +1227,7 @@ mod tests {
             let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
 
             let mut login = Login::new(context).await.unwrap();
-            let guard = manager.lock().await;
-            login.set_fields(c"administrator", c"", c"");
+            login.set_fields(c"administrator", c"", c"").await;
             login.authenticate().await.unwrap();
             assert!(login.is_setting_first_password());
 
@@ -1241,7 +1241,7 @@ mod tests {
             .await
             .unwrap();
 
-            login.set_fields(c"administrator", &chosen, &chosen);
+            login.set_fields(c"administrator", &chosen, &chosen).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1250,7 +1250,6 @@ mod tests {
             ));
             assert!(!login.is_setting_first_password());
             assert_eq!(login.get_logged_user(), None);
-            drop(guard);
             drop(login);
             assert!(
                 xila::authentication::user::authenticate_user(
@@ -1261,6 +1260,67 @@ mod tests {
                 .await
                 .is_ok()
             );
+        }
+
+        /// A device that never answers, to suspend the task that reads it.
+        struct StalledDevice;
+        impl MountOperations for StalledDevice {}
+        impl DirectCharacterDevice for StalledDevice {}
+        impl DirectBaseOperations for StalledDevice {
+            fn read(
+                &self,
+                _: &mut Context<'_>,
+                _: &mut [u8],
+                _: Size,
+            ) -> Poll<xila::io_error::Result<usize>> {
+                Poll::Pending
+            }
+
+            fn write(
+                &self,
+                _: &mut Context<'_>,
+                _: &[u8],
+                _: Size,
+            ) -> Poll<xila::io_error::Result<usize>> {
+                Poll::Pending
+            }
+        }
+
+        /// Destructors take the graphics lock with `block_on`. On the same
+        /// executor, that wait never ends if a suspended task holds the lock.
+        #[task::test]
+        async fn login_releases_the_graphics_lock_while_the_check_is_suspended() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .unwrap();
+            let mut login = Login::new(context).await.unwrap();
+            login.set_fields(c"administrator", c"password", c"").await;
+            login.click_submit().await;
+            let record = "/system/accounts/users/administrator";
+            let file_system = context.virtual_file_system;
+            file_system.remove(task, record).await.unwrap();
+            file_system
+                .mount_character_device(task, record, StalledDevice)
+                .await
+                .unwrap();
+
+            let mut events = core::pin::pin!(login.event_handler());
+            for _ in 0..32 {
+                let poll = core::future::poll_fn(|context| {
+                    Poll::Ready(core::future::Future::poll(events.as_mut(), context))
+                })
+                .await;
+                assert!(poll.is_pending(), "the check must wait for the device");
+                assert!(
+                    manager.try_lock().is_some(),
+                    "a suspended check must not hold the graphics lock"
+                );
+            }
         }
     }
 }

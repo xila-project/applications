@@ -380,9 +380,11 @@ impl Terminal {
     pub async fn handle_events(&self) -> Result<bool> {
         let mut running = true;
 
-        let mut guard = self.graphics_manager.lock().await;
         let notify_input = {
+            // Lock the state before the graphics: the wait for the state can
+            // suspend, and no await must run under the graphics lock.
             let mut inner = self.inner.write().await;
+            let mut guard = self.graphics_manager.lock().await;
 
             // Drain the window events in a short session with the guard held.
             while let Some(event) = guard
@@ -437,7 +439,6 @@ impl Terminal {
             }
             !validated_input.is_empty()
         };
-        drop(guard);
 
         if !running {
             self.input_closed
@@ -650,6 +651,29 @@ mod setup_failure_tests {
         let mut keys = [0; 16];
         let size = terminal.read_input(&mut keys).unwrap();
         assert_eq!(&keys[..size], "é界".as_bytes());
+    }
+
+    /// Destructors take the graphics lock with `block_on`. On the same
+    /// executor, that wait never ends if a suspended task holds the lock.
+    #[task::test]
+    async fn waiting_for_the_state_does_not_hold_the_graphics_lock() {
+        let manager = headless_graphics_manager().await;
+        let terminal = Terminal::new(manager).await.unwrap();
+        let state = terminal.inner.write().await;
+
+        let mut events = core::pin::pin!(terminal.handle_events());
+        let poll = core::future::poll_fn(|context| {
+            Poll::Ready(core::future::Future::poll(events.as_mut(), context))
+        })
+        .await;
+        assert!(poll.is_pending());
+        assert!(
+            manager.try_lock().is_some(),
+            "a suspended event handler must not hold the graphics lock"
+        );
+
+        drop(state);
+        assert!(events.await.unwrap());
     }
 
     #[task::test]
