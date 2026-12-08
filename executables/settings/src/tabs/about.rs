@@ -11,29 +11,28 @@ use xila::{
 };
 
 pub struct AboutTab {
-    context: &'static xila::executable::ExecutableContext,
     container: *mut lvgl::lv_obj_t,
     list: *mut lvgl::lv_obj_t,
-    /// Read before the interface is built, and empty afterwards.
-    cpu_summary: alloc::string::String,
 }
 
 impl AboutTab {
-    pub async fn new(context: &'static xila::executable::ExecutableContext) -> Self {
-        let mut tab = Self {
-            context,
-            container: null_mut() as *mut _,
-            list: null_mut() as *mut _,
-            cpu_summary: alloc::string::String::new(),
+    pub async fn new(
+        context: &'static xila::executable::ExecutableContext,
+    ) -> Result<(Self, CString)> {
+        let cpu_summary = CString::new(Self::get_cpu_summary(context).await)
+            .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
+        let tab = Self {
+            container: null_mut(),
+            list: null_mut(),
         };
-        tab.cpu_summary = tab.get_cpu_summary().await;
-        tab
+        Ok((tab, cpu_summary))
     }
 
     /// Build the tab. The caller holds the graphics lock.
     pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
+        cpu_summary: &CStr,
     ) -> Result<*mut lvgl::lv_obj_t> {
         self.container =
             unsafe { lvgl::lv_tabview_add_tab(parent_tabview, t!(c"tabs.about").as_ptr()) };
@@ -94,20 +93,16 @@ impl AboutTab {
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.memory"), &memory)?;
 
-        let cpu_summary = CString::new(core::mem::take(&mut self.cpu_summary))
-            .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
-        self.create_list_item(t!(c"about.fields.cpu"), &cpu_summary)?;
+        self.create_list_item(t!(c"about.fields.cpu"), cpu_summary)?;
 
         Ok(self.container)
     }
 
-    async fn get_cpu_summary(&self) -> alloc::string::String {
-        let virtual_file_system = &self.context.virtual_file_system;
-        let task = self
-            .context
-            .task_manager
-            .get_current_task_identifier()
-            .await;
+    async fn get_cpu_summary(
+        context: &'static xila::executable::ExecutableContext,
+    ) -> alloc::string::String {
+        let virtual_file_system = &context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
 
         let mut buffer = Vec::new();
 

@@ -9,6 +9,7 @@ use alloc::string::ToString;
 use core::future::Future;
 use core::{fmt, num::NonZeroU32, time::Duration};
 use wasmi::{Store, TypedFunc, TypedResumableCall, Val};
+use xila::task::{Manager, TaskIdentifier, signal::Signal};
 
 pub enum PendingCall {
     Yield,
@@ -118,7 +119,15 @@ async fn stop_requested(store: &Store<GlobalStore>) -> bool {
     }
     let manager = store.data().context.task_manager;
     let task = manager.get_current_task_identifier().await;
-    xila::lifecycle::tasks::termination_requested(manager, task).await
+    task_stop_requested(manager, task)
+}
+
+/// Read the pending stop signal without consuming it or suspending.
+fn task_stop_requested(manager: &Manager, task: TaskIdentifier) -> bool {
+    matches!(
+        manager.peek_signal(task),
+        Ok(Some(Signal::Termination | Signal::Interrupt))
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -303,8 +312,12 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                         #[cfg(feature = "graphics")]
                         PendingCall::Graphics { call, memory } => {
                             if let Some(manager) = store.data().graphics.manager() {
+                                let task = context.task_manager.get_current_task_identifier().await;
                                 let mut guard = wait_for_operation(store, manager.lock()).await?;
-                                if stop_requested(store).await {
+                                if store.data().control.is_stopped()
+                                    || super::shutdown_requested()
+                                    || task_stop_requested(context.task_manager, task)
+                                {
                                     return Err(Error::Interrupted);
                                 }
                                 super::graphics::complete_call(
@@ -341,15 +354,16 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                         core::task::Poll::Ready(context.waker().clone())
                                     })
                                     .await;
-                                    let mut guard =
-                                        wait_for_operation(store, manager.lock()).await?;
-                                    let registered = xila::graphics::call::register_event_waker(
-                                        &mut guard,
-                                        &store.data().graphics,
-                                        &native,
-                                        &waker,
-                                    );
-                                    drop(guard);
+                                    let registered = {
+                                        let mut guard =
+                                            wait_for_operation(store, manager.lock()).await?;
+                                        xila::graphics::call::register_event_waker(
+                                            &mut guard,
+                                            &store.data().graphics,
+                                            &native,
+                                            &waker,
+                                        )
+                                    };
                                     match registered {
                                         Ok(true) => break 0,
                                         Ok(false) => (),

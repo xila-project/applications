@@ -98,12 +98,13 @@ impl Tab {
         &mut self,
         parent: *mut lvgl::lv_obj_t,
         is_root: bool,
+        cpu_summary: &CStr,
     ) -> Result<*mut lvgl::lv_obj_t> {
         match self {
             Tab::General(tab) => tab.create_ui(parent, is_root),
             Tab::Appearance(tab) => tab.create_ui(parent),
             Tab::Password(tab) => tab.create_ui(parent),
-            Tab::About(tab) => tab.create_ui(parent),
+            Tab::About(tab) => tab.create_ui(parent, cpu_summary),
             #[cfg(feature = "network-settings")]
             Tab::Network(tab) => tab.create_ui(parent),
         }
