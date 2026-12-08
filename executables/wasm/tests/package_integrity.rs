@@ -138,7 +138,7 @@ async fn read(
     file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Vec<u8>, IntegrityError> {
-    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE).await
+    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, usize::MAX).await
 }
 
 #[task::test]
@@ -163,6 +163,40 @@ async fn valid_package_executable_is_verified_and_runs() {
     assert_eq!(run(&standard, &[PATH]).await, Ok(()));
     // Developer mode never changes how an installed executable is treated.
     assert_eq!(run(&standard, &["--developer-mode", PATH]).await, Ok(()));
+}
+
+#[task::test]
+async fn package_executable_above_the_source_limit_is_refused_before_reading() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let binary = guest();
+    install(
+        file_system,
+        task,
+        Some(&manifest_for(IDENTIFIER, EXECUTABLE, &binary)),
+        &binary,
+    )
+    .await;
+
+    let limit = binary.len() - 1;
+    assert_eq!(
+        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, limit).await,
+        Err(IntegrityError::Limit(wasm::Limit::SourceSize {
+            size: binary.len() as u64,
+            maximum: limit,
+        }))
+    );
+    assert_eq!(
+        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, binary.len())
+            .await
+            .unwrap(),
+        binary
+    );
 }
 
 #[task::test]

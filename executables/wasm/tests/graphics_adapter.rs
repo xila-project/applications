@@ -34,6 +34,7 @@ async fn store(
     Store::new(
         engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control: Default::default(),
             context,
             pending: None,
@@ -655,7 +656,6 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
     let spawner = context
         .task_manager
         .get_spawner(context.task_manager.get_current_task_identifier().await)
-        .await
         .unwrap();
     let current = context.task_manager.get_current_task_identifier().await;
     let (sender_handle, _) = context
@@ -748,7 +748,6 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
                 task::sleep(Duration::from_millis(10)).await;
                 task_manager
                     .send_signal(current, xila::task::signal::Signal::Termination)
-                    .await
                     .unwrap();
             },
         )
@@ -763,7 +762,7 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
     .await;
     assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
     signal_handle.join().await;
-    let _ = context.task_manager.pop_signal(current).await;
+    let _ = context.task_manager.pop_signal(current);
 }
 
 #[task::test]
@@ -829,7 +828,7 @@ async fn request_shutdown_interrupts_an_indefinite_window_wait() {
     while invoke_guest(pop, &mut store, ()).await == 0 {}
 
     let current = context.task_manager.get_current_task_identifier().await;
-    let spawner = context.task_manager.get_spawner(current).await.unwrap();
+    let spawner = context.task_manager.get_spawner(current).unwrap();
     let (shutdown_handle, _) = context
         .task_manager
         .spawn(

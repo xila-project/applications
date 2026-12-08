@@ -1,0 +1,5 @@
+{
+  "errors": {
+    "root_required": "只有 root 可以更改软件包或软件源。请使用 sudo package。"
+  }
+}

@@ -7,11 +7,12 @@ use crate::{
     define_wasi_module,
     host::{
         store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasiVector, WasmUsize, borrow_memory, get_memory},
+        translation::{GuestPointer, WasiVector, WasmUsize, borrow_memory, get_memory},
         wasi::{
             Error,
             context::{FileSystemItem, WasiContext},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
+            file::snapshot_vectors,
             limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
             rights::right,
         },
@@ -41,8 +42,9 @@ fn positioned(
 
 /// Shared body of `fd_pread` and `fd_pwrite`.
 ///
-/// Every iovec and the output pointer are validated before any byte moves, so
-/// a bad guest pointer never leaves half an operation behind. At most
+/// Every iovec and the output pointer are validated and copied before any byte
+/// moves (see `snapshot_vectors`), so a bad guest pointer never leaves half an
+/// operation behind. At most
 /// `MAXIMUM_IOVECS` vectors and `MAXIMUM_IO_BYTES` bytes are processed per
 /// call; the rest is left to later calls through the short count WASI allows.
 /// Data goes straight between guest memory and the file: nothing is
@@ -66,40 +68,21 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
-    // Cap the vector count before converting it, so the behaviour does not depend
-    // on the host width: a count that does not fit `usize` still means the first
-    // MAXIMUM_IOVECS vectors are processed, with a short count. The descriptors
-    // of the vectors beyond the limit are never read.
-    let count = count.min(MAXIMUM_IOVECS as WasmUsize);
-    let table = GuestSlice::<WasiVector>::new(iovs, count);
-    let count_usize = usize::try_from(count).map_err(|_| Error::Inval)?;
-    {
-        let guest = borrow_memory(&memory, &mut caller);
-        guest
-            .validate_pointer(GuestPointer::<WasmUsize>::new(output))
-            .ok_or(Error::Fault)?;
-        for vector in guest.values(table).ok_or(Error::Fault)? {
-            guest
-                .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
-                .ok_or(Error::Fault)?;
-        }
-    }
+    let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
+    let vectors = snapshot_vectors(
+        &borrow_memory(&memory, &mut caller),
+        iovs,
+        count,
+        output,
+        &mut snapshot,
+    )?;
     positioned(&mut caller.data_mut().wasi, fd)?;
 
     let mut total = 0u64;
-    for index in 0..count_usize {
+    for &vector in vectors {
         if total >= MAXIMUM_IO_BYTES as u64 {
             break;
         }
-        let vector = {
-            let guest = borrow_memory(&memory, &mut caller);
-            guest.read(
-                table
-                    .pointer_at(WasmUsize::try_from(index).map_err(|_| Error::Fault)?)
-                    .ok_or(Error::Fault)?,
-            )
-        }
-        .ok_or(Error::Fault)?;
         let position = offset.checked_add(total).ok_or(Error::Overflow)?;
         let (bytes, state) = memory.data_and_store_mut(&mut caller);
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;

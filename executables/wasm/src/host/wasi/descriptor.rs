@@ -23,12 +23,33 @@ use crate::{
 
 /// `fdflags` bits of `fd_fdstat_set_flags`.
 pub(super) mod fdflags {
+    use super::{Error, StateFlags};
+
     pub const APPEND: u32 = 1 << 0;
     pub const DSYNC: u32 = 1 << 1;
     pub const NONBLOCK: u32 = 1 << 2;
     pub const RSYNC: u32 = 1 << 3;
     pub const SYNC: u32 = 1 << 4;
     pub const SYNCHRONIZATION: u32 = DSYNC | RSYNC | SYNC;
+    const ALL: u32 = APPEND | NONBLOCK | SYNCHRONIZATION;
+
+    pub(in crate::host::wasi) fn decode(flags: i32) -> Result<StateFlags, Error> {
+        let flags = flags as u32;
+        if flags & !ALL != 0 {
+            return Err(Error::Inval);
+        }
+        if flags & SYNCHRONIZATION != 0 {
+            return Err(Error::Notsup);
+        }
+        let mut state = StateFlags::empty();
+        if flags & APPEND != 0 {
+            state |= StateFlags::Append;
+        }
+        if flags & NONBLOCK != 0 {
+            state |= StateFlags::NonBlocking;
+        }
+        Ok(state)
+    }
 }
 
 /// Number of `advice` values of `fd_advise` (normal, sequential, random,
@@ -138,22 +159,8 @@ define_wasi_module! {
         wrap_function!({
             caller.data().wasi.require_rights(fd, right::FD_FDSTAT_SET_FLAGS)?;
             let mut caller = caller;
-            let flags = flags as u32;
             let file = caller.data_mut().wasi.file(fd)?;
-            if flags & !(fdflags::APPEND | fdflags::DSYNC | fdflags::NONBLOCK | fdflags::RSYNC | fdflags::SYNC) != 0 {
-                return Err(Error::Inval.into());
-            }
-            if flags & fdflags::SYNCHRONIZATION != 0 {
-                return Err(Error::Notsup.into());
-            }
-            let mut state = StateFlags::empty();
-            if flags & fdflags::APPEND != 0 {
-                state |= StateFlags::Append;
-            }
-            if flags & fdflags::NONBLOCK != 0 {
-                state |= StateFlags::NonBlocking;
-            }
-            file.set_state(state).map_err(kind_error)?;
+            file.set_state(fdflags::decode(flags)?).map_err(kind_error)?;
             Ok(())
         })
     }

@@ -115,7 +115,7 @@ unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
-            require_graphics(ABI_MINOR, FEATURE_GRAPHICS)?;
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
             let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);

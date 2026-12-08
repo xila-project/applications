@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Authentifizierung abgebrochen",
-      "built_in": "sudo führt nur externe Befehle aus, und {arg0} ist ein eingebauter Befehl",
+      "built_in": "sudo kann den integrierten Befehl {arg0} nicht ausführen",
       "busy": "Für diesen Benutzer läuft bereits ein anderer sudo-Versuch",
       "command_not_allowed": "Mit sudo können nur Befehle aus /applications/executables ausgeführt werden, angegeben per Name oder absolutem Pfad: {arg0}",
       "echo_not_suppressed": "Passwortabfrage nicht möglich: Die Standardeingabe kann das Echo nicht abschalten ({arg0})",
@@ -173,10 +173,57 @@
     "saved": "Zeitzone gespeichert. Ab jetzt gestartete Programme verwenden sie.",
     "errors": {
       "invalid": "Ungültige Zeitzone: Geben Sie eine POSIX-TZ-Zeichenkette an, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3, oder einen Zonennamen aus time_zone -l.",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone.",
+      "target_not_root": "Der Zielbenutzer ist nicht root, und nur root kann die Systemzeitzone ändern. Verwenden Sie sudo -u root time_zone WERT.",
       "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}"
     }
   },
   "which": {
     "built_in": "{arg0}: integrierter Shell-Befehl"
+  },
+  "wifi": {
+    "channel": "Kanal",
+    "connected": "Mit {arg0} verbunden.",
+    "connecting_to": "Verbinde mit {arg0}...",
+    "forgotten": "Das gespeicherte Netzwerk {arg0} wurde entfernt.",
+    "no_networks": "Kein Netzwerk gefunden.",
+    "errors": {
+      "connection_failed": "Verbindung mit {arg0} nicht möglich: {arg1}.",
+      "control": "Die WLAN-Steuerung ist fehlgeschlagen: {arg0}",
+      "echo_not_suppressed": "Das Passwort kann nicht verborgen werden: {arg0}",
+      "invalid_name": "Der Netzwerkname muss 1 bis 32 Bytes lang sein.",
+      "invalid_password": "Das Passwort passt nicht zu diesem Netzwerk. Verwenden Sie 8 bis 63 druckbare ASCII-Zeichen oder 64 Hexadezimalziffern.",
+      "no_interface": "Keine WLAN-Schnittstelle verfügbar.",
+      "not_root": "Nur root kann das WLAN ändern. Öffnen Sie eine Root-Shell mit sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} ist nicht das gespeicherte Netzwerk.",
+      "password_too_long": "Das Passwort ist länger als 64 Bytes.",
+      "scan_failed": "Die Suche ist fehlgeschlagen.",
+      "timeout": "Der WLAN-Controller hat nicht rechtzeitig geantwortet.",
+      "unsupported_security": "Dieses Funkmodul unterstützt die Sicherheit des Netzwerks nicht.",
+      "usage": "Verwendung: wifi scan, wifi status, wifi connect NAME oder wifi forget NAME."
+    },
+    "prompts": {
+      "password": "Passwort für {arg0}: "
+    },
+    "reasons": {
+      "association": "der Zugangspunkt hat die Verbindung abgelehnt",
+      "authentication": "das Passwort ist falsch oder die Sicherheit passt nicht",
+      "driver": "der Treiber ist fehlgeschlagen",
+      "not_found": "das Netzwerk ist nicht in Reichweite",
+      "radio": "das Funkmodul ist ausgefallen",
+      "timeout": "der Zugangspunkt hat nicht geantwortet",
+      "unsupported": "die Konfiguration wird nicht unterstützt"
+    },
+    "security": {
+      "open": "offen",
+      "unsupported": "nicht unterstützt"
+    },
+    "status": {
+      "connecting": "Verbindung wird aufgebaut.",
+      "disconnected": "Nicht verbunden.",
+      "disconnecting": "Verbindung wird getrennt.",
+      "last_error": "Letzter Fehler: {arg0}.",
+      "radio_off": "WLAN ist ausgeschaltet."
+    }
   }
 }

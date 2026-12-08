@@ -268,7 +268,7 @@ impl Shell {
         matches: &mut Matches,
     ) {
         let user = if command {
-            let Ok(user) = self.context.task_manager.get_user(self.task).await else {
+            let Ok(user) = self.context.task_manager.get_user(self.task) else {
                 return;
             };
             Some(user)
@@ -290,7 +290,6 @@ impl Shell {
                 .context
                 .task_manager
                 .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
-                .await
             {
                 for (index, path) in resolver::split_search_path(paths.get_value()).enumerate() {
                     if index == DIRECTORY_LIMIT || *search.remaining_entries == 0 {
@@ -484,7 +483,6 @@ mod tests {
             context
                 .task_manager
                 .set_environment_variable(task, name, value)
-                .await
                 .unwrap();
         }
 

@@ -1,5 +1,7 @@
 #![no_std]
 extern crate alloc;
+
+xila::internationalization::i18n!("locales");
 #[cfg(test)]
 extern crate std;
 
@@ -317,7 +319,7 @@ async fn search_command(
     Ok(())
 }
 
-/// Commands that change the installed packages; the task is privileged.
+/// Run a command that changes packages or repositories as root.
 async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> Result<(), String> {
     let vfs = standard.context.virtual_file_system;
     let task = standard
@@ -395,7 +397,7 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
             {
                 let _ = writeln!(
                     standard.error(),
-                    "package: an interrupted package operation is pending; run `package recover`"
+                    "package: an interrupted package operation is pending; run `sudo package recover`"
                 );
             }
             for name in install::list(vfs, task).await? {
@@ -418,10 +420,8 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
             repository_command(standard, cli::RepositoryOperation::List).await?;
         }
         command => {
-            let elevation = privilege::elevate(standard).await?;
-            let result = change(standard, command).await;
-            elevation.restore(standard).await;
-            result?;
+            privilege::require_root(standard.context, task)?;
+            change(standard, command).await?;
         }
     }
     standard.out().flush().await.map_err(|e| e.to_string())?;

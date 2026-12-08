@@ -232,7 +232,7 @@ impl Shell {
         }
     }
 
-    async fn expand(&self, raw: &str, used: &mut usize) -> Result<String> {
+    fn expand(&self, raw: &str, used: &mut usize) -> Result<String> {
         let mut value = String::new();
         for part in Segments::new(raw) {
             let variable;
@@ -244,7 +244,6 @@ impl Shell {
                         .context
                         .task_manager
                         .get_environment_variable(self.task, name)
-                        .await
                         .ok();
                     variable
                         .as_ref()
@@ -277,7 +276,7 @@ impl Shell {
         let mut iterator = tokens.iter();
         while let Some(token) = iterator.next() {
             if let Kind::Word(raw) = token.kind {
-                arguments.push(self.expand(raw, &mut used).await?);
+                arguments.push(self.expand(raw, &mut used)?);
                 continue;
             }
             let Some(Token {
@@ -287,7 +286,7 @@ impl Shell {
             else {
                 return Err(Error::MissingFileNameAfterRedirectOut);
             };
-            let path = self.expand(raw, &mut used).await?;
+            let path = self.expand(raw, &mut used)?;
             if path.is_empty() {
                 return Err(Error::InvalidPath);
             }
@@ -352,7 +351,6 @@ impl Shell {
             .context
             .task_manager
             .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
-            .await
             .ok();
         let paths = search_path.as_ref().map_or("", |path| path.get_value());
         let result = if let Some(command) = resolve_user_command(name) {

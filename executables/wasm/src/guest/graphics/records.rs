@@ -13,6 +13,13 @@ const STATUS_UNSUPPORTED: i32 = 4;
 const STATUS_RESOURCE_LIMIT: i32 = 6;
 const STATUS_INVALID_VALUE: i32 = 7;
 
+/// The lowest graphics minor version that the guests of this repository need.
+///
+/// Minor 1 added `window_wait_event`, which no guest calls yet (#378). A guest that
+/// asks only for the minor version it uses keeps running on a host built with an
+/// older Core. Raise this when a guest starts to call a newer function.
+pub const GUEST_MINIMUM_MINOR: u16 = 0;
+
 /// Check the graphics version and features before the first display call.
 pub fn require_graphics(minimum_minor: u16, required_features: u64) -> Result<()> {
     let mut information = AbiInformation::default();

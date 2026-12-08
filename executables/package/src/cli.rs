@@ -146,7 +146,11 @@ pub enum Command<'a> {
 
 /// Native CLI for installing signed Xila application packages.
 #[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
-#[command(name = "package", version)]
+#[command(
+    name = "package",
+    version,
+    about = "Manage signed Xila application packages. Changes require root. Use sudo package to install, upgrade, remove or recover packages, or to add or remove repositories."
+)]
 struct Cli<'a> {
     #[command(subcommand)]
     command: Command<'a>,
@@ -338,6 +342,7 @@ mod tests {
             assert!(error.is_help() || error.is_version());
         }
         assert!(Cli::HELP.contains("Usage: package"));
+        assert!(Cli::HELP.contains("sudo package"));
         assert!(Cli::HELP.contains("repository"));
         assert!(Cli::HELP.contains("upgrade"));
         assert!(Cli::HELP.contains("recover"));

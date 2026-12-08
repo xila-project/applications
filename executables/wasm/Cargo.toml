@@ -90,7 +90,11 @@ wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
 # The time zone test uses `xila::local_time`.
-xila = { workspace = true, features = ["time_zone"] }
+# The shortcuts test injects input events.
+xila = { workspace = true, features = [
+  "graphics_input_injection",
+  "time_zone",
+] }
 # The path cancellation test holds the namespace lock with another task.
 virtual_file_system = { workspace = true, features = ["test_harness"] }
 

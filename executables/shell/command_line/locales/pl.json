@@ -154,7 +154,7 @@
   "sudo": {
     "errors": {
       "aborted": "Uwierzytelnianie przerwane",
-      "built_in": "sudo uruchamia tylko polecenia zewnętrzne, a {arg0} jest poleceniem wbudowanym",
+      "built_in": "sudo nie może uruchomić polecenia wbudowanego {arg0}",
       "busy": "Trwa już inna próba sudo dla tego użytkownika",
       "command_not_allowed": "Za pomocą sudo można uruchamiać tylko polecenia z /applications/executables, podane nazwą lub ścieżką bezwzględną: {arg0}",
       "echo_not_suppressed": "Nie można zapytać o hasło: wejście standardowe nie może wyłączyć echa ({arg0})",
@@ -179,10 +179,57 @@
     "saved": "Zapisano strefę czasową. Programy uruchamiane od teraz będą jej używać.",
     "errors": {
       "invalid": "Nieprawidłowa strefa czasowa: podaj ciąg TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3, lub nazwę strefy z time_zone -l.",
+      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone.",
+      "target_not_root": "Użytkownik docelowy nie jest rootem, a tylko root może zmienić strefę czasową systemu. Użyj sudo -u root time_zone WARTOŚĆ.",
       "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}"
     }
   },
   "which": {
     "built_in": "{arg0}: polecenie wbudowane powłoki"
+  },
+  "wifi": {
+    "channel": "kanał",
+    "connected": "Połączono z siecią {arg0}.",
+    "connecting_to": "Łączenie z siecią {arg0}...",
+    "forgotten": "Usunięto zapisaną sieć {arg0}.",
+    "no_networks": "Nie znaleziono sieci.",
+    "errors": {
+      "connection_failed": "Nie można połączyć z siecią {arg0}: {arg1}.",
+      "control": "Sterowanie Wi-Fi nie powiodło się: {arg0}",
+      "echo_not_suppressed": "Nie można ukryć hasła: {arg0}",
+      "invalid_name": "Nazwa sieci musi mieć od 1 do 32 bajtów.",
+      "invalid_password": "Hasło nie pasuje do tej sieci. Użyj od 8 do 63 drukowalnych znaków ASCII lub 64 cyfr szesnastkowych.",
+      "no_interface": "Brak dostępnego interfejsu Wi-Fi.",
+      "not_root": "Tylko root może zmienić sieć Wi-Fi. Otwórz powłokę roota za pomocą sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} nie jest zapisaną siecią.",
+      "password_too_long": "Hasło ma więcej niż 64 bajty.",
+      "scan_failed": "Wyszukiwanie nie powiodło się.",
+      "timeout": "Kontroler Wi-Fi nie odpowiedział na czas.",
+      "unsupported_security": "To radio nie obsługuje zabezpieczeń tej sieci.",
+      "usage": "Użycie: wifi scan, wifi status, wifi connect NAZWA lub wifi forget NAZWA."
+    },
+    "prompts": {
+      "password": "Hasło do sieci {arg0}: "
+    },
+    "reasons": {
+      "association": "punkt dostępu odrzucił połączenie",
+      "authentication": "hasło jest błędne lub zabezpieczenia się nie zgadzają",
+      "driver": "sterownik zgłosił błąd",
+      "not_found": "sieć jest poza zasięgiem",
+      "radio": "radio zgłosiło błąd",
+      "timeout": "punkt dostępu nie odpowiedział",
+      "unsupported": "konfiguracja nie jest obsługiwana"
+    },
+    "security": {
+      "open": "otwarta",
+      "unsupported": "nieobsługiwana"
+    },
+    "status": {
+      "connecting": "Łączenie.",
+      "disconnected": "Brak połączenia.",
+      "disconnecting": "Rozłączanie.",
+      "last_error": "Ostatni błąd: {arg0}.",
+      "radio_off": "Wi-Fi jest wyłączone."
+    }
   }
 }

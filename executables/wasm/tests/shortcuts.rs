@@ -528,11 +528,7 @@ async fn launch(
         .ensure_user_home(task, administrator)
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(task, administrator)
-        .await
-        .unwrap();
+    context.task_manager.set_user(task, administrator).unwrap();
     xila::executable::execute(
         context,
         "/applications/executables/wasm",

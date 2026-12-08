@@ -1,24 +1,20 @@
 {
   "app": {
     "title": "Systemaktivität",
-    "sources": "Xila-Uhr, Task-Register und Speicherallokator"
+    "sources": "Xila-Uhr, Task-Register, Geräte und Speicherallokator"
   },
   "metrics": {
-    "uptime": "Laufzeit: {arg0} s",
-    "tasks": "Registrierte Tasks: {arg0}",
-    "memory_used": "Belegter Allokatorspeicher: {arg0} Bytes",
-    "memory_capacity": "Allokatorkapazität: {arg0} Bytes",
     "capacity_unavailable": "Allokatorkapazität: nicht verfügbar",
     "unsupported": "Nicht verfügbar"
-  },
-  "actions": {
-    "interval": "Aktualisierung: {arg0} ms (ändern)"
   },
   "cards": {
     "uptime": "Betriebszeit",
     "processor_load": "CPU-Last",
     "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tasks",
+    "busiest_tasks": "Aktivste Tasks",
+    "tasks_idle": "Kein Task nutzt den Prozessor",
+    "devices": "Geräte: {arg0}",
     "memory": "Speicher",
     "memory_share": "{arg0} % von {arg1}",
     "history": "Speicherverlauf"

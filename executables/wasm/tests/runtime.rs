@@ -79,6 +79,7 @@ async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
@@ -140,6 +141,7 @@ fn looping_guest(
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control,
             context,
             #[cfg(feature = "graphics")]
@@ -194,7 +196,6 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
 
     manager
         .send_signal(signaled_task, xila::task::signal::Signal::Termination)
-        .await
         .unwrap();
     assert!(signaled.join().await, "signaled guest was not interrupted");
     // The signal targeted one task: the other guest is still running.
@@ -301,6 +302,7 @@ async fn request_shutdown_interrupts_a_long_clock_poll() {
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control: Default::default(),
             context,
             #[cfg(feature = "graphics")]
@@ -323,7 +325,7 @@ async fn request_shutdown_interrupts_a_long_clock_poll() {
     let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
     let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
 
-    let spawner = context.task_manager.get_spawner(task).await.unwrap();
+    let spawner = context.task_manager.get_spawner(task).unwrap();
     let (shutdown_handle, _) = context
         .task_manager
         .spawn(

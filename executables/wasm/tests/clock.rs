@@ -188,11 +188,7 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
         .ensure_user_home(task, administrator)
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(task, administrator)
-        .await
-        .unwrap();
+    context.task_manager.set_user(task, administrator).unwrap();
     let handle = xila::executable::execute(
         context,
         "/applications/executables/wasm",

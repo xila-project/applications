@@ -161,7 +161,6 @@ async fn clock_to_system<C: CommandContext>(context: &mut C) -> Result<()> {
     let user = executable_context
         .task_manager
         .get_user(context.task_id())
-        .await
         .map_err(Error::FailedToGetTaskUser)?;
     if !xila::users::Manager::is_root(user) {
         return Err(Error::NotRoot);

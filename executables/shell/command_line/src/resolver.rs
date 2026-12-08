@@ -106,7 +106,6 @@ pub(crate) async fn resolve_for_task(
     let user = context
         .task_manager
         .get_user(task)
-        .await
         .map_err(Error::FailedToGetTaskUser)?;
     resolve(context, task, user, current_directory, command, paths).await
 }
@@ -167,7 +166,7 @@ mod tests {
         paths: &str,
     ) -> crate::Result<xila::file_system::PathOwned> {
         let task = context.task_manager.get_current_task_identifier().await;
-        let user = context.task_manager.get_user(task).await.unwrap();
+        let user = context.task_manager.get_user(task).unwrap();
         resolve(context, task, user, Path::from_str("/"), command, paths).await
     }
 
@@ -202,11 +201,7 @@ mod tests {
             .task_manager
             .get_current_task_identifier()
             .await;
-        let user = executable_context
-            .task_manager
-            .get_user(task)
-            .await
-            .unwrap();
+        let user = executable_context.task_manager.get_user(task).unwrap();
 
         // A relative word containing `/` is joined to the current directory.
         let result = resolve(
@@ -410,11 +405,7 @@ mod tests {
         .await
         .unwrap();
 
-        let user = executable_context
-            .task_manager
-            .get_user(task)
-            .await
-            .unwrap();
+        let user = executable_context.task_manager.get_user(task).unwrap();
         let result = resolve(
             executable_context,
             task,
