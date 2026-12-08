@@ -12,6 +12,10 @@ use xila::file_system::character_device::{
     GET_TERMINAL_ATTRIBUTES, IS_A_TERMINAL, SET_TERMINAL_ATTRIBUTES, TerminalAttributes,
 };
 
+// Private control from the graphical Terminal device. Its command widget
+// interprets full redraws separately from normal terminal escape sequences.
+xila::file_system::define_command!(REQUIRES_FULL_LINE_REDRAW, Read, b'T', 0x80, (), ());
+
 #[cfg(feature = "history")]
 const HISTORY_CAPACITY_VARIABLE: &str = "XILA_SHELL_HISTORY_CAPACITY";
 
@@ -28,6 +32,12 @@ impl Shell {
         else {
             return self.main_stream().await;
         };
+        let full_line_redraw = self
+            .standard
+            .out()
+            .control(REQUIRES_FULL_LINE_REDRAW, &())
+            .await
+            .is_ok();
         #[cfg(feature = "history")]
         let mut editor = {
             let capacity = self
@@ -51,7 +61,7 @@ impl Shell {
             {
                 return self.main_stream().await;
             }
-            let result = self.edit_command(&mut editor).await;
+            let result = self.edit_command(&mut editor, full_line_redraw).await;
             self.restore_terminal_attributes(saved).await;
             match result? {
                 Action::Submit => match editor.finish() {
@@ -83,7 +93,11 @@ impl Shell {
         Ok(())
     }
 
-    async fn edit_command(&mut self, editor: &mut LineEditor) -> Result<Action> {
+    async fn edit_command(
+        &mut self,
+        editor: &mut LineEditor,
+        full_line_redraw: bool,
+    ) -> Result<Action> {
         let mut output = OutputBuffer::default();
         let prompt = alloc::format!("{}@{}:{}$ ", self.user, self.host, self.current_directory);
         // No device control reports the terminal size yet, so the redraw
@@ -99,29 +113,22 @@ impl Shell {
         let mut sequence = String::new();
         sequence.push_str(&prompt);
         sequence.push_str("\x1b7");
-        screen::leave_pending_wrap(
-            &mut sequence,
-            screen::position(&prompt, "", columns),
-            columns,
-        );
+        let prompt_position = screen::position(&prompt, "", columns);
+        screen::leave_pending_wrap(&mut sequence, prompt_position, columns);
         let _ = output
             .write(self.standard.out(), format_args!("{sequence}"))
             .await;
         let _ = self.standard.out().flush().await;
         #[cfg(feature = "completion")]
         let mut pending_matches: Option<Matches> = None;
+        let mut displayed_position = prompt_position;
         loop {
             let mut byte = [0; 1];
-            // The position of the cursor in the line shown on the screen,
-            // before this key: the redraw moves relative to it.
-            let displayed_position = screen::position(&prompt, editor.before_cursor(), columns);
             let action = match self.read_input_byte(&mut byte).await? {
                 Some(0) if !editor.line().is_empty() => Action::Submit,
                 Some(1) => editor.feed(byte[0]),
                 _ => Action::EndOfInput,
             };
-            #[cfg(feature = "completion")]
-            let mut displayed_position = displayed_position;
             #[cfg(feature = "completion")]
             let action = match action {
                 Action::Complete => {
@@ -130,15 +137,15 @@ impl Shell {
                             &mut output,
                             &prompt,
                             displayed_position,
-                            columns,
                             editor,
                             &matches,
+                            full_line_redraw,
                         )
                         .await;
                         // The prompt was just reprinted below the listing, so
                         // the cursor is back at the start of the line.
-                        displayed_position = screen::position(&prompt, "", columns);
-                        Action::Redraw
+                        displayed_position = prompt_position;
+                        Action::RedrawFrom(0)
                     } else if let Some(completion) = self
                         .complete(editor.line(), editor.before_cursor().len())
                         .await
@@ -163,12 +170,14 @@ impl Shell {
                 }
             };
 
+            sequence.clear();
             match action {
                 Action::None => continue,
                 #[cfg(feature = "completion")]
                 Action::Complete => continue,
-                Action::Redraw => {
-                    let mut sequence = String::new();
+                Action::Append(_) | Action::RedrawFrom(_) | Action::MoveCursor
+                    if full_line_redraw =>
+                {
                     screen::redraw(
                         &mut sequence,
                         &prompt,
@@ -177,41 +186,56 @@ impl Shell {
                         editor.before_cursor().len(),
                         columns,
                     );
-                    let _ = output
-                        .write(self.standard.out(), format_args!("{sequence}"))
-                        .await;
+                    displayed_position = screen::position(&prompt, editor.before_cursor(), columns);
                 }
-                Action::Submit => {
-                    let mut sequence = String::new();
-                    screen::redraw(
+                Action::Append(start) => {
+                    displayed_position = screen::append(
+                        &mut sequence,
+                        displayed_position,
+                        &editor.line()[start..],
+                        columns,
+                    );
+                }
+                Action::RedrawFrom(start) => {
+                    displayed_position = screen::redraw_suffix(
                         &mut sequence,
                         &prompt,
                         displayed_position,
                         editor.line(),
-                        editor.line().len(),
+                        start,
+                        editor.before_cursor().len(),
                         columns,
                     );
-                    // When the line ends exactly at the terminal width, the
-                    // redraw already moved the cursor to the start of a new
-                    // row; an extra line feed would leave a blank row.
-                    if !screen::redraw_ends_on_new_row(&prompt, editor.line(), columns) {
-                        sequence.push_str("\r\n");
-                    }
-                    let _ = output
-                        .write(self.standard.out(), format_args!("{sequence}"))
-                        .await;
+                }
+                Action::MoveCursor => {
+                    let position = screen::position(&prompt, editor.before_cursor(), columns);
+                    screen::move_cursor(&mut sequence, displayed_position, position, columns);
+                    displayed_position = position;
+                }
+                Action::Submit => {
+                    screen::finish_line(
+                        &mut sequence,
+                        &prompt,
+                        displayed_position,
+                        editor.line(),
+                        columns,
+                        full_line_redraw,
+                    );
+                    let _ = execution::write_all(self.standard.out(), sequence.as_bytes()).await;
                     return Ok(action);
                 }
                 Action::Cancel | Action::EndOfInput => {
-                    let mut sequence = String::new();
                     screen::erase_line(&mut sequence, &prompt, displayed_position, columns);
                     sequence.push_str("\r\n");
                     let _ = execution::write_all(self.standard.out(), sequence.as_bytes()).await;
                     return Ok(action);
                 }
                 Action::Bell => {
-                    let _ = execution::write_all(self.standard.out(), b"\x07").await;
+                    sequence.push('\x07');
                 }
+            }
+            if !sequence.is_empty() {
+                let _ = execution::write_all(self.standard.out(), sequence.as_bytes()).await;
             }
             let _ = self.standard.out().flush().await;
         }
@@ -225,26 +249,21 @@ impl Shell {
         output: &mut OutputBuffer,
         prompt: &str,
         displayed_position: usize,
-        columns: usize,
         editor: &LineEditor,
         matches: &Matches,
+        full_line_redraw: bool,
     ) {
+        let columns = screen::ASSUMED_TERMINAL_COLUMNS;
         let file = self.standard.out();
         let mut sequence = String::new();
-        screen::redraw(
+        screen::finish_line(
             &mut sequence,
             prompt,
             displayed_position,
             editor.line(),
-            editor.line().len(),
             columns,
+            full_line_redraw,
         );
-        // When the line ends exactly at the terminal width, the redraw already
-        // moved the cursor to the start of a new row; an extra line feed would
-        // leave a blank row above the listing.
-        if !screen::redraw_ends_on_new_row(prompt, editor.line(), columns) {
-            sequence.push_str("\r\n");
-        }
         let _ = output.write(file, format_args!("{sequence}")).await;
         for name in matches.visible() {
             let _ = output.write(file, format_args!("{name}\r\n")).await;
