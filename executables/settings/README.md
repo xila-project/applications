@@ -114,6 +114,19 @@ selector keeps the regions as 2-byte name indexes (12 groups with all
 regions) and LVGL holds the zone list of the selected region (at most 1,581
 bytes, for the 144 names of America).
 
+## Factory reset
+
+The optional `factory-reset` Cargo feature enables Core's `recovery` feature
+and adds a Factory reset entry to the General tab when Settings runs as
+root. Where Settings is installed in the sudo command directory, run
+`sudo settings`. Open the entry and select **Erase and restart** to erase local
+accounts, personal data, saved crash reports and Wi-Fi settings. The reset
+keeps mounted file systems and installed applications. If the restart
+request fails after the reset, restart the device manually.
+
+Enable this feature only in firmware that never mounts a file system after
+boot and supports restart. Use firmware recovery at boot on other boards.
+
 ## Design decisions
 
 - [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
@@ -122,3 +135,4 @@ bytes, for the 144 names of America).
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
+- [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)

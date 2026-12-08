@@ -178,6 +178,16 @@
   "which": {
     "built_in": "{arg0}：Shell 内置命令"
   },
+  "factory_reset": {
+    "usage": "用法：reset --factory",
+    "confirm": "输入 yes 并按回车键确认：",
+    "cancelled": "重置已取消。",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
+    "terminal_required": "确认恢复出厂设置需要使用终端。",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "restart_manually": "数据已清除。请手动重启设备。"
+  },
   "wifi": {
     "channel": "信道",
     "connected": "已连接到 {arg0}。",

@@ -174,5 +174,15 @@
     "not_found": "Network not found",
     "timeout": "Connection timed out",
     "connection_failed": "Connection failed"
+  },
+  "factory_reset": {
+    "title": "Factory reset",
+    "cancel": "Cancel",
+    "confirm": "Erase and restart",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
+    "progress": "Erasing data…",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "failed": "Reset stopped. Run it again to finish.",
+    "restart_manually": "Data erased. Restart the device manually."
   }
 }

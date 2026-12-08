@@ -70,10 +70,10 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_transfer,xila-settings/screen_idle -- -D warnings"
+run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_transfer,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
 
 [tasks."ci:test-shell-feature-sets"]
-description = "Lint and test the shell with defaults disabled and with only line editing"
+description = "Lint and test reduced shell feature sets and factory reset"
 extends = "ci:rust-wasi"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
@@ -82,6 +82,8 @@ cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-feat
 cargo nextest run --locked -p xila-command-line-shell --no-default-features
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features line-editing -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features line-editing
+cargo nextest run --locked -p xila-command-line-shell --no-default-features --features factory-reset -E "test(factory_reset)"
+cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:localization"]

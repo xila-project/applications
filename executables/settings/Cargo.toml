@@ -19,6 +19,8 @@ time_zone = { workspace = true }
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 little_fs = { workspace = true }
 drivers_core = { workspace = true, features = ["wifi_mock"] }
+drivers_peripherals = { workspace = true, features = ["power"] }
+peripherals = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
@@ -31,6 +33,8 @@ default = ["network-settings", "time-zone-offset-form"]
 network-settings = ["xila/network"]
 # Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
 screen_idle = ["xila/screen_idle"]
+# Enable only in firmware that never mounts a file system after boot.
+factory-reset = ["xila/recovery"]
 test_harness = ["task/test_harness"]
 # The UTC offset form of the time zone section, which builds a TZ string from
 # an offset and daylight saving rules. Without it, Settings offers the zone

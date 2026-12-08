@@ -123,6 +123,8 @@ impl Tab {
 // Re-export tab modules
 pub mod about;
 pub mod appearance;
+#[cfg(feature = "factory-reset")]
+mod factory_reset;
 pub mod general;
 #[cfg(feature = "network-settings")]
 pub mod network;
