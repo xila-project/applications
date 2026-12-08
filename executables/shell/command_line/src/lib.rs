@@ -240,7 +240,8 @@ impl Shell {
             }
             match core::str::from_utf8(&input) {
                 Ok(source) => {
-                    if let Err(error) = self.execute_line(source).await {
+                    // The idle future reserves space for its largest await (applications#398).
+                    if let Err(error) = Box::pin(self.execute_line(source)).await {
                         self.last_status = 2;
                         self.diagnostic(error).await;
                     }
@@ -333,29 +334,36 @@ impl Shell {
                 }
             } else {
                 depth_changed = true;
-                if arguments[0] == "-s" {
-                    if arguments.len() != 2 {
-                        self.diagnostic(xila::internationalization::t!("help.run_script_usage"))
+                // Keep argument execution out of the idle future (applications#398).
+                Box::pin(async {
+                    if arguments[0] == "-s" {
+                        if arguments.len() != 2 {
+                            self.diagnostic(xila::internationalization::t!(
+                                "help.run_script_usage"
+                            ))
                             .await;
-                        self.last_status = 2;
+                            self.last_status = 2;
+                        } else {
+                            self.last_status = self.run_script(&arguments[1]).await;
+                        }
+                    } else if arguments[0] == "-c" {
+                        if arguments.len() != 2 {
+                            self.diagnostic(xila::internationalization::t!(
+                                "help.execute_command_usage"
+                            ))
+                            .await;
+                            self.last_status = 2;
+                        } else if let Err(error) = self.execute_line(&arguments[1]).await {
+                            self.last_status = 2;
+                            self.diagnostic(error).await;
+                        }
                     } else {
-                        self.last_status = self.run_script(&arguments[1]).await;
+                        // Already separated arguments remain literal; do not parse
+                        // caller-provided data as shell syntax.
+                        self.last_status = self.run_arguments(&arguments).await;
                     }
-                } else if arguments[0] == "-c" {
-                    if arguments.len() != 2 {
-                        self.diagnostic(xila::internationalization::t!(
-                            "help.execute_command_usage"
-                        ))
-                        .await;
-                        self.last_status = 2;
-                    } else if let Err(error) = self.execute_line(&arguments[1]).await {
-                        self.last_status = 2;
-                        self.diagnostic(error).await;
-                    }
-                } else {
-                    // Already separated arguments remain literal; do not parse caller-provided data as shell syntax.
-                    self.last_status = self.run_arguments(&arguments).await;
-                }
+                })
+                .await;
             }
         } else {
             #[cfg(feature = "line-editing")]
