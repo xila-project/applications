@@ -44,11 +44,14 @@ jobs:
           CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
           CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
         run: mise run ci:stage-package
+      - name: "Setup | Locked package builder commit"
+        id: package_manager
+        run: mise run ci:package-manager-revision
       - name: "Setup | Checkout package builder"
         uses: actions/checkout@v7
         with:
           repository: xila-project/package_manager
-          ref: 2ae90bff09ccc9289b6d49d6b1a4fb8a16962884
+          ref: ${{ steps.package_manager.outputs.revision }}
           persist-credentials: false
           path: package-manager
       - name: "Setup | Install linker packages"

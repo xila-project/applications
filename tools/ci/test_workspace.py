@@ -107,7 +107,10 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertCountEqual(keys, identifiers)
         configured = [key for key in keys.values() if key is not None]
         self.assertCountEqual(configured, set(configured))
-        self.assertRegex(packaging, r'repository: xila-project/package_manager\n +ref: [0-9a-f]{40}\n')
+        self.assertIn('run: mise run ci:package-manager-revision', packaging)
+        self.assertIn(
+            'repository: xila-project/package_manager\n          ref: ${{ steps.package_manager.outputs.revision }}\n',
+            packaging)
         self.assertIn('permissions:\n  contents: read', packaging)
         self.assertNotIn('contents: write', packaging)
         self.assertIn('mise run ci:verify-package', packaging)

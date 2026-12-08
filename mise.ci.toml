@@ -120,6 +120,10 @@ fi
 description = "Write the Core commit locked in Cargo.lock to the step output"
 run = 'python3 tools/ci/locked_revision.py core >> "$GITHUB_OUTPUT"'
 
+[tasks."ci:package-manager-revision"]
+description = "Write the package_manager commit locked in Cargo.lock to the step output"
+run = 'python3 tools/ci/locked_revision.py package_manager >> "$GITHUB_OUTPUT"'
+
 [tasks."ci:font-japanese"]
 description = "Install the verified Japanese font from the matching Core checkout"
 run = "bash .ci-core-fonts/tools/localization/fetch-japanese-font.sh"
