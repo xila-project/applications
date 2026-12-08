@@ -2,6 +2,8 @@ use super::*;
 use alloc::{boxed::Box, format, vec};
 use core::num::NonZeroUsize;
 use xila::executable::{ExecutableTrait, MainFuture, mount_executables};
+#[cfg(feature = "factory-reset")]
+use xila::internationalization::t;
 use xila::task;
 
 async fn shell() -> Shell {
@@ -3510,4 +3512,50 @@ async fn the_new_commands_are_listed_in_help() {
             "{command} missing from:\n{output}"
         );
     }
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_requires_root_and_complete_confirmation() {
+    use xila::users::UserIdentifier;
+
+    let (mut shell, terminal) =
+        shell_with_login_terminal("/devices/reset_terminal", b"yes\n").await;
+    let manager = shell.context.task_manager;
+    manager
+        .set_user(shell.task, UserIdentifier::new(380))
+        .unwrap();
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(terminal.echo_per_byte().is_empty());
+
+    manager.set_user(shell.task, UserIdentifier::ROOT).unwrap();
+    assert!(contents(&shell, "/shell-output").await.is_empty());
+
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+    for answer in [&b""[..], b"yes", b"no\n", b"yes please\n"] {
+        terminal.input.lock().unwrap().0 = answer.iter().rev().copied().collect();
+        assert_eq!(shell.execute_line("reset --factory").await.unwrap(), 0);
+        assert_eq!(contents(&shell, personal_file).await, "keep");
+        assert!(shell.running);
+    }
+    let output = contents(&shell, "/shell-output").await;
+    assert_eq!(output.matches(t!("factory_reset.cancelled")).count(), 4);
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_keeps_data_if_restart_is_unavailable() {
+    let (mut shell, _) = shell_with_login_terminal("/devices/reset_terminal", b"yes\r\n").await;
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-errors")
+            .await
+            .contains(t!("factory_reset.restart_unavailable"))
+    );
+    assert_eq!(contents(&shell, personal_file).await, "keep");
+    assert!(shell.running);
 }
