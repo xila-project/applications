@@ -103,18 +103,22 @@ Each launch has its own limits. Interpreter allocations and total heap use
 across guests need a separate admission policy.
 
 The shared guest build script, `tools/wasm_guest_build`, sets 1-byte linear
-memory pages (`--page-size=1`), a 32 KiB stack (`-zstack-size=32768`), and a
+memory pages (`--page-size=1`), a stack size (`-zstack-size`), and a
 maximum (`--max-memory`) for each bundled application. The initial memory
 holds the stack and the static data without rounding up to a multiple of
-64 KiB. Each application's `build.rs` selects its maximum in bytes.
+64 KiB. Each application's `build.rs` selects both its maximum linear memory
+and its stack size in bytes.
 
 The stack is placed first in memory, so an overflow stops the guest with an
 out-of-bounds memory access trap instead of corrupting its data. The deepest
 call chain of the bundled guests is the calculator's: an expression nested to
 the parser's limit of 32 levels needs between 16 and 20 KiB of stack, and a
-host test evaluates one. The other guests used at most 11.3 KiB in the host
-tests (the synthesizer, then 10.3 KiB for the text editor). A guest with a
-deeper call chain can set a larger `-zstack-size`.
+host test evaluates one, so Calculator keeps a 32 KiB stack (`32768`). The
+eight other guests with host tests used at most 11.3 KiB (the synthesizer, then
+10.3 KiB for the text editor). Digits and Weather have no host tests; static
+inspection gives a maximum call depth of 7,984 and 3,184 bytes. Each of these
+guests sets a 16 KiB stack (`16384`). A guest with a deeper call chain can set a
+larger `-zstack-size`.
 
 Third-party guests opt in the same way. For Rust 1.97.0 targeting
 `wasm32-wasip1`, pass these linker arguments, for example from a build script
@@ -123,7 +127,7 @@ configuration:
 
 ```text
 --page-size=1
--zstack-size=32768
+-zstack-size=16384
 --max-memory=65536
 ```
 
@@ -544,10 +548,11 @@ such as fs-verity.
 - [0009. Never start a guest with a granted identity](../../documentation/decisions/0009-no-granted-identity-for-guests.md)
 - [0010. Release the WebAssembly source bytes after compilation](../../documentation/decisions/0010-release-source-bytes-after-compilation.md)
 - [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md)
-- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md) (superseded by 0037)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
 - [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
+- [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)

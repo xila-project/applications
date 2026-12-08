@@ -16,7 +16,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0010   | Release the WebAssembly source bytes after compilation                                              | Accepted | 2026-11-22 |
 | 0011   | Offer lazy translation with free translation fuel                                                   | Accepted | 2026-11-22 |
 | 0012   | Upgrade, remove and recover packages through journaled transactions                                 | Accepted (authorization superseded by 0026) | 2026-11-22 |
-| 0013   | Link guests with byte-sized memory pages and a 32 KiB stack                                         | Accepted | 2026-11-24 |
+| 0013   | Link guests with byte-sized memory pages and a 32 KiB stack                                         | Superseded by 0037 | 2026-11-24 |
 | 0014   | Shrink release guests with a size profile and wasm-opt                                              | Accepted (`build-std` rejection superseded by 0036) | 2026-11-24 |
 | 0015   | Reserve one linear memory block per guest                                                           | Accepted | 2026-11-28 |
 | 0016   | Share the JSON and HTTP response readers of the guests                                              | Accepted | 2026-11-28 |
@@ -40,3 +40,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0034](0034-release-the-graphics-lock-before-a-suspension.md) | Release the graphics lock before an await that can suspend | Accepted | 2026-12-08 |
 | [0035](0035-box-shell-command-execution.md) | Allocate shell command futures when commands run | Accepted | 2026-12-08 |
 | [0036](0036-standard-library-for-size-and-immediate-abort.md) | Build released guests with a standard library for size and abort on panic | Accepted | 2026-12-08 |
+| [0037](0037-per-application-guest-stack.md) | Choose the WebAssembly guest stack size per application | Accepted | 2026-12-08 |
