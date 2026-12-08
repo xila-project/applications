@@ -8,13 +8,12 @@ Preserve the xila-wasm host runtime, guest API, ABI translation tests, and guest
 
 Treat Xila as an optimization problem. The goal is to give the most features. Every change must respect these constraints, in this order of importance:
 
-1. RAM. Xila must run on devices with as little as 256 KB of RAM.
-2. Flash memory, a little less important than RAM.
-3. CPU time, a little less important than flash memory.
-4. Security and stability, a little less important than CPU time.
-5. Maintainability: a small code base, a consistent style and a clear structure.
+1. RAM and flash memory, with the same weight. Xila must run on devices with as little as 256 KB of RAM, and the firmware must fit the flash memory of each supported board.
+2. CPU time, a little less important than RAM and flash memory.
+3. Security and stability, a little less important than CPU time.
+4. Maintainability: a small code base, a consistent style and a clear structure.
 
-When two constraints conflict, the higher one wins. A refactor that removes code but adds RAM or flash memory needs a measured reason before merge. Do not remove a security or stability check to save lines. Measure RAM and flash memory on a 32-bit target when a change adds shared, generic or async code.
+When two constraints conflict, the higher one wins. When a change trades RAM for flash memory or flash memory for RAM, compare the measured bytes: the change is acceptable when the total decreases, unless a supported board then has too little of the resource that grows. A refactor that removes code but adds RAM or flash memory needs a measured reason before merge. Do not remove a security or stability check to save lines. Measure RAM and flash memory on a 32-bit target when a change adds shared, generic or async code.
 
 ## Releases
 
