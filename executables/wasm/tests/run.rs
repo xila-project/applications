@@ -98,22 +98,18 @@ async fn lazy_translation_of_a_large_callee_survives_small_slices() {
         .await
         .unwrap();
 
-    for translation in ["eager", "lazy"] {
-        for limit in ["1", "10", "100000"] {
-            let arguments = vec![
-                "--developer-mode".into(),
-                "--translation".into(),
-                translation.into(),
-                "--instruction-limit".into(),
-                limit.into(),
-                path.into(),
-            ];
-            assert_eq!(
-                execute(&standard, arguments).await,
-                // `executable::execute` reports a guest's exit code negated.
-                -6,
-                "{translation} translation with a slice of {limit} instructions"
-            );
-        }
+    for limit in ["1", "10", "100000"] {
+        let arguments = vec![
+            "--developer-mode".into(),
+            "--instruction-limit".into(),
+            limit.into(),
+            path.into(),
+        ];
+        assert_eq!(
+            execute(&standard, arguments).await,
+            // `executable::execute` reports a guest's exit code negated.
+            -6,
+            "slice of {limit} instructions"
+        );
     }
 }

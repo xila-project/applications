@@ -1,6 +1,6 @@
 # 0011. Offer lazy translation with free translation fuel
 
-- Status: Accepted
+- Status: Accepted (mode selection superseded by 0036)
 - Date: 2026-11-22
 - Source: Recorded (https://github.com/xila-project/applications/pull/173)
 - Crates: xila-wasm

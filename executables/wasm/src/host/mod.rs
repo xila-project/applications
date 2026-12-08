@@ -14,7 +14,7 @@ mod store;
 pub mod translation;
 mod wasi;
 
-pub use engine::{Translation, configuration as engine_configuration};
+pub use engine::configuration as engine_configuration;
 pub use executable::*;
 pub use limits::{DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, Limit};
 pub use main::{LaunchOptions, execute_with_control, execute_with_options};
