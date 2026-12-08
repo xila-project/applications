@@ -5,6 +5,7 @@
 [task_templates."dev:rust-wasi".tools]
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "rustfmt",
+  "rust-src",
 ], targets = [
   "wasm32-wasip1",
 ], mr_boxington = true }

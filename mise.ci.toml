@@ -9,6 +9,7 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "clippy",
   "rustfmt",
+  "rust-src",
 ], targets = [
   "wasm32-wasip1",
 ] }

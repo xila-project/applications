@@ -49,6 +49,38 @@ sign extension for this target; the guests of this repository add no
 
 Disabling Wasmi's memory64 support in `memory_32` builds saves about 2 KiB.
 
+## Guest builds
+
+`mise run build:applications` builds the released guests. CI and the signed
+bundles use this task. It differs from a plain `cargo build` in these points:
+
+- It rebuilds `std` and `panic_abort` for size (`-Zbuild-std=std,panic_abort`,
+  `-Zbuild-std-features=optimize_for_size`).
+- It compiles with `-Cpanic=immediate-abort`.
+- It runs `wasm-opt` on each module.
+
+The first two options are unstable. The task sets `RUSTC_BOOTSTRAP=1` for its
+build command so that the pinned Rust 1.97.0 accepts them. The toolchain needs
+the `rust-src` component, which `rust-toolchain.toml` lists. The task also
+replaces `RUSTFLAGS`. The output is
+`target/wasm32-wasip1/release-wasm/<application>.wasm`.
+
+A released guest that panics traps without a message and without a location.
+This also applies to a failed `unwrap`, `expect` or `assert!`. The runner
+writes the trap (`UnreachableCodeReached`) to standard error and exits with
+status 1.
+
+To get the panic message, build the guest with a plain Cargo command, then run
+it with `--developer-mode`:
+
+```sh
+cargo build --locked -p xila-calculator --target wasm32-wasip1 --profile release-wasm
+```
+
+This command writes the same output file, so run the task again before you
+package a guest. Third-party guests can use the task's options with their own
+build. See [record 0036](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md).
+
 ## Guest linear memory
 
 The runner reserves one linear memory block per guest. Its size is the module's
@@ -518,3 +550,4 @@ such as fs-verity.
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
 - [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)
+- [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)

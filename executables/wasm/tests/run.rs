@@ -4,6 +4,7 @@ testing_support::instantiate_global_allocator!();
 use xila::task;
 use xila::{
     executable::{self, Standard},
+    file_system::AccessFlags,
     virtual_file_system::File,
 };
 
@@ -60,6 +61,57 @@ async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
         .await,
         -1
     );
+}
+
+/// A released guest traps on panic without a message of its own, so the
+/// runner's report is the only diagnostic.
+#[task::test]
+async fn wasm_reports_a_guest_trap_on_standard_error() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    executable::mount_executables!(
+        context,
+        virtual_file_system,
+        task,
+        &[("/applications/executables/wasm", wasm::WasmExecutable)]
+    )
+    .await
+    .unwrap();
+
+    let binary = wat::parse_str(r#"(module (func (export "_start") unreachable))"#).unwrap();
+    let path = "/applications/executables/trap-fixture.wasm";
+    File::write_to_path(virtual_file_system, task, path, &binary)
+        .await
+        .unwrap();
+
+    let errors = "/trap-fixture-errors";
+    File::write_to_path(virtual_file_system, task, errors, b"")
+        .await
+        .unwrap();
+    let mut streams = standard.duplicate().await.unwrap();
+    let error_file = File::open(virtual_file_system, task, errors, AccessFlags::Write.into())
+        .await
+        .unwrap();
+    core::mem::replace(&mut streams.standard_error, error_file)
+        .close(virtual_file_system)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        execute(&streams, vec!["--developer-mode".into(), path.into()]).await,
+        -1
+    );
+    // The file system commits the report when the last handle closes.
+    streams.close(virtual_file_system).await.unwrap();
+
+    let mut report = Vec::new();
+    File::read_from_path(virtual_file_system, task, errors, &mut report)
+        .await
+        .unwrap();
+    let report = String::from_utf8(report).unwrap();
+    assert!(report.contains("UnreachableCodeReached"), "{report:?}");
 }
 
 /// A guest whose entry point changes state, then calls a function far larger
