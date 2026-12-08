@@ -556,3 +556,4 @@ such as fs-verity.
 - [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
+- [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)

@@ -11,6 +11,55 @@ use core::{fmt, num::NonZeroU32, time::Duration};
 use wasmi::{Store, TypedFunc, TypedResumableCall, Val};
 use xila::task::{Manager, TaskIdentifier, signal::Signal};
 
+#[cfg(all(
+    feature = "graphics",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod desktop_window_wait {
+    use super::{Error, GlobalStore, Result, Store, shutdown_poll_deadline, stop_requested};
+    use core::{future::Future, pin::pin, task::Poll};
+    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+    use embassy_time::Instant;
+    use portable_atomic_util::{Arc, task::Wake};
+
+    #[derive(Default)]
+    pub(super) struct Notification(Signal<CriticalSectionRawMutex, ()>);
+
+    impl Wake for Notification {
+        fn wake(this: Arc<Self>) {
+            Self::wake_by_ref(&this);
+        }
+
+        fn wake_by_ref(this: &Arc<Self>) {
+            this.0.signal(());
+        }
+    }
+
+    pub(super) async fn wait(
+        store: &Store<GlobalStore>,
+        notification: &Notification,
+        deadline: Option<Instant>,
+    ) -> Result<()> {
+        let mut window = pin!(notification.0.wait());
+        loop {
+            let mut wake = pin!(xila::task::wait_for_wake(shutdown_poll_deadline(deadline)));
+            let notified = core::future::poll_fn(|context| {
+                if window.as_mut().poll(context).is_ready() {
+                    return Poll::Ready(true);
+                }
+                wake.as_mut().poll(context).map(|()| false)
+            })
+            .await;
+            if notified || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Ok(());
+            }
+            if stop_requested(store).await {
+                return Err(Error::Interrupted);
+            }
+        }
+    }
+}
+
 pub enum PendingCall {
     Yield,
     ClockPoll {
@@ -346,6 +395,14 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                             u64::from(timeout) * 1_000_000,
                                         )
                                     });
+                                #[cfg(any(
+                                    target_os = "linux",
+                                    target_os = "macos",
+                                    target_os = "windows"
+                                ))]
+                                let notification = portable_atomic_util::Arc::new(
+                                    desktop_window_wait::Notification::default(),
+                                );
                                 loop {
                                     if stop_requested(store).await {
                                         return Err(Error::Interrupted);
@@ -354,6 +411,19 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                         core::task::Poll::Ready(context.waker().clone())
                                     })
                                     .await;
+                                    #[cfg(any(
+                                        target_os = "linux",
+                                        target_os = "macos",
+                                        target_os = "windows"
+                                    ))]
+                                    let event_waker =
+                                        &core::task::Waker::from(notification.clone());
+                                    #[cfg(not(any(
+                                        target_os = "linux",
+                                        target_os = "macos",
+                                        target_os = "windows"
+                                    )))]
+                                    let event_waker = &waker;
                                     let registered = {
                                         let mut guard =
                                             wait_for_operation(store, manager.lock()).await?;
@@ -361,7 +431,7 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                             &mut guard,
                                             &store.data().graphics,
                                             &native,
-                                            &waker,
+                                            event_waker,
                                         )
                                     };
                                     match registered {
@@ -403,8 +473,19 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                     {
                                         return Err(Error::Interrupted);
                                     }
-                                    xila::task::wait_for_wake(shutdown_poll_deadline(deadline))
-                                        .await;
+                                    #[cfg(any(
+                                        target_os = "linux",
+                                        target_os = "macos",
+                                        target_os = "windows"
+                                    ))]
+                                    desktop_window_wait::wait(store, &notification, deadline)
+                                        .await?;
+                                    #[cfg(not(any(
+                                        target_os = "linux",
+                                        target_os = "macos",
+                                        target_os = "windows"
+                                    )))]
+                                    xila::task::wait_for_wake(deadline).await;
                                 }
                             } else {
                                 super::graphics::GraphicsError::Unavailable as i32

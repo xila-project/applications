@@ -647,7 +647,7 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
     assert_eq!(invoke_guest(create_window, &mut store_one, ()).await, 0);
     while invoke_guest(pop, &mut store_one, ()).await == 0 {}
     assert_eq!(invoke_guest(wait, &mut store_one, 0).await, 10);
-    assert_eq!(invoke_guest(wait, &mut store_one, 10).await, 10);
+    assert_eq!(invoke_guest(wait, &mut store_one, 250).await, 10);
 
     let root = manager
         .with_lvgl(|access| manager.get_window_identifier(access, 0))
@@ -665,7 +665,8 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
             "Event sender",
             Some(spawner),
             move |_| async move {
-                task::sleep(Duration::from_millis(10)).await;
+                // Let the desktop shutdown timer expire before sending an event.
+                task::sleep(Duration::from_millis(150)).await;
                 // The graphics lock must remain available while the guest waits.
                 manager
                     .with_lvgl(|access| manager.send_window_close_request(access, root))
@@ -675,7 +676,7 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
         )
         .await
         .unwrap();
-    assert_eq!(invoke_guest(wait, &mut store_one, u32::MAX).await, 0);
+    assert_eq!(invoke_guest(wait, &mut store_one, 2_000).await, 0);
     sender_handle.join().await;
     assert_eq!(invoke_guest(pop, &mut store_one, ()).await, 0);
     drop(store_one);
