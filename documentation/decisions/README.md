@@ -34,3 +34,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0028](0028-name-tasks-and-count-devices-in-native-activity.md) | Name tasks and count devices in the native Activity application only | Accepted | 2026-12-06 |
 | [0029](0029-bound-webassembly-guest-resources.md) | Bound WebAssembly source, linear memory and tables per guest | Accepted | 2026-12-07 |
 | [0030](0030-wifi-shell-built-in.md) | Provide Wi-Fi commands in the command-line shell | Accepted | 2026-12-07 |
+| [0031](0031-recover-interrupted-device-transfers.md) | Recover interrupted device transfers in the shell | Accepted | 2026-12-07 |
