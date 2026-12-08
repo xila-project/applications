@@ -29,6 +29,10 @@ impl UserCommand for HelpCommand {
         C: CommandContext,
     {
         let HelpArguments { command } = HelpArguments::parse(options)?;
+        #[cfg(feature = "factory-reset")]
+        if command == "reset" {
+            return super::reset::write_help(context).await;
+        }
         if let Some((_, _, help)) = BUILTINS.iter().find(|entry| entry.0 == command) {
             return context.write_out_fmt(format_args!("{help}\n")).await;
         }

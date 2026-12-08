@@ -181,6 +181,16 @@
   "which": {
     "built_in": "{arg0}: comando interno do shell"
   },
+  "factory_reset": {
+    "usage": "Uso: reset --factory",
+    "confirm": "Digite yes e pressione Enter para confirmar: ",
+    "cancelled": "Redefinição cancelada.",
+    "warning": "As contas, os dados pessoais, os relatórios de falhas salvos e as configurações de Wi-Fi serão apagados. Os sistemas de arquivos montados e os aplicativos instalados serão mantidos. O dispositivo será reiniciado.",
+    "terminal_required": "É necessário um terminal para confirmar a restauração de fábrica.",
+    "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
+    "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
+    "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
+  },
   "wifi": {
     "channel": "canal",
     "connected": "Conectado a {arg0}.",

@@ -2151,6 +2151,7 @@ name = "xila-authentication"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#96527a5afe53f34ec07856cfde8ae8fa2a17e51e"
 dependencies = [
+ "embassy-futures",
  "embassy-sync",
  "embedded-i18n",
  "miniserde",
@@ -2705,7 +2706,9 @@ dependencies = [
  "xila",
  "xila-device",
  "xila-drivers-core",
+ "xila-drivers-peripherals",
  "xila-little-fs",
+ "xila-peripherals",
  "xila-task",
  "xila-testing",
  "xila-testing-support",

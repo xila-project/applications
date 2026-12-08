@@ -181,6 +181,16 @@
   "which": {
     "built_in": "{arg0}: shell built-in"
   },
+  "factory_reset": {
+    "usage": "Usage: reset --factory",
+    "confirm": "Type yes and press Enter to confirm: ",
+    "cancelled": "Reset cancelled.",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
+    "terminal_required": "Factory reset requires a terminal for confirmation.",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "failed": "Reset stopped. Run it again to finish.",
+    "restart_manually": "Data erased. Restart the device manually."
+  },
   "wifi": {
     "channel": "channel",
     "connected": "Connected to {arg0}.",

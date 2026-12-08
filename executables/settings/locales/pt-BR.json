@@ -163,5 +163,15 @@
     "not_found": "Rede não encontrada",
     "timeout": "Tempo de conexão esgotado",
     "connection_failed": "Falha na conexão"
+  },
+  "factory_reset": {
+    "title": "Redefinição de fábrica",
+    "cancel": "Cancelar",
+    "confirm": "Apagar e reiniciar",
+    "warning": "As contas, os dados pessoais, os relatórios de falhas salvos e as configurações de Wi-Fi serão apagados. Os sistemas de arquivos montados e os aplicativos instalados serão mantidos. O dispositivo será reiniciado.",
+    "progress": "Apagando dados…",
+    "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
+    "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
+    "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
   }
 }

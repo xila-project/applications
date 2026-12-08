@@ -128,9 +128,16 @@ impl Settings {
         }
         drop(guard);
 
-        // A time zone change is written after the graphics lock is released.
+        // Perform storage changes after releasing the graphics lock.
         for tab in &mut self.tabs {
             if let Tab::General(general) = tab {
+                #[cfg(feature = "factory-reset")]
+                if general
+                    .run_pending_factory_reset(self.graphics_manager)
+                    .await
+                {
+                    return false;
+                }
                 general.save_pending(self.graphics_manager).await;
             }
         }
