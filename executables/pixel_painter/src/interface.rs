@@ -125,7 +125,7 @@ pub fn run() -> wasm::Result<()> {
 impl Interface {
     unsafe fn new() -> wasm::Result<Self> {
         unsafe {
-            require_graphics(ABI_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
             let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);

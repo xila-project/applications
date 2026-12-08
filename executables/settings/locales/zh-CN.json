@@ -79,10 +79,10 @@
       "other_region": "其他",
       "saved": "时区已保存。此后启动的应用将使用它。",
       "unsynchronized": "时钟尚未设置。",
+      "root_required": "只有 root 可以更改系统时区。请在 Shell 中使用 sudo time_zone。",
       "errors": {
         "invalid": "这不是有效的 POSIX TZ 字符串。",
         "too_long": "此 TZ 字符串过长。",
-        "permission_denied": "只有管理员可以更改时区。",
         "save_failed": "无法保存时区。"
       },
       "editor": "选择方式",

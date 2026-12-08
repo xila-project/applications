@@ -32,7 +32,7 @@ impl PasswordTab {
         let task_manager = &self.context.task_manager;
         let current_task = task_manager.get_current_task_identifier().await;
 
-        let user_id = match task_manager.get_user(current_task).await {
+        let user_id = match task_manager.get_user(current_task) {
             Ok(user_id) => user_id,
             Err(_) => {
                 self.set_password_status("Failed to get current user", true)

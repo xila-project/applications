@@ -106,10 +106,10 @@
       "other_region": "その他",
       "saved": "タイムゾーンを保存しました。今後起動するアプリに適用されます。",
       "unsynchronized": "時計が設定されていません。",
+      "root_required": "システムのタイムゾーンを変更できるのは root だけです。シェルで sudo time_zone を使用してください。",
       "errors": {
         "invalid": "有効な POSIX TZ 文字列ではありません。",
         "too_long": "TZ 文字列が長すぎます。",
-        "permission_denied": "タイムゾーンを変更できるのは管理者だけです。",
         "save_failed": "タイムゾーンを保存できませんでした。"
       },
       "editor": "選択方法",

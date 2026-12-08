@@ -44,7 +44,6 @@ pub(super) async fn execute<'a, I: Iterator<Item = &'a str>>(
     let user = executable
         .task_manager
         .get_user(task)
-        .await
         .map_err(Error::FailedToGetTaskUser)?;
     if user != UserIdentifier::ROOT {
         return Err(Error::NotRoot);
@@ -121,7 +120,10 @@ async fn confirm(
 ) -> Result<bool> {
     let mut remaining = Some(b"yes\r".as_slice());
     let mut byte = [0];
-    while let Some(1) = crate::read_input_byte(standard, task, &mut byte).await? {
+    while let Some(1) = crate::read_input_byte(standard, task, &mut byte)
+        .await
+        .map_err(Error::FailedToReadFile)?
+    {
         if byte[0] == b'\n' {
             return Ok(matches!(remaining, Some(b"\r" | b"")));
         }

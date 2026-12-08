@@ -37,7 +37,7 @@ mod sleep;
 mod statistics;
 mod tail;
 #[cfg(feature = "time-zone-command")]
-mod time_zone;
+pub(crate) mod time_zone;
 mod touch;
 mod tree;
 #[cfg(feature = "time-commands")]
@@ -45,6 +45,8 @@ mod uptime;
 #[cfg(feature = "network")]
 mod web_request;
 mod which;
+#[cfg(feature = "wifi-command")]
+pub(crate) mod wifi;
 mod word_count;
 
 use crate::Result;
@@ -57,6 +59,8 @@ use xila::{
     task::TaskIdentifier,
 };
 
+#[cfg(feature = "wifi-command")]
+use self::wifi::WifiCommand;
 use self::{
     change_directory::ChangeDirectoryCommand,
     chmod::ChmodCommand,
@@ -156,6 +160,8 @@ pub enum UserCommandKind {
     Tail,
     #[cfg(feature = "time-zone-command")]
     TimeZone,
+    #[cfg(feature = "wifi-command")]
+    Wifi,
     Touch,
     Sleep,
     Help,
@@ -308,6 +314,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::TimeZone,
         time_zone::TimeZoneArguments::HELP,
     ),
+    #[cfg(feature = "wifi-command")]
+    ("wifi", UserCommandKind::Wifi, wifi::WifiArguments::HELP),
     ("help", UserCommandKind::Help, help::HelpArguments::HELP),
     ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
     ("find", UserCommandKind::Find, find::FindArguments::HELP),
@@ -337,7 +345,7 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     (
         "sudo",
         UserCommandKind::Sudo,
-        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun one external command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. COMMAND is an entry of /applications/executables, given by name or absolute path, and runs with a fixed, minimal environment. WebAssembly guests do not run under sudo.",
+        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone built-in is supported when enabled. WebAssembly guests do not run under sudo.",
     ),
 ];
 
@@ -436,6 +444,8 @@ where
                 .execute(context, options, paths)
                 .await
         }
+        #[cfg(feature = "wifi-command")]
+        UserCommandKind::Wifi => WifiCommand.execute(context, options, paths).await,
         UserCommandKind::Touch => TouchCommand.execute(context, options, paths).await,
         UserCommandKind::Sleep => SleepCommand.execute(context, options, paths).await,
         UserCommandKind::Help => help::HelpCommand.execute(context, options, paths).await,
@@ -462,6 +472,10 @@ where
         Err(crate::Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {
             context.write_out_fmt(format_args!("{error}\n")).await?;
             Ok(())
+        }
+        #[cfg(feature = "wifi-command")]
+        Err(crate::Error::ArgumentParsing(_)) if matches!(kind, UserCommandKind::Wifi) => {
+            Err(crate::Error::Wifi(wifi::WifiError::Usage))
         }
         result => result,
     }
@@ -566,6 +580,8 @@ mod tests {
             ("dns_resolve", UserCommandKind::DnsResolve),
             #[cfg(feature = "network")]
             ("ip", UserCommandKind::Ip),
+            #[cfg(feature = "wifi-command")]
+            ("wifi", UserCommandKind::Wifi),
         ] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),

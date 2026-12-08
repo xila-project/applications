@@ -19,7 +19,7 @@ impl UserCommand for SetEnvironmentVariableCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        execute_set_environment_variable(context, options).await
+        execute_set_environment_variable(context, options)
     }
 }
 
@@ -34,7 +34,7 @@ impl UserCommand for RemoveEnvironmentVariableCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        execute_remove_environment_variable(context, options).await
+        execute_remove_environment_variable(context, options)
     }
 }
 
@@ -75,7 +75,7 @@ pub(super) struct GetEnvironmentVariableArguments<'a> {
     key: &'a str,
 }
 
-async fn execute_set_environment_variable<'a, I, C>(
+fn execute_set_environment_variable<'a, I, C>(
     context: &mut C,
     options: &mut Options<&'a str, I>,
 ) -> Result<(), crate::Error<'a>>
@@ -92,11 +92,10 @@ where
         .executable_context()
         .task_manager
         .set_environment_variable(context.task_id(), name, value)
-        .await
         .map_err(Error::FailedToSetEnvironmentVariable)
 }
 
-async fn execute_remove_environment_variable<'a, I, C>(
+fn execute_remove_environment_variable<'a, I, C>(
     context: &mut C,
     options: &mut Options<&'a str, I>,
 ) -> Result<(), crate::Error<'a>>
@@ -111,7 +110,6 @@ where
         .executable_context()
         .task_manager
         .remove_environment_variable(context.task_id(), name)
-        .await
         .map_err(Error::FailedToRemoveEnvironmentVariable)
 }
 
@@ -129,7 +127,6 @@ where
     if key.is_empty() {
         let environment_variables = task_manager
             .get_environment_variables(context.task_id())
-            .await
             .map_err(|_| crate::Error::FailedToGetTaskIdentifier)?;
 
         for environment_variable in environment_variables {
@@ -144,7 +141,6 @@ where
     } else {
         let environment_variable = task_manager
             .get_environment_variable(context.task_id(), key)
-            .await
             .map_err(|_| crate::Error::FailedToGetTaskIdentifier)?;
 
         context

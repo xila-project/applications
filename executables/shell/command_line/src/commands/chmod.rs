@@ -217,10 +217,10 @@ mod filesystem_tests {
         vfs.set_ownership(task, &"/chmod_test/directory", Some(owner), None)
             .await
             .unwrap();
-        services.task_manager.set_user(task, owner).await.unwrap();
+        services.task_manager.set_user(task, owner).unwrap();
         chmod(&mut context, "600", "file").await.unwrap();
         chmod(&mut context, "750", "directory").await.unwrap();
-        services.task_manager.set_user(task, other).await.unwrap();
+        services.task_manager.set_user(task, other).unwrap();
         assert!(matches!(
             chmod(&mut context, "777", "file").await,
             Err(Error::FailedToSetPermissions(
@@ -244,7 +244,6 @@ mod filesystem_tests {
         services
             .task_manager
             .set_user(task, UserIdentifier::ROOT)
-            .await
             .unwrap();
         chmod(&mut context, "000", "file").await.unwrap();
         assert_eq!(

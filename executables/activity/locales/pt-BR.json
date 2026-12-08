@@ -1,24 +1,20 @@
 {
   "app": {
     "title": "Atividade do sistema",
-    "sources": "Relógio, registro de tarefas e alocador do Xila"
+    "sources": "Relógio, registro de tarefas, dispositivos e alocador do Xila"
   },
   "metrics": {
-    "uptime": "Tempo de atividade: {arg0} s",
-    "tasks": "Tarefas registradas: {arg0}",
-    "memory_used": "Memória usada pelo alocador: {arg0} bytes",
-    "memory_capacity": "Capacidade do alocador: {arg0} bytes",
     "capacity_unavailable": "Capacidade do alocador: indisponível",
     "unsupported": "Indisponível"
-  },
-  "actions": {
-    "interval": "Atualização: {arg0} ms (alterar)"
   },
   "cards": {
     "uptime": "Tempo ativo",
     "processor_load": "Carga da CPU",
     "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tarefas",
+    "busiest_tasks": "Tarefas mais ativas",
+    "tasks_idle": "Nenhuma tarefa está usando o processador",
+    "devices": "Dispositivos: {arg0}",
     "memory": "Memória",
     "memory_share": "{arg0} % de {arg1}",
     "history": "Histórico de memória"

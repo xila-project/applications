@@ -41,7 +41,7 @@
 //! - it translates one function body, in a single pass roughly linear in the
 //!   size of that body;
 //! - a body is never larger than the module, which is read whole into memory
-//!   before loading, so the available heap caps it (Wasmi 2.0 has no limit
+//!   before loading, so the source limit caps it (Wasmi 2.0 has no limit
 //!   on the size of one body);
 //! - each function is translated at most once, so a guest cannot repeat it.
 //!

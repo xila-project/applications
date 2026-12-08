@@ -106,10 +106,10 @@
       "other_region": "Altri",
       "saved": "Fuso orario salvato. Le applicazioni avviate da ora in poi lo usano.",
       "unsynchronized": "L'orologio non è impostato.",
+      "root_required": "Solo root può modificare il fuso orario di sistema. Usa sudo time_zone nella shell.",
       "errors": {
         "invalid": "Non è una stringa TZ POSIX valida.",
         "too_long": "Questa stringa TZ è troppo lunga.",
-        "permission_denied": "Solo un amministratore può cambiare il fuso orario.",
         "save_failed": "Impossibile salvare il fuso orario."
       },
       "editor": "Scegli per",

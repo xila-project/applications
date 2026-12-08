@@ -32,6 +32,8 @@ mod resolver;
 mod screen;
 mod sudo;
 mod tokenizer;
+#[cfg(all(test, feature = "wifi-command"))]
+mod wifi_tests;
 use commands::CommandContext;
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;
@@ -40,6 +42,30 @@ const SCRIPT_DEPTH_VARIABLE: &str = "XILA_SHELL_DEPTH";
 const MAX_SHELL_DEPTH: usize = 4;
 /// Bound on how long a blocked read delays noticing a termination request.
 const SIGNAL_POLL_INTERVAL: core::time::Duration = core::time::Duration::from_millis(100);
+
+/// Read one input byte while checking for a task termination request.
+async fn read_input_byte(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    byte: &mut [u8; 1],
+) -> core::result::Result<Option<usize>, xila::io_error::Kind> {
+    use embassy_futures::select::{Either, select};
+    let manager = standard.context.task_manager;
+    loop {
+        if xila::lifecycle::tasks::termination_requested(manager, task).await {
+            return Ok(None);
+        }
+        match select(
+            standard.input().read(byte),
+            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
+        )
+        .await
+        {
+            Either::First(result) => return result.map(Some),
+            Either::Second(()) => {}
+        }
+    }
+}
 
 pub struct Shell {
     context: &'static executable::ExecutableContext,
@@ -132,35 +158,6 @@ pub async fn main(
 ) -> core::result::Result<(), NonZeroUsize> {
     Shell::new(standard).await.main(arguments).await
 }
-
-/// Read one input byte, or `None` once this task was asked to terminate.
-///
-/// Task signals have no wakeup yet, so a pending read is raced against a
-/// bounded sleep and the signal is checked between attempts. Dropping a
-/// pending device read is cancellation safe under the VFS I/O contract.
-async fn read_input_byte(
-    standard: &mut Standard<'_>,
-    task: TaskIdentifier,
-    byte: &mut [u8; 1],
-) -> Result<Option<usize>> {
-    use embassy_futures::select::{Either, select};
-    let manager = standard.context.task_manager;
-    loop {
-        if xila::lifecycle::tasks::termination_requested(manager, task).await {
-            return Ok(None);
-        }
-        match select(
-            standard.input().read(byte),
-            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
-        )
-        .await
-        {
-            Either::First(result) => return result.map(Some).map_err(Error::FailedToReadFile),
-            Either::Second(()) => {}
-        }
-    }
-}
-
 impl Shell {
     pub async fn new(standard: Standard<'static>) -> Self {
         let context = standard.context;
@@ -168,7 +165,6 @@ impl Shell {
         let current_directory = context
             .task_manager
             .get_environment_variable(task, "Current_directory")
-            .await
             .ok()
             .and_then(|value| PathOwned::new(value.get_value().to_string()))
             .filter(|path| path.is_absolute())
@@ -190,8 +186,15 @@ impl Shell {
             .write(self.standard.error(), format_args!("{error}\n"))
             .await;
     }
+    /// Read one input byte, or `None` once this task was asked to terminate.
+    ///
+    /// Task signals have no wakeup yet, so a pending read is raced against a
+    /// bounded sleep and the signal is checked between attempts. Dropping a
+    /// pending device read is cancellation safe under the VFS I/O contract.
     async fn read_input_byte(&mut self, byte: &mut [u8; 1]) -> Result<Option<usize>> {
-        read_input_byte(&mut self.standard, self.task, byte).await
+        read_input_byte(&mut self.standard, self.task, byte)
+            .await
+            .map_err(Error::FailedToReadFile)
     }
 
     async fn main_stream(&mut self) -> Result<()> {
@@ -256,7 +259,7 @@ impl Shell {
     }
     pub async fn main(&mut self, arguments: Vec<String>) -> core::result::Result<(), NonZeroUsize> {
         let manager = self.context.task_manager;
-        self.user = match manager.get_environment_variable(self.task, "User").await {
+        self.user = match manager.get_environment_variable(self.task, "User") {
             Ok(user) => user.get_value().to_string(),
             Err(_) if !arguments.is_empty() => self
                 .context
@@ -264,7 +267,6 @@ impl Shell {
                 .get_user_name(
                     manager
                         .get_user(self.task)
-                        .await
                         .map_err(Error::FailedToSetTaskUser)?,
                 )
                 .await
@@ -288,7 +290,6 @@ impl Shell {
         };
         self.host = manager
             .get_environment_variable(self.task, "Host")
-            .await
             .map_err(|_| Error::FailedToGetPath)?
             .get_value()
             .to_string();
@@ -298,7 +299,6 @@ impl Shell {
         } else {
             manager
                 .get_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE)
-                .await
                 .ok()
         };
         if !arguments.is_empty() {
@@ -321,7 +321,6 @@ impl Shell {
                     SCRIPT_DEPTH_VARIABLE,
                     &(depth + 1).to_string(),
                 )
-                .await
                 .is_err()
             {
                 self.last_status = 1;
@@ -375,20 +374,12 @@ impl Shell {
         }
         if depth_changed {
             let result = match previous_depth {
-                Some(value) => {
-                    manager
-                        .set_environment_variable(
-                            self.task,
-                            SCRIPT_DEPTH_VARIABLE,
-                            value.get_value(),
-                        )
-                        .await
-                }
-                None => {
-                    manager
-                        .remove_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE)
-                        .await
-                }
+                Some(value) => manager.set_environment_variable(
+                    self.task,
+                    SCRIPT_DEPTH_VARIABLE,
+                    value.get_value(),
+                ),
+                None => manager.remove_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE),
             };
             if result.is_err() {
                 self.last_status = 1;

@@ -148,7 +148,7 @@
   "sudo": {
     "errors": {
       "aborted": "Autenticación interrumpida",
-      "built_in": "sudo solo ejecuta comandos externos, y {arg0} es un comando integrado",
+      "built_in": "sudo no puede ejecutar el comando integrado {arg0}",
       "busy": "Hay otro intento de sudo en curso para este usuario",
       "command_not_allowed": "Con sudo solo se pueden ejecutar comandos de /applications/executables, indicados por nombre o ruta absoluta: {arg0}",
       "echo_not_suppressed": "No se puede pedir la contraseña: la entrada estándar no puede desactivar el eco ({arg0})",
@@ -173,6 +173,8 @@
     "saved": "Zona horaria guardada. Los programas que se inicien a partir de ahora la usan.",
     "errors": {
       "invalid": "Zona horaria no válida: indique una cadena TZ POSIX, por ejemplo CET-1CEST,M3.5.0,M10.5.0/3, o un nombre de zona de time_zone -l.",
+      "root_required": "Solo root puede cambiar la zona horaria del sistema. Use sudo time_zone.",
+      "target_not_root": "El usuario de destino no es root, y solo root puede cambiar la zona horaria del sistema. Use sudo -u root time_zone VALOR.",
       "failed_to_set": "No se puede guardar la zona horaria: {arg0}"
     }
   },
@@ -188,5 +190,50 @@
     "restart_unavailable": "No se puede reiniciar el dispositivo. El restablecimiento no ha comenzado.",
     "failed": "El restablecimiento se ha interrumpido. Vuelva a iniciarlo para terminar.",
     "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
+  },
+  "wifi": {
+    "channel": "canal",
+    "connected": "Conectado a {arg0}.",
+    "connecting_to": "Conectando a {arg0}...",
+    "forgotten": "Se eliminó la red guardada {arg0}.",
+    "no_networks": "No se encontró ninguna red.",
+    "errors": {
+      "connection_failed": "No se puede conectar a {arg0}: {arg1}.",
+      "control": "Falló el control Wi-Fi: {arg0}",
+      "echo_not_suppressed": "No se puede ocultar la contraseña: {arg0}",
+      "invalid_name": "El nombre de la red debe tener de 1 a 32 bytes.",
+      "invalid_password": "La contraseña no sirve para esta red. Use de 8 a 63 caracteres ASCII imprimibles, o 64 dígitos hexadecimales.",
+      "no_interface": "No hay ninguna interfaz Wi-Fi disponible.",
+      "not_root": "Solo root puede cambiar la red Wi-Fi. Abra una consola de root con sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} no es la red guardada.",
+      "password_too_long": "La contraseña tiene más de 64 bytes.",
+      "scan_failed": "Falló la búsqueda.",
+      "timeout": "El controlador Wi-Fi no respondió a tiempo.",
+      "unsupported_security": "Esta radio no admite la seguridad de la red.",
+      "usage": "Uso: wifi scan, wifi status, wifi connect NOMBRE o wifi forget NOMBRE."
+    },
+    "prompts": {
+      "password": "Contraseña de {arg0}: "
+    },
+    "reasons": {
+      "association": "el punto de acceso rechazó la conexión",
+      "authentication": "la contraseña es incorrecta o la seguridad no coincide",
+      "driver": "falló el controlador",
+      "not_found": "la red no está al alcance",
+      "radio": "falló la radio",
+      "timeout": "el punto de acceso no respondió",
+      "unsupported": "la configuración no es compatible"
+    },
+    "security": {
+      "open": "abierta",
+      "unsupported": "no compatible"
+    },
+    "status": {
+      "connecting": "Conectando.",
+      "disconnected": "Sin conexión.",
+      "disconnecting": "Desconectando.",
+      "last_error": "Último error: {arg0}.",
+      "radio_off": "El Wi-Fi está apagado."
+    }
   }
 }

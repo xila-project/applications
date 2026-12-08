@@ -79,7 +79,6 @@ async fn list_executables<C: CommandContext>(context: &mut C, paths: &str) -> Re
     let user = executable_context
         .task_manager
         .get_user(task)
-        .await
         .map_err(Error::FailedToGetTaskUser)?;
     for path in split_search_path(paths) {
         let Ok(mut directory) = Directory::open(file_system, task, path).await else {

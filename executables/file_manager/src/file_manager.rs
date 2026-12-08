@@ -24,7 +24,7 @@ impl FileManager {
             .graphics_manager
             .ok_or(Error::FailedToCreateObject)?;
         let task = context.task_manager.get_current_task_identifier().await;
-        let home = match context.task_manager.get_user(task).await {
+        let home = match context.task_manager.get_user(task) {
             Ok(user) => context.virtual_file_system.get_user_home(user).await.ok(),
             Err(_) => None,
         };

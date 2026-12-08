@@ -152,7 +152,6 @@ impl Shell {
 
                 task_manager
                     .set_environment_variable(task, "User", user_name.as_str())
-                    .await
                     .map_err(Error::FailedToSetEnvironmentVariable)?;
 
                 self.start_desktop().await.inspect_err(|error| {
@@ -921,7 +920,6 @@ mod tests {
             old_context
                 .task_manager
                 .set_user(task, xila::users::UserIdentifier::ROOT)
-                .await
                 .unwrap();
             old_context
                 .virtual_file_system
@@ -1033,7 +1031,7 @@ mod tests {
                     .is_err()
             );
             assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
+                context.task_manager.get_user(task).unwrap(),
                 xila::users::UserIdentifier::ROOT
             );
 
@@ -1092,7 +1090,7 @@ mod tests {
                     .is_err()
             );
             assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
+                context.task_manager.get_user(task).unwrap(),
                 xila::users::UserIdentifier::ROOT
             );
 
@@ -1116,10 +1114,7 @@ mod tests {
                 .get_user_identifier("administrator")
                 .await
                 .unwrap();
-            let group = users_manager
-                .get_user_primary_group(administrator)
-                .await
-                .unwrap();
+            let group = users_manager.get_user_primary_group(administrator).unwrap();
             // The record that the seed writes: an empty hash and salt.
             let record = alloc::format!(
                 r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
@@ -1134,7 +1129,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let initial_user = context.task_manager.get_user(task).await.unwrap();
+            let initial_user = context.task_manager.get_user(task).unwrap();
 
             // Generated passwords: the new one, and a different confirmation.
             let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
@@ -1164,25 +1159,18 @@ mod tests {
                 ))
             ));
             assert_eq!(login.get_logged_user(), None);
-            assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
-                initial_user
-            );
+            assert_eq!(context.task_manager.get_user(task).unwrap(), initial_user);
 
             login.set_fields(c"administrator", &chosen, &chosen);
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(administrator));
-            assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
-                administrator
-            );
+            assert_eq!(context.task_manager.get_user(task).unwrap(), administrator);
             drop(guard);
             drop(login);
             // Account records are readable by root only.
             context
                 .task_manager
                 .set_user(task, xila::users::UserIdentifier::ROOT)
-                .await
                 .unwrap();
 
             let authentication_context = xila::authentication::Context {
@@ -1213,10 +1201,7 @@ mod tests {
                 .get_user_identifier("administrator")
                 .await
                 .unwrap();
-            let group = users_manager
-                .get_user_primary_group(administrator)
-                .await
-                .unwrap();
+            let group = users_manager.get_user_primary_group(administrator).unwrap();
             let record = alloc::format!(
                 r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
                 administrator.as_u16(),

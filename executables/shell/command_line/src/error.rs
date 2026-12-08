@@ -49,6 +49,15 @@ pub enum Error<'a> {
     /// The value is neither a valid POSIX TZ string nor a zone name of the build.
     InvalidTimeZoneSetting,
     FailedToSetTimeZone(xila::io_error::Kind),
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneRequiresRoot,
+    /// `sudo -u USER time_zone VALUE` where USER is not root.
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneTargetNotRoot,
+    /// Arguments of a `sudo` command that failed the check before the prompt.
+    /// The text is already rendered, because the parse error borrows the arguments.
+    #[cfg(feature = "time-zone-command")]
+    SudoInvalidArguments(alloc::string::String),
     FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
@@ -71,7 +80,7 @@ pub enum Error<'a> {
     /// The caller is not a member of the sudo group.
     SudoNotAllowed,
     SudoUnknownUser(alloc::string::String),
-    /// `sudo` runs external commands only.
+    /// `sudo` runs external commands and the `time_zone` built-in only.
     SudoBuiltIn(alloc::string::String),
     /// Too many failed attempts: the caller must wait this many seconds.
     SudoLockedOut(u64),
@@ -121,6 +130,9 @@ pub enum Error<'a> {
     PermissionDenied,
     NotExecutable,
     CommandFailedToStart(xila::executable::Error),
+    /// A `wifi` action failed.
+    #[cfg(feature = "wifi-command")]
+    Wifi(crate::commands::wifi::WifiError),
     /// `reset --factory` stopped before it completed. Run it again to finish.
     #[cfg(feature = "factory-reset")]
     FactoryReset(authentication::Error),
@@ -433,6 +445,16 @@ impl Display for Error<'_> {
             Error::InvalidTimeZoneSetting => {
                 write!(formatter, "{}", t!("time_zone.errors.invalid"))
             }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneRequiresRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.root_required"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneTargetNotRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.target_not_root"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::SudoInvalidArguments(message) => write!(formatter, "{message}"),
             Error::FailedToSetTimeZone(error) => {
                 write!(
                     formatter,
@@ -550,6 +572,8 @@ impl Display for Error<'_> {
             Error::PermissionDenied => {
                 write!(formatter, "{}", t!("errors.permission_denied"))
             }
+            #[cfg(feature = "wifi-command")]
+            Error::Wifi(error) => write!(formatter, "{error}"),
             Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {
                 write!(

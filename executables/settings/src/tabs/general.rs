@@ -61,8 +61,7 @@ impl GeneralTab {
                     .task_manager
                     .get_current_task_identifier()
                     .await;
-                if self.context.task_manager.get_user(task).await
-                    == Ok(xila::users::UserIdentifier::ROOT)
+                if self.context.task_manager.get_user(task) == Ok(xila::users::UserIdentifier::ROOT)
                 {
                     self.factory_reset = Some(super::factory_reset::FactoryResetSection::new(
                         tab_container,
@@ -131,14 +130,11 @@ pub(crate) mod tests {
         let lock = graphics.lock().await;
         let tab_view = unsafe { lvgl::lv_tabview_create(lvgl::lv_screen_active()) };
         let mut user_tab = GeneralTab::new(context);
-        manager
-            .set_user(task, UserIdentifier::new(42))
-            .await
-            .unwrap();
+        manager.set_user(task, UserIdentifier::new(42)).unwrap();
         user_tab.create_ui(tab_view).await.unwrap();
         assert!(user_tab.factory_reset.is_none());
 
-        manager.set_user(task, UserIdentifier::ROOT).await.unwrap();
+        manager.set_user(task, UserIdentifier::ROOT).unwrap();
         let mut root_tab = GeneralTab::new(context);
         root_tab.create_ui(tab_view).await.unwrap();
         let section = root_tab

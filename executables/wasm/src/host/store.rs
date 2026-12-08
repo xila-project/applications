@@ -3,6 +3,8 @@ use core::fmt::Display;
 use crate::host::wasi::WasiContext;
 
 pub struct GlobalStore {
+    /// Allocation and growth limits enforced by Wasmi.
+    pub resource_limits: wasmi::StoreLimits,
     pub control: portable_atomic_util::Arc<super::ExecutionControl>,
     pub context: &'static xila::executable::ExecutableContext,
     pub wasi: WasiContext,

@@ -55,10 +55,9 @@ connection. See the native example's `--mock-wifi` mode for hardware-free testin
 
 ## Time zone
 
-The General tab shows the time zone in use, the local time it gives (updated
-once per second while the tab is shown), and one editor at a time. Only the
-selected editor exists: choosing another one deletes the objects of the
-previous editor and builds the next one.
+The General tab shows the current time zone and updates the local time once
+per second while the tab is visible. Root can choose one editor at a time.
+When root chooses another editor, Settings replaces the previous one.
 
 - **Zone name**, only in builds with a `time-zone-names-*` feature: a region,
   then a zone of that region from the IANA tables that the build links.
@@ -82,10 +81,13 @@ previous editor and builds the next one.
   two hours) and abbreviations (CET, CEST) that the offset form does not
   offer.
 
-The setting is stored by `xila::local_time::set` in
-`/configuration/system/time_zone.json`: only root, reached through `sudo` can change it, and Settings says so otherwise. An editor
-only records the request; Settings writes the file after it releases the
-graphics lock, then shows the result. Settings reads the setting in use from
+Core stores the setting in `/configuration/system/time_zone.json`. Settings
+has no [graphical elevation prompt](https://github.com/xila-project/applications/issues/302).
+Members of the `sudo` group can change the time zone in the Shell with
+`sudo time_zone VALUE`, on boards that enable the `time-zone-command` feature
+of the Shell.
+Settings writes the file after it releases the graphics lock, then shows the
+result. Settings reads the setting in use from
 Core (`local_time::stored`), not from the file. Programs started after the
 change use it at once through the `TZ` environment variable; the graphical
 shell clock follows it at its next update; running WebAssembly applications
@@ -124,4 +126,5 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)
+- [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
