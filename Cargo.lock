@@ -228,6 +228,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1878,6 +1887,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 
 [[package]]
+name = "wamr-rust-sdk"
+version = "1.0.0"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=7fe2cca547627f0dab65e0ede698c8f010c55862#7fe2cca547627f0dab65e0ede698c8f010c55862"
+dependencies = [
+ "portable-atomic",
+ "wamr-sys",
+]
+
+[[package]]
+name = "wamr-sys"
+version = "1.0.0"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=7fe2cca547627f0dab65e0ede698c8f010c55862#7fe2cca547627f0dab65e0ede698c8f010c55862"
+dependencies = [
+ "bindgen 0.72.1",
+ "cc",
+ "cmake",
+]
+
+[[package]]
 name = "wasm-bindgen"
 version = "0.2.129"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3005,6 +3033,7 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 3.0.9",
+ "wamr-rust-sdk",
  "wasmi",
  "wasmparser 0.228.0",
  "wat",

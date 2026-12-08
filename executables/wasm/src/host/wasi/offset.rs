@@ -12,9 +12,9 @@ use crate::{
             Error,
             context::{FileSystemItem, WasiContext},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
-            file::snapshot_vectors,
             limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
             rights::right,
+            vector_snapshot::snapshot_vectors,
         },
     },
 };

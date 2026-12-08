@@ -1,29 +1,65 @@
 mod engine;
 mod error;
 mod executable;
+#[cfg(not(feature = "wamr"))]
 pub mod execution;
 #[cfg(feature = "graphics")]
 pub mod graphics;
 pub mod integrity;
 mod limits;
+#[cfg(not(feature = "wamr"))]
 mod linear_memory;
 mod main;
+#[cfg(not(feature = "wamr"))]
 mod metrics_call;
+#[cfg(not(feature = "wamr"))]
 mod registrable;
+#[cfg(not(feature = "wamr"))]
 mod store;
 pub mod translation;
+#[cfg(not(feature = "wamr"))]
 mod wasi;
 
-pub use engine::{Translation, configuration as engine_configuration};
+pub use engine::Translation;
+#[cfg(not(feature = "wamr"))]
+pub use engine::configuration as engine_configuration;
 pub use executable::*;
 pub use limits::{DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, Limit};
 pub use main::{LaunchOptions, execute_with_control, execute_with_options};
+#[cfg(not(feature = "wamr"))]
 pub use metrics_call::add_task_metrics_to_linker;
 #[cfg(feature = "task_metrics")]
+#[cfg(not(feature = "wamr"))]
 pub use metrics_call::{DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS, TaskMetricsState};
+#[cfg(not(feature = "wamr"))]
 pub use store::GlobalStore;
+#[cfg(not(feature = "wamr"))]
 pub use wasi::WasiContext;
+#[cfg(not(feature = "wamr"))]
 pub use wasi::register::add_wasi_to_linker;
+
+#[cfg(feature = "wamr")]
+#[path = "wasi/vector_snapshot.rs"]
+mod vector_snapshot;
+#[cfg(all(
+    feature = "graphics",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod window_notification;
+
+#[cfg(feature = "wamr")]
+mod wamr;
+#[cfg(feature = "wamr")]
+#[path = "wasi/error.rs"]
+mod wasi_error;
+#[cfg(feature = "wamr")]
+#[path = "wasi/limits.rs"]
+mod wasi_limits;
+#[cfg(all(feature = "wamr", feature = "task_metrics"))]
+pub const DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS: u32 = 1_000;
+
+#[cfg(all(feature = "wamr", feature = "memory_64"))]
+compile_error!("The WAMR prototype requires 32-bit guest memory");
 
 use embassy_sync::waitqueue::AtomicWaker;
 use portable_atomic::{AtomicBool, Ordering};
@@ -39,6 +75,25 @@ static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) const SHUTDOWN_POLL_INTERVAL: core::time::Duration =
     core::time::Duration::from_millis(100);
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn shutdown_poll_deadline(
+    deadline: Option<embassy_time::Instant>,
+) -> Option<embassy_time::Instant> {
+    let cap = embassy_time::Instant::now()
+        + embassy_time::Duration::from_millis(SHUTDOWN_POLL_INTERVAL.as_millis() as u64);
+    Some(match deadline {
+        Some(deadline) => deadline.min(cap),
+        None => cap,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn shutdown_poll_deadline(
+    deadline: Option<embassy_time::Instant>,
+) -> Option<embassy_time::Instant> {
+    deadline
+}
 
 /// Request cooperative cancellation of the currently executing native WASM guest.
 ///

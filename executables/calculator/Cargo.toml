@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+wamr = ["wasm/wamr"]
+
 [build-dependencies]
 wasm_guest_build = { workspace = true }
 

@@ -26,6 +26,9 @@ portable-atomic = { workspace = true, optional = true }
 manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", rev = "7fe2cca547627f0dab65e0ede698c8f010c55862", optional = true, features = ["interpreter"] }
+
 [target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"), all(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv32", target_arch = "xtensa"), target_os = "none")))'.dependencies]
 stackful = { package = "xila-stackful", git = "https://github.com/xila-project/core", branch = "main", optional = true }
 
@@ -39,10 +42,11 @@ c_bindings = [
   "dep:xila_task_metrics",
 ]
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
-host = [
-  "dep:leb128fmt",
+host = ["host_common", "dep:leb128fmt", "dep:wasmi", "dep:stackful"]
+wamr = ["dep:wamr-rust-sdk", "memory_32"]
+wamr_host = ["wamr", "host_common"]
+host_common = [
   "dep:wasmparser",
-  "dep:wasmi",
   "dep:xila",
   "dep:getargs-derive",
   "dep:getargs",
@@ -51,7 +55,6 @@ host = [
   "dep:portable-atomic",
   "dep:manifest",
   "dep:verification",
-  "dep:stackful",
 ]
 default = ["host", "memory_32"]
 memory_32 = []

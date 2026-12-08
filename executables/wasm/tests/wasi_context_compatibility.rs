@@ -1,3 +1,4 @@
+#![cfg(not(feature = "wamr"))]
 #![cfg(all(
     feature = "host",
     any(target_os = "linux", target_os = "macos", target_os = "windows")

@@ -557,3 +557,30 @@ such as fs-verity.
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
+
+## WAMR classic prototype
+
+See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md).
+
+Build the firmware host with `wamr_host,graphics,memory_32` and default
+features disabled to select WAMR. The default `host` feature selects Wasmi.
+
+Build Calculator with `--target wasm32-wasip1 --features wamr` for this host.
+The feature changes the imported graphics symbol to
+`host.xila_graphics_call_retry`. The host returns a private retry status
+when it must wait. It stops before the next guest instruction, waits for the
+graphics lock or a window event with cancellation enabled, and resumes the
+guest. The guest SDK repeats the import with the original arguments. The
+runner returns the completed status to that call. Rebuild the guest for this
+interface before installing it.
+
+The prototype supports one running guest, byte or 64 KiB memory pages,
+Calculator's graphics calls and the WASI imports `clock_time_get`,
+`fd_write` on standard output and standard error, and `proc_exit`. It
+enforces the board's source, memory and table limits. It uses the instruction
+limit as a dispatch budget and applies `--stack-size` to the interpreter
+stack. `--translation` only affects Wasmi.
+
+Other WASI imports, task metrics, memory64, automatic initializers, browser
+hosts and concurrent guests remain outside the prototype. Tables must declare
+a maximum within the board limit.

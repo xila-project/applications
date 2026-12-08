@@ -9,7 +9,10 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+#[cfg(not(feature = "wamr"))]
 use super::linear_memory::SOURCE_HEADROOM;
+#[cfg(feature = "wamr")]
+const SOURCE_HEADROOM: usize = 0;
 
 /// Default maximum size of a module file, in bytes.
 pub const DEFAULT_SOURCE_LIMIT: usize = 4 * 1024 * 1024;

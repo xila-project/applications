@@ -1,3 +1,4 @@
+#![cfg(not(feature = "wamr"))]
 #![cfg(all(feature = "host", feature = "graphics"))]
 testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]

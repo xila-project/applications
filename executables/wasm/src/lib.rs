@@ -29,10 +29,10 @@ mod graphics_event {
 #[cfg(feature = "graphics")]
 pub use graphics_event::{EVENT_CLOSE_REQUESTED, EventCode};
 
-#[cfg(feature = "host")]
+#[cfg(any(feature = "host", feature = "wamr_host"))]
 mod host;
 
-#[cfg(feature = "host")]
+#[cfg(any(feature = "host", feature = "wamr_host"))]
 pub use host::*;
 
 #[cfg(feature = "guest")]
@@ -40,3 +40,7 @@ mod guest;
 
 #[cfg(feature = "guest")]
 pub use guest::*;
+
+// The retry ABI uses a negative status outside the Core graphics error range.
+#[cfg(all(feature = "wamr", feature = "graphics"))]
+const GRAPHICS_RETRY: i32 = -1;

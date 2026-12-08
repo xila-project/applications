@@ -1,3 +1,4 @@
+#![cfg(not(feature = "wamr"))]
 #![cfg(feature = "host")]
 #![allow(clippy::disallowed_types, reason = "host-only measurement")]
 //! Measures what loading the shipped applications costs under each translation
