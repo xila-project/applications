@@ -212,7 +212,11 @@ mod tests {
             xila_version: XilaVersion::new(0, 1),
             capabilities: alloc::vec!["network".into(), "time".into()],
             metadata: None,
-            package_key: PackageKey::new(1, &[7; 32]).unwrap(),
+            package_key: PackageKey::new(
+                1,
+                &xila_package_manifest::SuitePublicKey::from_ed25519(&[7; 32]),
+            )
+            .unwrap(),
             archive: Archive {
                 url: "https://xila.example/clock.xpk".into(),
                 sha256: "c".repeat(64),
@@ -237,7 +241,13 @@ mod tests {
             name: "dev.xila.clock".into(),
             version: "0.1.0".into(),
             archive_sha256: "d".repeat(64),
-            package_key: Some(PackageKey::new(1, &[7; 32]).unwrap()),
+            package_key: Some(
+                PackageKey::new(
+                    1,
+                    &xila_package_manifest::SuitePublicKey::from_ed25519(&[7; 32]),
+                )
+                .unwrap(),
+            ),
         };
         let lines = installed(&manifest(), Some(&origin));
         assert_eq!(lines[0], "name:           dev.xila.clock");

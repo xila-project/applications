@@ -62,3 +62,16 @@ Commit only the public keys. Format 4 registration uses each package's
 public key at generation 1 and proof of namespace ownership. The release
 workflow attaches the archives, digests and public keys. Registry
 registration is a separate maintainer step.
+
+## Update for suite-tagged signatures
+
+The workflow checks out the same package manager revision as the installer.
+It gives the builder the tagged seed file decoded from the application signing
+secret. Before building a release, it compares the derived public key with
+the suite-tagged pin in `packaging/public-keys.json`. Pull request runs generate
+a disposable tagged key. The workflow attaches a suite-tagged `.pub` file to
+each signed archive.
+
+Before merging this update, provision the Base64-encoded tagged seed files
+in the ten signing secrets. The existing public keys keep the same Ed25519
+payload. Publish the new bundle format under fresh application versions.

@@ -159,12 +159,17 @@ tools.node = "{{ vars.node_version }}"
 run = "npm ci"
 
 [tasks."ci:stage-package"]
-description = "Validate one application's manifest and shortcut and stage the input directory of the package action"
+description = "Validate one application's manifest and shortcut and stage the package source"
 run = 'python3 tools/ci/stage_package.py --application "${CI_APPLICATION:?}" --wasm-directory "${CI_WASM_DIRECTORY:?}" --output "${CI_PACKAGE_STAGING:?}"'
 
-[tasks."ci:check-package-signing-key"]
-description = "Check that the release seed matches the pinned application public key"
-run = 'python3 tools/ci/check_signing_key.py "${CI_PACKAGE_MANIFEST:?}" packaging/public-keys.json'
+[tasks."ci:build-package-builder"]
+description = "Build the pinned package builder"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = "cargo build --locked --release --manifest-path package-manager/Cargo.toml -p xila-package-builder"
+
+[tasks."ci:build-signed-package"]
+description = "Build and sign the staged application"
+run = "bash tools/ci/build_signed_package.sh"
 
 [tasks."ci:verify-package"]
 description = "Verify the produced package with xila-package, write its SHA-256 sidecar and report the digest"

@@ -44,35 +44,28 @@ jobs:
           CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
           CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
         run: mise run ci:stage-package
-      - name: "Setup | Throwaway signing key"
-        id: throwaway
-        if: env.SIGN_WITH_SECRET != 'true'
-        run: |
-          seed="$(head -c 32 /dev/urandom | base64 --wrap 0)"
-          echo "::add-mask::$seed"
-          echo "seed=$seed" >> "$GITHUB_OUTPUT"
-      - name: "Validate | Package signing key"
-        if: env.SIGN_WITH_SECRET == 'true'
-        env:
-          CI_PACKAGE_MANIFEST: packaging/${{ inputs.application }}.json
-          PACKAGE_SIGNING_KEY: ${{ secrets.signing_seed }}
-        run: mise run ci:check-package-signing-key
-      - name: "Package | Build and sign"
-        id: package
-        # Pin by full commit SHA; move to xila-project/package-action@v1 once it is tagged.
-        uses: xila-project/package-action@38bc4d5e3db86c6a31db9e884cf5eddcaefdd30e
+      - name: "Setup | Checkout package builder"
+        uses: actions/checkout@v7
         with:
-          xila-package-version: 0.5.0
-          input-directory: ${{ runner.temp }}/package-source
-          signing-key: ${{ (env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed) || steps.throwaway.outputs.seed }}
-          output-directory: ${{ runner.temp }}/package-output
+          repository: xila-project/package_manager
+          ref: 2ae90bff09ccc9289b6d49d6b1a4fb8a16962884
+          persist-credentials: false
+          path: package-manager
+      - name: "Build | Package builder"
+        run: mise run ci:build-package-builder
+      - name: "Package | Build and sign"
+        env:
+          CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
+          CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
+          PACKAGE_SIGNING_KEY: ${{ env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed || '' }}
+          XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
+        run: mise run ci:build-signed-package
       - name: "Verify | Package signature and digest"
         env:
           CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
           CI_PACKAGE_MANIFEST: packaging/${{ inputs.application }}.json
           CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, package signing key' || 'verified, throwaway key (not published)' }}
-          EXPECTED_SHA256: ${{ steps.package.outputs.package-sha256 }}
-          XILA_PACKAGE_EXECUTABLE: ${{ steps.package.outputs.xila-package-path }}
+          XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
         run: mise run ci:verify-package
       - name: "Report | Upload application package"
         uses: actions/upload-artifact@v7

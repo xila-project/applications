@@ -10,20 +10,21 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use miniserde::{Deserialize, Serialize};
 use xila::{
     file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions},
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_package_manager::installation::{self, Mode, Storage};
-use xila_package_manager::trust::{self, SignedRotation, TrustedRoot};
+use xila_package_manager::trust::{self, PolicyFloor, SignedRotation, TrustedRoot};
 use xila_package_manifest::{
     INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION,
-    ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX,
-    decode_repository, decode_sha256, encode_public_key, encode_repository, index_packages,
-    index_versions,
+    ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, Suite,
+    SuitePolicy, decode_public_key, decode_repository, decode_rotation, decode_sha256,
+    encode_public_key, index_packages, index_versions,
 };
-use xila_package_verification::ContentVerifier;
+use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
 
 use crate::{
     http::{self, Sink},
@@ -35,7 +36,6 @@ pub const REPOSITORIES: &str = "/configuration/system/packages/repositories";
 pub const ORIGINS: &str = "/configuration/system/packages/installed";
 /// Largest index accepted on a device (the format allows more).
 const MAX_INDEX_BYTES: usize = 256 * 1024;
-const SIGNATURE_BYTES: usize = 64;
 const TARGET: &str = "wasm32-wasip1";
 
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
@@ -84,7 +84,6 @@ async fn write_file(
     File::write_to_path(vfs, task, Path::from_str(&temporary), bytes)
         .await
         .map_err(|e| error(&format!("cannot write {temporary}"), e))?;
-    let _ = vfs.remove(task, Path::from_str(path)).await;
     vfs.rename(task, &Path::from_str(&temporary), &Path::from_str(path))
         .await
         .map_err(|e| error(&format!("cannot replace {path}"), e))
@@ -94,11 +93,68 @@ fn configuration_path(name: &str) -> String {
     format!("{REPOSITORIES}/{name}.json")
 }
 
-/// Every configured repository, sorted by name.
+/// Keep the policy floor and versions in one record so a failed write cannot
+/// leave one updated without the other.
+#[derive(Serialize, Deserialize)]
+struct RepositoryState {
+    repository: Repository,
+    minimum_root_policy: SuitePolicy,
+    minimum_repository_policy: SuitePolicy,
+    minimum_package_policy: SuitePolicy,
+}
+
+impl RepositoryState {
+    fn new(repository: Repository, floor: PolicyFloor) -> Self {
+        Self {
+            repository,
+            minimum_root_policy: floor.root,
+            minimum_repository_policy: floor.repository,
+            minimum_package_policy: floor.package,
+        }
+    }
+
+    fn policy_floor(&self) -> PolicyFloor {
+        PolicyFloor {
+            root: self.minimum_root_policy,
+            repository: self.minimum_repository_policy,
+            package: self.minimum_package_policy,
+        }
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > MAX_MANIFEST_BYTES {
+            return None;
+        }
+        let text = core::str::from_utf8(bytes).ok()?;
+        if let Ok(state) = miniserde::json::from_str::<Self>(text) {
+            state.repository.validate().ok()?;
+            return Some(state);
+        }
+        // A seeded descriptor has no accepted metadata yet.
+        let repository = decode_repository(bytes).ok()?;
+        if repository.root_version != 0 || repository.index_version != 0 {
+            return None;
+        }
+        Some(Self::new(repository, PolicyFloor::default()))
+    }
+}
+
 pub async fn list(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Vec<Repository>, String> {
+    Ok(list_states(vfs, task)
+        .await?
+        .into_iter()
+        .map(|state| state.repository)
+        .collect())
+}
+
+/// Every configured repository, sorted by name.
+async fn list_states(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Vec<RepositoryState>, String> {
     let mut directory = match Directory::open(vfs, task, Path::from_str(REPOSITORIES)).await {
         Ok(directory) => directory,
         Err(xila::io_error::Kind::NotFound) => {
@@ -139,33 +195,32 @@ async fn load(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
     name: &str,
-) -> Result<Repository, String> {
+) -> Result<RepositoryState, String> {
     let bytes = read_file(vfs, task, &configuration_path(name))
         .await?
         .ok_or_else(|| format!("unknown repository {name}"))?;
-    let repository = decode_repository(&bytes)
-        .map_err(|e| error(&format!("invalid repository {name}"), format!("{e:?}")))?;
-    if repository.name != name {
+    let state =
+        RepositoryState::decode(&bytes).ok_or_else(|| format!("invalid repository {name}"))?;
+    if state.repository.name != name {
         return Err(format!(
             "repository file {name}.json names {}",
-            repository.name
+            state.repository.name
         ));
     }
-    Ok(repository)
+    Ok(state)
 }
 
 async fn save(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
-    repository: &Repository,
+    state: &RepositoryState,
 ) -> Result<(), String> {
     ensure_directory(vfs, task, REPOSITORIES).await?;
-    let text =
-        encode_repository(repository).map_err(|e| error("invalid repository", format!("{e:?}")))?;
+    let text = miniserde::json::to_string(state);
     write_file(
         vfs,
         task,
-        &configuration_path(&repository.name),
+        &configuration_path(&state.repository.name),
         text.as_bytes(),
     )
     .await
@@ -187,16 +242,28 @@ async fn fetch_signed(
     task: TaskIdentifier,
     repository: &Repository,
     path: &str,
-    limit: usize,
+    document_limit: usize,
+    signature_limit: usize,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let bytes = http::get_bytes(vfs, task, &repository.file_url(path), limit).await?;
+    let signature_limit = if cfg!(feature = "slh-dsa-sha2-128s") {
+        signature_limit
+    } else {
+        signature_limit.min(Suite::Ed25519.signature_bytes().expect("supported suite"))
+    };
+    let bytes = http::get_bytes(vfs, task, &repository.file_url(path), document_limit).await?;
     let signature = http::get_bytes(
         vfs,
         task,
         &repository.file_url(&format!("{path}{SIGNATURE_SUFFIX}")),
-        SIGNATURE_BYTES,
+        signature_limit,
     )
     .await?;
+    Suite::from_signature(&signature).map_err(|_| {
+        format!(
+            "{}: {path} has an invalid signature encoding",
+            repository.name
+        )
+    })?;
     Ok((bytes, signature))
 }
 
@@ -206,7 +273,7 @@ fn rejected(repository: &str, path: &str, problem: trust::Error) -> String {
 
 /// A repository whose root key the user still has to confirm.
 pub struct Pending {
-    repository: Repository,
+    state: RepositoryState,
     pub fingerprint: String,
     /// Whether the key was supplied by the user (no confirmation needed).
     pub pinned: bool,
@@ -214,11 +281,11 @@ pub struct Pending {
 
 impl Pending {
     pub fn name(&self) -> &str {
-        &self.repository.name
+        &self.state.repository.name
     }
 
     pub fn root_key(&self) -> &str {
-        &self.repository.root_key
+        &self.state.repository.root_key
     }
 }
 
@@ -237,34 +304,44 @@ pub async fn prepare(
         return Err(format!("repository {name} already exists"));
     }
     // Validate the name and URL before any network access; the key is set below.
-    let placeholder = root_key.unwrap_or("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-    let mut repository =
-        Repository::new(name, url.trim_end_matches('/'), placeholder).map_err(|_| {
-            "invalid repository: name must be lowercase, URL must be HTTPS, key canonical base64"
-                .to_string()
-        })?;
-    let (bytes, signature) =
-        fetch_signed(vfs, task, &repository, ROOT_PATH, MAX_MANIFEST_BYTES).await?;
-    let (key, pinned) = match root_key {
-        Some(_) => {
-            let key = repository
+    let placeholder = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let mut repository = Repository::new(
+        name,
+        url.trim_end_matches('/'),
+        root_key.unwrap_or(placeholder),
+    )
+    .map_err(|_| "invalid repository name, HTTPS URL or suite-tagged root key".to_string())?;
+    let pinned_key = root_key
+        .map(|_| {
+            repository
                 .root_key_bytes()
-                .map_err(|_| "invalid --root-key".to_string())?;
-            TrustedRoot::bootstrap(&bytes, &signature, &[key], 0)
-                .map_err(|e| rejected(name, ROOT_PATH, e))?;
-            (key, true)
-        }
+                .map_err(|_| "invalid --root-key")
+        })
+        .transpose()?;
+    let (bytes, signature) = fetch_signed(
+        vfs,
+        task,
+        &repository,
+        ROOT_PATH,
+        MAX_MANIFEST_BYTES,
+        pinned_key.map_or(MAX_SIGNATURE_BYTES, |key| trust::signature_limit([key])),
+    )
+    .await?;
+    let (trusted, key) = match pinned_key {
+        Some(key) => (
+            bootstrap(name, &bytes, &signature, key, 0, PolicyFloor::default())?,
+            key,
+        ),
         None => {
-            let (_, key) = TrustedRoot::first_use(&bytes, &signature)
-                .map_err(|e| rejected(name, ROOT_PATH, e))?;
-            (key, false)
+            TrustedRoot::first_use(&bytes, &signature).map_err(|e| rejected(name, ROOT_PATH, e))?
         }
     };
-    repository.root_key = encode_public_key(&key, &mut [0; 44]).into();
+    repository.root_key = encode_public_key(&key);
+    repository.root_version = trusted.version();
     Ok(Pending {
+        state: RepositoryState::new(repository, trusted.policy_floor()),
         fingerprint: trust::fingerprint(&key),
-        pinned,
-        repository,
+        pinned: pinned_key.is_some(),
     })
 }
 
@@ -274,9 +351,33 @@ pub async fn add(
     task: TaskIdentifier,
     pending: Pending,
 ) -> Result<Repository, String> {
-    let (repository, _, _) = synchronize(vfs, task, pending.repository).await?;
-    save(vfs, task, &repository).await?;
-    Ok(repository)
+    if read_file(vfs, task, &configuration_path(pending.name()))
+        .await?
+        .is_some()
+    {
+        return Err(format!("repository {} already exists", pending.name()));
+    }
+    let (state, _, _) = synchronize(vfs, task, pending.state).await?;
+    save(vfs, task, &state).await?;
+    Ok(state.repository)
+}
+
+fn bootstrap(
+    name: &str,
+    root: &[u8],
+    signature: &[u8],
+    key: SuitePublicKey,
+    version: u64,
+    floor: PolicyFloor,
+) -> Result<TrustedRoot, String> {
+    let trusted = TrustedRoot::bootstrap(root, signature, &[key], version, floor)
+        .map_err(|e| rejected(name, ROOT_PATH, e))?;
+    // This installer uses the configured pin at every boot. A hybrid-only
+    // root needs the hybrid pin before its policy can be persisted.
+    if !trusted.policy_floor().root.allows(key.suite()) {
+        return Err(rejected(name, ROOT_PATH, trust::Error::Unauthorized));
+    }
+    Ok(trusted)
 }
 
 /// Authenticate the current root and index, refusing anything older than
@@ -284,29 +385,48 @@ pub async fn add(
 async fn synchronize(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    mut repository: Repository,
-) -> Result<(Repository, TrustedRoot, Index), String> {
-    let name = repository.name.clone();
+    state: RepositoryState,
+) -> Result<(RepositoryState, TrustedRoot, Index), String> {
+    let floor = state.policy_floor();
+    let mut repository = state.repository;
+    let name = &repository.name;
     let key = repository
         .root_key_bytes()
         .map_err(|_| format!("{name}: invalid root key"))?;
-    let (root, root_signature) =
-        fetch_signed(vfs, task, &repository, ROOT_PATH, MAX_MANIFEST_BYTES).await?;
-    let trusted = TrustedRoot::bootstrap(&root, &root_signature, &[key], repository.root_version)
-        .map_err(|e| rejected(&name, ROOT_PATH, e))?;
-    let (index, index_signature) =
-        fetch_signed(vfs, task, &repository, INDEX_PATH, MAX_INDEX_BYTES).await?;
+    let trusted = {
+        let (root, signature) = fetch_signed(
+            vfs,
+            task,
+            &repository,
+            ROOT_PATH,
+            MAX_MANIFEST_BYTES,
+            trust::signature_limit([key]),
+        )
+        .await?;
+        bootstrap(name, &root, &signature, key, repository.root_version, floor)?
+    };
+    let (index, index_signature) = fetch_signed(
+        vfs,
+        task,
+        &repository,
+        INDEX_PATH,
+        MAX_INDEX_BYTES,
+        trusted.repository_signature_limit(),
+    )
+    .await?;
     // Without a trustworthy clock, expiry is not checked; the version still is.
     let index = trusted
         .verify_index(&index, &index_signature, repository.index_version, None)
-        .map_err(|e| rejected(&name, INDEX_PATH, e))?;
+        .map_err(|e| rejected(name, INDEX_PATH, e))?;
     repository.root_version = trusted.version();
     repository.index_version = index.version;
-    Ok((repository, trusted, index))
+    let state = RepositoryState::new(repository, trusted.policy_floor());
+    Ok((state, trusted, index))
 }
 
 struct Match {
     repository: Repository,
+    trusted: TrustedRoot,
     index: Index,
     entry: RegistryEntry,
 }
@@ -323,23 +443,31 @@ enum Persist {
 async fn find(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    repository: Repository,
+    state: RepositoryState,
     name: &str,
     version: Option<&str>,
     persist: Persist,
 ) -> Result<Option<Match>, String> {
-    let (repository, trusted, index) = synchronize(vfs, task, repository).await?;
+    let (state, trusted, index) = synchronize(vfs, task, state).await?;
     if persist == Persist::Save {
-        save(vfs, task, &repository).await?;
+        save(vfs, task, &state).await?;
     }
+    let repository = state.repository;
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,
         Err(trust::Error::NotListed) => return Ok(None),
         Err(e) => return Err(rejected(&repository.name, name, e)),
     };
     for path in paths {
-        let (bytes, signature) =
-            fetch_signed(vfs, task, &repository, &path, MAX_MANIFEST_BYTES).await?;
+        let (bytes, signature) = fetch_signed(
+            vfs,
+            task,
+            &repository,
+            &path,
+            MAX_MANIFEST_BYTES,
+            trusted.repository_signature_limit(),
+        )
+        .await?;
         trust::check_listed(&index, &path, &bytes)
             .map_err(|e| rejected(&repository.name, &path, e))?;
         let entry = trusted
@@ -351,6 +479,7 @@ async fn find(
         if trust::compatible(&entry, TARGET, install::running_xila_version()) {
             return Ok(Some(Match {
                 repository,
+                trusted,
                 index,
                 entry,
             }));
@@ -367,11 +496,43 @@ async fn rotation_records(
 ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
     let mut records = Vec::new();
     if let Some(key) = installed.and_then(|origin| origin.package_key.as_ref()) {
-        for generation in key.generation + 1..=found.entry.package_key.generation {
-            let path = trust::rotation_path(&found.entry.name, generation);
-            let (bytes, signature) =
-                fetch_signed(vfs, task, &found.repository, &path, MAX_ROTATION_BYTES).await?;
+        let mut current = key
+            .public_key_bytes()
+            .map_err(|_| "invalid installed package key")?;
+        found
+            .trusted
+            .check_package_role(&current)
+            .map_err(|problem| rejected(&found.repository.name, &found.entry.name, problem))?;
+        for generation in key.generation..found.entry.package_key.generation {
+            let path = trust::rotation_path(&found.entry.name, generation + 1);
+            let (bytes, signature) = fetch_signed(
+                vfs,
+                task,
+                &found.repository,
+                &path,
+                MAX_ROTATION_BYTES,
+                trust::signature_limit([current]),
+            )
+            .await?;
             trust::check_listed(&found.index, &path, &bytes)
+                .map_err(|problem| rejected(&found.repository.name, &path, problem))?;
+            // The index authenticates these bytes. Installation verifies each
+            // rotation signature and checks continuity before activation.
+            current = decode_rotation(&bytes)
+                .and_then(|rotation| {
+                    decode_public_key(&rotation.new_key)
+                        .ok_or(xila_package_manifest::Error::InvalidRotation)
+                })
+                .map_err(|problem| {
+                    rejected(
+                        &found.repository.name,
+                        &path,
+                        trust::Error::Metadata(problem),
+                    )
+                })?;
+            found
+                .trusted
+                .check_package_role(&current)
                 .map_err(|problem| rejected(&found.repository.name, &path, problem))?;
             records.push((bytes, signature));
         }
@@ -486,7 +647,7 @@ async fn sources(
     name: &str,
     only: Option<&str>,
     mode: Mode,
-) -> Result<(Option<Origin>, Vec<Repository>), String> {
+) -> Result<(Option<Origin>, Vec<RepositoryState>), String> {
     let installed = origin(vfs, task, name).await?;
     let present = VirtualStorage::new(vfs, task)
         .exists(&LAYOUT.bundle(name))
@@ -524,7 +685,7 @@ async fn sources(
 async fn resolve(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    repositories: Vec<Repository>,
+    repositories: Vec<RepositoryState>,
     name: &str,
     version: Option<&str>,
 ) -> Result<Match, String> {
@@ -614,10 +775,10 @@ async fn configured(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     only: Option<&str>,
-) -> Result<Vec<Repository>, String> {
+) -> Result<Vec<RepositoryState>, String> {
     let repositories = match only {
         Some(only) => alloc::vec![load(vfs, task, only).await?],
-        None => list(vfs, task).await?,
+        None => list_states(vfs, task).await?,
     };
     if repositories.is_empty() {
         return Err("no repository configured; add one with `package repository add`".into());
@@ -647,7 +808,7 @@ pub async fn available(
 ) -> Result<Vec<Offer>, String> {
     let mut offers = Vec::new();
     for repository in configured(vfs, task, only).await? {
-        let repository_name = repository.name.clone();
+        let repository_name = repository.repository.name.clone();
         let entry = find(vfs, task, repository, name, version, Persist::ReadOnly)
             .await
             .map(|found| found.map(|found| found.entry));
@@ -707,7 +868,7 @@ pub async fn search(
 ) -> Result<Vec<Searched>, String> {
     let mut results = Vec::new();
     for repository in configured(vfs, task, only).await? {
-        let name = repository.name.clone();
+        let name = repository.repository.name.clone();
         let packages = synchronize(vfs, task, repository)
             .await
             .map(|(_, _, index)| matching(&index, query));
@@ -790,19 +951,118 @@ mod tests {
     }
 
     #[test]
-    fn encodes_keys_like_the_registry() {
-        let key = [0u8; 32];
-        assert_eq!(
-            encode_public_key(&key, &mut [0; 44]),
-            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-        );
-        let repository = Repository::new(
+    fn seeded_repository_has_no_floor_and_accepted_state_round_trips() {
+        let key = SuitePublicKey::from_ed25519(&[7; 32]);
+        let mut repository = Repository::new(
             "xila",
             "https://registry.xila.dev",
-            encode_public_key(&[7; 32], &mut [0; 44]),
+            &encode_public_key(&key),
         )
         .unwrap();
-        assert_eq!(repository.root_key_bytes().unwrap(), [7u8; 32]);
+        let seed = xila_package_manifest::encode_repository(&repository).unwrap();
+        let state = RepositoryState::decode(seed.as_bytes()).unwrap();
+        assert_eq!(state.repository.root_key_bytes().unwrap(), key);
+        assert_eq!(state.policy_floor(), PolicyFloor::default());
+
+        repository.root_version = 4;
+        repository.index_version = 8;
+        let old = xila_package_manifest::encode_repository(&repository).unwrap();
+        assert!(RepositoryState::decode(old.as_bytes()).is_none());
+
+        let floor = PolicyFloor {
+            root: SuitePolicy::Ed25519OrHybrid,
+            repository: SuitePolicy::HybridRequired,
+            package: SuitePolicy::Ed25519OrHybrid,
+        };
+        let state = RepositoryState::new(repository.clone(), floor);
+        let encoded = miniserde::json::to_string(&state);
+        let decoded = RepositoryState::decode(encoded.as_bytes()).unwrap();
+        assert_eq!(decoded.repository, repository);
+        assert_eq!(decoded.policy_floor(), floor);
+    }
+
+    #[test]
+    fn rejects_a_signed_policy_downgrade_after_reloading_state() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use xila_package_manifest::{
+            NamedKey, ROOT_DOMAIN, Root, TRUST_FORMAT_VERSION, encode_root,
+        };
+
+        let signer = SigningKey::from_bytes(&[7; 32]);
+        let key = SuitePublicKey::from_ed25519(signer.verifying_key().as_bytes());
+        let repository_key = SigningKey::from_bytes(&[9; 32]);
+        let mut repository = Repository::new(
+            "xila",
+            "https://registry.xila.dev",
+            &encode_public_key(&key),
+        )
+        .unwrap();
+        let mut root = Root {
+            schema: None,
+            format_version: TRUST_FORMAT_VERSION,
+            version: 3,
+            root_keys: alloc::vec![NamedKey {
+                id: "root".into(),
+                public_key: repository.root_key.clone(),
+            }],
+            root_policy: SuitePolicy::Ed25519,
+            repository_keys: alloc::vec![NamedKey {
+                id: "online".into(),
+                public_key: encode_public_key(&SuitePublicKey::from_ed25519(
+                    repository_key.verifying_key().as_bytes(),
+                )),
+            }],
+            repository_policy: SuitePolicy::Ed25519,
+            package_policy: SuitePolicy::HybridRequired,
+        };
+        let signed = |root: &Root| {
+            let bytes = encode_root(root).unwrap();
+            let document = key.document(ROOT_DOMAIN, bytes.as_bytes()).unwrap();
+            let mut signature = [Suite::Ed25519 as u8; 65];
+            signature[1..].copy_from_slice(&signer.sign(&document.parts().concat()).to_bytes());
+            (bytes, signature)
+        };
+        let (bytes, signature) = signed(&root);
+        let accepted = bootstrap(
+            "xila",
+            bytes.as_bytes(),
+            &signature,
+            key,
+            0,
+            PolicyFloor::default(),
+        )
+        .unwrap();
+        repository.root_version = accepted.version();
+        let saved =
+            miniserde::json::to_string(&RepositoryState::new(repository, accepted.policy_floor()));
+        let reloaded = RepositoryState::decode(saved.as_bytes()).unwrap();
+        root.version += 1;
+        root.package_policy = SuitePolicy::Ed25519;
+        let (bytes, signature) = signed(&root);
+        assert!(
+            bootstrap(
+                "xila",
+                bytes.as_bytes(),
+                &signature,
+                key,
+                reloaded.repository.root_version,
+                PolicyFloor::default(),
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            bootstrap(
+                "xila",
+                bytes.as_bytes(),
+                &signature,
+                reloaded.repository.root_key_bytes().unwrap(),
+                reloaded.repository.root_version,
+                reloaded.policy_floor(),
+            )
+            .err()
+            .unwrap(),
+            rejected("xila", ROOT_PATH, trust::Error::Unauthorized),
+        );
     }
 
     #[test]

@@ -45,8 +45,8 @@ the offered generation.
   requires the entry to pin this archive. Only registry metadata is fetched;
   the archive never leaves the device.
 - `--public-key PATH` instead verifies a local archive with an explicitly
-  trusted raw 32-byte Ed25519 developer key, for offline sideloading. It never
-  imports the key into system trust.
+  trusted suite-tagged public key file for offline sideloading. The key stays
+  local to that installation command.
 - `--allow-untrusted` is an explicit temporary override that accepts an
   unsigned or unknown publisher. It still verifies the complete manifest,
   SHA-256 inventory, file order, TAR headers, end marker, compatibility and
@@ -54,6 +54,25 @@ the offered generation.
 
 No signature verification happens at launch. The OS protects installed
 package contents and manifests from unprivileged writes.
+
+The installer saves the accepted root and index versions with the minimum
+signature policy for the root, repository and package roles. It uses those
+values when it verifies the next publication, including after a restart.
+A repository that requires a hybrid root needs a hybrid root pin. Supply
+a repository pin as a suite name and canonical Base64 payload, for example
+`ed25519:<base64>`.
+
+Enable the `slh-dsa-sha2-128s` Cargo feature to verify SLH-DSA-SHA2-128s
+signatures and the Ed25519 hybrid. It is off by default. Check the target
+stack margin before enabling it in firmware. The Cortex-M4 verifier probe
+used 28,096 bytes of stack for hybrid verification. The Nano 33 BLE installer
+measurement is tracked in [package_manager #126](https://github.com/xila-project/package_manager/issues/126).
+
+The suite-tagged formats require new signed archives, repository pins and
+installed origin records. Before updating a device, keep independent evidence
+of its trusted keys and package origins. Reseed the device with verified new
+pins and packages, or migrate those records from the independently trusted
+state.
 
 ## Installation, upgrade and removal
 
