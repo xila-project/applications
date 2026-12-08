@@ -4,7 +4,7 @@ use alloc::{boxed::Box, string::String};
 use core::fmt::Write;
 use core::ptr::null_mut;
 use xila::{
-    graphics::{EventKind, lvgl},
+    graphics::{self, EventKind, lvgl},
     internationalization::t,
     log,
     network::{
@@ -51,9 +51,10 @@ pub struct InterfacePanel {
 }
 
 impl InterfacePanel {
-    async fn create_general_tab(
+    fn create_general_tab(
         parent: *mut lvgl::lv_obj_t,
         file: &mut File<'_>,
+        hardware_address: MacAddress,
     ) -> Result<GeneralTab> {
         unsafe {
             let list = lvgl::lv_list_create(parent);
@@ -61,8 +62,6 @@ impl InterfacePanel {
             let mut format_buffer = String::with_capacity(64);
 
             {
-                let hardware_address = Self::get_mac_address(file).await?;
-
                 lvgl::lv_obj_set_size(list, lvgl::lv_pct(100), lvgl::lv_pct(100));
 
                 write!(
@@ -275,11 +274,41 @@ impl InterfacePanel {
         Ok(file.control(GET_HARDWARE_ADDRESS, &()).await?)
     }
 
+    /// Read the interface, then build the panel under the graphics lock. The
+    /// caller must not hold the lock.
     pub async fn new(
         context: &'static xila::executable::ExecutableContext,
         interface: String,
         parent_tabview: *mut lvgl::lv_obj_t,
+        graphics_manager: &'static graphics::Manager,
     ) -> Result<Self> {
+        let virtual_file_system = context.virtual_file_system;
+        let mut file = open_interface(virtual_file_system, &interface).await?;
+        let hardware_address = Self::get_mac_address(&mut file).await?;
+
+        let (panel, unused) = {
+            let _guard = graphics_manager.lock().await;
+            Self::build(interface, parent_tabview, file, hardware_address)?
+        };
+        // `File::close` does not suspend, so a cancellation cannot drop the
+        // panel here, without the lock.
+        if let Some(file) = unused
+            && let Err(error) = file.close(virtual_file_system).await
+        {
+            log::warning!("Failed to close the network interface: {:?}", error);
+        }
+        Ok(panel)
+    }
+
+    /// Build the widgets. The caller holds the graphics lock and
+    /// `parent_tabview` is live. The returned file is the one that the panel
+    /// does not use.
+    fn build(
+        interface: String,
+        parent_tabview: *mut lvgl::lv_obj_t,
+        mut file: File<'static>,
+        hardware_address: MacAddress,
+    ) -> Result<(Self, Option<File<'static>>)> {
         // Create a container for the entire configuration panel
         let main_container = unsafe { lvgl::lv_obj_create(parent_tabview) };
         if main_container.is_null() {
@@ -367,12 +396,9 @@ impl InterfacePanel {
         };
 
         // Create general tab content
-        let virtual_file_system = &context.virtual_file_system;
+        let _general_tab = Self::create_general_tab(general_tab, &mut file, hardware_address)?;
 
-        let mut file = open_interface(virtual_file_system, &interface).await?;
-
-        let _general_tab = Self::create_general_tab(general_tab, &mut file).await?;
-
+        let mut unused = None;
         let wifi =
             if xila::network::InterfaceKind::try_from(
                 file.as_synchronous_file_mut()
@@ -387,12 +413,12 @@ impl InterfacePanel {
                         WifiPanel::new(config_tabview, file, capabilities)?,
                     )),
                     _ => {
-                        file.close(virtual_file_system).await?;
+                        unused = Some(file);
                         None
                     }
                 }
             } else {
-                file.close(virtual_file_system).await?;
+                unused = Some(file);
                 None
             };
 
@@ -417,7 +443,7 @@ impl InterfacePanel {
         };
 
         core::mem::forget(construction_guard);
-        Ok(interface)
+        Ok((interface, unused))
     }
 
     pub fn needs_refresh(&self) -> bool {
@@ -430,7 +456,9 @@ impl InterfacePanel {
         }
     }
 
-    pub async fn handle_event(&mut self, event: &xila::graphics::Event) -> bool {
+    /// Handle an event. The caller holds the graphics lock. Return false when
+    /// the panel must close.
+    pub fn handle_event(&mut self, event: &graphics::Event) -> bool {
         if let Some(wifi) = &mut self.wifi {
             wifi.handle_event(event);
         }

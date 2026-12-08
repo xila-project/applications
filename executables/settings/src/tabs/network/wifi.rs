@@ -423,7 +423,7 @@ pub(crate) mod tests {
         );
         let tabview = unsafe { lvgl::lv_tabview_create(window.as_object()) };
         let mut network = super::super::NetworkTab::new(context);
-        network.create_ui(tabview).await.unwrap();
+        network.create_ui(tabview).unwrap();
         let file = super::super::open_interface(context.virtual_file_system, "wlan0")
             .await
             .unwrap();

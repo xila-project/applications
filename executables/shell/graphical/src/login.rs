@@ -54,6 +54,21 @@ pub struct Login {
     user: Option<UserIdentifier>,
 }
 
+/// A copy of the form. The text areas can change while the graphics lock is
+/// released.
+struct Fields {
+    user_name: String,
+    password: String,
+    confirmation: String,
+}
+
+impl Drop for Fields {
+    fn drop(&mut self) {
+        wipe(&mut self.password);
+        wipe(&mut self.confirmation);
+    }
+}
+
 impl Drop for Login {
     fn drop(&mut self) {
         wipe(&mut self.typed_password);
@@ -74,6 +89,18 @@ impl Login {
         graphics_manager: &'static graphics::Manager,
         build: impl FnOnce(&mut OwnedWindow, &mut graphics::GraphicsGuard<'_>) -> Result<LoginWidgets>,
     ) -> Result<Self> {
+        // - Check for accounts before the lock: no await runs under it
+        let task = context.task_manager.get_current_task_identifier().await;
+        let authentication_context = authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let creating_first_account = !authentication::has_accounts(&authentication_context)
+            .await
+            .map_err(Error::AuthenticationFailed)?;
+
         // - Lock the graphics
         let mut guard = graphics_manager.lock().await;
         // - Create a window in a session
@@ -88,17 +115,6 @@ impl Login {
                 return Err(error);
             }
         };
-
-        let task = context.task_manager.get_current_task_identifier().await;
-        let authentication_context = authentication::Context {
-            virtual_file_system: context.virtual_file_system,
-            task_manager: context.task_manager,
-            users_manager: context.users_manager,
-            task,
-        };
-        let creating_first_account = !authentication::has_accounts(&authentication_context)
-            .await
-            .map_err(Error::AuthenticationFailed)?;
 
         let mut login = Login {
             context,
@@ -291,7 +307,7 @@ impl Login {
         })
     }
 
-    pub fn print_error(&mut self, error: Error) {
+    pub fn print_error(&mut self, error: &Error) {
         self.show_message(&error.to_string(), true);
     }
 
@@ -319,14 +335,33 @@ impl Login {
         }
     }
 
-    /// Fill the user name, password and confirmation fields. The caller
-    /// holds the graphics lock.
+    /// Fill the user name, password and confirmation fields. The caller must
+    /// not hold the graphics lock.
     #[cfg(test)]
-    pub(crate) fn set_fields(&mut self, user_name: &CStr, password: &CStr, confirmation: &CStr) {
+    pub(crate) async fn set_fields(
+        &mut self,
+        user_name: &CStr,
+        password: &CStr,
+        confirmation: &CStr,
+    ) {
+        let _guard = self.graphics_manager.lock().await;
         unsafe {
             lvgl::lv_textarea_set_text(self.user_name_text_area, user_name.as_ptr());
             lvgl::lv_textarea_set_text(self.password_text_area, password.as_ptr());
             lvgl::lv_textarea_set_text(self.confirmation_text_area, confirmation.as_ptr());
+        }
+    }
+
+    /// Click the submit button. The caller must not hold the graphics lock.
+    #[cfg(test)]
+    pub(crate) async fn click_submit(&mut self) {
+        let _guard = self.graphics_manager.lock().await;
+        unsafe {
+            lvgl::lv_obj_send_event(
+                self.button,
+                lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                core::ptr::null_mut(),
+            );
         }
     }
 
@@ -421,23 +456,69 @@ impl Login {
         self.clear_error();
     }
 
-    pub async fn authenticate(&mut self) -> Result<()> {
-        let (user_name, password, confirmation) = unsafe {
-            let user_name = lvgl::lv_textarea_get_text(self.user_name_text_area);
-            let user_name = CStr::from_ptr(user_name);
-
-            let user_name = user_name.to_str().map_err(Error::InvalidUtf8)?;
-
-            let password = lvgl::lv_textarea_get_text(self.password_text_area);
-            let password = CStr::from_ptr(password);
-            let password = password.to_str().map_err(Error::InvalidUtf8)?;
-
-            let confirmation = lvgl::lv_textarea_get_text(self.confirmation_text_area);
-            let confirmation = CStr::from_ptr(confirmation);
-            let confirmation = confirmation.to_str().map_err(Error::InvalidUtf8)?;
-
-            (user_name, password, confirmation)
+    /// Copy the form. The caller holds the graphics lock.
+    fn read_fields(&self) -> Result<Fields> {
+        let read = |text_area| -> Result<String> {
+            // SAFETY: the text area is live and the caller holds the lock.
+            let text = unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(text_area)) };
+            Ok(String::from(text.to_str().map_err(Error::InvalidUtf8)?))
         };
+        let mut fields = Fields {
+            user_name: read(self.user_name_text_area)?,
+            password: String::new(),
+            confirmation: String::new(),
+        };
+        // Assigned one by one, so that an error wipes the earlier copies.
+        fields.password = read(self.password_text_area)?;
+        fields.confirmation = read(self.confirmation_text_area)?;
+        Ok(fields)
+    }
+
+    /// Check the form and show the result.
+    ///
+    /// The caller must not hold the graphics lock. The check of the accounts
+    /// can suspend, so the lock covers only the read of the form and the
+    /// update of the widgets. The window and its widgets belong to `self`, so
+    /// they stay live between the two.
+    pub async fn authenticate(&mut self) -> Result<()> {
+        let fields = {
+            let _guard = self.graphics_manager.lock().await;
+            self.read_fields()
+        };
+        let result = match fields {
+            Ok(mut fields) => self.check(&mut fields).await,
+            Err(error) => Err(error),
+        };
+
+        let _guard = self.graphics_manager.lock().await;
+        match &result {
+            // No session starts until the account has a password.
+            Err(Error::AuthenticationFailed(authentication::Error::PasswordNotSet)) => {
+                self.start_first_password();
+                return Ok(());
+            }
+            // Another login created the first account: log in normally.
+            Err(Error::AuthenticationFailed(authentication::Error::AccountAlreadyExists)) => {
+                self.stop_first_account();
+            }
+            // Another login set a password first: log in normally.
+            Err(Error::AuthenticationFailed(authentication::Error::PasswordAlreadySet)) => {
+                self.stop_first_password();
+            }
+            _ => {}
+        }
+        if let Err(error) = &result {
+            self.print_error(error);
+        }
+        result
+    }
+
+    /// Check the credentials and start the session. This function does not
+    /// use LVGL.
+    async fn check(&mut self, fields: &mut Fields) -> Result<()> {
+        let user_name = fields.user_name.as_str();
+        let password = fields.password.as_str();
+        let confirmation = fields.confirmation.as_str();
 
         // - Check the user name and the password
         let task_manager = &self.context.task_manager;
@@ -462,22 +543,9 @@ impl Login {
             if password != confirmation {
                 return Err(Error::PasswordsDoNotMatch);
             }
-            match authentication::user::create_first_user(
-                &authentication_context,
-                user_name,
-                password,
-            )
-            .await
-            {
-                Ok(user_identifier) => user_identifier,
-                Err(authentication::Error::AccountAlreadyExists) => {
-                    self.stop_first_account();
-                    return Err(Error::AuthenticationFailed(
-                        authentication::Error::AccountAlreadyExists,
-                    ));
-                }
-                Err(error) => return Err(Error::AuthenticationFailed(error)),
-            }
+            authentication::user::create_first_user(&authentication_context, user_name, password)
+                .await
+                .map_err(Error::AuthenticationFailed)?
         } else if self.setting_first_password {
             if password.is_empty() {
                 return Err(Error::AuthenticationFailed(
@@ -498,15 +566,7 @@ impl Login {
             // record with an empty password needs, and a record with an empty
             // hash does not use it.
             wipe(&mut self.typed_password);
-            match result {
-                Ok(user_identifier) => user_identifier,
-                // Another login set a password first: log in normally.
-                Err(error @ authentication::Error::PasswordAlreadySet) => {
-                    self.stop_first_password();
-                    return Err(Error::AuthenticationFailed(error));
-                }
-                Err(error) => return Err(Error::AuthenticationFailed(error)),
-            }
+            result.map_err(Error::AuthenticationFailed)?
         } else {
             match authentication::user::authenticate_user(
                 &authentication_context,
@@ -516,12 +576,10 @@ impl Login {
             .await
             {
                 Ok(user_identifier) => user_identifier,
-                // No session starts until the account has a password.
-                Err(authentication::Error::PasswordNotSet) => {
-                    wipe(&mut self.typed_password);
-                    self.typed_password.push_str(password);
-                    self.start_first_password();
-                    return Ok(());
+                // Keep the typed password for `set_first_password`.
+                Err(error @ authentication::Error::PasswordNotSet) => {
+                    core::mem::swap(&mut self.typed_password, &mut fields.password);
+                    return Err(Error::AuthenticationFailed(error));
                 }
                 Err(error) => return Err(Error::AuthenticationFailed(error)),
             }
@@ -548,9 +606,20 @@ impl Login {
     }
 
     pub async fn event_handler(&mut self) {
+        while self.handle_events_until_submit().await {
+            // The check can suspend: it runs without the graphics lock.
+            // `authenticate` shows its error.
+            let _ = self.authenticate().await;
+            // The session starts: a queued click must not check again.
+            if self.user.is_some() {
+                break;
+            }
+        }
+    }
+
+    /// Handle the queued events. Return true when the user submits the form.
+    async fn handle_events_until_submit(&mut self) -> bool {
         let mut guard = self.graphics_manager.lock().await;
-        // Take each event in a short session; the guard stays held across the
-        // awaited authentication below.
         while let Some(event) = guard
             .with_lvgl(|lvgl| self.window.pop_event(lvgl))
             .ok()
@@ -573,13 +642,10 @@ impl Login {
             }
             // If the "Login" button is clicked
             else if event.code == EventKind::Clicked && event.is_target(self.button) {
-                let result = self.authenticate().await;
-
-                if let Err(error) = result {
-                    self.print_error(error);
-                }
+                return true;
             }
         }
+        false
     }
 
     pub fn get_logged_user(&self) -> Option<UserIdentifier> {

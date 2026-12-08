@@ -37,3 +37,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0031](0031-recover-interrupted-device-transfers.md) | Recover interrupted device transfers in the shell | Accepted | 2026-12-07 |
 | [0032](0032-confirm-factory-reset-in-applications.md) | Confirm factory reset in the shell and Settings | Accepted | 2026-12-07 |
 | [0033](0033-wait-for-window-events-and-signals.md) | Wait for window events and signals without polling | Accepted | 2026-12-07 |
+| [0034](0034-release-the-graphics-lock-before-a-suspension.md) | Release the graphics lock before an await that can suspend | Accepted | 2026-12-08 |
