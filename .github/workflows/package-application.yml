@@ -51,6 +51,8 @@ jobs:
           ref: 2ae90bff09ccc9289b6d49d6b1a4fb8a16962884
           persist-credentials: false
           path: package-manager
+      - name: "Setup | Install linker packages"
+        run: mise run ci:packages-linker
       - name: "Build | Package builder"
         run: mise run ci:build-package-builder
       - name: "Package | Build and sign"
