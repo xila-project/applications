@@ -226,7 +226,7 @@ impl Interface {
             if let (Some(alarm), Some(wall)) = (settings.alarm.as_mut(), wall_now()) {
                 alarm.reschedule(wall, &zone);
             }
-            require_graphics(ABI_MINOR, FEATURE_GRAPHICS)?;
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             // Ensure a partially constructed window is released on FFI failure.
             match Self::build(window, store, settings, persistence_error, zone) {

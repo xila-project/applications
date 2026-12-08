@@ -55,7 +55,7 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
         }
         let now = context.time_manager.uptime();
         if now >= next_sample {
-            // Provider awaits occur without holding the UI lock.
+            // The device count awaits without holding the UI lock.
             let count = context.task_manager.get_task_count();
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
