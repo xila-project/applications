@@ -5,11 +5,10 @@ use xila::{
 };
 
 /// Require root before a command changes packages or repositories.
-pub async fn require_root(context: &ExecutableContext, task: TaskIdentifier) -> Result<(), String> {
+pub fn require_root(context: &ExecutableContext, task: TaskIdentifier) -> Result<(), String> {
     let user = context
         .task_manager
         .get_user(task)
-        .await
         .map_err(|error| format!("cannot determine the user: {error}"))?;
     if user == UserIdentifier::ROOT {
         Ok(())

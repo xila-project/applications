@@ -240,7 +240,7 @@ pub async fn execute_with_options(
     //   task whose mark cannot be read is refused too.
     let task_manager = standard.context.task_manager;
     let task = task_manager.get_current_task_identifier().await;
-    if !matches!(task_manager.is_identity_granted(task).await, Ok(false)) {
+    if !matches!(task_manager.is_identity_granted(task), Ok(false)) {
         log::warning!("WebAssembly guest refused: the task runs with a granted identity");
         writeln!(
             standard.error(),
@@ -476,7 +476,7 @@ async fn main_inner(
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     });
     if let Some(application_name) = application_name {
-        let user = context.task_manager.get_user(task).await?;
+        let user = context.task_manager.get_user(task)?;
         // The directory lives in the home recorded in the user's account.
         let application_directory = context
             .virtual_file_system
@@ -493,17 +493,14 @@ async fn main_inner(
         let cache = application_directory
             .append("cache")
             .ok_or(Error::InvalidPath)?;
-        context
-            .task_manager
-            .set_environment_variables(
-                task,
-                &[
-                    ("XILA_APPLICATION_CONFIGURATION", configuration.as_str()),
-                    ("XILA_APPLICATION_DATA", data.as_str()),
-                    ("XILA_APPLICATION_CACHE", cache.as_str()),
-                ],
-            )
-            .await?;
+        context.task_manager.set_environment_variables(
+            task,
+            &[
+                ("XILA_APPLICATION_CONFIGURATION", configuration.as_str()),
+                ("XILA_APPLICATION_DATA", data.as_str()),
+                ("XILA_APPLICATION_CACHE", cache.as_str()),
+            ],
+        )?;
     }
 
     let (_standard_in, standard_out, standard_error) = standard.split();
@@ -536,8 +533,7 @@ async fn main_inner(
                 },
                 environment: context
                     .task_manager
-                    .get_environment_variables(task)
-                    .await?
+                    .get_environment_variables(task)?
                     .into_iter()
                     .map(|variable| {
                         (

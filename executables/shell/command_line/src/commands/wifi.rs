@@ -219,7 +219,7 @@ async fn run<C: CommandContext>(
 ) -> Result<(), WifiError> {
     match (action, name.is_empty()) {
         ("scan" | "status", true) => {}
-        ("connect" | "forget", false) => require_root(context).await?,
+        ("connect" | "forget", false) => require_root(context)?,
         _ => return Err(WifiError::Usage),
     }
     let mut interface = open_interface(context, action != "status").await?;
@@ -236,9 +236,9 @@ async fn run<C: CommandContext>(
     closed.map_err(WifiError::Control)
 }
 
-async fn require_root<C: CommandContext>(context: &C) -> Result<(), WifiError> {
+fn require_root<C: CommandContext>(context: &C) -> Result<(), WifiError> {
     let executable = context.executable_context();
-    match executable.task_manager.get_user(context.task_id()).await {
+    match executable.task_manager.get_user(context.task_id()) {
         Ok(user) if user == UserIdentifier::ROOT => Ok(()),
         _ => Err(WifiError::NotRoot),
     }

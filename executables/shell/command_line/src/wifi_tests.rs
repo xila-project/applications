@@ -279,7 +279,7 @@ async fn status_works_with_read_only_device_access() {
         .await
         .unwrap();
     let task_manager = shell.context.task_manager;
-    task_manager.set_user(shell.task, user).await.unwrap();
+    task_manager.set_user(shell.task, user).unwrap();
     let mut statuses = Vec::new();
     for line in [
         "wifi scan",
@@ -292,7 +292,6 @@ async fn status_works_with_read_only_device_access() {
     // The output files belong to root: read them as root again.
     task_manager
         .set_user(shell.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     let errors = contents(&shell, "/shell-errors").await;
     assert_ne!(statuses[0], 0);

@@ -56,11 +56,11 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
         let now = context.time_manager.uptime();
         if now >= next_sample {
             // Provider awaits occur without holding the UI lock.
-            let count = context.task_manager.get_task_count().await;
+            let count = context.task_manager.get_task_count();
             let memory = xila::memory::global_manager();
             let memory = MemorySample::new(memory.get_used(), memory.get_total_size());
             sampler.sample(context.task_manager);
-            name_tasks(&mut sampler, context.task_manager).await;
+            name_tasks(&mut sampler, context.task_manager);
             if now >= next_devices {
                 devices = devices::count(context.virtual_file_system, task).await;
                 next_devices = now + devices::PERIOD;
@@ -87,14 +87,13 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
 
 /// Asks Core for the name of each row that has none. A row keeps its name
 /// while its task stays in the list, so most refreshes ask nothing.
-async fn name_tasks(sampler: &mut load::Sampler, manager: &xila::task::Manager) {
+fn name_tasks(sampler: &mut load::Sampler, manager: &xila::task::Manager) {
     for index in 0..task_list::ROWS {
         let Some(identifier) = sampler.tasks().unnamed(index) else {
             continue;
         };
         let name = manager
             .get_name(TaskIdentifier::from(identifier as usize))
-            .await
             .ok();
         sampler.tasks_mut().set_name(index, name.as_deref());
     }

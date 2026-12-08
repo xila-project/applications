@@ -209,7 +209,7 @@ impl TimeZoneSection {
 
         let tasks = self.context.task_manager;
         let task = tasks.get_current_task_identifier().await;
-        let can_edit = tasks.get_user(task).await == Ok(UserIdentifier::ROOT);
+        let can_edit = tasks.get_user(task) == Ok(UserIdentifier::ROOT);
 
         unsafe {
             let card = super::card(parent)?;
@@ -507,9 +507,8 @@ pub(crate) mod tests {
             context
                 .users_manager
                 .is_in_group(user, SUDO_GROUP_IDENTIFIER)
-                .await
         );
-        tasks.set_user(task, user).await.unwrap();
+        tasks.set_user(task, user).unwrap();
         let mut read_only = TimeZoneSection::new(context);
         graphics::lock!(graphics, {
             let screen = unsafe { lvgl::lv_screen_active() };
@@ -527,7 +526,7 @@ pub(crate) mod tests {
             assert!(!read_only.has_pending_save());
             unsafe { lvgl::lv_obj_clean(screen) };
         });
-        tasks.set_user(task, UserIdentifier::ROOT).await.unwrap();
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
 
         let mut section = TimeZoneSection::new(context);
         let screen = graphics::lock!(graphics, {
@@ -566,7 +565,6 @@ pub(crate) mod tests {
             context
                 .task_manager
                 .get_environment_variable(task, local_time::ENVIRONMENT_VARIABLE)
-                .await
                 .unwrap()
                 .get_value(),
             "JST-9"

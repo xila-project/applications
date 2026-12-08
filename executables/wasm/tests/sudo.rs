@@ -166,8 +166,8 @@ async fn a_granted_identity_of_another_user_also_refuses_a_guest() {
         .task_manager
         .get_current_task_identifier()
         .await;
-    let user = standard.context.task_manager.get_user(task).await.unwrap();
-    let group = standard.context.task_manager.get_group(task).await.unwrap();
+    let user = standard.context.task_manager.get_user(task).unwrap();
+    let group = standard.context.task_manager.get_group(task).unwrap();
     let same_identity = Launch::default().with_identity(user, group);
     assert_eq!(
         launch(&standard, RUNNER, guest_arguments(), same_identity).await,
