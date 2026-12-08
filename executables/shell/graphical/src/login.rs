@@ -48,9 +48,6 @@ pub struct Login {
     setting_first_password: bool,
     /// The device has no account and this form creates the first one.
     creating_first_account: bool,
-    /// The password that the login gave to `authenticate_user` before it
-    /// asked for a first password. `set_first_password` needs it.
-    typed_password: String,
     user: Option<UserIdentifier>,
 }
 
@@ -66,12 +63,6 @@ impl Drop for Fields {
     fn drop(&mut self) {
         wipe(&mut self.password);
         wipe(&mut self.confirmation);
-    }
-}
-
-impl Drop for Login {
-    fn drop(&mut self) {
-        wipe(&mut self.typed_password);
     }
 }
 
@@ -128,7 +119,6 @@ impl Login {
             error_label: widgets.error_label,
             setting_first_password: false,
             creating_first_account: false,
-            typed_password: String::new(),
             user: None,
         };
         if creating_first_account {
@@ -421,7 +411,6 @@ impl Login {
     /// Go back to the normal login, for example when the user name changes.
     fn stop_first_password(&mut self) {
         self.setting_first_password = false;
-        wipe(&mut self.typed_password);
         unsafe {
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
@@ -555,18 +544,9 @@ impl Login {
             if password != confirmation {
                 return Err(Error::PasswordsDoNotMatch);
             }
-            let result = authentication::user::set_first_password(
-                &authentication_context,
-                user_name,
-                &self.typed_password,
-                password,
-            )
-            .await;
-            // A retry passes the wiped, empty value. That is the value that a
-            // record with an empty password needs, and a record with an empty
-            // hash does not use it.
-            wipe(&mut self.typed_password);
-            result.map_err(Error::AuthenticationFailed)?
+            authentication::user::set_first_password(&authentication_context, user_name, password)
+                .await
+                .map_err(Error::AuthenticationFailed)?
         } else {
             match authentication::user::authenticate_user(
                 &authentication_context,
@@ -576,11 +556,6 @@ impl Login {
             .await
             {
                 Ok(user_identifier) => user_identifier,
-                // Keep the typed password for `set_first_password`.
-                Err(error @ authentication::Error::PasswordNotSet) => {
-                    core::mem::swap(&mut self.typed_password, &mut fields.password);
-                    return Err(Error::AuthenticationFailed(error));
-                }
                 Err(error) => return Err(Error::AuthenticationFailed(error)),
             }
         };
