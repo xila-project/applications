@@ -799,8 +799,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2333,6 +2335,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-drivers-shared"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/platforms?branch=main#24fed1014fa9216decbf26b40377af33f44d222c"
+dependencies = [
+ "critical-section",
+ "embassy-sync",
+ "getrandom",
+ "portable-atomic-util",
+ "xila-device",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-shared",
+ "xila-time",
+]
+
+[[package]]
 name = "xila-executable"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#96527a5afe53f34ec07856cfde8ae8fa2a17e51e"
@@ -2857,6 +2875,32 @@ dependencies = [
 
 [[package]]
 name = "xila-time-zone"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/core?branch=main#96527a5afe53f34ec07856cfde8ae8fa2a17e51e"
+
+[[package]]
+name = "xila-transfer-application"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-time",
+ "embedded-i18n",
+ "sha2",
+ "xila-drivers-shared",
+ "xila-executable",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-memory-file-system",
+ "xila-task",
+ "xila-testing",
+ "xila-testing-support",
+ "xila-transfer-protocol",
+ "xila-users",
+ "xila-virtual-file-system",
+]
+
+[[package]]
+name = "xila-transfer-protocol"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#96527a5afe53f34ec07856cfde8ae8fa2a17e51e"
 
