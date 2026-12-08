@@ -38,4 +38,5 @@ Boxing authentication would reduce it further and add an allocation at login.
 ## Consequences
 
 The authentication state now determines the size of `Shell::main` on
-the Nano. The maintainer checks the heap at an idle prompt on the board.
+the Nano. The heap at an idle prompt and during one command is not yet
+measured on the board. Issue #401 tracks that measurement.

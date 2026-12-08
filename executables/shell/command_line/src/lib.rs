@@ -358,7 +358,8 @@ impl Shell {
                             self.diagnostic(error).await;
                         }
                     } else {
-                        // Already separated arguments remain literal; do not parse caller-provided data as shell syntax.
+                        // Already separated arguments remain literal; do not parse
+                        // caller-provided data as shell syntax.
                         self.last_status = self.run_arguments(&arguments).await;
                     }
                 })
