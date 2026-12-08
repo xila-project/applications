@@ -1,6 +1,6 @@
 # 0013. Link guests with byte-sized memory pages and a 32 KiB stack
 
-- Status: Accepted
+- Status: Superseded by [0037](0037-per-application-guest-stack.md)
 - Date: 2026-11-24
 - Source: Recorded (https://github.com/xila-project/applications/pull/192)
 - Crates: all
