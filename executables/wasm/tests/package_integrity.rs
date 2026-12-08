@@ -211,7 +211,7 @@ async fn format_two_is_refused_until_the_bundle_is_replaced() {
     let binary = guest();
     let current = manifest_for(IDENTIFIER, EXECUTABLE, &binary);
     let legacy = std::str::from_utf8(&current).unwrap().replace(
-        r#""format_version":3"#,
+        &format!(r#""format_version":{FORMAT_VERSION}"#),
         r#""format_version":2,"application":null"#,
     );
     assert_ne!(current, legacy.as_bytes());
