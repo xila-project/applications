@@ -1,11 +1,7 @@
 use crate::storage;
 use embedded_i18n::t;
 use pixel_painter::drawing::{Drawing, HEIGHT, PALETTE, Viewport, WIDTH};
-use std::{
-    ffi::{CStr, CString},
-    thread::sleep,
-    time::Duration,
-};
+use std::ffi::{CStr, CString};
 use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
@@ -36,6 +32,7 @@ pub fn run() -> wasm::Result<()> {
     let mut ui = unsafe { Interface::new()? };
     loop {
         let mut repaint = ui.poll_picker()?;
+        let mut queue_empty = false;
         for _ in 0..32 {
             let Some(EventRecord {
                 kind: code,
@@ -48,6 +45,7 @@ pub fn run() -> wasm::Result<()> {
                 ..
             }) = next_window_event(ui.window)?
             else {
+                queue_empty = true;
                 break;
             };
             if code == EVENT_CLOSE_REQUESTED {
@@ -118,7 +116,14 @@ pub fn run() -> wasm::Result<()> {
         if repaint {
             ui.upload()?;
         }
-        sleep(Duration::from_millis(16));
+        if queue_empty {
+            let timeout = if ui.picker_mode.is_some() {
+                16
+            } else {
+                WAIT_WITHOUT_TIME_LIMIT
+            };
+            wait_window_event(ui.window, timeout)?;
+        }
     }
 }
 

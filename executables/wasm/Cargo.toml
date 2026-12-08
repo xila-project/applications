@@ -47,6 +47,7 @@ host = [
   "dep:getargs-derive",
   "dep:getargs",
   "dep:embassy-time",
+  "dep:embassy-sync",
   "dep:portable-atomic",
   "dep:manifest",
   "dep:verification",

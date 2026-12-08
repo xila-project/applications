@@ -5,8 +5,7 @@ use clock::{
 use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
-    thread::sleep,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use wasm::*;
 
@@ -95,12 +94,14 @@ struct Interface {
     zone: TimeZone,
 }
 
+/// The current UTC time since the Unix epoch, if the host has one.
+fn wall_duration_now() -> Option<core::time::Duration> {
+    SystemTime::now().duration_since(UNIX_EPOCH).ok()
+}
+
 /// The current UTC time in seconds, if the host has one.
 fn wall_now() -> Option<u64> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|value| value.as_secs())
+    wall_duration_now().map(|value| value.as_secs())
 }
 
 /// A date time formatter for the locale, shifted to the local time of `zone`
@@ -122,18 +123,22 @@ pub fn run() -> wasm::Result<()> {
     // The native epoch is supplied through WASI's monotonic clock.
     let epoch = Instant::now();
     let mut ui = unsafe { Interface::new()? };
-    let mut last_refresh = None;
+    let mut rendered_wall: Option<Option<u64>> = None;
+    let mut rendered_stopwatch_tenth: Option<u64> = None;
+    let mut last_unavailable_wall_check: Option<u64> = None;
     let mut alarm_sound = clock::sound::AlarmSound::default();
     loop {
         let now = epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         let wall = wall_now();
         let mut dirty = ui.tick(now, wall);
+        let mut queue_empty = false;
         // Bound work per turn even if an input device floods the window queue.
         for _ in 0..32 {
             let Some(EventRecord {
                 kind: code, target, ..
             }) = next_window_event(ui.window)?
             else {
+                queue_empty = true;
                 break;
             };
             if code == EVENT_CLOSE_REQUESTED {
@@ -167,12 +172,18 @@ pub fn run() -> wasm::Result<()> {
         }
         let visible_stopwatch =
             unsafe { tabview_get_tab_active(ui.tabs)? } == TAB_STOPWATCH && ui.watch.is_running();
-        let interval = if visible_stopwatch { 100 } else { 1000 };
-        if dirty || last_refresh.is_none_or(|last| now.saturating_sub(last) >= interval) {
+        let stopwatch_tenth = visible_stopwatch.then(|| ui.watch.elapsed(now) / 100);
+        let wall_changed = rendered_wall != Some(wall)
+            || (wall.is_none()
+                && last_unavailable_wall_check.is_none_or(|last| now.saturating_sub(last) >= 1000));
+        let stopwatch_changed = visible_stopwatch && rendered_stopwatch_tenth != stopwatch_tenth;
+        if dirty || wall_changed || stopwatch_changed {
             unsafe {
                 ui.render(now, wall)?;
             }
-            last_refresh = Some(now);
+            rendered_wall = Some(wall);
+            rendered_stopwatch_tenth = stopwatch_tenth;
+            last_unavailable_wall_check = wall.is_none().then_some(now);
         }
         if ui.save_pending {
             let failed = ui.persistence_error;
@@ -183,14 +194,43 @@ pub fn run() -> wasm::Result<()> {
             }
         }
         alarm_sound.update(ui.alarm_alert.is_ringing() || ui.timer.finished());
-        // There is no blocking guest window-event API yet. Cooperatively wait
-        // between bounded event checks; elapsed durations do not count polls.
-        // A ringing tone needs short turns to keep the audio queue filled.
-        sleep(Duration::from_millis(if alarm_sound.is_active() {
-            5
-        } else {
-            100
-        }));
+        if queue_empty {
+            // A ringing tone needs short turns to keep the audio queue filled.
+            let timeout = if alarm_sound.is_active() {
+                5
+            } else {
+                let after = epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                let wall_wait = match wall_duration_now() {
+                    Some(duration) if Some(Some(duration.as_secs())) != rendered_wall => 0,
+                    Some(duration) => 1000 - u64::from(duration.subsec_millis()),
+                    None => 1000u64.saturating_sub(
+                        after.saturating_sub(last_unavailable_wall_check.unwrap_or(after)),
+                    ),
+                };
+                let stopwatch_wait = if visible_stopwatch {
+                    let elapsed = ui.watch.elapsed(after);
+                    if Some(elapsed / 100) != rendered_stopwatch_tenth {
+                        0
+                    } else {
+                        100 - (elapsed % 100)
+                    }
+                } else {
+                    u64::MAX
+                };
+                let timer_wait = if ui.timer.is_running() {
+                    ui.timer.remaining(after)
+                } else {
+                    u64::MAX
+                };
+                wall_wait
+                    .min(stopwatch_wait)
+                    .min(timer_wait)
+                    .min(u64::from(u32::MAX)) as u32
+            };
+            if timeout != 0 {
+                wait_window_event(ui.window, timeout)?;
+            }
+        }
     }
 }
 

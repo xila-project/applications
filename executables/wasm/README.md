@@ -517,3 +517,4 @@ such as fs-verity.
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
+- [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)

@@ -1,5 +1,5 @@
 use core::ffi::CStr;
-use std::{ffi::CString, string::ToString, thread::sleep};
+use std::{ffi::CString, string::ToString};
 
 use embedded_i18n::t;
 use wasm::*;
@@ -585,8 +585,7 @@ impl Interface {
 
     pub unsafe fn run(&mut self) -> wasm::Result<()> {
         loop {
-            let Some(event) = next_window_event(self.window)? else {
-                sleep(core::time::Duration::from_millis(10));
+            let Some(event) = wait_for_window_event(self.window, WAIT_WITHOUT_TIME_LIMIT)? else {
                 continue;
             };
             let EventRecord {

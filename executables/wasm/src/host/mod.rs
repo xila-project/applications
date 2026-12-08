@@ -25,38 +25,76 @@ pub use store::GlobalStore;
 pub use wasi::WasiContext;
 pub use wasi::register::add_wasi_to_linker;
 
+use embassy_sync::waitqueue::AtomicWaker;
 use portable_atomic::{AtomicBool, Ordering};
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Maximum wait between checks of `SHUTDOWN_REQUESTED` on standard native hosts.
+///
+/// POSIX signal handlers call [`request_shutdown`] and cannot safely wake an
+/// async task across executors, so native waits re-check the flag at this
+/// interval.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub(crate) const SHUTDOWN_POLL_INTERVAL: core::time::Duration =
+    core::time::Duration::from_millis(100);
+
 /// Request cooperative cancellation of the currently executing native WASM guest.
-/// This is safe to call from a native signal handler.
+///
+/// This only sets an atomic flag so it remains safe to call from a POSIX
+/// signal handler. Standard native hosts re-check the flag every 100
+/// milliseconds while waiting; embedded and browser hosts have no process-wide
+/// signal broadcast and rely on [`ExecutionControl::request_stop`] or task
+/// signals instead.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn request_shutdown() {
     SHUTDOWN_REQUESTED.store(true, Ordering::Relaxed);
 }
 
 /// Clear a prior native shutdown request before starting a new guest.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn clear_shutdown_request() {
     SHUTDOWN_REQUESTED.store(false, Ordering::Relaxed);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn shutdown_requested() -> bool {
     SHUTDOWN_REQUESTED.load(Ordering::Relaxed)
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub(crate) const fn shutdown_requested() -> bool {
+    false
+}
+
 /// A monotonic cancellation token owned by one execution, suitable for hot reload.
 /// Clone the Arc before launching to retain a supervisor handle.
-#[derive(Default)]
-pub struct ExecutionControl(AtomicBool);
+pub struct ExecutionControl {
+    stopped: AtomicBool,
+    waker: AtomicWaker,
+}
+impl Default for ExecutionControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl ExecutionControl {
     pub const fn new() -> Self {
-        Self(AtomicBool::new(false))
+        Self {
+            stopped: AtomicBool::new(false),
+            waker: AtomicWaker::new(),
+        }
     }
     pub fn request_stop(&self) {
-        self.0.store(true, Ordering::Release);
+        self.stopped.store(true, Ordering::Release);
+        self.waker.wake();
     }
     pub fn is_stopped(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.stopped.load(Ordering::Acquire)
+    }
+    pub(crate) fn register_waker(&self, waker: &core::task::Waker) {
+        self.waker.register(waker);
     }
 }
 

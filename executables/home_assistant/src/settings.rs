@@ -393,6 +393,10 @@ impl Settings {
         Ok(())
     }
 
+    pub fn is_importing(&self) -> bool {
+        self.import_pending
+    }
+
     pub unsafe fn poll_import(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
         let Some(picker) = self.import_picker.filter(|_| self.import_pending) else {
             return Ok(());

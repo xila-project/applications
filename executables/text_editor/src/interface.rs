@@ -3,8 +3,6 @@ use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
     path::Path,
-    thread::sleep,
-    time::Duration,
 };
 use wasm::*;
 
@@ -49,11 +47,13 @@ pub fn run() -> wasm::Result<()> {
     let mut ui = unsafe { Interface::new()? };
     loop {
         ui.poll_picker()?;
+        let mut queue_empty = false;
         for _ in 0..32 {
             let Some(EventRecord {
                 kind: code, target, ..
             }) = next_window_event(ui.window)?
             else {
+                queue_empty = true;
                 break;
             };
             if code == EVENT_CLOSE_REQUESTED {
@@ -120,7 +120,14 @@ pub fn run() -> wasm::Result<()> {
             }
             ui.refresh_title()?;
         }
-        sleep(Duration::from_millis(16));
+        if queue_empty {
+            let timeout = if ui.picker.is_some() {
+                16
+            } else {
+                WAIT_WITHOUT_TIME_LIMIT
+            };
+            wait_window_event(ui.window, timeout)?;
+        }
     }
 }
 

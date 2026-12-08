@@ -4,7 +4,7 @@ use crate::keypad::{
     WIDE_SCIENTIFIC, cells, columns, variant,
 };
 use embedded_i18n::t;
-use std::{ffi::CString, thread::sleep};
+use std::ffi::CString;
 use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
@@ -427,9 +427,8 @@ impl Interface {
         loop {
             let Some(EventRecord {
                 kind: code, target, ..
-            }) = next_window_event(self.window)?
+            }) = wait_for_window_event(self.window, WAIT_WITHOUT_TIME_LIMIT)?
             else {
-                sleep(std::time::Duration::from_millis(10));
                 continue;
             };
             if code == EVENT_CLOSE_REQUESTED {
