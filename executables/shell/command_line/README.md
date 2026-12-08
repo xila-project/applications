@@ -369,3 +369,4 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
 - [0030. Provide Wi-Fi commands in the command-line shell](../../../documentation/decisions/0030-wifi-shell-built-in.md)
 - [0032. Confirm factory reset in the shell and Settings](../../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
 - [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
+- [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
