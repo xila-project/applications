@@ -1,6 +1,6 @@
 # 0014. Shrink release guests with a size profile and wasm-opt
 
-- Status: Accepted
+- Status: Accepted. Rejection of `-Z build-std` superseded by [0036](0036-standard-library-for-size-and-immediate-abort.md).
 - Date: 2026-11-24
 - Source: Recorded (https://github.com/xila-project/applications/pull/190, https://github.com/xila-project/applications/issues/14)
 - Crates: all

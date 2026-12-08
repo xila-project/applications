@@ -16,7 +16,16 @@ description = "Build and size-optimize the ten WASI application artifacts"
 tools."aqua:WebAssembly/binaryen" = "{{ vars.binaryen_version }}"
 run = """
 set -eu
-cargo build --locked --target wasm32-wasip1 --profile release-wasm -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
+# Released guests carry a standard library built for size and trap on panic without
+# a message (documentation/decisions/0036). The options are unstable, so only this
+# command sets RUSTC_BOOTSTRAP for the pinned compiler. It needs the rust-src
+# component. RUSTFLAGS replaces any inherited flags, so that every machine builds
+# the same modules. For a guest with panic messages, run Cargo without them.
+RUSTC_BOOTSTRAP=1 \\
+RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort" \\
+cargo build --locked --target wasm32-wasip1 --profile release-wasm \\
+  -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size \\
+  -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
 # The enabled proposals are exactly those the host accepts: keep them in sync with
 # executables/wasm/src/host/engine.rs, so the optimizer can neither reject a guest nor
 # emit an instruction the engine refuses. Everything else stays off.
