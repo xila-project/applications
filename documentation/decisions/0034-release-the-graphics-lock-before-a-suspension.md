@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Source: Recorded ([Issue 389](https://github.com/xila-project/applications/issues/389))
-- Crates: xila-settings, xila-graphical-shell, xila-terminal
+- Crates: xila-settings, xila-graphical-shell, xila-terminal, xila-file-manager, xila-wasm
 - Review trigger: no destructor waits for the graphics lock with `task::block_on`, or Core provides a graphics lock that a destructor can safely wait for
 
 ## Context
@@ -16,7 +16,7 @@ Some destructors of native applications wait for the graphics lock with `task::b
 2. An application reads its data before it takes the lock to build widgets.
 3. An event handler is synchronous. It records the work that can suspend. The work runs after the lock is released, before the next event.
 4. Code that takes the lock again uses only objects that its own `OwnedWindow` holds. It copies values, such as the text of a form, before it releases the lock.
-5. Code that needs two locks takes the other asynchronous lock before the graphics lock.
+5. Code that needs two locks takes the other asynchronous lock before the graphics lock. Never wait for that other lock with `task::block_on`.
 6. Settings serializes appearance saves with a static mutex. `Appearance::save` requires it, and the graphics lock no longer does it.
 
 ## Impact on the design priorities
@@ -36,7 +36,7 @@ Measured on 2026-12-08 for `thumbv7em-none-eabihf` with size optimization and li
 
 ## Consequences
 
-Widgets can receive input while pending work runs. The events stay in the window queue and the application handles them afterwards. Destructors still use `task::block_on`, so every new holder of the graphics lock must follow this record.
+Widgets can receive input while pending work runs. The events stay in the window queue and the application handles them afterwards. Destructors still use `task::block_on`, so every new holder of the graphics lock must follow this record. Clippy reports graphics guards held across an await.
 
 ## References
 

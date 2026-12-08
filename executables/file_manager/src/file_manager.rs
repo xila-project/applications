@@ -65,13 +65,14 @@ impl FileManager {
     }
 
     pub async fn handle_events(&mut self) -> bool {
-        let mut guard = self.graphics_manager.lock().await;
-        while let Ok(Some(event)) = guard.with_lvgl(|lvgl| self.window.pop_event(lvgl)) {
-            if event.code == EventKind::Delete || event.code == EventKind::CloseRequested {
-                self.running = false;
+        {
+            let mut guard = self.graphics_manager.lock().await;
+            while let Ok(Some(event)) = guard.with_lvgl(|lvgl| self.window.pop_event(lvgl)) {
+                if event.code == EventKind::Delete || event.code == EventKind::CloseRequested {
+                    self.running = false;
+                }
             }
         }
-        drop(guard);
         task::suspend(|ctx| {
             self.window.register_waker(ctx.waker());
             if let Some(mut guard) = self.graphics_manager.try_lock()

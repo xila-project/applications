@@ -37,13 +37,15 @@ impl Settings {
         let tasks = context.task_manager;
         let task = tasks.get_current_task_identifier().await;
         let is_root = tasks.get_user(task) == Ok(UserIdentifier::ROOT);
+        let appearance = AppearanceTab::new(context).await;
+        let (about, cpu_summary) = AboutTab::new(context).await?;
         let mut tabs = [
             Tab::General(GeneralTab::new(context)),
-            Tab::Appearance(AppearanceTab::new(context).await),
+            Tab::Appearance(appearance),
             Tab::Password(PasswordTab::new(context)),
             #[cfg(feature = "network-settings")]
             Tab::Network(NetworkTab::new(context)),
-            Tab::About(AboutTab::new(context).await),
+            Tab::About(about),
         ];
 
         // The guard queues the window deletion when the lock is busy, so a
@@ -80,7 +82,7 @@ impl Settings {
 
         // Create tabs
         for tab in &mut tabs {
-            tab.create_ui(tabview, is_root)?;
+            tab.create_ui(tabview, is_root, &cpu_summary)?;
         }
 
         let manager = Self {
@@ -204,7 +206,11 @@ pub(crate) mod tests {
 
     /// A device that never answers, to suspend the task that uses it.
     struct StalledDevice;
-    impl MountOperations for StalledDevice {}
+    impl MountOperations for StalledDevice {
+        fn unmount(&self) -> io_error::Result<()> {
+            Ok(())
+        }
+    }
     impl DirectCharacterDevice for StalledDevice {}
     impl DirectBaseOperations for StalledDevice {
         fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: u64) -> Poll<io_error::Result<usize>> {
@@ -229,8 +235,14 @@ pub(crate) mod tests {
         let file_system = context.virtual_file_system;
         // The password change reads the account record of the user.
         let record = "/system/accounts/users/root";
+        let backup = "/system/accounts/root-test-backup";
         let mut settings = Settings::new(context).await.unwrap();
-        let _ = file_system.remove(task, record).await;
+        // The built-in root user can exist without a file.
+        let has_record = match file_system.rename(task, &record, &backup).await {
+            Ok(()) => true,
+            Err(io_error::Kind::NotFound) => false,
+            Err(error) => panic!("Failed to save the root account record: {error:?}"),
+        };
         file_system
             .mount_character_device(task, record, StalledDevice)
             .await
@@ -258,7 +270,10 @@ pub(crate) mod tests {
             }
         }
         drop(settings);
-        file_system.remove(task, record).await.unwrap();
+        file_system.unmount(record, false).await.unwrap();
+        if has_record {
+            file_system.rename(task, &backup, &record).await.unwrap();
+        }
     }
 }
 

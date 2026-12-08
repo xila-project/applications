@@ -1264,7 +1264,11 @@ mod tests {
 
         /// A device that never answers, to suspend the task that reads it.
         struct StalledDevice;
-        impl MountOperations for StalledDevice {}
+        impl MountOperations for StalledDevice {
+            fn unmount(&self) -> xila::io_error::Result<()> {
+                Ok(())
+            }
+        }
         impl DirectCharacterDevice for StalledDevice {}
         impl DirectBaseOperations for StalledDevice {
             fn read(
@@ -1302,25 +1306,30 @@ mod tests {
             login.set_fields(c"administrator", c"password", c"").await;
             login.click_submit().await;
             let record = "/system/accounts/users/administrator";
+            let backup = "/system/accounts/administrator-test-backup";
             let file_system = context.virtual_file_system;
-            file_system.remove(task, record).await.unwrap();
+            file_system.rename(task, &record, &backup).await.unwrap();
             file_system
                 .mount_character_device(task, record, StalledDevice)
                 .await
                 .unwrap();
 
-            let mut events = core::pin::pin!(login.event_handler());
-            for _ in 0..32 {
-                let poll = core::future::poll_fn(|context| {
-                    Poll::Ready(core::future::Future::poll(events.as_mut(), context))
-                })
-                .await;
-                assert!(poll.is_pending(), "the check must wait for the device");
-                assert!(
-                    manager.try_lock().is_some(),
-                    "a suspended check must not hold the graphics lock"
-                );
+            {
+                let mut events = core::pin::pin!(login.event_handler());
+                for _ in 0..32 {
+                    let poll = core::future::poll_fn(|context| {
+                        Poll::Ready(core::future::Future::poll(events.as_mut(), context))
+                    })
+                    .await;
+                    assert!(poll.is_pending(), "the check must wait for the device");
+                    assert!(
+                        manager.try_lock().is_some(),
+                        "a suspended check must not hold the graphics lock"
+                    );
+                }
             }
+            file_system.unmount(record, false).await.unwrap();
+            file_system.rename(task, &backup, &record).await.unwrap();
         }
     }
 }
