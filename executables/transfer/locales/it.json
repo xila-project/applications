@@ -1,0 +1,46 @@
+{
+  "errors": {
+    "absolute_path": "Usare un percorso assoluto del dispositivo senza componenti vuoti, . o ..",
+    "close_file": "Impossibile chiudere il file",
+    "commit_write": "Impossibile sostituire il file di destinazione",
+    "console_read": "Impossibile leggere la console ({error})",
+    "console_write": "Impossibile scrivere sulla console ({error})",
+    "create_temporary": "Impossibile creare il file temporaneo",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "L’impronta SHA-256 non corrisponde",
+    "disabled": "Il trasferimento è disabilitato. Eseguire sudo transfer enable per abilitarlo.",
+    "duplicate_streams": "Impossibile duplicare i flussi standard",
+    "encode": "Impossibile codificare la risposta ({error})",
+    "file_name": "Specificare un percorso con un nome di file",
+    "marker_parent": "Le cartelle del file indicatore devono appartenere a root ed essere scrivibili solo da root o dal gruppo root",
+    "marker_update": "Impossibile aggiornare {path} ({error})",
+    "no_write": "Nessuna scrittura in corso",
+    "open_directory": "Impossibile aprire la cartella",
+    "open_file": "Impossibile aprire il file",
+    "privilege": "Questa operazione richiede root o l’appartenenza al gruppo sudo",
+    "read_directory": "Impossibile leggere la cartella",
+    "read_file": "Impossibile leggere il file",
+    "regular_file_required": "Si possono leggere solo file regolari",
+    "remove": "Impossibile rimuovere la voce",
+    "reserved_suffix": "Il suffisso .transfer è riservato ai file temporanei",
+    "root_required": "Eseguire il comando come root",
+    "run_path": "Specificare un percorso assoluto del dispositivo o il nome di un eseguibile",
+    "size_mismatch": "Ricevuti {written} byte su {expected}",
+    "start": "Impossibile avviare {path} ({error})",
+    "statistics": "Impossibile leggere le statistiche del file",
+    "temporary_exists": "Se la voce temporanea è rimasta da una scrittura interrotta, eseguire {command} nella shell del dispositivo e riprovare.",
+    "temporary_exists_console": "La voce temporanea esiste già. Vedere il comando di rimozione nell’output della console.",
+    "temporary_metadata": "Impossibile impostare i metadati del file temporaneo",
+    "terminal_attributes": "Impossibile configurare il terminale della console ({error})",
+    "too_many_bytes": "Ricevuti più byte di quelli dichiarati",
+    "unexpected_message": "Messaggio inatteso",
+    "write_file": "Impossibile scrivere nel file"
+  },
+  "help": {
+    "usage": "Uso: transfer serve | enable | disable | status\nserve    Avvia una sessione di trasferimento su questa console.\nenable   Consente le sessioni di trasferimento (solo root).\ndisable  Blocca le nuove sessioni di trasferimento (solo root).\nstatus   Indica se le sessioni di trasferimento sono consentite."
+  },
+  "status": {
+    "disabled": "disabilitato",
+    "enabled": "abilitato"
+  }
+}

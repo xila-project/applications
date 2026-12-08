@@ -1,0 +1,46 @@
+{
+  "errors": {
+    "absolute_path": "Verwenden Sie einen absoluten Gerätepfad ohne leere Komponenten, . oder ..",
+    "close_file": "Die Datei kann nicht geschlossen werden",
+    "commit_write": "Die Zieldatei kann nicht ersetzt werden",
+    "console_read": "Die Konsole kann nicht gelesen werden ({error})",
+    "console_write": "Auf die Konsole kann nicht geschrieben werden ({error})",
+    "create_temporary": "Die temporäre Datei kann nicht erstellt werden",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "Die SHA-256-Prüfsumme stimmt nicht überein",
+    "disabled": "Die Geräteübertragung ist deaktiviert. Aktivieren Sie sie mit sudo transfer enable.",
+    "duplicate_streams": "Die Standardströme können nicht dupliziert werden",
+    "encode": "Die Antwort kann nicht kodiert werden ({error})",
+    "file_name": "Geben Sie einen Pfad mit Dateinamen an",
+    "marker_parent": "Die Verzeichnisse der Markierungsdatei müssen root gehören und nur für root oder die Gruppe root beschreibbar sein",
+    "marker_update": "{path} kann nicht aktualisiert werden ({error})",
+    "no_write": "Kein Schreibvorgang aktiv",
+    "open_directory": "Das Verzeichnis kann nicht geöffnet werden",
+    "open_file": "Die Datei kann nicht geöffnet werden",
+    "privilege": "Dieser Vorgang erfordert root-Rechte oder die Mitgliedschaft in der Gruppe sudo",
+    "read_directory": "Das Verzeichnis kann nicht gelesen werden",
+    "read_file": "Die Datei kann nicht gelesen werden",
+    "regular_file_required": "Nur reguläre Dateien können gelesen werden",
+    "remove": "Der Eintrag kann nicht entfernt werden",
+    "reserved_suffix": "Die Endung .transfer ist für temporäre Dateien reserviert",
+    "root_required": "Führen Sie diesen Befehl als root aus",
+    "run_path": "Geben Sie einen absoluten Gerätepfad oder einen Programmnamen an",
+    "size_mismatch": "{written} von {expected} Byte empfangen",
+    "start": "{path} kann nicht gestartet werden ({error})",
+    "statistics": "Die Dateistatistik kann nicht gelesen werden",
+    "temporary_exists": "Falls der temporäre Eintrag veraltet ist, führen Sie {command} in der Geräte-Shell aus und versuchen Sie es erneut.",
+    "temporary_exists_console": "Der temporäre Eintrag ist vorhanden. Der Löschbefehl steht in der Konsolenausgabe.",
+    "temporary_metadata": "Die Metadaten der temporären Datei können nicht gesetzt werden",
+    "terminal_attributes": "Das Konsolenterminal kann nicht konfiguriert werden ({error})",
+    "too_many_bytes": "Mehr Byte als angekündigt empfangen",
+    "unexpected_message": "Unerwartete Nachricht",
+    "write_file": "In die Datei kann nicht geschrieben werden"
+  },
+  "help": {
+    "usage": "Aufruf: transfer serve | enable | disable | status\nserve    Eine Übertragungssitzung auf dieser Konsole starten.\nenable   Übertragungssitzungen zulassen (nur root).\ndisable  Neue Übertragungssitzungen sperren (nur root).\nstatus   Anzeigen, ob Übertragungssitzungen erlaubt sind."
+  },
+  "status": {
+    "disabled": "deaktiviert",
+    "enabled": "aktiviert"
+  }
+}
