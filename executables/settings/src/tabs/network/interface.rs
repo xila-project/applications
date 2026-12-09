@@ -383,6 +383,7 @@ impl InterfacePanel {
         unsafe {
             lvgl::lv_obj_set_width(config_tabview, lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_grow(config_tabview, 1);
+            crate::tabs::disable_tab_swipe(config_tabview);
         }
 
         // Create general tab

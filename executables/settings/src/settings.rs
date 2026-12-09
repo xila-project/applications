@@ -77,6 +77,8 @@ impl Settings {
             lvgl::lv_obj_set_size(tabview, lvgl::lv_pct(100), lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_grow(tabview, 1);
 
+            crate::tabs::disable_tab_swipe(tabview);
+
             tabview
         };
 
