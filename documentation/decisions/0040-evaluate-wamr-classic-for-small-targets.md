@@ -101,17 +101,51 @@ The WAMR probe used 92,352 fewer bytes of total heap at peak.
 
 ## Proposal
 
-Keep Wasmi as the default. Build an opt-in WAMR classic host for Calculator.
-It reserves one linear memory block up to the board and guest limit
-([0015](0015-one-memory-block-per-guest.md)). Instructions run in resumable
-slices. The guest graphics interface retries a pending import after the runner
-has waited for the event or stop signal. The runner holds no graphics lock
-or guest memory borrow while it waits.
+Keep Wasmi as the default during the prototype. The opt-in WAMR classic
+host runs Calculator. It reserves one linear memory block up to the board
+and guest limit ([0015](0015-one-memory-block-per-guest.md)). Instructions
+run in resumable slices. The guest graphics interface retries a pending
+import after the runner has waited for an event or stop signal. The runner
+holds no graphics lock or guest memory borrow while it waits.
+
+### Engine by target
+
+| Target | Proposed engine | Reason |
+| --- | --- | --- |
+| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | On the classic WT32-SC01, WAMR uses less flash, static RAM and peak heap. Each board must still meet its memory and execution budgets. |
+| Browser, with Xila itself built for `wasm32` | Wasmi through the Cargo host feature. | The existing Rust build works in the browser. A WAMR browser host requires a separate C port. |
+| Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host and guest behavior until desktop measurements and parity checks support a change. |
+
+Write host functions once against an engine-neutral interface for checked
+guest memory, per-instance state and requests to wait or stop. Keep import
+registration, calling conventions, resumption and trap translation in the
+engine adapters. The prototype shares some host logic and still has separate
+graphics and WASI bindings. Complete the shared interface before selecting a
+different default engine on any board.
+
+### WAMR build for a browser host
+
+A future port needs a C toolchain that targets the same `wasm32` environment
+as the Rust host. It also needs a platform layer for allocation, time and
+diagnostics, with software bounds checks and no dependency on native threads
+or virtual memory mapping. The pinned WAMR source has no `wasm32`
+`invokeNative` assembly. A port must use raw native callbacks or validate
+the generic C path selected by `WAMR_BUILD_INVOKE_NATIVE_GENERAL` against
+WebAssembly's indirect-call type checks. This prototype covers the native
+host only. [WAMR native-call build options](https://github.com/wasm-micro-runtime/wasm-micro-runtime/blob/main/doc/build_wamr.md#invoke-general-ffi)
+
+The typed SDK registers its callbacks with
+`wasm_runtime_register_natives_raw`. WAMR calls a fixed-signature wrapper
+with the execution environment and argument slots. The wrapper recovers
+the typed instance data and exposes checked access to guest memory. These
+imports bypass the architecture-specific `invokeNative` call path.
+[Typed SDK registration](https://github.com/AlixANNERAUD/wamr-rust-sdk/blob/26745765135cac0701ac9a0ee06340b7af358efe/src/interpreter.rs)
 
 Pin the WAMR and Rust SDK forks to reviewed commits until upstream releases
-resumable metering, byte pages, the fixed linear-memory allocator contract, the allocator-backed interpreter
-profile and the typed callback interface. Move to upstream releases when those releases
-cover the prototype requirements and pass the same checks.
+resumable metering, byte pages, the fixed linear-memory allocator contract,
+the allocator-backed interpreter profile and the typed callback interface.
+Move to upstream releases when those releases cover the prototype
+requirements and pass the same checks.
 
 ## Impact
 
