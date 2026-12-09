@@ -1889,7 +1889,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "wamr-rust-sdk"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=53186976b016837418b35ff616302e9d9342beb4#53186976b016837418b35ff616302e9d9342beb4"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?branch=feat%2Fwamr-integration#053950f6dcbf7a3154a96a24e4642f34c7870aa2"
 dependencies = [
  "portable-atomic",
  "wamr-sys",
@@ -1898,7 +1898,7 @@ dependencies = [
 [[package]]
 name = "wamr-sys"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=53186976b016837418b35ff616302e9d9342beb4#53186976b016837418b35ff616302e9d9342beb4"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?branch=feat%2Fwamr-integration#053950f6dcbf7a3154a96a24e4642f34c7870aa2"
 dependencies = [
  "bindgen 0.72.1",
  "cc",
