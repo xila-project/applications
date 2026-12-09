@@ -2784,6 +2784,32 @@ async fn sudo_admits_one_attempt_per_user_across_shells() {
     first_state.set_blocked(true);
     let (first_status, second_status) =
         join(first.execute_line("sudo identify sudo_concurrent"), async {
+            // The lookups before the prompt can yield. The first attempt
+            // changes the terminal attributes only after it took the
+            // per-user attempt, so wait for that before starting the second.
+            // Bounded, so that a first attempt that fails before its
+            // prompt makes the test fail instead of hang.
+            for _ in 0..10_000 {
+                if first_state.set_attempts() != 0 {
+                    break;
+                }
+                let mut yielded = false;
+                core::future::poll_fn(|context| {
+                    if yielded {
+                        core::task::Poll::Ready(())
+                    } else {
+                        yielded = true;
+                        context.waker().wake_by_ref();
+                        core::task::Poll::Pending
+                    }
+                })
+                .await;
+            }
+            assert_ne!(
+                first_state.set_attempts(),
+                0,
+                "the first attempt never reached its prompt"
+            );
             let status = second
                 .execute_line("sudo identify sudo_concurrent")
                 .await

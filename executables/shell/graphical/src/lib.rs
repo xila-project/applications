@@ -1222,7 +1222,6 @@ mod tests {
                 users_manager,
                 task,
             };
-            let empty = alloc::string::String::new();
             let other = alloc::format!("{}0", testing::administrator_password());
             let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
 
@@ -1235,7 +1234,6 @@ mod tests {
             xila::authentication::user::set_first_password(
                 &authentication_context,
                 "administrator",
-                &empty,
                 &other,
             )
             .await

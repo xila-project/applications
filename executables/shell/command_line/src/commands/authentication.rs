@@ -250,7 +250,6 @@ impl Shell {
                 authentication::user::set_first_password(
                     &authentication_context,
                     &user_name,
-                    &password.0,
                     &new_password.0,
                 )
                 .await
