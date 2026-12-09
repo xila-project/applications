@@ -53,10 +53,12 @@ pub(super) fn call(mut caller: Caller<'_, HostState>, arguments: Arguments<'_>) 
     let Some((state, bytes)) = caller.data_and_memory() else {
         return GraphicsError::InvalidMemory as i32;
     };
-    if let Some((completed, result)) = state.graphics.completed.take()
-        && completed == call
-    {
-        return result;
+    if let Some((completed, result)) = state.graphics.completed.take() {
+        return if completed == call {
+            result
+        } else {
+            GraphicsError::InvalidValue as i32
+        };
     }
     if call.function == Function::AbiInformation.id() {
         return dispatch(
@@ -183,15 +185,15 @@ async fn wait_for_event(
     let notification = portable_atomic_util::Arc::new(Notification::default());
     loop {
         state.check_stop()?;
-        let mut guard = wait_for_lock(state, manager).await?;
         let waker = core::future::poll_fn(|context| Poll::Ready(context.waker().clone())).await;
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-        let event_waker = &core::task::Waker::from(notification.clone());
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-        let event_waker = &waker;
-        let registered =
-            call::register_event_waker(&mut guard, &state.graphics.native, &native, event_waker);
-        drop(guard);
+        let registered = {
+            let mut guard = wait_for_lock(state, manager).await?;
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            let event_waker = &core::task::Waker::from(notification.clone());
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+            let event_waker = &waker;
+            call::register_event_waker(&mut guard, &state.graphics.native, &native, event_waker)
+        };
         match registered {
             Ok(true) => return Ok(0),
             Err(error) => return Ok(error as i32),

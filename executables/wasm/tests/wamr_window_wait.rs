@@ -3,10 +3,17 @@
 #[path = "support/graphics.rs"]
 mod support;
 
-use core::time::Duration;
+use core::{future::Future, pin::pin, task::Poll, time::Duration};
 use portable_atomic_util::Arc;
-use wasm::{ExecutionControl, execute_with_control, graphics::Function};
-use xila::{task, virtual_file_system::File};
+use wasm::{
+    ExecutionControl, execute_with_control,
+    graphics::{Function, GraphicsError},
+};
+use xila::{
+    graphics::lvgl,
+    task::{self, signal::Signal},
+    virtual_file_system::File,
+};
 
 testing_support::instantiate_global_allocator!();
 
@@ -35,18 +42,19 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
         (func (export "_start")
             (if (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
                      (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 16))
-                (then unreachable))
+                (then (call $exit (i32.const 8))))
             (loop $drain
                 (br_if $drain (i32.eqz
                     (call $call (i32.const {pop}) (i32.load (i32.const 16)) (i32.const 1)
                         (i32.const 64) (i32.const 40) (i32.const 32) (i32.const 0) (i32.const 0)
                         (i32.const 5) (i32.const 0)))))
-            (if (i32.ne (call $wait (i32.const 5)) (i32.const 10)) (then unreachable))
-            (if (call $wait (i32.const -1)) (then unreachable))
-            (call $exit (i32.const 7))))"#,
+            (if (i32.ne (call $wait (i32.const 5)) (i32.const {end}))
+                (then (call $exit (i32.const 9))))
+            (call $exit (i32.add (i32.const 20) (call $wait (i32.const -1))))))"#,
         create = Function::WindowCreate.id(),
         pop = Function::WindowPopEvent.id(),
         wait = Function::WindowWaitEvent.id(),
+        end = GraphicsError::End as i32,
     ))
     .unwrap();
 
@@ -56,11 +64,16 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
         .unwrap();
     let arguments = vec!["--developer-mode".into(), path.into()];
 
-    for stops in [false, true] {
+    let task_manager = context.task_manager;
+    for (action, expected) in [
+        ("notify", 20),
+        ("stop", 1),
+        ("terminate", 1),
+        ("delete", 20 + GraphicsError::InvalidHandle as usize),
+    ] {
         let control = Arc::new(ExecutionControl::new());
         let signal = control.clone();
-        let (sender, _) = context
-            .task_manager
+        let (sender, _) = task_manager
             .spawn(
                 task,
                 "Window wait test",
@@ -68,16 +81,22 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
                 move |_| async move {
                     // Let the guest complete its timed wait and reach its indefinite wait.
                     task::sleep(Duration::from_millis(150)).await;
-                    if stops {
-                        signal.request_stop();
-                    } else {
-                        manager
+                    match action {
+                        "stop" => signal.request_stop(),
+                        "terminate" => task_manager.send_signal(task, Signal::Termination).unwrap(),
+                        _ => manager
                             .with_lvgl(|access| {
                                 let window = manager.get_window_identifier(access, 0)?;
-                                manager.send_window_close_request(access, window)
+                                if action == "delete" {
+                                    // The graphics lock keeps this window live until deletion.
+                                    unsafe { lvgl::lv_obj_delete(window as *mut _) };
+                                    Ok(())
+                                } else {
+                                    manager.send_window_close_request(access, window)
+                                }
                             })
                             .await
-                            .unwrap();
+                            .unwrap(),
                     }
                 },
             )
@@ -94,7 +113,65 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
         )
         .await
         .expect("guest did not resume");
-        assert_eq!(result.unwrap_err().get(), if stops { 1 } else { 7 });
+        assert_eq!(result.unwrap_err().get(), expected, "{action}");
         sender.join().await;
+        if action == "terminate" {
+            assert_eq!(
+                task_manager.pop_signal(task).unwrap(),
+                Some(Signal::Termination)
+            );
+        }
+    }
+}
+
+#[task::test]
+async fn retry_abi_completes_contended_call_once() {
+    let mut standard = testing::initialize(false, false).await;
+    let manager = support::manager().await;
+    let context = support::context(&standard, Some(manager));
+    standard.context = context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let path = "/lock.wasm";
+
+    for (result_address, expected) in [(16, 0), (32, GraphicsError::InvalidValue as i32)] {
+        let source = wat::parse_str(format!(
+            r#"(module
+            (import "host" "xila_graphics_call_retry" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+            (memory 512 1024 (pagesize 1))
+            (func $create (param $result i32) (result i32)
+                (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
+                    (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+                    (local.get $result)))
+            (func (export "_start")
+                (if (i32.ne (call $create (i32.const 16)) (i32.const -1))
+                    (then (call $exit (i32.const 8))))
+                (if (i32.ne (call $create (i32.const {result_address})) (i32.const {expected}))
+                    (then (call $exit (i32.const 9))))
+                (if (i32.or (i32.eqz (i32.load (i32.const 16))) (i32.load (i32.const 32)))
+                    (then (call $exit (i32.const 10))))
+                (call $exit (i32.const 20))))"#,
+            create = Function::WindowCreate.id(),
+        ))
+        .unwrap();
+        File::write_to_path(context.virtual_file_system, task, path, &source)
+            .await
+            .unwrap();
+
+        let mut guest = pin!(execute_with_control(
+            standard.duplicate().await.unwrap(),
+            vec!["--developer-mode".into(), path.into()],
+            Arc::new(ExecutionControl::new()),
+        ));
+        core::future::poll_fn(|context| {
+            let _guard = manager.try_lock().expect("graphics lock is free");
+            assert!(guest.as_mut().poll(context).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        let result = embassy_time::with_timeout(embassy_time::Duration::from_secs(3), guest)
+            .await
+            .expect("guest did not resume after releasing the graphics lock");
+        assert_eq!(result.unwrap_err().get(), 20);
     }
 }
