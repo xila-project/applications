@@ -1,7 +1,7 @@
 # 0040. Evaluate WAMR classic for small targets
 
 - Status: Proposed
-- Date: 2026-12-08
+- Date: 2026-12-09
 - Source: Recorded ([Applications issue 403](https://github.com/xila-project/applications/issues/403))
 - Crate: xila-wasm
 - Supersedes on acceptance: [0001](0001-run-guests-with-wasmi.md)
@@ -32,8 +32,8 @@ Calculator cycles of Wasmi lazy. WAMR fast used 29 to 38 percent fewer cycles
 than Wasmi lazy across the four workloads. These are QEMU harness measurements
 with stub imports and engine-managed linear memory. See issue 403.
 
-A separate build used the classic WT32-SC01 board crate and the production host
-imports. Both images used Platforms `6358c56` with the same board features and
+On 9 December 2026, separate builds used the classic WT32-SC01 board crate
+and the production host imports. Both images used Platforms `6358c56` with the same board features and
 Application sources. Only the WebAssembly host profile differed. Flash is the
 size of the firmware application image. Static RAM is the sum of the ELF data
 and zero-initialized data sections, as in the Platforms size report.
@@ -41,11 +41,63 @@ and zero-initialized data sections, as in the Platforms size report.
 | Production host | Flash (bytes) | Static RAM (bytes) |
 | --- | ---: | ---: |
 | Wasmi | 2,871,408 | 135,212 |
-| WAMR classic | 2,102,128 | 120,696 |
+| WAMR classic | 2,102,800 | 120,696 |
 
-The prototype saved 769,280 flash bytes and 14,516 static RAM bytes in
-this configuration. Peak heap at production Calculator launch requires a
-separate run.
+The prototype saved 768,608 flash bytes and 14,516 static RAM bytes in
+this configuration.
+
+### Fixed linear memory in the Calculator harness
+
+Measured on 9 December 2026 in Espressif QEMU 9.2.2 (build 20261109),
+using the ESP32 revision 3 fixture, 4 MiB of emulated PSRAM and
+`-icount shift=7,sleep=off`. The harness uses the Calculator source at
+`798c32d`, queues `2 + 3 =` and closes the window after checking that the
+result is `5`. It supplies stub imports. Each successful row gave the same
+heap readings in three boots.
+
+All sizes are in bytes. Load peak covers source allocation through
+instantiation. Execution peak covers guest entry through return, starting
+with the resident heap at instantiation. WAMR classic at `bf1ac498` reserves
+the declared maximum at instantiation and keeps the address stable. Wasmi
+2.0.2 uses lazy translation and imports a fixed backing allocation with the
+same maximum. Both engines validate the module. The tight-maximum row changes
+only the archived byte-page guest's declared maximum. The tight-initial row
+relinks with `--initial-memory=38072 --max-memory=38072` so that linker-defined
+heap bounds also reflect the new initial size.
+
+| Memory layout | Initial | Reserved | Final | WAMR load peak | WAMR execution peak | Wasmi load peak | Wasmi execution peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 KiB pages | 65,536 | 65,536 | 65,536 | 183,440 | 183,440 | 193,548 | 314,280 |
+| 1-byte pages, tight maximum | 37,344 | 38,072 | 38,072 | 155,680 | 155,680 | 192,956 | 286,348 |
+| 1-byte pages, tight initial and maximum | 38,072 | 38,072 | 38,072 | 155,940 | 155,940 | 193,476 | 286,792 |
+
+With the tight maximum, WAMR used 27,760 fewer bytes at peak execution than
+with standard pages. Its peak was 130,668 bytes below Wasmi with the same
+memory limits. The tighter initial size removed growth during this workload
+without reducing the fixed reservation. The relinked guest was 260 bytes larger
+than the archived byte-page guest and WAMR retained that source during execution.
+
+### WT32-SC01 Calculator launch
+
+Measured on 9 December 2026 in Espressif QEMU 9.2.2 (build 20261109),
+with the classic WT32-SC01 firmware, 4 MiB of emulated PSRAM and
+`-icount shift=7,sleep=off`. The probe replaces the physical display with a
+480 × 320 screen device. It uses the board's production graphics imports
+and launches Calculator from the LittleFS seed with the board limits.
+Each engine uses a byte-page Calculator guest built for its graphics
+interface. The probe asks the window to close after it appears. Both
+guests exit with status 0.
+
+The heap counter covers all firmware allocations in SRAM and PSRAM.
+Peak covers launch through exit and exceeds the earlier boot peak for
+both engines. Figures are in bytes.
+
+| Host | Before launch | Window ready | Peak through exit | Peak above prelaunch use |
+| --- | ---: | ---: | ---: | ---: |
+| Wasmi | 62,136 | 357,288 | 357,792 | 295,656 |
+| WAMR classic | 61,144 | 264,896 | 265,440 | 204,296 |
+
+The WAMR probe used 92,352 fewer bytes of total heap at peak.
 
 ## Proposal
 
@@ -57,8 +109,8 @@ has waited for the event or stop signal. The runner holds no graphics lock
 or guest memory borrow while it waits.
 
 Pin the WAMR and Rust SDK forks to reviewed commits until upstream releases
-resumable metering, byte pages, the allocator-backed interpreter profile and
-the typed callback interface. Move to upstream releases when those releases
+resumable metering, byte pages, the fixed linear-memory allocator contract, the allocator-backed interpreter
+profile and the typed callback interface. Move to upstream releases when those releases
 cover the prototype requirements and pass the same checks.
 
 ## Impact
