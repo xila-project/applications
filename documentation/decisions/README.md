@@ -44,3 +44,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0038](0038-separate-window-notifications-from-shutdown-checks.md) | Separate window notifications from shutdown checks | Accepted | 2026-12-08 |
 | [0039](0039-redraw-the-changed-command-line-suffix.md) | Redraw the changed command line suffix | Accepted | 2026-12-08 |
 | [0040](0040-evaluate-wamr-classic-for-small-targets.md) | Evaluate WAMR classic for small targets | Proposed | 2026-12-09 |
+| [0041](0041-draw-serpent-with-objects.md) | Draw Serpent with LVGL objects and limit the line length | Accepted | 2026-12-09 |

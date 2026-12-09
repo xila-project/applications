@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "一時停止",
+    "restart": "リスタート",
+    "resume": "再開"
+  },
+  "status": {
+    "game_over": "ゲームオーバー - リスタートを押してください",
+    "paused": "一時停止中",
+    "ready": "矢印キーかスワイプで開始",
+    "score": "スコア {score}   ベスト {best}"
+  }
+}

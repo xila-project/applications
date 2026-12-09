@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "Pausa",
+    "restart": "Riavvia",
+    "resume": "Riprendi"
+  },
+  "status": {
+    "game_over": "Fine partita - premi Riavvia",
+    "paused": "In pausa",
+    "ready": "Usa le frecce o scorri per iniziare",
+    "score": "Punti {score}   Record {best}"
+  }
+}

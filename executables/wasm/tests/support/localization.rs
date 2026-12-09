@@ -22,6 +22,7 @@ pub fn text(application: &str, key: &str) -> String {
             | "dashboard"
             | "pixel_painter"
             | "tile_merge"
+            | "serpent"
             | "text_editor"
             | "home_assistant"
             | "shortcuts"

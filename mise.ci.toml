@@ -67,7 +67,7 @@ fi
 
 [tasks."ci:clippy-guest"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -- -D warnings"
+run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -- -D warnings"
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
@@ -104,7 +104,7 @@ cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphi
 extends = "ci:rust-wasi"
 run = """
 set -eu
-cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
+cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
 """
 
 [tasks."ci:localization-group"]

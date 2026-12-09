@@ -249,6 +249,11 @@ const guestUiTests = [
     calls: /\btext\(\s*"([^"]+)"\s*\)/g,
   },
   {
+    application: "serpent",
+    file: "executables/wasm/tests/serpent.rs",
+    calls: /\bstatus\(\s*manager\s*,\s*"([^"]+)"/g,
+  },
+  {
     application: "text_editor",
     file: "executables/wasm/tests/text_editor.rs",
     calls: /\blocalization::text\(\s*"text_editor"\s*,\s*"([^"]+)"/g,

@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "暂停",
+    "restart": "重新开始",
+    "resume": "继续"
+  },
+  "status": {
+    "game_over": "游戏结束 - 请按重新开始",
+    "paused": "已暂停",
+    "ready": "用方向键或滑动开始",
+    "score": "得分 {score}   最高 {best}"
+  }
+}
