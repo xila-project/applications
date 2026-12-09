@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "Pause",
+    "restart": "Neustart",
+    "resume": "Weiter"
+  },
+  "status": {
+    "game_over": "Spiel vorbei - Neustart drücken",
+    "paused": "Pausiert",
+    "ready": "Zum Start mit Pfeilen steuern oder wischen",
+    "score": "Punkte {score}   Beste {best}"
+  }
+}

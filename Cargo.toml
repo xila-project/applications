@@ -75,6 +75,7 @@ transfer_application = { package = "xila-transfer-application", path = "executab
 activity = { package = "xila-activity", path = "executables/activity" }
 pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_painter" }
 tile_merge = { package = "xila-tile-merge", path = "executables/tile_merge" }
+serpent = { package = "xila-serpent", path = "executables/serpent" }
 text_editor = { package = "xila-text-editor", path = "executables/text_editor" }
 calculator = { package = "xila-calculator", path = "executables/calculator" }
 weather = { package = "xila-weather", path = "executables/weather" }
@@ -138,6 +139,7 @@ members = [
   "executables/file_manager",
   "executables/pixel_painter",
   "executables/tile_merge",
+  "executables/serpent",
   "executables/digits",
   "executables/settings",
   "executables/synth",

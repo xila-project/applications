@@ -2864,6 +2864,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-serpent"
+version = "0.1.0"
+dependencies = [
+ "embedded-i18n",
+ "xila-wasm",
+ "xila-wasm-guest-build",
+]
+
+[[package]]
 name = "xila-settings"
 version = "0.1.0"
 dependencies = [

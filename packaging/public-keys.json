@@ -5,6 +5,7 @@
   "dev.xila.digits": "ed25519+slh-dsa-sha2-128s:osDJBhVJ+CSSQlCf2T5gA0Alm9WJLRhkzc+iIsihXp6T6GdTAiHS6UkEeYdOrKfzlo5hq6c3faAga30a1ooxaQ==",
   "dev.xila.home-assistant": "ed25519+slh-dsa-sha2-128s:XBXXBFDcpTIoFnEi0DOvyeTmM7i5pH+EfkziJClHx5zfbYIiwICXZOE5/tZrtSBgHt8IJiTxTW0Pl/ggMKZIgw==",
   "dev.xila.pixel-painter": "ed25519+slh-dsa-sha2-128s:IGjzF2WI26aB95ngkziMuO0FCVRqCqsH3eM51s8ZR34+50E7ZvgMI8jcI01zz7c+lUlgAMc5Iz6eQH/gewTOdg==",
+  "dev.xila.serpent": "ed25519+slh-dsa-sha2-128s:mTueUtfylOZRb078oPxhu2FX1SHHkDco3TKTYYbIb33Tgk/eiTE+DIk7ifIUYqb4lYIPJW6LJCSO9omZjf6fNw==",
   "dev.xila.shortcuts": "ed25519+slh-dsa-sha2-128s:VNSA6a5AvVa+a9+sEPEMnrjGH8A7SWwaPTjw763JNJVr4OMfRKpg7CjGiXz+kBo88PkwgWVHKG/dW6ULiw0XYQ==",
   "dev.xila.synth": "ed25519+slh-dsa-sha2-128s:D3ISzbkoKayH7a4rAbaXwHK5unAVMrqvtevC8nfWBBbtfdoK9ZrkGsacT9t9QJbjdz/M7VaYselB15ZWiJWyxw==",
   "dev.xila.text-editor": "ed25519+slh-dsa-sha2-128s:NrC+5xqMwdLQs2sSS8uP3Cxdpg12FhkBMvG3GpX3EHUAy2Cm0xwO713+tpSE+5A19+shkEpA5tSPZEPrBv92Vw==",
