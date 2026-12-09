@@ -24,6 +24,21 @@ pub(crate) unsafe fn setup_page(tab: *mut lvgl::lv_obj_t) {
     }
 }
 
+/// Changes tabs with the tab bar only.
+///
+/// A horizontal drag on a slider or a text area also scrolled the tab view
+/// content to the next tab (#439). The tab bar still works: it moves the
+/// content with `lv_obj_scroll_to_x`, which ignores the scrollable flag.
+pub(crate) unsafe fn disable_tab_swipe(tabview: *mut lvgl::lv_obj_t) {
+    unsafe {
+        let content = lvgl::lv_tabview_get_content(tabview);
+
+        if !content.is_null() {
+            lvgl::lv_obj_remove_flag(content, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
+        }
+    }
+}
+
 pub(crate) fn check(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
     if object.is_null() {
         Err(Error::FailedToCreateUiElement)

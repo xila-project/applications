@@ -77,13 +77,7 @@ impl Settings {
             lvgl::lv_obj_set_size(tabview, lvgl::lv_pct(100), lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_grow(tabview, 1);
 
-            // A horizontal drag on a slider also scrolled the tab content to the
-            // next tab. Change tabs with the tab bar only.
-            let content = lvgl::lv_tabview_get_content(tabview);
-
-            if !content.is_null() {
-                lvgl::lv_obj_remove_flag(content, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
-            }
+            crate::tabs::disable_tab_swipe(tabview);
 
             tabview
         };
