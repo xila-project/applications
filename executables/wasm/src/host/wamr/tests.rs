@@ -1,0 +1,97 @@
+extern crate std;
+
+use super::*;
+use wamr_rust_sdk::interpreter::Error as InterpreterError;
+
+struct Recursion {
+    source: Arc<[u8]>,
+    boundary: *const u8,
+    remaining: u32,
+    nested: Option<core::result::Result<Call, InterpreterError>>,
+}
+
+fn reenter(mut caller: Caller<'_, Recursion>, _: Arguments<'_>) -> i32 {
+    let state = caller.data_mut();
+    if state.remaining != 0 {
+        state.nested = Some(call_recursive_guest(
+            state.source.clone(),
+            state.boundary,
+            state.remaining - 1,
+        ));
+    }
+    0
+}
+
+fn call_recursive_guest(
+    source: Arc<[u8]>,
+    boundary: *const u8,
+    remaining: u32,
+) -> core::result::Result<Call, InterpreterError> {
+    static IMPORTS: &[HostModule<Recursion>] = &[HostModule {
+        name: c"test",
+        functions: &[HostFunction::new(c"reenter", &[], false, reenter)],
+    }];
+    let runtime = Runtime::new(IMPORTS)?;
+    let module = runtime.load(source.to_vec())?;
+    let mut instance = module.instantiate(
+        Recursion {
+            source,
+            boundary,
+            remaining,
+            nested: None,
+        },
+        NonZeroU32::new(64 * 1024).unwrap(),
+        0,
+    )?;
+    // SAFETY: The test runs all entries on the same thread. The boundary
+    // leaves most of that thread's stack available below the check.
+    unsafe { instance.set_native_stack_boundary(boundary) };
+    let result = instance.call(c"_start", NonZeroU32::new(10_000).unwrap())?;
+    instance.data_mut().nested.take().unwrap_or(Ok(result))
+}
+
+#[test]
+fn recursive_guest_traps_when_reentry_runs_out_of_native_stack() {
+    let source = wat::parse_str(
+        r#"(module
+            (import "test" "reenter" (func $reenter))
+            (func $recurse (param $depth i32)
+                (if (local.get $depth)
+                    (then
+                        (call $recurse (i32.sub (local.get $depth) (i32.const 1))))
+                    (else (call $reenter))))
+            (func (export "_start") (call $recurse (i32.const 128))))"#,
+    )
+    .unwrap();
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || {
+            // Guest frames live on the interpreter stack. The import
+            // reenters the guest to grow the native stack as well.
+            let anchor = 0u8;
+            let boundary = (&raw const anchor).wrapping_sub(64 * 1024);
+            let source: Arc<[u8]> = source.into();
+            assert_eq!(
+                call_recursive_guest(source.clone(), boundary, 1).unwrap(),
+                Call::Complete
+            );
+            let error = call_recursive_guest(source.clone(), boundary, 128).unwrap_err();
+            assert!(
+                matches!(&error, InterpreterError::Trap(message) if message.ends_with("native stack overflow")),
+                "{error:?}"
+            );
+            // The host survives the overflow: the same boundary still admits a
+            // shallow call, and the default boundary admits one as well.
+            assert_eq!(
+                call_recursive_guest(source.clone(), boundary, 1).unwrap(),
+                Call::Complete
+            );
+            assert_eq!(
+                call_recursive_guest(source, core::ptr::null(), 1).unwrap(),
+                Call::Complete
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -3,6 +3,9 @@ mod admission;
 mod graphics;
 mod wasi;
 
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
 use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
@@ -71,6 +74,41 @@ fn hello(_caller: Caller<'_, State>, arguments: Arguments<'_>) -> i32 {
     0
 }
 
+/// Returns the boundary of the native stack that runs guests on an ESP32 or
+/// ESP32-S3 board.
+///
+/// The thread-mode executor polls every task on the CPU 0 main stack. It
+/// grows down from `_stack_start` to `_stack_end`. The SDK default is
+/// `_stack_end` plus 1 KiB, and esp-hal puts its stack guard word at
+/// `_stack_end` plus 60 bytes. That leaves less than the 5.3 KiB that the
+/// deepest graphics import needs after the check (frame sizes in the 9
+/// December 2026 firmware for the classic WT32-SC01; 4.2 KiB measured on
+/// Linux). Interrupt frames add about 2.2 KiB: three nested levels of 256
+/// bytes of context plus the handlers. The margin is 12 KiB. It covers these
+/// sums, the interpreter frames and calls through function pointers.
+///
+/// The margin uses no RAM. It moves the point where a guest traps. The board
+/// linker scripts require a main stack of at least 40 KiB, and the executor
+/// polls a guest a few frames below the top of the stack, so the margin does
+/// not trap a normal guest. No board measurement of the stack after a guest
+/// call exists yet (#424).
+/// Half of the stack is the upper limit of the margin for a smaller stack.
+///
+/// This function assumes that the guest runs on core 0. A guest on the other
+/// core needs the boundary of the stack of that core.
+#[cfg(all(target_os = "none", target_arch = "xtensa"))]
+fn native_stack_boundary() -> *const u8 {
+    unsafe extern "C" {
+        static _stack_start: u8;
+        static _stack_end: u8;
+    }
+
+    const MARGIN: usize = 12 * 1024;
+    let end = &raw const _stack_end;
+    let size = (&raw const _stack_start).addr() - end.addr();
+    end.wrapping_add(MARGIN.min(size / 2))
+}
+
 pub(super) fn prepare(source: &[u8], options: LaunchOptions) -> Result<(Runtime<State>, u32)> {
     let maximum_pages = admission::maximum_pages(source, options)?;
     Ok((Runtime::new(IMPORTS)?, maximum_pages))
@@ -103,6 +141,15 @@ pub(super) async fn run(
     };
     state.check_stop()?;
     let mut instance = module.instantiate(state, stack_size, maximum_pages)?;
+
+    // Linux keeps the default of the SDK. See #424.
+    #[cfg(all(target_os = "none", target_arch = "xtensa"))]
+    // SAFETY: Every call and resume of this guest runs on the executor stack
+    // that `native_stack_boundary` describes.
+    unsafe {
+        instance.set_native_stack_boundary(native_stack_boundary());
+    }
+
     let mut call = instance.call(c"_start", budget);
     loop {
         instance.data().check_stop()?;
