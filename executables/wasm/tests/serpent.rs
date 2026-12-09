@@ -3,7 +3,7 @@
 //! the best score. The playback device does not exist in the harness, so the
 //! run also covers the silent fallback.
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -339,14 +339,10 @@ async fn real_serpent_guest_moves_pauses_eats_restarts_and_saves_the_best_score(
     testing::load_file(vfs, binary, "/applications/executables/serpent")
         .await
         .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let second_standard = standard.duplicate().await.unwrap();
     let handle = xila::executable::execute(
         context,

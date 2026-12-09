@@ -172,14 +172,10 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     let vfs = context.virtual_file_system;
     let binary = applications::build("xila-tile-merge").unwrap();
     testing::load_file(vfs, binary, EXECUTABLE).await.unwrap();
-    executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let guest = launch(standard.duplicate().await.unwrap()).await;
     let ready = text("status.ready");
