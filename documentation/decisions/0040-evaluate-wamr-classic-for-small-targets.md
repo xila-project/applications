@@ -128,9 +128,9 @@ import.
 
 | Target | Proposed engine | Conditions |
 | --- | --- | --- |
-| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | The classic WT32-SC01 firmware build used less flash and static RAM with WAMR. QEMU with emulated PSRAM and a screen device measured lower peak heap with WAMR. Calculator needs PSRAM with either engine. The prototype passed a Calculator launch and touch test on a physical classic WT32-SC01 with 4 MiB of PSRAM. WAMR classic used 5.76 times the Calculator cycles of Wasmi lazy in the separate warmed harness. The SDK permits one live runtime, so a second application gets `Busy` ([issue 422](https://github.com/xila-project/applications/issues/422)). Verify memory and execution budgets on each board. |
+| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | The classic WT32-SC01 firmware build used less flash and static RAM with WAMR. QEMU with emulated PSRAM and a screen device measured lower peak heap with WAMR. Calculator needs PSRAM with either engine. The prototype passed a Calculator launch and touch test on a physical classic WT32-SC01 with 4 MiB of PSRAM. WAMR classic used 5.76 times the Calculator cycles of Wasmi lazy in the separate warmed harness. Several applications can run at the same time. Each launch owns its SDK runtime and instance, and the runtimes share one interpreter. A Linux test runs two guests together. Memory use with two guests is not measured on a board. Verify memory and execution budgets on each board. |
 | Browser, with Xila itself built for `wasm32` | Wasmi through the Cargo host feature. | The existing Rust build works in the browser. A WAMR browser host requires a separate C port. |
-| Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host until desktop measurements and parity checks support a change. The same one-runtime limit applies to WAMR. |
+| Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host until desktop measurements and parity checks support a change. |
 
 Write host functions once against an engine-neutral interface for checked
 guest memory, per-instance state and requests to wait or stop. Keep import
@@ -155,7 +155,7 @@ The typed SDK registers its callbacks with
 with the execution environment and argument slots. The wrapper recovers
 the typed instance data and exposes checked access to guest memory. These
 imports bypass the architecture-specific `invokeNative` call path.
-[Typed SDK registration](https://github.com/AlixANNERAUD/wamr-rust-sdk/blob/26745765135cac0701ac9a0ee06340b7af358efe/src/interpreter.rs)
+[Typed SDK registration](https://github.com/AlixANNERAUD/wamr-rust-sdk/blob/53186976b016837418b35ff616302e9d9342beb4/src/interpreter.rs)
 
 Pin the WAMR and Rust SDK forks to reviewed commits until upstream releases
 resumable metering, byte pages, the fixed linear-memory allocator contract,

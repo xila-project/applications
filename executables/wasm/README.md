@@ -579,17 +579,17 @@ arguments. The host gives that call the completed status. If the arguments
 change, the host returns `InvalidValue`. Wasmi waits inside the host and
 returns the completed status on the first call.
 
-The WAMR SDK permits one live runtime. A second application gets `Busy`
-([issue 422](https://github.com/xila-project/applications/issues/422)).
-The prototype supports byte or 64 KiB memory pages and Calculator's graphics
-calls. It provides `clock_time_get`, `fd_write` for standard output and
-standard error, and `proc_exit`. It enforces the board's source, memory and
-table limits. It uses the instruction
-limit as a dispatch budget and applies `--stack-size` to the interpreter
-stack. Deeply nested Calculator expressions can exhaust the default 12 KiB
-interpreter stack ([issue 424](https://github.com/xila-project/applications/issues/424)).
+Several WAMR guests can run at the same time. Each launch owns its SDK runtime
+and instance, and the runtimes share one interpreter. The prototype supports
+byte or 64 KiB memory pages and Calculator's graphics calls. It provides
+`clock_time_get`, `fd_write` for standard output and standard error, and
+`proc_exit`. It enforces the board's source, memory and table limits. It uses
+the instruction limit as a dispatch budget and applies `--stack-size` to the
+interpreter stack. Deeply nested Calculator expressions can exhaust the
+default 12 KiB interpreter stack ([issue
+424](https://github.com/xila-project/applications/issues/424)).
 `--translation` only affects Wasmi.
 
-Other WASI imports, task metrics, memory64, automatic initializers, browser
-hosts and concurrent guests remain outside the prototype. Tables must declare
-a maximum within the board limit.
+Other WASI imports, task metrics, memory64, automatic initializers and browser
+hosts remain outside the prototype. Tables must declare a maximum within the
+board limit.
