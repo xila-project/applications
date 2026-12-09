@@ -8,5 +8,6 @@
   "dev.xila.shortcuts": "ed25519+slh-dsa-sha2-128s:VNSA6a5AvVa+a9+sEPEMnrjGH8A7SWwaPTjw763JNJVr4OMfRKpg7CjGiXz+kBo88PkwgWVHKG/dW6ULiw0XYQ==",
   "dev.xila.synth": "ed25519+slh-dsa-sha2-128s:D3ISzbkoKayH7a4rAbaXwHK5unAVMrqvtevC8nfWBBbtfdoK9ZrkGsacT9t9QJbjdz/M7VaYselB15ZWiJWyxw==",
   "dev.xila.text-editor": "ed25519+slh-dsa-sha2-128s:NrC+5xqMwdLQs2sSS8uP3Cxdpg12FhkBMvG3GpX3EHUAy2Cm0xwO713+tpSE+5A19+shkEpA5tSPZEPrBv92Vw==",
+  "dev.xila.tile-merge": "ed25519+slh-dsa-sha2-128s:vBkm7V1r79dJ3v0vviHcevtGsACVtYbuS5bWOLvd/kHUlVRBrET4wZVczHQUMq52dho/TnS5Mw349RWw/rjDPw==",
   "dev.xila.weather": "ed25519+slh-dsa-sha2-128s:hivZjtdeWMtrVz6UaBm2bUCim/7VJkAQAEeczqUsFfNPtkvTiCBJ/2Bd7BbiHJchBLvJxgY9FL5Do5r7+5LFQw=="
 }

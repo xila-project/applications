@@ -16,11 +16,12 @@ use std::time::Instant;
 use wasm::{Translation, engine_configuration};
 use wasmi::{Engine, Module};
 
-const GUESTS: [&str; 5] = [
+const GUESTS: [&str; 6] = [
     "xila-calculator",
     "xila-clock",
     "xila-text-editor",
     "xila-pixel-painter",
+    "xila-tile-merge",
     "xila-synth",
 ];
 

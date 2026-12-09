@@ -244,6 +244,11 @@ const guestUiTests = [
     calls: /\bstatus\(\s*manager\s*,\s*"([^"]+)"/g,
   },
   {
+    application: "tile_merge",
+    file: "executables/wasm/tests/tile_merge.rs",
+    calls: /\btext\(\s*"([^"]+)"\s*\)/g,
+  },
+  {
     application: "text_editor",
     file: "executables/wasm/tests/text_editor.rs",
     calls: /\blocalization::text\(\s*"text_editor"\s*,\s*"([^"]+)"/g,

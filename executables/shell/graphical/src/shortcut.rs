@@ -211,6 +211,11 @@ mod shortcut_tests {
                 include_str!("../../../pixel_painter/shortcuts/main.json"),
             ),
             (
+                "dev.xila.tile-merge",
+                "tile_merge",
+                include_str!("../../../tile_merge/shortcuts/main.json"),
+            ),
+            (
                 "dev.xila.text-editor",
                 "text_editor",
                 include_str!("../../../text_editor/shortcuts/main.json"),
