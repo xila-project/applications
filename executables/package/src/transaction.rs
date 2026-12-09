@@ -128,17 +128,27 @@ impl Storage for VirtualStorage {
     }
 }
 
-/// Exclusive right to change the installed packages, after recovery of any
-/// interrupted operation. Released on drop.
-pub struct Session {
-    pub storage: VirtualStorage,
-    pub recovery: Recovery,
-}
+pub struct PackageLock;
 
-impl Drop for Session {
+impl Drop for PackageLock {
     fn drop(&mut self) {
         BUSY.store(false, Ordering::Release);
     }
+}
+
+pub fn lock() -> Result<PackageLock, String> {
+    if BUSY.swap(true, Ordering::Acquire) {
+        return Err("another package operation is running".to_string());
+    }
+    Ok(PackageLock)
+}
+
+/// Exclusive right to change the installed packages, after recovery of any
+/// interrupted operation. Released on drop.
+pub struct Session {
+    _lock: PackageLock,
+    pub storage: VirtualStorage,
+    pub recovery: Recovery,
 }
 
 /// Take the package lock, create the package directories and recover.
@@ -147,10 +157,8 @@ pub async fn begin(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Session, String> {
-    if BUSY.swap(true, Ordering::Acquire) {
-        return Err("another package operation is running".to_string());
-    }
     let mut session = Session {
+        _lock: lock()?,
         storage: VirtualStorage::new(vfs, task),
         recovery: Recovery::default(),
     };
@@ -204,7 +212,7 @@ mod tests {
             archive_sha256: "a".repeat(64),
             package_key: Some(PackageKey {
                 generation: 1,
-                public_key: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
+                public_key: "ed25519:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
             }),
         }
     }

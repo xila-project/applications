@@ -1,12 +1,12 @@
 {
-  "dev.xila.calculator": "tCksw4lfGA6GtjUyeMYcLdj0fM9rDxpnUKXUjQBbGh8=",
-  "dev.xila.clock": "DZSjm5Yua+eSQ4t7nQWr5IVnmoIZY9SAa19aYW8z0fA=",
-  "dev.xila.dashboard": "QCkuspy2S7Tj2a2DSXhsenqM5QG+efV7y1y16OBRtyQ=",
-  "dev.xila.digits": "fUbLh9aj4lTyD0v1EY6p2ZmYJ6pc+yZkg1e1d/E1A3E=",
-  "dev.xila.home-assistant": "ILcEFGSq/aBQjNjeX11PzGF/DvCXJhh/h3lHhGydt70=",
-  "dev.xila.pixel-painter": "6+D+aAmBmE1/cVZZq4j/zknnVb+hMBSF8gmfiPo8Dp4=",
-  "dev.xila.shortcuts": "n5dP3w69OIA/CUAqmxd0xeRhhD7GbX+aMtu2XZGIjRQ=",
-  "dev.xila.synth": "K70+kA9qcE5mhB78jUb1yOxjylZTEe8TrVp/oTPb+OE=",
-  "dev.xila.text-editor": "omyNLUnQVA7IPIqQUXBUvecdG8kzJd9WaCkQvgXFAx4=",
-  "dev.xila.weather": "ZuIryLmSRVAlJXzPevx9yfxPH64Nek8dJicexRN05ws="
+  "dev.xila.calculator": "ed25519+slh-dsa-sha2-128s:htynPbnJK1egWuK0eUtKIwQLOI8/QNA2Lgj9ye2FAbdQzI8SXql8jwKbljxrOfcIfjqpq5B/Vz7nzCFe5hbztg==",
+  "dev.xila.clock": "ed25519+slh-dsa-sha2-128s:njKh7x3kM4J/jp9TrjZDmFs1M9moLkW3qUGQ74F8gWv5S+EYMUI2siCnObMF9KbJfBN8Mw2Cj88pmxPa4aRSxQ==",
+  "dev.xila.dashboard": "ed25519+slh-dsa-sha2-128s:O7nzf1AkaROIrJWVlHsIqr2KqwVDlqx9XGGmUzM8mDq6uW7UK9Te7f03zgzzpZ/Or4IFuImUkvVigP7IP9WzXQ==",
+  "dev.xila.digits": "ed25519+slh-dsa-sha2-128s:osDJBhVJ+CSSQlCf2T5gA0Alm9WJLRhkzc+iIsihXp6T6GdTAiHS6UkEeYdOrKfzlo5hq6c3faAga30a1ooxaQ==",
+  "dev.xila.home-assistant": "ed25519+slh-dsa-sha2-128s:XBXXBFDcpTIoFnEi0DOvyeTmM7i5pH+EfkziJClHx5zfbYIiwICXZOE5/tZrtSBgHt8IJiTxTW0Pl/ggMKZIgw==",
+  "dev.xila.pixel-painter": "ed25519+slh-dsa-sha2-128s:IGjzF2WI26aB95ngkziMuO0FCVRqCqsH3eM51s8ZR34+50E7ZvgMI8jcI01zz7c+lUlgAMc5Iz6eQH/gewTOdg==",
+  "dev.xila.shortcuts": "ed25519+slh-dsa-sha2-128s:VNSA6a5AvVa+a9+sEPEMnrjGH8A7SWwaPTjw763JNJVr4OMfRKpg7CjGiXz+kBo88PkwgWVHKG/dW6ULiw0XYQ==",
+  "dev.xila.synth": "ed25519+slh-dsa-sha2-128s:D3ISzbkoKayH7a4rAbaXwHK5unAVMrqvtevC8nfWBBbtfdoK9ZrkGsacT9t9QJbjdz/M7VaYselB15ZWiJWyxw==",
+  "dev.xila.text-editor": "ed25519+slh-dsa-sha2-128s:NrC+5xqMwdLQs2sSS8uP3Cxdpg12FhkBMvG3GpX3EHUAy2Cm0xwO713+tpSE+5A19+shkEpA5tSPZEPrBv92Vw==",
+  "dev.xila.weather": "ed25519+slh-dsa-sha2-128s:hivZjtdeWMtrVz6UaBm2bUCim/7VJkAQAEeczqUsFfNPtkvTiCBJ/2Bd7BbiHJchBLvJxgY9FL5Do5r7+5LFQw=="
 }

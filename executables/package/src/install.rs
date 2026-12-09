@@ -2,7 +2,7 @@
 //!
 //! A .xpk is only trusted after EOF and the TAR terminator have been checked,
 //! every payload hash has matched, and (unless explicitly overridden) its
-//! Ed25519 manifest signature has been verified with a key the device trusts
+//! manifest signature has been verified with a key the device trusts
 //! through a repository: the root authenticates the repository key. The
 //! signed entry supplies the package key for manifest verification.
 //!
@@ -32,7 +32,7 @@ use xila_package_manifest::{
     validate_path,
 };
 use xila_package_reader::StreamingVerifier;
-use xila_package_verification::{PublicKey, Sha256Verifier};
+use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
 
 use crate::transaction::{LAYOUT, Session};
 
@@ -160,12 +160,12 @@ async fn read_public_key(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> Result<PublicKey, String> {
+) -> Result<SuitePublicKey, String> {
     let mut file = File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into())
         .await
         .map_err(|e| error("cannot open trusted public key", e))?;
     let operation = async {
-        let mut raw = [0u8; 33];
+        let mut raw = [0u8; MAX_PUBLIC_KEY_BYTES + 1];
         let mut received = 0;
         while received < raw.len() {
             let count = file
@@ -177,11 +177,11 @@ async fn read_public_key(
             }
             received += count;
         }
-        if received != 32 {
-            return Err("trusted public key must contain exactly 32 raw bytes".into());
-        }
-        PublicKey::from_slice(&raw[..32])
-            .map_err(|_| "trusted Ed25519 public key is invalid".to_string())
+        let key = SuitePublicKey::from_bytes(&raw[..received])
+            .map_err(|_| "invalid suite-tagged public key".to_string())?;
+        key.validate()
+            .map_err(|_| "invalid or unsupported trusted public key".to_string())?;
+        Ok(key)
     }
     .await;
     let close = file
@@ -228,7 +228,7 @@ async fn extract(
     task: TaskIdentifier,
     archive: &str,
     staging: &str,
-    trusted: Option<&PublicKey>,
+    trusted: Option<&SuitePublicKey>,
 ) -> Result<Manifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
@@ -506,7 +506,7 @@ pub async fn install_verified(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
-    key: Option<&PublicKey>,
+    key: Option<&SuitePublicKey>,
     expected: Option<&RegistryEntry>,
     repository: Option<&str>,
     archive_sha256: &str,

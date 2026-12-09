@@ -425,6 +425,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -948,6 +957,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1276,6 +1295,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 
 [[package]]
+name = "pkcs8"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
+dependencies = [
+ "der",
+ "spki",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1333,6 +1362,12 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "redox_syscall"
@@ -1503,6 +1538,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "shake"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
+dependencies = [
+ "digest",
+ "keccak",
+ "sponge-cursor",
+]
+
+[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1528,12 +1574,34 @@ name = "signature"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
+dependencies = [
+ "rand_core",
+]
 
 [[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slh-dsa"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dd7976c8380341ee0de5d3f492465e8dd7d4f8a8d77819676346de9143313a8"
+dependencies = [
+ "const-oid",
+ "digest",
+ "hmac",
+ "hybrid-array",
+ "pkcs8",
+ "rand_core",
+ "sha2",
+ "shake",
+ "signature",
+ "typenum",
+ "zerocopy",
+]
 
 [[package]]
 name = "smallvec"
@@ -1571,6 +1639,21 @@ name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+
+[[package]]
+name = "spki"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+dependencies = [
+ "der",
+]
+
+[[package]]
+name = "sponge-cursor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "stable_deref_trait"
@@ -2649,9 +2732,11 @@ name = "xila-package-application"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "ed25519-dalek",
  "embedded-i18n",
  "getargs",
  "getargs-derive",
+ "miniserde",
  "portable-atomic",
  "tar-no-std",
  "xila",
@@ -2668,8 +2753,8 @@ dependencies = [
 
 [[package]]
 name = "xila-package-bundle"
-version = "0.5.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#bef63e99878e16645f37acfb29797f22b9714279"
+version = "0.6.0"
+source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2677,8 +2762,8 @@ dependencies = [
 
 [[package]]
 name = "xila-package-manager"
-version = "0.5.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#bef63e99878e16645f37acfb29797f22b9714279"
+version = "0.6.0"
+source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2686,16 +2771,17 @@ dependencies = [
 
 [[package]]
 name = "xila-package-manifest"
-version = "0.5.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#bef63e99878e16645f37acfb29797f22b9714279"
+version = "0.6.0"
+source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
 dependencies = [
  "miniserde",
+ "xila-package-verification",
 ]
 
 [[package]]
 name = "xila-package-reader"
-version = "0.5.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#bef63e99878e16645f37acfb29797f22b9714279"
+version = "0.6.0"
+source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
 dependencies = [
  "tar-no-std",
  "xila-package-bundle",
@@ -2705,12 +2791,13 @@ dependencies = [
 
 [[package]]
 name = "xila-package-verification"
-version = "0.1.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#bef63e99878e16645f37acfb29797f22b9714279"
+version = "0.1.1"
+source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
 dependencies = [
  "curve25519-dalek",
  "ed25519-dalek",
  "sha2",
+ "slh-dsa",
  "subtle",
 ]
 
@@ -3068,6 +3155,26 @@ version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#04cc6ff8fb48957f507b015985bcf93ee9f92b4e"
 dependencies = [
  "httparse",
+]
+
+[[package]]
+name = "zerocopy"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
+dependencies = [
+ "zerocopy-derive",
+]
+
+[[package]]
+name = "zerocopy-derive"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -204,7 +204,7 @@ async fn install_command(
                     )
                 } else {
                     format!(
-                        "{} (Ed25519 signature with the given key and payload hashes verified).",
+                        "{} (manifest signature with the given key and payload hashes verified).",
                         describe(&installed)
                     )
                 }
@@ -328,6 +328,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
         .get_current_task_identifier()
         .await;
     if let cli::Command::Repository(cli::RepositoryCommand { command }) = command {
+        let _lock = transaction::lock()?;
         return repository_command(standard, command).await;
     }
     let mut session = transaction::begin(vfs, task).await?;

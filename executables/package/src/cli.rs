@@ -10,7 +10,7 @@ use getargs_derive::{GetArgs, Subcommand};
 pub struct Install<'a> {
     /// A .xpk path in the Xila virtual filesystem, or a package name.
     pub package: &'a str,
-    /// Local archive only: verify with this raw Ed25519 developer key file
+    /// Local archive only: verify with this suite-tagged public key file
     /// instead of the repositories.
     #[arg(long = "public-key", conflicts_with = "allow_untrusted")]
     pub public_key: Option<&'a str>,
@@ -67,7 +67,7 @@ pub enum RepositoryOperation<'a> {
         name: &'a str,
         /// HTTPS base URL, e.g. https://registry.xila.example.
         url: &'a str,
-        /// Root key obtained out of band (canonical base64); skips the prompt.
+        /// Root key obtained out of band (suite name and canonical Base64 payload); skips the prompt.
         #[arg(long = "root-key")]
         root_key: Option<&'a str>,
         /// Accept the fetched root key without asking (scripts only).
