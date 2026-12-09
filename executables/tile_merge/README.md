@@ -8,7 +8,10 @@ there are no empty cells and no adjacent matching tiles.
 Select **Restart** twice to start over during a game. A swipe, arrow key or
 Escape cancels the confirmation. After the game ends, select **Restart** once.
 
-The guest saves the best score in `best.score` in the directory that
+The guest saves the best score when the game ends, before a restart and when
+the window closes, not after each move, to limit flash writes. A score reached
+in a game that the system stops before one of these events is lost. The file is
+`best.score` in the directory that
 `XILA_APPLICATION_DATA` supplies. The Wasm runner sets this directory to
 `<home>/applications/dev.xila.tile-merge/data/` for the installed package and
 `<home>/applications/tile_merge/data/` for a development launch. A missing or

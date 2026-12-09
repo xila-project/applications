@@ -37,7 +37,8 @@ mod tests {
     #[test]
     fn only_a_complete_score_record_loads() {
         let directory = env::temp_dir().join(format!("xila-tile-merge-{}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
         let path = directory.join("best.score");
 
         assert_eq!(read(&path), 0);

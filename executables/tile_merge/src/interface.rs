@@ -13,7 +13,11 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
 const BOARD_COLOR: u32 = 0x203539;
 const ALL_BORDER_SIDES: u32 = 0x0f;
-const TILE_COLORS: [(u32, u32); 8] = [
+/// `LV_LAYOUT_GRID`.
+const LAYOUT_GRID: u32 = 2;
+/// Background and text colours for each tile rank (the base 2 logarithm of the
+/// value). Rank 0 is an empty cell. Ranks above the last entry use the last one.
+const TILE_COLORS: [(u32, u32); 12] = [
     (0x31474b, 0xf3f8f6),
     (0xbbe8d6, 0x15372e),
     (0x76cebe, 0x15372e),
@@ -22,6 +26,10 @@ const TILE_COLORS: [(u32, u32); 8] = [
     (0x584b80, 0xffffff),
     (0x813e66, 0xffffff),
     (0xe8c36e, 0x352809),
+    (0xe39a4f, 0x352809),
+    (0xc8553d, 0xffffff),
+    (0x8f2d56, 0xffffff),
+    (0xf4e285, 0x352809),
 ];
 
 #[derive(Clone, Copy)]
@@ -109,6 +117,9 @@ impl Interface {
 
             let viewport = container(window, FlexFlow::Row)?;
             object_set_flex_grow(viewport, 1)?;
+            // A swipe can start in the margin around the board.
+            object_add_flag(viewport, ObjectFlag::Clickable)?;
+            object_add_flag(viewport, ObjectFlag::PressLock)?;
             object_set_flex_align(
                 viewport,
                 FlexAlign::Center,
@@ -123,7 +134,7 @@ impl Interface {
             object_set_border(board, 0, 0, 0, 0)?;
             object_set_padding(board, 2)?;
             object_set_radius(board, 6, 0)?;
-            object_set_layout(board, 2)?;
+            object_set_layout(board, LAYOUT_GRID)?;
             let fraction = grid_fr(1)?;
             let tracks = [fraction, fraction, fraction, fraction, COORD_MAX];
             object_set_grid_dsc_array(board, tracks.as_ptr(), tracks.as_ptr())?;
@@ -153,7 +164,8 @@ impl Interface {
 
             let status = label(window, c"")?;
             object_set_width(status, percentage(100)?)?;
-            object_set_height(status, 32)?;
+            // The confirmation text can need two lines on a narrow screen.
+            object_set_height(status, size_content())?;
             object_set_text_align(status, TextAlign::Center as u32, 0)?;
 
             let mut interface = Self {
@@ -202,7 +214,9 @@ impl Interface {
                         self.show_status(Status::Ready)?;
                     }
                 }
-                _ if event.target == self.board => self.handle_pointer(event)?,
+                _ if event.target == self.board || event.target == self.viewport => {
+                    self.handle_pointer(event)?
+                }
                 _ => {}
             }
             Ok(true)
@@ -231,6 +245,7 @@ impl Interface {
             if !self.game.is_over() && self.shown_status != Some(Status::ConfirmRestart) {
                 return self.show_status(Status::ConfirmRestart);
             }
+            self.save_best();
             let previous = *self.game.tiles();
             self.game.restart();
             self.refresh_cells(previous)?;
@@ -259,9 +274,11 @@ impl Interface {
                 self.best_score = score;
                 set_number(self.best, score)?;
             }
-            self.save_best();
 
+            // Write the best score only at game over, restart and close, not
+            // after each move, to limit flash writes.
             if self.game.is_over() {
+                self.save_best();
                 self.show_status(Status::GameOver)?;
             }
             Ok(())
