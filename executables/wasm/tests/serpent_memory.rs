@@ -8,12 +8,11 @@
     feature = "memory_32",
     not(feature = "memory_64")
 ))]
+#![allow(clippy::disallowed_types, reason = "host-only integration test")]
 #[path = "support/applications.rs"]
 mod applications;
 #[path = "support/heap.rs"]
 mod heap;
-#[path = "support/localization.rs"]
-mod localization;
 #[path = "support/graphics.rs"]
 mod support;
 
