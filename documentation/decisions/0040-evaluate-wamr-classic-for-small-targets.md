@@ -101,6 +101,17 @@ In QEMU, the WAMR probe used 92,352 fewer bytes of total heap at peak.
 The firmware configurations have a 196,608-byte SRAM heap budget.
 Calculator needs PSRAM with either engine.
 
+### Physical WT32-SC01 smoke test
+
+On 9 December 2026, the maintainer ran the prototype install image on a
+physical classic WT32-SC01 with ESP32 revision 1.0 and 4 MiB of PSRAM.
+The image used Applications `a6357a82`, SDK `26745765`, WAMR `bf1ac498`
+and Platforms `6358c56`. The board booted and passed the PSRAM self-tests.
+The maintainer created an account over serial. Calculator launched
+successfully under WAMR classic, rendered on the screen and responded to
+touch input. The peak heap and CPU cycle figures in this record come from
+the QEMU runs.
+
 ## Proposal
 
 Keep Wasmi as the default during the prototype. The opt-in WAMR classic
@@ -117,7 +128,7 @@ import.
 
 | Target | Proposed engine | Conditions |
 | --- | --- | --- |
-| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | The classic WT32-SC01 firmware build used less flash and static RAM with WAMR. QEMU with emulated PSRAM and a screen device measured lower peak heap with WAMR. Calculator needs PSRAM with either engine. WAMR classic used 5.76 times the Calculator cycles of Wasmi lazy in the separate warmed harness. The SDK permits one live runtime, so a second application gets `Busy` ([issue 422](https://github.com/xila-project/applications/issues/422)). Verify memory and execution budgets on each board. |
+| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | The classic WT32-SC01 firmware build used less flash and static RAM with WAMR. QEMU with emulated PSRAM and a screen device measured lower peak heap with WAMR. Calculator needs PSRAM with either engine. The prototype passed a Calculator launch and touch test on a physical classic WT32-SC01 with 4 MiB of PSRAM. WAMR classic used 5.76 times the Calculator cycles of Wasmi lazy in the separate warmed harness. The SDK permits one live runtime, so a second application gets `Busy` ([issue 422](https://github.com/xila-project/applications/issues/422)). Verify memory and execution budgets on each board. |
 | Browser, with Xila itself built for `wasm32` | Wasmi through the Cargo host feature. | The existing Rust build works in the browser. A WAMR browser host requires a separate C port. |
 | Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host until desktop measurements and parity checks support a change. The same one-runtime limit applies to WAMR. |
 
