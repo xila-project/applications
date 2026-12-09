@@ -586,8 +586,8 @@ byte or 64 KiB memory pages and Calculator's graphics calls. It provides
 `proc_exit`. It enforces the board's source, memory and table limits. It uses
 the instruction limit as a dispatch budget and applies `--stack-size` to the
 interpreter stack. Deeply nested Calculator expressions can exhaust the
-default 12 KiB interpreter stack ([issue
-424](https://github.com/xila-project/applications/issues/424)).
+default 12 KiB interpreter stack
+([issue 424](https://github.com/xila-project/applications/issues/424)).
 `--translation` only affects Wasmi.
 
 Other WASI imports, task metrics, memory64, automatic initializers and browser

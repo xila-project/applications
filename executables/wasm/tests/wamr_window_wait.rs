@@ -328,9 +328,12 @@ async fn two_guests_run_and_end_independently() {
     let (second, _) = guests.pop().unwrap();
     let (first, first_control) = guests.pop().unwrap();
 
-    // Stop the first guest while the second one waits.
+    // Stop the first guest while the second one still runs.
     first_control.request_stop();
-    assert_eq!(first.join().await.unwrap_err().get(), 1);
+    let result = embassy_time::with_timeout(embassy_time::Duration::from_secs(3), first.join())
+        .await
+        .expect("first guest did not stop");
+    assert_eq!(result.unwrap_err().get(), 1);
     wait_for_window_count(manager, 1).await;
 
     // The second guest resumes and calls an import after the first one ended.
