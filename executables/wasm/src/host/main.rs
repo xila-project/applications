@@ -420,6 +420,15 @@ async fn read_executable(
     }
 }
 
+// Keep the file operation code out of the launch future's poll function.
+#[inline(never)]
+fn poll_launch_io<F: Future>(
+    operation: core::pin::Pin<&mut F>,
+    context: &mut core::task::Context<'_>,
+) -> core::task::Poll<F::Output> {
+    operation.poll(context)
+}
+
 async fn main_inner<E: Engine>(
     engine: E,
     task: xila::task::TaskIdentifier,
@@ -441,14 +450,16 @@ async fn main_inner<E: Engine>(
     };
 
     // Refuse an executable before provisioning anything on its behalf.
-    let source = read_executable(
-        path,
-        arguments.developer_mode,
-        options.source_limit,
-        E::SOURCE_HEADROOM,
-        context,
-    )
-    .await?;
+    let source = {
+        let mut reading = core::pin::pin!(read_executable(
+            path,
+            arguments.developer_mode,
+            options.source_limit,
+            E::SOURCE_HEADROOM,
+            context,
+        ));
+        core::future::poll_fn(|context| poll_launch_io(reading.as_mut(), context)).await?
+    };
     let (runtime, source) = engine.prepare(source, options, settings)?;
     let mut module = engine.load(&runtime, source, options).await?;
 
@@ -498,8 +509,12 @@ async fn main_inner<E: Engine>(
         )?;
     }
 
+    let standard = {
+        let mut duplication = core::pin::pin!(standard.duplicate());
+        core::future::poll_fn(|context| poll_launch_io(duplication.as_mut(), context)).await?
+    };
     let launch = GuestLaunch {
-        standard: standard.duplicate().await?,
+        standard,
         task,
         control,
         options,
