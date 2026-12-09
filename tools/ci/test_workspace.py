@@ -128,7 +128,7 @@ class ApplicationPolicy(unittest.TestCase):
         extra = tasks['ci:quality-extra']['run']
         for check in ('validate_manifests.py', 'unittest discover', 'localization:lint'):
             self.assertIn(check, extra)
-        self.assertIn('needs: [quality, guest, host, abi, localization, package]', ci)
+        self.assertIn('needs: [quality, guest, host, wamr, abi, localization, package]', ci)
         for line in ci.splitlines():
             self.assertNotRegex(line, r'^      - (uses|run|env):')
         self.assertIn('name: "Gate | Verify mandatory checks"', ci)

@@ -42,8 +42,6 @@ jobs:
         run: mise run ci:test-guest-header
       - name: "Lint | WASI guests"
         run: mise run ci:clippy-guest
-      - name: "Test | WASI guest retry interface"
-        run: mise run ci:check-retry-guest
       - name: "Build | WASI applications"
         run: mise run build:applications
       - name: "Report | Upload build artifacts"

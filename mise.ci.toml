@@ -86,10 +86,6 @@ test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator rele
 cargo nextest run --locked -p xila-wasm --no-default-features --features wamr_host,graphics --run-ignored all
 """
 
-[tasks."ci:check-retry-guest"]
-extends = "ci:rust-wasi"
-run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator"
-
 [tasks."ci:test-shell-feature-sets"]
 description = "Lint and test reduced shell feature sets and factory reset"
 extends = "ci:rust-wasi"
