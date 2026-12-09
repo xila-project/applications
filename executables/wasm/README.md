@@ -586,7 +586,9 @@ calls. It provides `clock_time_get`, `fd_write` for standard output and
 standard error, and `proc_exit`. It enforces the board's source, memory and
 table limits. It uses the instruction
 limit as a dispatch budget and applies `--stack-size` to the interpreter
-stack. `--translation` only affects Wasmi.
+stack. Deeply nested Calculator expressions can exhaust the default 12 KiB
+interpreter stack ([issue 424](https://github.com/xila-project/applications/issues/424)).
+`--translation` only affects Wasmi.
 
 Other WASI imports, task metrics, memory64, automatic initializers, browser
 hosts and concurrent guests remain outside the prototype. Tables must declare

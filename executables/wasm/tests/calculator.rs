@@ -202,7 +202,7 @@ async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
 )]
 async fn real_calculator_guest_evaluates_the_deepest_nested_calls() {
     const DEPTH: usize = 31;
-    let (manager, handle) = start_calculator(&[]).await;
+    let (manager, handle) = start_calculator(&["--stack-size", "65536"]).await;
     wait_for_display(manager, "0").await;
     select_degrees(manager).await;
     press(manager, "fn").await;

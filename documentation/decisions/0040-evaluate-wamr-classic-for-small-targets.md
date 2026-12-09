@@ -173,6 +173,9 @@ requirements and pass the same checks.
 
 Measure flash, static RAM, peak heap and Calculator launch latency on the
 current classic WT32-SC01 firmware for both engines. Check event waits and
-cancellation, including while the graphics lock is busy. Check heap placement
-and the largest free contiguous block. Before making WAMR the default, verify
-the rest of the guest and WASI interfaces and supported host targets.
+cancellation, including while the graphics lock is busy. Check interpreter
+stack use for the deepest Calculator expressions
+([issue 424](https://github.com/xila-project/applications/issues/424)).
+Check heap placement and the largest free contiguous block. Before making
+WAMR the default, verify the rest of the guest and WASI interfaces and
+supported host targets.
