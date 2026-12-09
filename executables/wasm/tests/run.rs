@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 testing_support::instantiate_global_allocator!();
 
 use xila::task;
@@ -27,14 +27,10 @@ async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     // __install may exist in an old third-party binary, but must never run.
     let binary = wat::parse_str(
@@ -71,14 +67,10 @@ async fn wasm_reports_a_guest_trap_on_standard_error() {
     let context = standard.context;
     let virtual_file_system = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let binary = wat::parse_str(r#"(module (func (export "_start") unreachable))"#).unwrap();
     let path = "/applications/executables/trap-fixture.wasm";
@@ -122,14 +114,10 @@ async fn lazy_translation_of_a_large_callee_survives_small_slices() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let body = "i32.const 1 drop ".repeat(4000);
     let binary = wat::parse_str(format!(

@@ -17,9 +17,9 @@ pub type WasmAdress = u64;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
-pub struct WasiVector {
-    pub buffer: WasmAdress,
-    pub length: WasmUsize,
+pub struct WasiVector<Word = WasmUsize> {
+    pub buffer: Word,
+    pub length: Word,
 }
 
 impl WasiVector {
@@ -33,19 +33,19 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-impl sealed::Sealed for WasiVector {}
-impl GuestValue for WasiVector {
-    const SIZE: usize = 2 * WasmUsize::SIZE;
+impl<Word: GuestValue> sealed::Sealed for WasiVector<Word> {}
+impl<Word: GuestValue> GuestValue for WasiVector<Word> {
+    const SIZE: usize = 2 * Word::SIZE;
 
     fn decode(bytes: &[u8]) -> Self {
-        Self::new(
-            WasmAdress::decode(&bytes[..WasmUsize::SIZE]),
-            WasmUsize::decode(&bytes[WasmUsize::SIZE..]),
-        )
+        Self {
+            buffer: Word::decode(&bytes[..Word::SIZE]),
+            length: Word::decode(&bytes[Word::SIZE..]),
+        }
     }
 
     fn encode(self, bytes: &mut [u8]) {
-        self.buffer.encode(&mut bytes[..WasmUsize::SIZE]);
-        self.length.encode(&mut bytes[WasmUsize::SIZE..]);
+        self.buffer.encode(&mut bytes[..Word::SIZE]);
+        self.length.encode(&mut bytes[Word::SIZE..]);
     }
 }

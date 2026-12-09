@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -169,14 +169,10 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     )
     .await
     .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     // Launch as a login user; the launcher provisions their private app settings.
     let administrator = context
         .users_manager

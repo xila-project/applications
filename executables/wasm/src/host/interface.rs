@@ -1,0 +1,101 @@
+use alloc::{string::String, vec::Vec};
+use core::num::NonZeroU32;
+
+use portable_atomic_util::Arc;
+use xila::{executable::Standard, task::TaskIdentifier};
+
+use super::{ExecutionControl, LaunchOptions, Result, Translation};
+
+/// Initial settings for one launch. Runner arguments can override these values.
+#[derive(Clone, Copy)]
+pub struct EngineSettings {
+    pub stack_size: usize,
+    pub instruction_limit: NonZeroU32,
+    pub translation: Translation,
+}
+
+pub struct GuestLaunch<'a> {
+    pub standard: Standard<'static>,
+    pub task: TaskIdentifier,
+    pub control: Arc<ExecutionControl>,
+    pub options: LaunchOptions,
+    pub settings: EngineSettings,
+    pub path: &'a str,
+    pub arguments: Vec<String>,
+}
+
+pub enum CallStatus<Continuation, Output = ()> {
+    Complete(Output),
+    Suspended(Continuation),
+}
+
+/// One execution backend. The module may borrow its runtime, and the instance
+/// may borrow its module. Each launch owns all three for its entire lifetime.
+#[allow(async_fn_in_trait)]
+pub trait Engine: Copy + Send + Sync + 'static {
+    type Runtime;
+    type Module<'runtime>;
+    type Instance<'module, 'runtime: 'module>;
+    type Continuation;
+
+    /// Space for a load-time rewrite in the original source allocation.
+    const SOURCE_HEADROOM: usize;
+    const DEBUG_ERRORS: bool;
+
+    fn settings(&self) -> EngineSettings;
+
+    fn runtime(&self, settings: EngineSettings) -> Result<Self::Runtime>;
+
+    async fn load<'runtime>(
+        &self,
+        runtime: &'runtime Self::Runtime,
+        source: Vec<u8>,
+        options: LaunchOptions,
+    ) -> Result<Self::Module<'runtime>>;
+
+    async fn instantiate<'module, 'runtime: 'module>(
+        &self,
+        module: &'module mut Self::Module<'runtime>,
+        launch: GuestLaunch<'_>,
+    ) -> Result<Self::Instance<'module, 'runtime>>;
+
+    /// Start the guest and return when it completes or gives control to the host.
+    async fn call<'module, 'runtime: 'module>(
+        &self,
+        instance: &mut Self::Instance<'module, 'runtime>,
+    ) -> Result<CallStatus<Self::Continuation>>;
+
+    /// Wait for the host if necessary, then continue the suspended call.
+    async fn resume<'module, 'runtime: 'module>(
+        &self,
+        instance: &mut Self::Instance<'module, 'runtime>,
+        continuation: Self::Continuation,
+    ) -> Result<CallStatus<Self::Continuation>>;
+}
+
+/// Checked copy access for host imports. Offsets refer to the current linear
+/// memory. An invalid range returns `None` and transfers no bytes.
+pub trait GuestMemoryAccess {
+    fn byte_len(&self) -> usize;
+    fn read_bytes(&self, offset: u64, output: &mut [u8]) -> Option<()>;
+    fn write_bytes(&mut self, offset: u64, input: &[u8]) -> Option<()>;
+}
+
+impl GuestMemoryAccess for [u8] {
+    fn byte_len(&self) -> usize {
+        self.len()
+    }
+
+    fn read_bytes(&self, offset: u64, output: &mut [u8]) -> Option<()> {
+        let start = usize::try_from(offset).ok()?;
+        output.copy_from_slice(self.get(start..start.checked_add(output.len())?)?);
+        Some(())
+    }
+
+    fn write_bytes(&mut self, offset: u64, input: &[u8]) -> Option<()> {
+        let start = usize::try_from(offset).ok()?;
+        self.get_mut(start..start.checked_add(input.len())?)?
+            .copy_from_slice(input);
+        Some(())
+    }
+}

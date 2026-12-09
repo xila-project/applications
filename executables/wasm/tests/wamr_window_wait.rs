@@ -1,4 +1,8 @@
-#![cfg(all(feature = "wamr_host", feature = "graphics", target_os = "linux"))]
+#![cfg(all(
+    all(feature = "engine_wamr", not(target_arch = "wasm32")),
+    feature = "graphics",
+    target_os = "linux"
+))]
 
 #[path = "support/graphics.rs"]
 mod support;
@@ -6,7 +10,7 @@ mod support;
 use core::{future::Future, pin::pin, task::Poll, time::Duration};
 use portable_atomic_util::Arc;
 use wasm::{
-    ExecutionControl, execute_with_control,
+    ExecutionControl, WamrEngine, WasmExecutable,
     graphics::{Function, GraphicsError},
 };
 use xila::{
@@ -105,7 +109,7 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
 
         let result = embassy_time::with_timeout(
             embassy_time::Duration::from_secs(3),
-            execute_with_control(
+            WasmExecutable::new(WamrEngine::DEFAULT).execute(
                 standard.duplicate().await.unwrap(),
                 arguments.clone(),
                 control,
@@ -163,7 +167,7 @@ async fn retry_abi_completes_contended_call_once() {
             .await
             .unwrap();
 
-        let mut guest = pin!(execute_with_control(
+        let mut guest = pin!(WasmExecutable::new(WamrEngine::DEFAULT).execute(
             standard.duplicate().await.unwrap(),
             vec!["--developer-mode".into(), path.into()],
             Arc::new(ExecutionControl::new()),
@@ -242,7 +246,7 @@ async fn retry_abi_stops_window_wait_parked_on_busy_lock() {
         .await
         .unwrap();
 
-    let mut guest = pin!(execute_with_control(
+    let mut guest = pin!(WasmExecutable::new(WamrEngine::DEFAULT).execute(
         standard.duplicate().await.unwrap(),
         vec!["--developer-mode".into(), path.into()],
         control,
@@ -313,7 +317,7 @@ async fn two_guests_run_and_end_independently() {
         let (handle, _) = context
             .task_manager
             .spawn(task, "Concurrent guest", Some(spawner), move |_| {
-                execute_with_control(
+                WasmExecutable::new(WamrEngine::DEFAULT).execute(
                     guest_standard,
                     vec!["--developer-mode".into(), path.into()],
                     guest_control,

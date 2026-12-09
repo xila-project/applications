@@ -3,7 +3,7 @@
 //! a native program that `sudo` ran. The runtime checks Core's granted
 //! identity mark, not the environment.
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 testing_support::instantiate_global_allocator!();
@@ -62,11 +62,15 @@ async fn setup() -> Standard<'static> {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, RUNNER)
+        .await
+        .unwrap();
     executable::mount_executables!(
         context,
         context.virtual_file_system,
         task,
-        &[(RUNNER, wasm::WasmExecutable), (WRAPPER, Wrapper)]
+        &[(WRAPPER, Wrapper)]
     )
     .await
     .unwrap();

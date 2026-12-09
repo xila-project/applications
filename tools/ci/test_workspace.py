@@ -36,9 +36,11 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertIn('executables/wasm', workspace['members'])
         wasm = manifest('executables/wasm/Cargo.toml')
         self.assertEqual(wasm['package']['name'], 'xila-wasm')
-        self.assertTrue({'host', 'guest', 'memory_32', 'memory_64'} <= set(wasm['features']))
-        self.assertIn('dep:wasmi', wasm['features']['host'])
-        self.assertNotIn('dep:wasmi', wasm['features']['guest'])
+        self.assertTrue({'engine_wasmi', 'engine_wamr', 'guest', 'memory_32', 'memory_64'} <= set(wasm['features']))
+        self.assertIn('dep:wasmi', wasm['features']['engine_wasmi'])
+        self.assertIn('dep:wamr-rust-sdk', wasm['features']['engine_wamr'])
+        self.assertNotIn('dep:wasmi', wasm['features']['engine_wamr'])
+        self.assertNotIn('dep:wamr-rust-sdk', wasm['features']['engine_wasmi'])
 
     def test_package_and_binary_names_are_preserved(self):
         for app in GUESTS:
@@ -54,7 +56,7 @@ class ApplicationPolicy(unittest.TestCase):
             wasm = cargo['target']['cfg(target_arch = "wasm32")']['dependencies']['wasm']
             self.assertFalse(wasm['default-features'])
             self.assertTrue({'guest', 'graphics', 'memory_32'} <= set(wasm['features']))
-            self.assertNotIn('host', wasm['features'])
+            self.assertTrue({'engine_wasmi', 'engine_wamr'}.isdisjoint(wasm['features']))
 
     def test_xila_git_sources_track_main_and_platforms_are_dev_only(self):
         # Cargo.lock holds the exact commit; every Xila repository must use the same

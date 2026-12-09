@@ -1,4 +1,4 @@
-#![cfg(all(feature = "host", feature = "graphics"))]
+#![cfg(all(feature = "engine_wasmi", feature = "graphics"))]
 testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;

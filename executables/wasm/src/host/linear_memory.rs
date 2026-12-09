@@ -204,25 +204,14 @@ impl MemoryPlan {
     ) -> Result<Self> {
         let page_size_log2 = memory.page_size_log2.unwrap_or(16) as u8;
         let page_size = 1u128 << page_size_log2;
-        let initial = u128::from(memory.initial) * page_size;
-        if initial > memory_limit as u128 {
-            return Err(Limit::MemorySize {
-                required: initial,
-                maximum: memory_limit,
-            }
-            .into());
-        }
-        let maximum = match memory.maximum {
-            Some(maximum) => u128::from(maximum),
-            None => {
-                let address_space = 1u128 << if memory.memory64 { 64 } else { 32 };
-                let maximum_pages = (address_space / page_size).min(address_space - 1);
-                ((initial + growth_allowance as u128) / page_size).min(maximum_pages)
-            }
-        };
-        // Reserve only whole pages. The byte limit also bounds the conversion
-        // to the host pointer width.
-        let maximum = maximum.min(memory_limit as u128 / page_size);
+        let address_space = 1u128 << if memory.memory64 { 64 } else { 32 };
+        let maximum = super::operations::memory_pages(
+            memory,
+            page_size,
+            memory_limit,
+            growth_allowance,
+            (address_space / page_size).min(address_space - 1),
+        )?;
         let capacity = (maximum * page_size) as usize;
         let mut builder = MemoryType::builder();
         builder

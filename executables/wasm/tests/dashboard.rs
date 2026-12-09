@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -391,14 +391,10 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     )
     .await
     .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let grafana: &'static ScriptedGrafana = Box::leak(Box::new(ScriptedGrafana {
         requests: Mutex::new(Vec::new()),
         pending: Mutex::new(Vec::new()),

@@ -9,11 +9,6 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-#[cfg(not(feature = "wamr_host"))]
-use super::linear_memory::SOURCE_HEADROOM;
-#[cfg(feature = "wamr_host")]
-const SOURCE_HEADROOM: usize = 0;
-
 /// Default maximum size of a module file, in bytes.
 pub const DEFAULT_SOURCE_LIMIT: usize = 4 * 1024 * 1024;
 
@@ -69,8 +64,8 @@ pub(super) fn check_source_size(size: u64, maximum: usize) -> Result<usize, Limi
 /// Reserve the buffer for a module file of `length` bytes without aborting
 /// when the allocator cannot provide it. The headroom lets the memory
 /// declaration move in place (see `linear_memory::compile`).
-pub(super) fn allocate_source(length: usize) -> Result<Vec<u8>, Limit> {
-    let bytes = length.saturating_add(SOURCE_HEADROOM);
+pub(super) fn allocate_source(length: usize, source_headroom: usize) -> Result<Vec<u8>, Limit> {
+    let bytes = length.saturating_add(source_headroom);
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(bytes)
@@ -98,7 +93,7 @@ mod tests {
     #[test]
     fn impossible_allocation_is_reported_without_aborting() {
         assert!(matches!(
-            allocate_source(usize::MAX),
+            allocate_source(usize::MAX, 0),
             Err(Limit::OutOfMemory { .. })
         ));
     }

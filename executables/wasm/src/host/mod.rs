@@ -1,44 +1,57 @@
 mod engine;
 mod error;
 mod executable;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub mod execution;
 #[cfg(feature = "graphics")]
 pub mod graphics;
 pub mod integrity;
+mod interface;
 mod limits;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 mod linear_memory;
 mod main;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 mod metrics_call;
-#[cfg(not(feature = "wamr_host"))]
+mod operations;
+#[cfg(feature = "engine_wasmi")]
 mod registrable;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 mod store;
 pub mod translation;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 mod wasi;
+#[cfg(feature = "engine_wasmi")]
+mod wasmi_engine;
 
 pub use engine::Translation;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub use engine::configuration as engine_configuration;
+use error::{Error, Result};
+pub use error::{Error as HostError, Result as HostResult};
 pub use executable::*;
+pub use interface::{CallStatus, Engine, EngineSettings, GuestLaunch, GuestMemoryAccess};
 pub use limits::{DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, Limit};
-pub use main::{LaunchOptions, execute_with_control, execute_with_options};
-#[cfg(not(feature = "wamr_host"))]
+pub use main::LaunchOptions;
+#[cfg(all(feature = "task_metrics", feature = "engine_wasmi"))]
+pub use metrics_call::DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS;
+#[cfg(all(feature = "task_metrics", feature = "engine_wasmi"))]
+pub use metrics_call::TaskMetricsState;
+#[cfg(feature = "engine_wasmi")]
 pub use metrics_call::add_task_metrics_to_linker;
-#[cfg(feature = "task_metrics")]
-#[cfg(not(feature = "wamr_host"))]
-pub use metrics_call::{DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS, TaskMetricsState};
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+pub use wamr::WamrEngine;
+#[cfg(feature = "engine_wasmi")]
+pub use wasmi_engine::WasmiEngine;
+#[cfg(all(feature = "task_metrics", not(feature = "engine_wasmi")))]
+pub const DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS: u32 = 1_000;
+#[cfg(feature = "engine_wasmi")]
 pub use store::GlobalStore;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub use wasi::WasiContext;
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub use wasi::register::add_wasi_to_linker;
 
-#[cfg(feature = "wamr_host")]
 #[path = "wasi/vector_snapshot.rs"]
 mod vector_snapshot;
 #[cfg(all(
@@ -47,20 +60,12 @@ mod vector_snapshot;
 ))]
 mod window_notification;
 
-#[cfg(feature = "wamr_host")]
+#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
 mod wamr;
-#[cfg(feature = "wamr_host")]
 #[path = "wasi/error.rs"]
 mod wasi_error;
-#[cfg(feature = "wamr_host")]
 #[path = "wasi/limits.rs"]
 mod wasi_limits;
-#[cfg(all(feature = "wamr_host", feature = "task_metrics"))]
-pub const DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS: u32 = 1_000;
-
-#[cfg(all(feature = "wamr_host", feature = "memory_64"))]
-compile_error!("The WAMR prototype requires 32-bit guest memory");
-
 use embassy_sync::waitqueue::AtomicWaker;
 use portable_atomic::{AtomicBool, Ordering};
 

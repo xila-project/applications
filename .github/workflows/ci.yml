@@ -113,6 +113,8 @@ jobs:
         env:
           XILA_CALCULATOR_WASM: ${{ runner.temp }}/wasi-applications/calculator.wasm
         run: mise run ci:test-wamr
+      - name: "Test | Run a guest on both engines"
+        run: mise run ci:test-wasm-engines
   abi:
     name: "Test / ABI (${{ matrix.memory }})"
     runs-on: ubuntu-latest

@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 testing_support::instantiate_global_allocator!();
 
 use xila::task;
@@ -60,25 +60,18 @@ async fn board_limits_refuse_oversized_launches() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[
-            (
-                LIMITED,
-                wasm::WasmExecutable::with_limits::<
-                    SOURCE_LIMIT,
-                    MEMORY_LIMIT,
-                    GROWTH_ALLOWANCE,
-                    TABLE_ELEMENT_LIMIT,
-                >()
-            ),
-            (DEFAULT, wasm::WasmExecutable)
-        ]
-    )
-    .await
-    .unwrap();
+    let runner = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT);
+    runner
+        .with_options(wasm::LaunchOptions::with_limits(
+            SOURCE_LIMIT,
+            MEMORY_LIMIT,
+            GROWTH_ALLOWANCE,
+            TABLE_ELEMENT_LIMIT,
+        ))
+        .mount(context, task, LIMITED)
+        .await
+        .unwrap();
+    runner.mount(context, task, DEFAULT).await.unwrap();
 
     let write = async |path: &str, binary: &[u8]| {
         File::write_to_path(context.virtual_file_system, task, path, binary)

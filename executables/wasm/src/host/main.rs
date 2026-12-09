@@ -1,12 +1,11 @@
-use core::num::{NonZeroU32, NonZeroUsize};
-
-#[cfg(not(feature = "wamr_host"))]
-use alloc::string::ToString;
 use alloc::{string::String, vec::Vec};
-use core::fmt::Write;
+use core::{
+    fmt::Write,
+    num::{NonZeroU32, NonZeroUsize},
+};
+
 use getargs_derive::GetArgs;
-#[cfg(not(feature = "wamr_host"))]
-use wasmi::{Caller, Engine, Linker, Store, StoreLimitsBuilder};
+use portable_atomic_util::Arc;
 use xila::{
     executable::{ExecutableContext, Standard},
     file_system::{AccessFlags, Kind, Path},
@@ -14,28 +13,11 @@ use xila::{
     virtual_file_system::File,
 };
 
-use crate::host::{
-    engine::Translation,
-    error::{Error, Result},
+use super::{
+    CallStatus, Engine, EngineSettings, Error, ExecutionControl, GuestLaunch, Result, Translation,
     integrity,
     limits::{Limit, allocate_source, check_source_size},
 };
-
-#[cfg(not(feature = "wamr_host"))]
-use crate::host::{
-    linear_memory,
-    store::GlobalStore,
-    wasi::{self, DirectoryVariant, FileSystemItem, FileVariant, Prestat, WasiContext},
-};
-
-const DEFAULT_STACK_SIZE: usize = if cfg!(feature = "wamr_host") {
-    12 * 1024
-} else {
-    4096
-};
-
-#[cfg(not(feature = "wamr_host"))]
-const START_FUNCTION_NAME: &str = "_start";
 
 #[cfg(test)]
 mod parser_tests {
@@ -49,9 +31,9 @@ mod parser_tests {
     fn defaults_preserve_existing_behavior() {
         let parsed = WasmArguments::from_args(["app.wasm"].into_iter()).unwrap();
         assert_eq!(parsed.path, "app.wasm");
-        assert_eq!(parsed.stack_size, super::DEFAULT_STACK_SIZE);
-        assert_eq!(parsed.instruction_limit.get(), 100_000);
-        assert_eq!(parsed.translation, super::Translation::DEFAULT);
+        assert_eq!(parsed.stack_size, None);
+        assert_eq!(parsed.instruction_limit, None);
+        assert_eq!(parsed.translation, None);
     }
 
     #[test]
@@ -62,7 +44,7 @@ mod parser_tests {
         ] {
             let parsed =
                 WasmArguments::from_args(["--translation", value, "app.wasm"].into_iter()).unwrap();
-            assert_eq!(parsed.translation, expected);
+            assert_eq!(parsed.translation, Some(expected));
         }
         assert!(
             WasmArguments::from_args(["--translation", "later", "app.wasm"].into_iter()).is_err()
@@ -76,8 +58,8 @@ mod parser_tests {
                 [stack, "8192", "--instruction-limit", "42", "app.wasm"].into_iter(),
             )
             .unwrap();
-            assert_eq!(parsed.stack_size, 8192);
-            assert_eq!(parsed.instruction_limit.get(), 42);
+            assert_eq!(parsed.stack_size, Some(8192));
+            assert_eq!(parsed.instruction_limit.unwrap().get(), 42);
         }
     }
 
@@ -157,23 +139,19 @@ mod parser_tests {
 struct WasmArguments<'a> {
     /// Path to the executable in the Xila filesystem.
     path: &'a str,
-    #[cfg_attr(feature = "wamr_host", doc = "Interpreter stack size in bytes.")]
-    #[cfg_attr(
-        not(feature = "wamr_host"),
-        doc = "Legacy stack-size setting; currently managed by wasmi rather than applied here."
-    )]
-    #[arg(short = 's', long, default_value_t = DEFAULT_STACK_SIZE)]
-    stack_size: usize,
+    /// Interpreter stack size in bytes (WAMR).
+    #[arg(short = 's', long)]
+    stack_size: Option<usize>,
     /// Maximum number of instructions per execution slice.
-    #[arg(long, default_value_t = NonZeroU32::new(100_000).unwrap())]
-    instruction_limit: NonZeroU32,
+    #[arg(long)]
+    instruction_limit: Option<NonZeroU32>,
     /// Run an executable outside installed packages without integrity verification.
     /// Installed package executables are always verified.
     #[arg(long = "developer-mode")]
     developer_mode: bool,
     /// When to translate functions: all while loading, or each at its first call.
-    #[arg(long, value_enum, default_value_t = Translation::DEFAULT)]
-    translation: Translation,
+    #[arg(long, value_enum)]
+    translation: Option<Translation>,
 }
 
 /// Options supplied by trusted native launchers for one guest.
@@ -196,6 +174,13 @@ pub struct LaunchOptions {
 }
 
 impl LaunchOptions {
+    pub const DEFAULT: Self = Self::with_limits(
+        super::DEFAULT_SOURCE_LIMIT,
+        super::DEFAULT_MEMORY_LIMIT,
+        super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
+        super::DEFAULT_TABLE_ELEMENT_LIMIT,
+    );
+
     /// Default options with the given byte limits and table element limit.
     pub const fn with_limits(
         source_limit: usize,
@@ -218,31 +203,15 @@ impl LaunchOptions {
 
 impl Default for LaunchOptions {
     fn default() -> Self {
-        Self::with_limits(
-            super::DEFAULT_SOURCE_LIMIT,
-            super::DEFAULT_MEMORY_LIMIT,
-            super::DEFAULT_MEMORY_GROWTH_ALLOWANCE,
-            super::DEFAULT_TABLE_ELEMENT_LIMIT,
-        )
+        Self::DEFAULT
     }
 }
 
-/// Run one guest with an independently owned stop handle. Join this future
-/// before replacing its module or reclaiming its VFS and graphics resources.
-pub fn execute_with_control(
-    standard: Standard<'static>,
-    arguments: Vec<String>,
-    control: portable_atomic_util::Arc<super::ExecutionControl>,
-) -> impl Future<Output = core::result::Result<(), NonZeroUsize>> {
-    execute_with_options(standard, arguments, control, LaunchOptions::default())
-}
-
-/// Run one guest with options supplied by trusted native code.
-/// Runner arguments, guest arguments and environment cannot grant task metrics access.
-pub async fn execute_with_options(
+pub(super) async fn execute<E: Engine>(
+    engine: E,
     mut standard: Standard<'static>,
     arguments: Vec<String>,
-    control: portable_atomic_util::Arc<super::ExecutionControl>,
+    control: Arc<ExecutionControl>,
     options: LaunchOptions,
 ) -> core::result::Result<(), NonZeroUsize> {
     // - Admission: guests are untrusted, so they never run with an identity
@@ -278,6 +247,8 @@ pub async fn execute_with_options(
 
     let path = arguments.path;
     match main_inner(
+        engine,
+        task,
         standard.duplicate().await.unwrap(),
         arguments,
         guest_arguments.to_vec(),
@@ -298,10 +269,11 @@ pub async fn execute_with_options(
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(error) => {
-            #[cfg(not(feature = "wamr_host"))]
-            writeln!(standard.error(), "Error: {:?}", error).unwrap();
-            #[cfg(feature = "wamr_host")]
-            writeln!(standard.error(), "Error: {error}").ok();
+            if E::DEBUG_ERRORS {
+                writeln!(standard.error(), "Error: {error:?}").unwrap();
+            } else {
+                writeln!(standard.error(), "Error: {error}").ok();
+            }
             Err(NonZeroUsize::new(1).unwrap())
         }
     }
@@ -325,6 +297,7 @@ fn split_guest_arguments(arguments: &[String]) -> (&[String], &[String]) {
 async fn read_file(
     path: &str,
     maximum_size: usize,
+    source_headroom: usize,
     context: &'static ExecutableContext,
 ) -> Result<Vec<u8>> {
     let virtual_file_system = context.virtual_file_system;
@@ -342,7 +315,7 @@ async fn read_file(
     // Check the size before allocating, then read at most that many bytes:
     // a file that grows after the check cannot enlarge the buffer.
     let length = check_source_size(statistics.size, maximum_size)?;
-    let mut buffer = allocate_source(length)?;
+    let mut buffer = allocate_source(length, source_headroom)?;
     buffer.resize(length, 0);
 
     let mut file = File::open(virtual_file_system, task, &path, AccessFlags::Read.into()).await?;
@@ -420,6 +393,7 @@ async fn read_executable(
     path: &str,
     developer_mode: bool,
     maximum_size: usize,
+    source_headroom: usize,
     context: &'static ExecutableContext,
 ) -> Result<Vec<u8>> {
     match integrity::classify(path)? {
@@ -434,54 +408,49 @@ async fn read_executable(
                 identifier,
                 executable,
                 maximum_size,
+                source_headroom,
             )
             .await?)
         }
         integrity::Origin::Unmanaged if developer_mode => {
             log::warning!("Running unverified WebAssembly executable {path} in developer mode");
-            read_file(path, maximum_size, context).await
+            read_file(path, maximum_size, source_headroom, context).await
         }
         integrity::Origin::Unmanaged => Err(integrity::IntegrityError::Unmanaged.into()),
     }
 }
 
-async fn main_inner(
+async fn main_inner<E: Engine>(
+    engine: E,
+    task: xila::task::TaskIdentifier,
     standard: Standard<'static>,
     arguments: WasmArguments<'_>,
     guest_arguments: Vec<String>,
-    control: portable_atomic_util::Arc<super::ExecutionControl>,
+    control: Arc<ExecutionControl>,
     options: LaunchOptions,
 ) -> Result<()> {
     let context = standard.context;
-    let WasmArguments {
-        path,
-        stack_size: _stack_size,
-        instruction_limit,
-        developer_mode,
-        translation,
-    } = arguments;
-
-    let task = context.task_manager.get_current_task_identifier().await;
+    let path = arguments.path;
+    let defaults = engine.settings();
+    let settings = EngineSettings {
+        stack_size: arguments.stack_size.unwrap_or(defaults.stack_size),
+        instruction_limit: arguments
+            .instruction_limit
+            .unwrap_or(defaults.instruction_limit),
+        translation: arguments.translation.unwrap_or(defaults.translation),
+    };
 
     // Refuse an executable before provisioning anything on its behalf.
-    #[cfg(not(feature = "wamr_host"))]
-    let engine = Engine::new(&super::engine::configuration(translation));
-    let source = read_executable(path, developer_mode, options.source_limit, context).await?;
-    #[cfg(not(feature = "wamr_host"))]
-    let (module, memory_plan, initializer) = linear_memory::compile(
-        &engine,
-        source,
-        options.memory_growth_allowance,
-        options.memory_limit,
-    )?;
-
-    #[cfg(feature = "wamr_host")]
-    let (runtime, maximum_pages) = {
-        let _ = translation;
-        super::wamr::prepare(&source, options)?
-    };
-    #[cfg(feature = "wamr_host")]
-    let module = runtime.load(source)?;
+    let source = read_executable(
+        path,
+        arguments.developer_mode,
+        options.source_limit,
+        E::SOURCE_HEADROOM,
+        context,
+    )
+    .await?;
+    let runtime = engine.runtime(settings)?;
+    let mut module = engine.load(&runtime, source, options).await?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
     // not a VFS permission override. The filesystem enforces ordinary UID/GID
@@ -529,149 +498,19 @@ async fn main_inner(
         )?;
     }
 
-    #[cfg(feature = "wamr_host")]
-    {
-        let _ = guest_arguments;
-        super::wamr::run(
-            module,
-            standard,
-            task,
-            control,
-            instruction_limit,
-            _stack_size,
-            maximum_pages,
-        )
-        .await
+    let launch = GuestLaunch {
+        standard,
+        task,
+        control,
+        options,
+        settings,
+        path,
+        arguments: guest_arguments,
+    };
+    let mut instance = engine.instantiate(&mut module, launch).await?;
+    let mut status = engine.call(&mut instance).await?;
+    while let CallStatus::Suspended(continuation) = status {
+        status = engine.resume(&mut instance, continuation).await?;
     }
-
-    #[cfg(not(feature = "wamr_host"))]
-    {
-        let (_standard_in, standard_out, standard_error) = standard.split();
-        let root_directory =
-            DirectoryVariant::preopen(context.virtual_file_system, task, Path::from_str("/")).await;
-
-        let mut memory_buffer = memory_plan
-            .map(linear_memory::MemoryBuffer::allocate)
-            .transpose()?;
-        let mut store = Store::new(
-            &engine,
-            GlobalStore {
-                resource_limits: StoreLimitsBuilder::new()
-                    .table_elements(options.table_element_limit)
-                    .build(),
-                control,
-                context,
-                pending: None,
-                #[cfg(feature = "task_metrics")]
-                task_metrics: super::TaskMetricsState::new(options),
-                #[cfg(feature = "graphics")]
-                graphics: super::graphics::GraphicsState::new(context.graphics_manager),
-                wasi: WasiContext {
-                    files: alloc::collections::BTreeMap::new(),
-                    next_fd: 3,
-                    arguments: {
-                        let mut arguments = alloc::vec![path.to_string()];
-                        arguments.extend(guest_arguments);
-                        arguments
-                    },
-                    environment: context
-                        .task_manager
-                        .get_environment_variables(task)?
-                        .into_iter()
-                        .map(|variable| {
-                            (
-                                variable.get_name().to_string(),
-                                variable.get_value().to_string(),
-                            )
-                        })
-                        .collect(),
-                    task,
-                    prestats: Default::default(),
-                    exit_code: None,
-                },
-            },
-        );
-
-        store.limiter(|data| &mut data.resource_limits);
-
-        {
-            let data = store.data_mut();
-            data.wasi.files.insert(
-                0,
-                FileSystemItem::StandardInput(FileVariant {
-                    file: _standard_in.into_synchronous_file(),
-                })
-                .into(),
-            );
-            data.wasi.files.insert(
-                1,
-                FileSystemItem::StandardOutput(FileVariant {
-                    file: standard_out.into_synchronous_file(),
-                })
-                .into(),
-            );
-            data.wasi.files.insert(
-                2,
-                FileSystemItem::StandardError(FileVariant {
-                    file: standard_error.into_synchronous_file(),
-                })
-                .into(),
-            );
-            match root_directory {
-                Err(error) => {
-                    // Without a confined root the guest gets no file system at all.
-                    log::warning!("WebAssembly guest runs without a preopened directory: {error}");
-                }
-                Ok(root_directory) => {
-                    data.wasi
-                        .files
-                        .insert(3, FileSystemItem::Directory(root_directory).into());
-                    data.wasi.next_fd = 4;
-                    data.wasi.prestats.insert(
-                        3,
-                        Prestat {
-                            name: b"/".to_vec(),
-                        },
-                    );
-                }
-            }
-        }
-
-        let mut linker = Linker::<GlobalStore>::new(&engine);
-
-        wasi::register::add_wasi_to_linker(&mut linker)?;
-        super::add_task_metrics_to_linker(&mut linker)?;
-        #[cfg(feature = "graphics")]
-        super::graphics::wasmi::add_to_linker(&mut linker)?;
-
-        linker.func_wrap(
-            "host",
-            "hello",
-            |caller: Caller<'_, GlobalStore>, param: i32| {
-                log::information!(
-                    "Hello from WebAssembly! Got {} from WebAssembly and my host state is: {}",
-                    param,
-                    caller.data()
-                );
-            },
-        )?;
-
-        if let Some(memory_buffer) = memory_buffer.as_mut() {
-            // SAFETY: This links the buffer once. The store and linker are
-            // declared after the buffer and drop before it on every path.
-            unsafe { memory_buffer.link(&mut store, &mut linker) }?;
-        }
-        let instance = linker.instantiate_and_start(&mut store, &module)?;
-        drop(linker);
-        drop(module);
-        let mut name = initializer.as_deref().unwrap_or(START_FUNCTION_NAME);
-        loop {
-            let function = instance.get_typed_func::<(), ()>(&store, name)?;
-            super::execution::run(&mut store, function, instruction_limit).await?;
-            if name == START_FUNCTION_NAME || store.data().wasi.exit_code.is_some() {
-                return Ok(());
-            }
-            name = START_FUNCTION_NAME;
-        }
-    }
+    Ok(())
 }

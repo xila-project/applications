@@ -4,15 +4,15 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Debug)]
 pub enum Error {
-    #[cfg(not(feature = "wamr_host"))]
+    #[cfg(feature = "engine_wasmi")]
     Wasm(wasmi::Error),
-    #[cfg(feature = "wamr_host")]
+    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
     Wamr(wamr_rust_sdk::interpreter::Error),
-    #[cfg(feature = "wamr_host")]
+    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
     UnsupportedModule(&'static str),
-    #[cfg(feature = "wamr_host")]
+    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
     InvalidModule(alloc::string::String),
-    #[cfg(not(feature = "wamr_host"))]
+    #[cfg(feature = "engine_wasmi")]
     Linker(wasmi::errors::LinkerError),
     Runtime(i32),
     Interrupted,
@@ -26,21 +26,21 @@ pub enum Error {
     Limit(super::limits::Limit),
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 impl From<wasmi::Error> for Error {
     fn from(error: wasmi::Error) -> Self {
         Self::Wasm(error)
     }
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 impl From<wasmi::errors::LinkerError> for Error {
     fn from(error: wasmi::errors::LinkerError) -> Self {
         Self::Linker(error)
     }
 }
 
-#[cfg(feature = "wamr_host")]
+#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
 impl From<wamr_rust_sdk::interpreter::Error> for Error {
     fn from(error: wamr_rust_sdk::interpreter::Error) -> Self {
         Self::Wamr(error)
@@ -74,15 +74,15 @@ impl From<super::limits::Limit> for Error {
 impl Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            #[cfg(feature = "wamr_host")]
+            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::Wamr(error) => error.fmt(f),
-            #[cfg(feature = "wamr_host")]
+            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::UnsupportedModule(message) => write!(f, "unsupported module ({message})"),
-            #[cfg(feature = "wamr_host")]
+            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::InvalidModule(message) => write!(f, "invalid module ({message})"),
-            #[cfg(feature = "wamr_host")]
+            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::FileSystem(error) => error.fmt(f),
-            #[cfg(feature = "wamr_host")]
+            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::Task(error) => error.fmt(f),
             _ => f.write_str("An error occurred"),
         }

@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 //! Load-time integrity of installed package executables (applications#30).
 testing_support::instantiate_global_allocator!();
 
@@ -122,23 +122,25 @@ async fn overwrite(
 }
 
 async fn run(standard: &Standard<'static>, arguments: &[&str]) -> Result<(), usize> {
-    wasm::execute_with_control(
-        standard.duplicate().await.unwrap(),
-        arguments
-            .iter()
-            .map(|argument| argument.to_string())
-            .collect(),
-        Arc::new(wasm::ExecutionControl::new()),
-    )
-    .await
-    .map_err(|status| status.get())
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .execute(
+            standard.duplicate().await.unwrap(),
+            arguments
+                .iter()
+                .map(|argument| argument.to_string())
+                .collect(),
+            Arc::new(wasm::ExecutionControl::new()),
+        )
+        .await
+        .map_err(|status| status.get())
 }
 
 async fn read(
     file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Vec<u8>, IntegrityError> {
-    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, usize::MAX).await
+    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, usize::MAX, 0)
+        .await
 }
 
 #[task::test]
@@ -185,16 +187,24 @@ async fn package_executable_above_the_source_limit_is_refused_before_reading() {
 
     let limit = binary.len() - 1;
     assert_eq!(
-        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, limit).await,
+        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, limit, 0)
+            .await,
         Err(IntegrityError::Limit(wasm::Limit::SourceSize {
             size: binary.len() as u64,
             maximum: limit,
         }))
     );
     assert_eq!(
-        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, binary.len())
-            .await
-            .unwrap(),
+        integrity::read_package_executable(
+            file_system,
+            task,
+            IDENTIFIER,
+            EXECUTABLE,
+            binary.len(),
+            0
+        )
+        .await
+        .unwrap(),
         binary
     );
 }

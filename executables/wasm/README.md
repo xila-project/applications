@@ -91,9 +91,9 @@ The runner reserves and grows memory in whole guest pages. If a request
 exceeds the block, `memory.grow` returns `-1`. Growth keeps existing data at the same address.
 The runner releases the block when the guest exits.
 
-Platforms can mount the runner with
-`WasmExecutable::with_limits::<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE, TABLE_ELEMENT_LIMIT>()`.
-Pass the first three values in bytes and the last in elements per table.
+Platforms set these limits with `LaunchOptions::with_limits`. Pass the first
+three values in bytes and the last in elements per table. Set the options on
+the runner with `WasmExecutable::new(engine).with_options(options)`.
 The defaults are 4 MiB for the module file, 16 MiB for linear memory, 64 KiB
 for the growth allowance, and 65,536 elements per table. An initial table
 above the limit prevents instantiation. `table.grow` returns `-1` when the
@@ -195,7 +195,7 @@ permits at most one sampling attempt every 50 ms across all guests. The host
 uses a monotonic clock for both limits and fixed storage for sampling.
 
 Trusted native code can set `LaunchOptions::allow_per_task_metrics` when it
-calls `execute_with_options`. The default runner leaves the grant off. Runner
+sets the runner options with `with_options`. The default runner leaves the grant off. Runner
 and guest arguments, the guest environment and the module cannot grant access.
 
 Enable `xila-wasm/task_metrics` in the host build to include the sampler and
@@ -503,7 +503,7 @@ translation coverage gate; no full LVGL/WASI compatibility is claimed.
 ## Cooperative execution control
 
 Host callers can retain an `Arc<ExecutionControl>` and pass a clone to
-`execute_with_control`. `request_stop()` stops only that execution and cannot be
+`WasmExecutable::execute`. `request_stop()` stops only that execution and cannot be
 cleared. Join the execution future before replacing its module or releasing its
 storage/graphics. Fuel slices, yield and clock-poll waits observe the token and
 termination or interrupt signals sent to the guest's task, which is how the OS
@@ -559,13 +559,25 @@ such as fs-verity.
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
 
+## Engine selection
+
+The `engine_wasmi` and `engine_wamr` Cargo features compile their respective
+engines. The default is Wasmi. For a WAMR-only build, disable default features
+and enable `engine_wamr`. Enable `graphics` for the graphics imports. The
+platform selects the Core graphics color format.
+
+Pass `WasmiEngine::DEFAULT` or `WamrEngine::DEFAULT` to
+`WasmExecutable::new`, then call `mount` to register the runner. Set the
+instruction limit, Wasmi translation mode or WAMR stack size on the engine
+value. The runner command accepts overrides for a single launch. A native
+build can compile both engines and mount separate runners.
+
+The browser uses Wasmi. The WAMR engine accepts 32-bit guests on native
+targets. Its interpreter variant and page support come from the SDK features.
+
 ## WAMR classic prototype
 
 See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md).
-
-Build the firmware host with `wamr_host,graphics,memory_32` and default
-features disabled to select WAMR. The default `host` feature selects Wasmi.
-A firmware build selects one engine.
 
 Build Calculator with `--target wasm32-wasip1`. Both engines provide
 `host.xila_graphics_call_retry`, so one Calculator package works on both.

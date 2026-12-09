@@ -10,9 +10,9 @@ async fn main() {
     extern crate alloc;
 
     use alloc::vec;
-    use wasm::WasmExecutable;
+
     use xila::executable;
-    use xila::executable::{build_crate, mount_executables};
+    use xila::executable::build_crate;
 
     let standard = testing::initialize(true, true).await;
     let context = standard.context;
@@ -30,14 +30,10 @@ async fn main() {
     .await
     .unwrap();
 
-    mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let result = executable::execute(
         context,

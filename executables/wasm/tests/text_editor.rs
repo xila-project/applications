@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -139,14 +139,10 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     testing::load_file(vfs, binary, "/applications/executables/text_editor")
         .await
         .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let handle = xila::executable::execute(
         context,
         "/applications/executables/wasm",
