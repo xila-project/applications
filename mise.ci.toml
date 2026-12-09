@@ -80,7 +80,11 @@ run = "cargo clippy --locked -p xila-wasm --all-targets --no-default-features --
 [tasks."ci:test-wamr"]
 extends = "ci:rust-wasi"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
-run = "cargo nextest run --locked -p xila-wasm --no-default-features --features wamr_host,graphics"
+run = """
+set -eu
+test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
+cargo nextest run --locked -p xila-wasm --no-default-features --features wamr_host,graphics --run-ignored all
+"""
 
 [tasks."ci:check-retry-guest"]
 extends = "ci:rust-wasi"

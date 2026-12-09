@@ -569,6 +569,8 @@ A firmware build selects one engine.
 Build Calculator with `--target wasm32-wasip1`. Both engines provide
 `host.xila_graphics_call_retry`, so one Calculator package works on both.
 Rebuild graphics guests that use the previous import before installing them.
+The WAMR Calculator tests need the release guest from `mise run build:applications`.
+Set `XILA_CALCULATOR_WASM` to its absolute path for `mise run ci:test-wamr`.
 
 WAMR returns a retry status when it must wait. It stops before the next guest
 instruction, waits for the graphics lock or a window event with cancellation

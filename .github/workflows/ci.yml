@@ -84,6 +84,7 @@ jobs:
       - name: "Test | Reduced shell feature sets"
         run: mise run ci:test-shell-feature-sets
   wamr:
+    needs: guest
     name: "Build & Test / WAMR host"
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -105,7 +106,14 @@ jobs:
         run: mise run ci:packages-wamr
       - name: "Lint | WAMR host"
         run: mise run ci:clippy-wamr
+      - name: "Setup | Download WASI applications"
+        uses: actions/download-artifact@v8
+        with:
+          name: wasi-applications
+          path: ${{ runner.temp }}/wasi-applications
       - name: "Test | WAMR host"
+        env:
+          XILA_CALCULATOR_WASM: ${{ runner.temp }}/wasi-applications/calculator.wasm
         run: mise run ci:test-wamr
   abi:
     name: "Test / ABI (${{ matrix.memory }})"
