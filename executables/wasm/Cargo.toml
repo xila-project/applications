@@ -7,7 +7,7 @@ license.workspace = true
 build = "build/main.rs"
 
 [dependencies]
-portable-atomic-util = { workspace = true }
+portable-atomic-util = { workspace = true, optional = true }
 xila_task_metrics = { workspace = true }
 leb128fmt = { version = "0.1", default-features = false, optional = true }
 wasmparser = { version = "0.228", default-features = false, optional = true }
@@ -53,6 +53,7 @@ engine_wasmi = [
 ]
 engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
 host_common = [
+  "dep:portable-atomic-util",
   "dep:wasmparser",
   "dep:xila",
   "dep:getargs-derive",
@@ -65,7 +66,7 @@ host_common = [
 ]
 default = ["engine_wasmi", "memory_32"]
 memory_32 = []
-task_metrics = ["xila?/task_metrics", "dep:embassy-sync"]
+task_metrics = ["xila?/task_metrics"]
 # Translate guest functions at their first call by default (`--translation`
 # still overrides it), for targets where the load peak matters most.
 lazy_translation = []

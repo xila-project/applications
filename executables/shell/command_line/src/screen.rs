@@ -62,9 +62,10 @@ fn char_width(character: char) -> usize {
 }
 
 /// East Asian Wide subranges of the emoji blocks, from `EastAsianWidth.txt`
-/// of Unicode 17.0.0, the Unicode version of Rust 1.97. The rest of the
-/// emoji blocks is Neutral, including the text presentation emoji such as
-/// U+1F321, and takes one column.
+/// of Unicode 17.0.0. The rest of the emoji blocks is Neutral, including the
+/// text presentation emoji such as U+1F321, and takes one column. The table
+/// does not contain the wide emoji that Unicode 18.0.0 adds
+/// (xila-project/applications#443).
 fn is_wide_emoji(value: u32) -> bool {
     (0x1F300..=0x1F320).contains(&value)
         || (0x1F32D..=0x1F335).contains(&value)
