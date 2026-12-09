@@ -604,7 +604,8 @@ fork as a Git submodule. Each fork has:
 
 - A branch `xila/integration`: upstream `main` plus the Xila patches. You can
   rebase and force-push it at any time.
-- Annotated tags `xila-integration-<date>`: one for each state that Xila pins,
+- Annotated tags `xila-integration-<date>`, with an optional `.<number>` suffix
+  for a second state on the same day: one for each state that Xila pins,
   with the same name in both forks. The WAMR submodule of the SDK tag is the
   commit of the WAMR tag. Never move or delete a tag, and never delete a fork.
   Xila lockfiles reference these commits.
