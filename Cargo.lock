@@ -2995,6 +2995,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-tile-merge"
+version = "0.1.0"
+dependencies = [
+ "embedded-i18n",
+ "xila-wasm",
+ "xila-wasm-guest-build",
+]
+
+[[package]]
 name = "xila-time"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#04cc6ff8fb48957f507b015985bcf93ee9f92b4e"

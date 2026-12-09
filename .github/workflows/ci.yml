@@ -156,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [calculator, clock, weather, pixel_painter, text_editor, synth, digits, dashboard, home_assistant, shortcuts]
+        app: [calculator, clock, weather, pixel_painter, tile_merge, text_editor, synth, digits, dashboard, home_assistant, shortcuts]
     uses: ./.github/workflows/package-application.yml
     with:
       application: ${{ matrix.app }}
@@ -168,6 +168,7 @@ jobs:
            (matrix.app == 'clock' && secrets.XILA_PACKAGE_SIGNING_SEED_CLOCK_B64) ||
            (matrix.app == 'weather' && secrets.XILA_PACKAGE_SIGNING_SEED_WEATHER_B64) ||
            (matrix.app == 'pixel_painter' && secrets.XILA_PACKAGE_SIGNING_SEED_PIXEL_PAINTER_B64) ||
+           (matrix.app == 'tile_merge' && secrets.XILA_PACKAGE_SIGNING_SEED_TILE_MERGE_B64) ||
            (matrix.app == 'text_editor' && secrets.XILA_PACKAGE_SIGNING_SEED_TEXT_EDITOR_B64) ||
            (matrix.app == 'synth' && secrets.XILA_PACKAGE_SIGNING_SEED_SYNTH_B64) ||
            (matrix.app == 'digits' && secrets.XILA_PACKAGE_SIGNING_SEED_DIGITS_B64) ||

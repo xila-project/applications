@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",
+  "name": "Tile Merge",
+  "command": "/applications/executables/wasm",
+  "arguments": ["@bundle/executables/tile_merge.wasm"],
+  "terminal": false,
+  "icon_string": "Tm",
+  "icon_color": [42, 166, 157]
+}

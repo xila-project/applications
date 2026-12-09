@@ -1,0 +1,14 @@
+{
+  "scores": {
+    "current": "スコア",
+    "best": "最高スコア"
+  },
+  "controls": {
+    "restart": "やり直す"
+  },
+  "status": {
+    "ready": "スワイプまたは矢印キーで移動。",
+    "confirm_restart": "もう一度押すとやり直します。",
+    "game_over": "手詰まりです。やり直せます。"
+  }
+}

@@ -1,0 +1,33 @@
+[package]
+name = "xila-tile-merge"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+description = "A tile-merging puzzle for Xila WebAssembly."
+
+[build-dependencies]
+wasm_guest_build = { workspace = true }
+
+[dependencies]
+embedded-i18n = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, default-features = false, features = [
+  "guest",
+  "graphics",
+  "memory_32",
+] }
+
+[[bin]]
+name = "tile_merge"
+path = "src/main.rs"
+
+[lib]
+name = "tile_merge"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

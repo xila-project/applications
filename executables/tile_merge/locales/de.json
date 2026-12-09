@@ -1,0 +1,14 @@
+{
+  "scores": {
+    "current": "Punkte",
+    "best": "Rekord"
+  },
+  "controls": {
+    "restart": "Neustart"
+  },
+  "status": {
+    "ready": "Wische oder nutze die Pfeiltasten.",
+    "confirm_restart": "Drücke zur Bestätigung erneut auf Neustart.",
+    "game_over": "Kein Zug mehr. Drücke auf Neustart."
+  }
+}

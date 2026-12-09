@@ -1,0 +1,14 @@
+{
+  "scores": {
+    "current": "Score",
+    "best": "Record"
+  },
+  "controls": {
+    "restart": "Recommencer"
+  },
+  "status": {
+    "ready": "Balayez ou utilisez les flèches.",
+    "confirm_restart": "Appuyez à nouveau sur Recommencer.",
+    "game_over": "Plus de coups. Appuyez sur Recommencer."
+  }
+}

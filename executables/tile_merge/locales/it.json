@@ -1,0 +1,14 @@
+{
+  "scores": {
+    "current": "Punti",
+    "best": "Record"
+  },
+  "controls": {
+    "restart": "Ricomincia"
+  },
+  "status": {
+    "ready": "Scorri o usa i tasti freccia.",
+    "confirm_restart": "Premi di nuovo Ricomincia per confermare.",
+    "game_over": "Nessuna mossa. Premi Ricomincia."
+  }
+}
