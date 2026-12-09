@@ -73,6 +73,19 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 extends = "ci:rust-wasi"
 run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_transfer,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
 
+[tasks."ci:clippy-wamr"]
+extends = "ci:rust-wasi"
+run = "cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features wamr_host,graphics -- -D warnings"
+
+[tasks."ci:test-wamr"]
+extends = "ci:rust-wasi"
+tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
+run = """
+set -eu
+test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
+cargo nextest run --locked -p xila-wasm --no-default-features --features wamr_host,graphics --run-ignored all
+"""
+
 [tasks."ci:test-shell-feature-sets"]
 description = "Lint and test reduced shell feature sets and factory reset"
 extends = "ci:rust-wasi"
@@ -141,6 +154,7 @@ run = "actionlint"
 "apt:clang" = { env = "ci" }
 "apt:mold" = { env = "ci" }
 "apt:libclang-dev" = { env = "ci" }
+"apt:cmake" = { env = "wamr" }
 "apt:pkg-config" = { env = "host" }
 "apt:libasound2-dev" = { env = "host" }
 "apt:libudev-dev" = { env = "host" }
@@ -156,6 +170,10 @@ run = "mise -E ci bootstrap packages apply --manager apt --update --yes"
 [tasks."ci:packages-host"]
 description = "Install required native GUI and linker packages through mise bootstrap"
 run = "mise -E ci,host bootstrap packages apply --manager apt --update --yes"
+
+[tasks."ci:packages-wamr"]
+description = "Install CMake and native build dependencies, including libclang for bindgen"
+run = "mise -E ci,host,wamr bootstrap packages apply --manager apt --update --yes"
 
 [tasks."ci:deps-npm"]
 description = "Install locked application Node dependencies with the pinned toolchain"

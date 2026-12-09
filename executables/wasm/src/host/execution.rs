@@ -1,6 +1,7 @@
 //! Wasmi-specific cooperative execution. No guest borrow crosses an await.
 use super::{
     error::{Error, Result},
+    shutdown_poll_deadline,
     store::GlobalStore,
     translation::GuestMemory,
     wasi::poll_memory::{ClockPoll, PollError},
@@ -15,50 +16,7 @@ use xila::task::{Manager, TaskIdentifier, signal::Signal};
     feature = "graphics",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
-mod desktop_window_wait {
-    use super::{Error, GlobalStore, Result, Store, shutdown_poll_deadline, stop_requested};
-    use core::{future::Future, pin::pin, task::Poll};
-    use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-    use embassy_time::Instant;
-    use portable_atomic_util::{Arc, task::Wake};
-
-    #[derive(Default)]
-    pub(super) struct Notification(Signal<CriticalSectionRawMutex, ()>);
-
-    impl Wake for Notification {
-        fn wake(this: Arc<Self>) {
-            Self::wake_by_ref(&this);
-        }
-
-        fn wake_by_ref(this: &Arc<Self>) {
-            this.0.signal(());
-        }
-    }
-
-    pub(super) async fn wait(
-        store: &Store<GlobalStore>,
-        notification: &Notification,
-        deadline: Option<Instant>,
-    ) -> Result<()> {
-        let mut window = pin!(notification.0.wait());
-        loop {
-            let mut wake = pin!(xila::task::wait_for_wake(shutdown_poll_deadline(deadline)));
-            let notified = core::future::poll_fn(|context| {
-                if window.as_mut().poll(context).is_ready() {
-                    return Poll::Ready(true);
-                }
-                wake.as_mut().poll(context).map(|()| false)
-            })
-            .await;
-            if notified || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                return Ok(());
-            }
-            if stop_requested(store).await {
-                return Err(Error::Interrupted);
-            }
-        }
-    }
-}
+use super::window_notification::Notification;
 
 pub enum PendingCall {
     Yield,
@@ -177,25 +135,6 @@ fn task_stop_requested(manager: &Manager, task: TaskIdentifier) -> bool {
         manager.peek_signal(task),
         Ok(Some(Signal::Termination | Signal::Interrupt))
     )
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-fn shutdown_poll_deadline(
-    deadline: Option<embassy_time::Instant>,
-) -> Option<embassy_time::Instant> {
-    let cap = embassy_time::Instant::now()
-        + embassy_time::Duration::from_millis(super::SHUTDOWN_POLL_INTERVAL.as_millis() as u64);
-    Some(match deadline {
-        Some(deadline) => deadline.min(cap),
-        None => cap,
-    })
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn shutdown_poll_deadline(
-    deadline: Option<embassy_time::Instant>,
-) -> Option<embassy_time::Instant> {
-    deadline
 }
 
 // Core locks, ExecutionControl and task signals wake the task directly. Standard
@@ -400,9 +339,8 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                     target_os = "macos",
                                     target_os = "windows"
                                 ))]
-                                let notification = portable_atomic_util::Arc::new(
-                                    desktop_window_wait::Notification::default(),
-                                );
+                                let notification =
+                                    portable_atomic_util::Arc::new(Notification::default());
                                 loop {
                                     if stop_requested(store).await {
                                         return Err(Error::Interrupted);
@@ -478,7 +416,13 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
                                         target_os = "macos",
                                         target_os = "windows"
                                     ))]
-                                    desktop_window_wait::wait(store, &notification, deadline)
+                                    notification
+                                        .wait(deadline, || async {
+                                            if stop_requested(store).await {
+                                                return Err(Error::Interrupted);
+                                            }
+                                            Ok(())
+                                        })
                                         .await?;
                                     #[cfg(not(any(
                                         target_os = "linux",

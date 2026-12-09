@@ -21,6 +21,7 @@ mod scheduling;
 mod socket;
 mod time;
 pub(crate) mod types;
+mod vector_snapshot;
 
 pub use context::*;
 pub use error::Error;

@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    any(feature = "host", feature = "wamr_host"),
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -174,11 +174,19 @@ async fn wait_for_display_text(manager: &Manager, expected: &str, exact: bool) {
 }
 
 #[task::test]
-async fn real_calculator_guest_evaluates_buttons_and_closes_on_wasmi() {
+#[cfg_attr(
+    feature = "wamr_host",
+    ignore = "requires the Calculator release guest"
+)]
+async fn real_calculator_guest_evaluates_buttons_and_closes() {
     run_calculator(&[]).await;
 }
 
 #[task::test]
+#[cfg_attr(
+    feature = "wamr_host",
+    ignore = "requires the Calculator release guest"
+)]
 async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
     run_calculator(&["--instruction-limit", "20000"]).await;
 }
@@ -188,9 +196,13 @@ async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
 /// at every level. This is the deepest call chain of the bundled guests and
 /// needs between 16 and 20 KiB of the guest's 32 KiB stack.
 #[task::test]
+#[cfg_attr(
+    feature = "wamr_host",
+    ignore = "requires the Calculator release guest"
+)]
 async fn real_calculator_guest_evaluates_the_deepest_nested_calls() {
     const DEPTH: usize = 31;
-    let (manager, handle) = start_calculator(&[]).await;
+    let (manager, handle) = start_calculator(&["--stack-size", "65536"]).await;
     wait_for_display(manager, "0").await;
     select_degrees(manager).await;
     press(manager, "fn").await;
@@ -250,7 +262,13 @@ async fn start_calculator(options: &[&str]) -> (&'static Manager, JoinHandle<isi
     let context = support::context(&standard, Some(manager));
     standard.context = context;
     let task = context.task_manager.get_current_task_identifier().await;
-    let binary = applications::build("xila-calculator").unwrap();
+    let binary = match std::env::var_os("XILA_CALCULATOR_WASM") {
+        Some(path) => std::path::PathBuf::from(path),
+        None if cfg!(feature = "wamr_host") => {
+            panic!("Set XILA_CALCULATOR_WASM to the Calculator release guest")
+        }
+        None => applications::build("xila-calculator").unwrap(),
+    };
     testing::load_file(
         context.virtual_file_system,
         binary,

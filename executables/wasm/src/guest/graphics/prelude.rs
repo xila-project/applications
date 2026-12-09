@@ -7,8 +7,7 @@ pub const STATUS_END: i32 = 10;
 
 #[link(wasm_import_module = "host")]
 unsafe extern "C" {
-    #[link_name = "xila_graphics_call"]
-    pub fn xila_graphics_call(
+    pub fn xila_graphics_call_retry(
         function: FunctionCall,
         argument_0: usize,
         argument_1: usize,
@@ -35,19 +34,24 @@ pub(super) unsafe fn call_raw(
     let mut words = [0; 7];
     words[..arguments.len()].copy_from_slice(arguments);
     let [a0, a1, a2, a3, a4, a5, a6] = words;
-    unsafe {
-        xila_graphics_call(
-            function,
-            a0,
-            a1,
-            a2,
-            a3,
-            a4,
-            a5,
-            a6,
-            arguments.len() as u32,
-            result,
-        )
+    loop {
+        let status = unsafe {
+            xila_graphics_call_retry(
+                function,
+                a0,
+                a1,
+                a2,
+                a3,
+                a4,
+                a5,
+                a6,
+                arguments.len() as u32,
+                result,
+            )
+        };
+        if status != crate::GRAPHICS_RETRY {
+            break status;
+        }
     }
 }
 

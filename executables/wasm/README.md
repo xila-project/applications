@@ -557,3 +557,152 @@ such as fs-verity.
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
+
+## WAMR classic prototype
+
+See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md).
+
+Build the firmware host with `wamr_host,graphics,memory_32` and default
+features disabled to select WAMR. The default `host` feature selects Wasmi.
+A firmware build selects one engine.
+
+Build Calculator with `--target wasm32-wasip1`. Both engines provide
+`host.xila_graphics_call_retry`, so one Calculator package works on both.
+Rebuild graphics guests that use the previous import before installing them.
+The WAMR Calculator tests need the release guest from `mise run build:applications`.
+Set `XILA_CALCULATOR_WASM` to its absolute path for `mise -E ci run ci:test-wamr`.
+
+WAMR returns a retry status when it must wait. It stops before the next guest
+instruction, waits for the graphics lock or a window event with cancellation
+enabled, and resumes the guest. The SDK repeats the import with the original
+arguments. The host gives that call the completed status. If the arguments
+change, the host returns `InvalidValue`. Wasmi waits inside the host and
+returns the completed status on the first call.
+
+Several WAMR guests can run at the same time. Each launch owns its SDK runtime
+and instance, and the runtimes share one interpreter. The prototype supports
+byte or 64 KiB memory pages and Calculator's graphics calls. It provides
+`clock_time_get`, `fd_write` for standard output and standard error, and
+`proc_exit`. It enforces the board's source, memory and table limits. It uses
+the instruction limit as a dispatch budget and applies `--stack-size` to the
+interpreter stack. Deeply nested Calculator expressions can exhaust the
+default 12 KiB interpreter stack
+([issue 424](https://github.com/xila-project/applications/issues/424)).
+`--translation` only affects Wasmi.
+
+Other WASI imports, task metrics, memory64, automatic initializers and browser
+hosts remain outside the prototype. Tables must declare a maximum within the
+board limit.
+
+### Update the WAMR forks
+
+Xila depends on two forks until upstream contains what it needs
+([issue 423](https://github.com/xila-project/applications/issues/423)):
+[WAMR](https://github.com/AlixANNERAUD/wasm-micro-runtime) and the
+[Rust SDK](https://github.com/AlixANNERAUD/wamr-rust-sdk). The SDK uses the WAMR
+fork as a Git submodule. Each fork has:
+
+- A branch `xila/integration`: upstream `main` plus the Xila patches. You can
+  rebase and force-push it at any time.
+- Annotated tags `xila-integration-<date>`, with an optional `.<number>` suffix
+  for a second state on the same day: one for each state that Xila pins,
+  with the same name in both forks. The WAMR submodule of the SDK tag is the
+  commit of the WAMR tag. Never move or delete a tag, and never delete a fork.
+  Xila lockfiles reference these commits.
+
+`Cargo.toml` pins the SDK by tag. To pin a new state, run the commands below
+from an Applications checkout without local changes. The tests need CMake,
+Clang, wabt, the [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases)
+(set `WASISDK_ROOT` if it is not in `/opt/wasi-sdk`) and the Node dependencies
+(`mise -E ci run ci:deps-npm`).
+
+1. Clone the forks. Set `FORKS` to an absolute path outside this checkout.
+
+   ```sh
+   export FORKS="$HOME/wamr-forks"
+   git clone https://github.com/AlixANNERAUD/wasm-micro-runtime "$FORKS/wamr"
+   git clone https://github.com/AlixANNERAUD/wamr-rust-sdk "$FORKS/sdk"
+   git -C "$FORKS/wamr" remote add upstream https://github.com/wasm-micro-runtime/wasm-micro-runtime
+   git -C "$FORKS/sdk" remote add upstream https://github.com/wasm-micro-runtime/wamr-rust-sdk
+   ```
+
+2. Fetch, then switch to the integration branches. `switch -C` discards local
+   commits of an earlier attempt.
+
+   ```sh
+   submodule=crates/wamr-sys/wasm-micro-runtime
+   for name in wamr sdk; do
+     git -C "$FORKS/$name" fetch origin
+     git -C "$FORKS/$name" fetch upstream
+     git -C "$FORKS/$name" switch -C xila/integration origin/xila/integration
+   done
+   git -C "$FORKS/sdk" submodule update --init
+   ```
+
+3. Rebase the WAMR patches. The result is a linear patch stack. Drop a patch
+   that upstream now contains (`git rebase --skip`).
+
+   ```sh
+   git -C "$FORKS/wamr" rebase upstream/main
+   ```
+
+4. Rebase the SDK patches.
+
+   ```sh
+   git -C "$FORKS/sdk" rebase upstream/main
+   ```
+
+   At a `Cargo.lock` conflict, keep the upstream file (`ours` during a rebase):
+   `git -C "$FORKS/sdk" checkout --ours Cargo.lock`. At a submodule conflict,
+   take the new WAMR head:
+   `git -C "$FORKS/sdk" update-index --cacheinfo "160000,$(git -C "$FORKS/wamr" rev-parse HEAD),$submodule"`.
+   Then run `git add` on the resolved files and `git rebase --continue`.
+
+5. Move the SDK submodule to the new WAMR head. Skip the commit if the
+   submodule does not change.
+
+   ```sh
+   git -C "$FORKS/sdk/$submodule" fetch "$FORKS/wamr" xila/integration
+   git -C "$FORKS/sdk/$submodule" switch --detach FETCH_HEAD
+   git -C "$FORKS/sdk" commit -m "build(wamr-sys): update WAMR" "$submodule"
+   ```
+
+6. Test the forks. The first command runs the WAMR unit test suites that differ
+   from upstream.
+
+   ```sh
+   tools/wamr_forks.sh test "$FORKS/wamr" "$FORKS/wamr-build"
+   (cd "$FORKS/sdk" && cargo test --lib)
+   ```
+
+7. Test Xila with the local SDK, then remove the temporary patch.
+
+   ```sh
+   printf '\n[patch."https://github.com/AlixANNERAUD/wamr-rust-sdk"]\nwamr-rust-sdk = { path = "%s" }\n' "$FORKS/sdk" >> Cargo.toml
+   cargo fetch
+   mise run build:applications
+   mise -E ci run ci:clippy-wamr
+   XILA_CALCULATOR_WASM="$PWD/target/wasm32-wasip1/release-wasm/calculator.wasm" mise -E ci run ci:test-wamr
+   git checkout Cargo.toml Cargo.lock
+   ```
+
+8. Push both branches and create the two tags. Add a suffix such as `.2` for a
+   second state on the same day. If the SDK push fails after the WAMR push, run
+   the command again with a new tag name.
+
+   ```sh
+   tag="xila-integration-$(date +%F)"
+   tools/wamr_forks.sh tag "$FORKS/wamr" "$FORKS/sdk" "$tag"
+   ```
+
+9. Set the new `tag` of `wamr-rust-sdk` in `executables/wasm/Cargo.toml`. Relock,
+   repeat the two WAMR tasks of step 7 and commit.
+
+   ```sh
+   cargo update -p wamr-rust-sdk -p wamr-sys
+   ```
+
+Exit condition: when upstream WAMR and `wamr-rust-sdk` contain the changes of
+[issue 427](https://github.com/xila-project/applications/issues/427) that Xila
+needs, depend on upstream and remove this section and `tools/wamr_forks.sh`.
+Keep both forks and their tags, because published Xila versions need them.

@@ -1,11 +1,11 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 
-use alloc::{
-    string::{String, ToString},
-    vec::Vec,
-};
+#[cfg(not(feature = "wamr_host"))]
+use alloc::string::ToString;
+use alloc::{string::String, vec::Vec};
 use core::fmt::Write;
 use getargs_derive::GetArgs;
+#[cfg(not(feature = "wamr_host"))]
 use wasmi::{Caller, Engine, Linker, Store, StoreLimitsBuilder};
 use xila::{
     executable::{ExecutableContext, Standard},
@@ -19,13 +19,22 @@ use crate::host::{
     error::{Error, Result},
     integrity,
     limits::{Limit, allocate_source, check_source_size},
+};
+
+#[cfg(not(feature = "wamr_host"))]
+use crate::host::{
     linear_memory,
     store::GlobalStore,
     wasi::{self, DirectoryVariant, FileSystemItem, FileVariant, Prestat, WasiContext},
 };
 
-const DEFAULT_STACK_SIZE: usize = 4096;
+const DEFAULT_STACK_SIZE: usize = if cfg!(feature = "wamr_host") {
+    12 * 1024
+} else {
+    4096
+};
 
+#[cfg(not(feature = "wamr_host"))]
 const START_FUNCTION_NAME: &str = "_start";
 
 #[cfg(test)]
@@ -40,7 +49,7 @@ mod parser_tests {
     fn defaults_preserve_existing_behavior() {
         let parsed = WasmArguments::from_args(["app.wasm"].into_iter()).unwrap();
         assert_eq!(parsed.path, "app.wasm");
-        assert_eq!(parsed.stack_size, 4096);
+        assert_eq!(parsed.stack_size, super::DEFAULT_STACK_SIZE);
         assert_eq!(parsed.instruction_limit.get(), 100_000);
         assert_eq!(parsed.translation, super::Translation::DEFAULT);
     }
@@ -148,7 +157,11 @@ mod parser_tests {
 struct WasmArguments<'a> {
     /// Path to the executable in the Xila filesystem.
     path: &'a str,
-    /// Legacy stack-size setting; currently managed by wasmi rather than applied here.
+    #[cfg_attr(feature = "wamr_host", doc = "Interpreter stack size in bytes.")]
+    #[cfg_attr(
+        not(feature = "wamr_host"),
+        doc = "Legacy stack-size setting; currently managed by wasmi rather than applied here."
+    )]
     #[arg(short = 's', long, default_value_t = DEFAULT_STACK_SIZE)]
     stack_size: usize,
     /// Maximum number of instructions per execution slice.
@@ -285,7 +298,10 @@ pub async fn execute_with_options(
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(error) => {
+            #[cfg(not(feature = "wamr_host"))]
             writeln!(standard.error(), "Error: {:?}", error).unwrap();
+            #[cfg(feature = "wamr_host")]
+            writeln!(standard.error(), "Error: {error}").ok();
             Err(NonZeroUsize::new(1).unwrap())
         }
     }
@@ -448,14 +464,24 @@ async fn main_inner(
     let task = context.task_manager.get_current_task_identifier().await;
 
     // Refuse an executable before provisioning anything on its behalf.
+    #[cfg(not(feature = "wamr_host"))]
     let engine = Engine::new(&super::engine::configuration(translation));
     let source = read_executable(path, developer_mode, options.source_limit, context).await?;
+    #[cfg(not(feature = "wamr_host"))]
     let (module, memory_plan, initializer) = linear_memory::compile(
         &engine,
         source,
         options.memory_growth_allowance,
         options.memory_limit,
     )?;
+
+    #[cfg(feature = "wamr_host")]
+    let (runtime, maximum_pages) = {
+        let _ = translation;
+        super::wamr::prepare(&source, options)?
+    };
+    #[cfg(feature = "wamr_host")]
+    let module = runtime.load(source)?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
     // not a VFS permission override. The filesystem enforces ordinary UID/GID
@@ -503,131 +529,149 @@ async fn main_inner(
         )?;
     }
 
-    let (_standard_in, standard_out, standard_error) = standard.split();
-    let root_directory =
-        DirectoryVariant::preopen(context.virtual_file_system, task, Path::from_str("/")).await;
-
-    let mut memory_buffer = memory_plan
-        .map(linear_memory::MemoryBuffer::allocate)
-        .transpose()?;
-    let mut store = Store::new(
-        &engine,
-        GlobalStore {
-            resource_limits: StoreLimitsBuilder::new()
-                .table_elements(options.table_element_limit)
-                .build(),
-            control,
-            context,
-            pending: None,
-            #[cfg(feature = "task_metrics")]
-            task_metrics: super::TaskMetricsState::new(options),
-            #[cfg(feature = "graphics")]
-            graphics: super::graphics::GraphicsState::new(context.graphics_manager),
-            wasi: WasiContext {
-                files: alloc::collections::BTreeMap::new(),
-                next_fd: 3,
-                arguments: {
-                    let mut arguments = alloc::vec![path.to_string()];
-                    arguments.extend(guest_arguments);
-                    arguments
-                },
-                environment: context
-                    .task_manager
-                    .get_environment_variables(task)?
-                    .into_iter()
-                    .map(|variable| {
-                        (
-                            variable.get_name().to_string(),
-                            variable.get_value().to_string(),
-                        )
-                    })
-                    .collect(),
-                task,
-                prestats: Default::default(),
-                exit_code: None,
-            },
-        },
-    );
-
-    store.limiter(|data| &mut data.resource_limits);
-
+    #[cfg(feature = "wamr_host")]
     {
-        let data = store.data_mut();
-        data.wasi.files.insert(
-            0,
-            FileSystemItem::StandardInput(FileVariant {
-                file: _standard_in.into_synchronous_file(),
-            })
-            .into(),
-        );
-        data.wasi.files.insert(
-            1,
-            FileSystemItem::StandardOutput(FileVariant {
-                file: standard_out.into_synchronous_file(),
-            })
-            .into(),
-        );
-        data.wasi.files.insert(
-            2,
-            FileSystemItem::StandardError(FileVariant {
-                file: standard_error.into_synchronous_file(),
-            })
-            .into(),
-        );
-        match root_directory {
-            Err(error) => {
-                // Without a confined root the guest gets no file system at all.
-                log::warning!("WebAssembly guest runs without a preopened directory: {error}");
-            }
-            Ok(root_directory) => {
-                data.wasi
-                    .files
-                    .insert(3, FileSystemItem::Directory(root_directory).into());
-                data.wasi.next_fd = 4;
-                data.wasi.prestats.insert(
-                    3,
-                    Prestat {
-                        name: b"/".to_vec(),
+        let _ = guest_arguments;
+        super::wamr::run(
+            module,
+            standard,
+            task,
+            control,
+            instruction_limit,
+            _stack_size,
+            maximum_pages,
+        )
+        .await
+    }
+
+    #[cfg(not(feature = "wamr_host"))]
+    {
+        let (_standard_in, standard_out, standard_error) = standard.split();
+        let root_directory =
+            DirectoryVariant::preopen(context.virtual_file_system, task, Path::from_str("/")).await;
+
+        let mut memory_buffer = memory_plan
+            .map(linear_memory::MemoryBuffer::allocate)
+            .transpose()?;
+        let mut store = Store::new(
+            &engine,
+            GlobalStore {
+                resource_limits: StoreLimitsBuilder::new()
+                    .table_elements(options.table_element_limit)
+                    .build(),
+                control,
+                context,
+                pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: super::TaskMetricsState::new(options),
+                #[cfg(feature = "graphics")]
+                graphics: super::graphics::GraphicsState::new(context.graphics_manager),
+                wasi: WasiContext {
+                    files: alloc::collections::BTreeMap::new(),
+                    next_fd: 3,
+                    arguments: {
+                        let mut arguments = alloc::vec![path.to_string()];
+                        arguments.extend(guest_arguments);
+                        arguments
                     },
-                );
+                    environment: context
+                        .task_manager
+                        .get_environment_variables(task)?
+                        .into_iter()
+                        .map(|variable| {
+                            (
+                                variable.get_name().to_string(),
+                                variable.get_value().to_string(),
+                            )
+                        })
+                        .collect(),
+                    task,
+                    prestats: Default::default(),
+                    exit_code: None,
+                },
+            },
+        );
+
+        store.limiter(|data| &mut data.resource_limits);
+
+        {
+            let data = store.data_mut();
+            data.wasi.files.insert(
+                0,
+                FileSystemItem::StandardInput(FileVariant {
+                    file: _standard_in.into_synchronous_file(),
+                })
+                .into(),
+            );
+            data.wasi.files.insert(
+                1,
+                FileSystemItem::StandardOutput(FileVariant {
+                    file: standard_out.into_synchronous_file(),
+                })
+                .into(),
+            );
+            data.wasi.files.insert(
+                2,
+                FileSystemItem::StandardError(FileVariant {
+                    file: standard_error.into_synchronous_file(),
+                })
+                .into(),
+            );
+            match root_directory {
+                Err(error) => {
+                    // Without a confined root the guest gets no file system at all.
+                    log::warning!("WebAssembly guest runs without a preopened directory: {error}");
+                }
+                Ok(root_directory) => {
+                    data.wasi
+                        .files
+                        .insert(3, FileSystemItem::Directory(root_directory).into());
+                    data.wasi.next_fd = 4;
+                    data.wasi.prestats.insert(
+                        3,
+                        Prestat {
+                            name: b"/".to_vec(),
+                        },
+                    );
+                }
             }
         }
-    }
 
-    let mut linker = Linker::<GlobalStore>::new(&engine);
+        let mut linker = Linker::<GlobalStore>::new(&engine);
 
-    wasi::register::add_wasi_to_linker(&mut linker)?;
-    super::add_task_metrics_to_linker(&mut linker)?;
-    #[cfg(feature = "graphics")]
-    super::graphics::wasmi::add_to_linker(&mut linker)?;
+        wasi::register::add_wasi_to_linker(&mut linker)?;
+        super::add_task_metrics_to_linker(&mut linker)?;
+        #[cfg(feature = "graphics")]
+        super::graphics::wasmi::add_to_linker(&mut linker)?;
 
-    linker.func_wrap(
-        "host",
-        "hello",
-        |caller: Caller<'_, GlobalStore>, param: i32| {
-            log::information!(
-                "Hello from WebAssembly! Got {} from WebAssembly and my host state is: {}",
-                param,
-                caller.data()
-            );
-        },
-    )?;
+        linker.func_wrap(
+            "host",
+            "hello",
+            |caller: Caller<'_, GlobalStore>, param: i32| {
+                log::information!(
+                    "Hello from WebAssembly! Got {} from WebAssembly and my host state is: {}",
+                    param,
+                    caller.data()
+                );
+            },
+        )?;
 
-    if let Some(memory_buffer) = memory_buffer.as_mut() {
-        // SAFETY: This links the buffer once. The store and linker are
-        // declared after the buffer and drop before it on every path.
-        unsafe { memory_buffer.link(&mut store, &mut linker) }?;
-    }
-    let instance = linker.instantiate_and_start(&mut store, &module)?;
-    drop(linker);
-    drop(module);
-    let mut name = initializer.as_deref().unwrap_or(START_FUNCTION_NAME);
-    loop {
-        let function = instance.get_typed_func::<(), ()>(&store, name)?;
-        super::execution::run(&mut store, function, instruction_limit).await?;
-        if name == START_FUNCTION_NAME || store.data().wasi.exit_code.is_some() {
-            return Ok(());
+        if let Some(memory_buffer) = memory_buffer.as_mut() {
+            // SAFETY: This links the buffer once. The store and linker are
+            // declared after the buffer and drop before it on every path.
+            unsafe { memory_buffer.link(&mut store, &mut linker) }?;
         }
-        name = START_FUNCTION_NAME;
+        let instance = linker.instantiate_and_start(&mut store, &module)?;
+        drop(linker);
+        drop(module);
+        let mut name = initializer.as_deref().unwrap_or(START_FUNCTION_NAME);
+        loop {
+            let function = instance.get_typed_func::<(), ()>(&store, name)?;
+            super::execution::run(&mut store, function, instruction_limit).await?;
+            if name == START_FUNCTION_NAME || store.data().wasi.exit_code.is_some() {
+                return Ok(());
+            }
+            name = START_FUNCTION_NAME;
+        }
     }
 }

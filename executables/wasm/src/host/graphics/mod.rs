@@ -2,9 +2,10 @@
 //!
 //! Core owns the graphics service: the call table, the lock, each process's
 //! object handles and the event queue. A guest reaches it through the
-//! `xila_graphics_call` import, and the only thing this module adds is the
+//! `xila_graphics_call_retry` import, and the only thing this module adds is the
 //! translation of guest addresses: the guest's linear memory is the transport,
 //! with offsets as pointers and words as wide as the guest's address space.
+#[cfg(not(feature = "wamr_host"))]
 pub mod wasmi;
 
 use crate::host::translation::{GuestMemory, WasmUsize};
@@ -12,7 +13,7 @@ use xila::graphics::call::{self, Call, LinearMemory, Word};
 pub use xila::graphics::call::{Error as GraphicsError, Function, State as GraphicsState};
 
 /// One call as the guest passed it, in guest words.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct GraphicsCall {
     pub function: u32,
     pub arguments: [WasmUsize; 7],
@@ -37,6 +38,7 @@ pub fn dispatch(
 }
 
 /// Borrow guest memory only while the graphics lock is held.
+#[cfg(not(feature = "wamr_host"))]
 pub(super) fn complete_call(
     guard: &mut xila::graphics::GraphicsGuard<'_>,
     mut store: impl ::wasmi::AsContextMut<Data = super::store::GlobalStore>,
