@@ -1,4 +1,7 @@
-#![cfg(all(feature = "host", any(target_os = "linux", target_os = "macos")))]
+#![cfg(all(
+    feature = "engine_wasmi",
+    any(target_os = "linux", target_os = "macos")
+))]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 testing_support::instantiate_global_allocator!();
 
@@ -151,14 +154,10 @@ async fn host_call_applies_task_metrics_policy() {
 
         // Give the next guest its own sampling state and let the board limit expire.
         task::Manager::sleep(std::time::Duration::from_millis(60)).await;
-        executable::mount_executables!(
-            context,
-            context.virtual_file_system,
-            task,
-            &[("/applications/executables/wasm", wasm::WasmExecutable)]
-        )
-        .await
-        .unwrap();
+        wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .mount(context, task, "/applications/executables/wasm")
+            .await
+            .unwrap();
         let binary = executable::build_crate("xila-wasm-wasm-test").unwrap();
         testing::load_file(context.virtual_file_system, binary, "/task_metrics.wasm")
             .await

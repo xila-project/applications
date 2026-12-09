@@ -75,7 +75,7 @@ run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xi
 
 [tasks."ci:clippy-wamr"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features wamr_host,graphics -- -D warnings"
+run = "cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings"
 
 [tasks."ci:test-wamr"]
 extends = "ci:rust-wasi"
@@ -83,7 +83,15 @@ tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
 test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
-cargo nextest run --locked -p xila-wasm --no-default-features --features wamr_host,graphics --run-ignored all
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
+"""
+
+[tasks."ci:test-wasm-engines"]
+extends = "ci:rust-wasi"
+run = """
+set -eu
+cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test engine_parity
+cargo check --locked -p xila-wasm --all-features --features xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:test-shell-feature-sets"]

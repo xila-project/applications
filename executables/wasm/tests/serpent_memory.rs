@@ -3,7 +3,7 @@
 //! the maximum length of the line, and prints the heap that each state uses.
 //! It holds a single test, because the counters are process wide.
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -100,14 +100,10 @@ async fn heap_of_the_guest_with_a_short_line_and_with_the_line_at_its_maximum_le
     testing::load_file(vfs, binary, "/applications/executables/serpent")
         .await
         .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let before_launch = TRACKING_MEMORY_MANAGER.reset_peak_to_current();
     let handle = xila::executable::execute(

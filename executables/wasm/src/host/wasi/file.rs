@@ -15,7 +15,7 @@ use crate::{
             Error,
             context::{FileSystemItem, FileVariant},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
-            limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
+            limits::MAXIMUM_IOVECS,
             path::make_filestat,
             rights::{self, right},
             types::{Fdstat, Prestat as PrestatAbi, PrestatDir},
@@ -77,19 +77,14 @@ fn transfer(
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let vectors = snapshot_vectors(
-        &borrow_memory(&memory, &mut caller),
-        iovs,
-        count,
-        output,
-        &mut snapshot,
-    )?;
+    let (bytes, state) = memory.data_and_store_mut(&mut caller);
+    let vectors = snapshot_vectors(bytes, iovs, count, output, &mut snapshot)?;
     let needed_access = if write {
         AccessFlags::Write
     } else {
         AccessFlags::Read
     };
-    let file = caller.data_mut().wasi.file(fd)?;
+    let file = state.wasi.file(fd)?;
     if !file
         .get_access()
         .map_err(kind_error)?
@@ -97,36 +92,7 @@ fn transfer(
     {
         return Err(Error::Badf.into());
     }
-
-    let mut total = 0u64;
-    for &vector in vectors {
-        if total >= MAXIMUM_IO_BYTES as u64 {
-            break;
-        }
-        let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
-        let length = usize::try_from(vector.length).map_err(|_| Error::Fault)?;
-        let length = length.min(MAXIMUM_IO_BYTES - total as usize);
-        let end = start.checked_add(length).ok_or(Error::Fault)?;
-        if start == end {
-            continue;
-        }
-        let (bytes, state) = memory.data_and_store_mut(&mut caller);
-        let file = state.wasi.file(fd)?;
-        let moved = if write {
-            file.write(bytes.get(start..end).ok_or(Error::Fault)?)
-        } else {
-            file.read(bytes.get_mut(start..end).ok_or(Error::Fault)?)
-        };
-        let moved = match moved {
-            Ok(moved) => moved,
-            Err(_) if total > 0 => break,
-            Err(error) => return Err(kind_error(error).into()),
-        };
-        total = total.checked_add(moved as u64).ok_or(Error::Overflow)?;
-        if moved < length {
-            break;
-        }
-    }
+    let total = crate::host::operations::transfer_vectors(bytes, file, vectors, write)?;
     borrow_memory(&memory, &mut caller)
         .write(
             GuestPointer::new(output),
@@ -319,6 +285,7 @@ define_wasi_module! {
 #[cfg(test)]
 #[allow(clippy::disallowed_types, reason = "host-only unit tests")]
 mod tests {
+    use crate::host::wasi_limits::MAXIMUM_IO_BYTES;
     extern crate std;
 
     use super::*;

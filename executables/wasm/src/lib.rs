@@ -9,11 +9,9 @@
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
 //!   functions backed by the `host.xila_graphics_call_retry` import, along with
 //!   `EventCode` and `EVENT_CLOSE_REQUESTED`.
-//! - **Host runtime (`host` feature)**:
-//!   The `wasmi`-based WebAssembly virtual machine executable (`WasmDevice`),
-//!   WASI Preview 1 host imports (`WasiContext`, `add_wasi_to_linker`), linear
-//!   memory pointer translation (`translation`), and host-side LVGL graphics
-//!   call dispatch (`graphics`).
+//! - **Host runtime (`engine_wasmi` and `engine_wamr` features)**:
+//!   The WebAssembly runner (`WasmExecutable`), WASI Preview 1 host imports,
+//!   guest memory translation, and host-side graphics call dispatch.
 
 #![no_std]
 
@@ -21,13 +19,13 @@ extern crate alloc;
 
 #[cfg(all(
     test,
-    any(feature = "host", feature = "wamr_host"),
+    any(
+        feature = "engine_wasmi",
+        all(feature = "engine_wamr", not(target_arch = "wasm32"))
+    ),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 testing_support::instantiate_global_allocator!();
-
-#[cfg(all(feature = "host", feature = "wamr_host"))]
-compile_error!("Select one WebAssembly host: host (Wasmi) or wamr_host");
 
 // Core owns the event contract; the build script copies its source here.
 /// The frozen graphics event values shared with Core.
@@ -39,10 +37,16 @@ mod graphics_event {
 #[cfg(feature = "graphics")]
 pub use graphics_event::{EVENT_CLOSE_REQUESTED, EventCode};
 
-#[cfg(any(feature = "host", feature = "wamr_host"))]
+#[cfg(any(
+    feature = "engine_wasmi",
+    all(feature = "engine_wamr", not(target_arch = "wasm32"))
+))]
 mod host;
 
-#[cfg(any(feature = "host", feature = "wamr_host"))]
+#[cfg(any(
+    feature = "engine_wasmi",
+    all(feature = "engine_wamr", not(target_arch = "wasm32"))
+))]
 pub use host::*;
 
 #[cfg(feature = "guest")]
@@ -52,5 +56,11 @@ mod guest;
 pub use guest::*;
 
 // The retry ABI uses a negative status outside the Core graphics error range.
-#[cfg(all(feature = "graphics", any(feature = "guest", feature = "wamr_host")))]
+#[cfg(all(
+    feature = "graphics",
+    any(
+        feature = "guest",
+        all(feature = "engine_wamr", not(target_arch = "wasm32"))
+    )
+))]
 const GRAPHICS_RETRY: i32 = -1;

@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 testing_support::instantiate_global_allocator!();
 use portable_atomic_util::Arc;
@@ -246,13 +246,14 @@ async fn the_start_section_can_finish_a_path_call_before_the_guest_entry() {
     )
     .await
     .unwrap();
-    wasm::execute_with_control(
-        standard,
-        vec!["--developer-mode".to_string(), path.to_string()],
-        Arc::new(wasm::ExecutionControl::new()),
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .execute(
+            standard,
+            vec!["--developer-mode".to_string(), path.to_string()],
+            Arc::new(wasm::ExecutionControl::new()),
+        )
+        .await
+        .unwrap();
 }
 
 #[task::test]

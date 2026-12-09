@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only integration test")]
 
 #[path = "support/heap.rs"]
@@ -35,13 +35,14 @@ async fn guest_growth_does_not_increase_peak_heap() {
         drop(binary);
         let runner_standard = standard.duplicate().await.unwrap();
         let baseline = TRACKING_MEMORY_MANAGER.reset_peak_to_current();
-        wasm::execute_with_control(
-            runner_standard,
-            vec!["--developer-mode".into(), path.into()],
-            Default::default(),
-        )
-        .await
-        .unwrap();
+        wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .execute(
+                runner_standard,
+                vec!["--developer-mode".into(), path.into()],
+                Default::default(),
+            )
+            .await
+            .unwrap();
         peaks[index] = TRACKING_MEMORY_MANAGER.peak_bytes() - baseline;
         let retained = TRACKING_MEMORY_MANAGER
             .current_live_bytes()

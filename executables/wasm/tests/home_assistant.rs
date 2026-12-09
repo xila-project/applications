@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -587,14 +587,10 @@ impl Fixture {
         testing::load_file(virtual_file_system, binary, EXECUTABLE_PATH)
             .await
             .unwrap();
-        xila::executable::mount_executables!(
-            context,
-            virtual_file_system,
-            task,
-            &[("/applications/executables/wasm", wasm::WasmExecutable)]
-        )
-        .await
-        .unwrap();
+        wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .mount(context, task, "/applications/executables/wasm")
+            .await
+            .unwrap();
 
         let server = Box::leak(Box::new(ScriptedHomeAssistant::default()));
         virtual_file_system

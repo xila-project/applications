@@ -2,23 +2,23 @@ use xila::io_error::Kind;
 use xila::io_error::PosixErrno;
 
 /// Preview 1 errno results are always a 32-bit ABI value for both guest pointer widths.
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub type WasiResult = i32;
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub enum CombinedError {
     Wasi(Error),
     Wasmi(wasmi::Error),
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 impl From<wasmi::Error> for CombinedError {
     fn from(e: wasmi::Error) -> Self {
         CombinedError::Wasmi(e)
     }
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 impl From<Error> for CombinedError {
     fn from(e: Error) -> Self {
         CombinedError::Wasi(e)
@@ -26,7 +26,7 @@ impl From<Error> for CombinedError {
 }
 
 /// The errno (or the trap) a host function reports for `result`.
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub fn status(result: CombinedResult<()>) -> Result<WasiResult, wasmi::Error> {
     match result {
         Ok(()) => Ok(0),
@@ -35,7 +35,7 @@ pub fn status(result: CombinedResult<()>) -> Result<WasiResult, wasmi::Error> {
     }
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 macro_rules! wrap_function {
     ($body:expr) => {{
         // Evaluates $body directly inside a try-block pattern
@@ -49,10 +49,10 @@ macro_rules! wrap_function {
     }};
 }
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub(crate) use wrap_function;
 
-#[cfg(not(feature = "wamr_host"))]
+#[cfg(feature = "engine_wasmi")]
 pub type CombinedResult<T> = Result<T, CombinedError>;
 
 // Generate the range test from the enum so new variants are checked automatically.

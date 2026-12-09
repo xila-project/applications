@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only integration test")]
 
 //! Heap use of the guest directory listing call (`fd_readdir`) for a large
@@ -168,12 +168,13 @@ async fn directory_listing_uses_space_bounded_by_the_guest_buffer() {
         .unwrap();
 
         let baseline = TRACKING_MEMORY_MANAGER.reset_peak_to_current();
-        let result = wasm::execute_with_control(
-            standard.duplicate().await.unwrap(),
-            vec!["--developer-mode".to_string(), path.to_string()],
-            Arc::new(wasm::ExecutionControl::new()),
-        )
-        .await;
+        let result = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .execute(
+                standard.duplicate().await.unwrap(),
+                vec!["--developer-mode".to_string(), path.to_string()],
+                Arc::new(wasm::ExecutionControl::new()),
+            )
+            .await;
         let peak = TRACKING_MEMORY_MANAGER
             .peak_bytes()
             .saturating_sub(baseline);

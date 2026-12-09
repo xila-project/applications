@@ -1,5 +1,8 @@
 #![cfg(all(
-    any(feature = "host", feature = "wamr_host"),
+    any(
+        feature = "engine_wasmi",
+        all(feature = "engine_wamr", not(target_arch = "wasm32"))
+    ),
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -175,7 +178,7 @@ async fn wait_for_display_text(manager: &Manager, expected: &str, exact: bool) {
 
 #[task::test]
 #[cfg_attr(
-    feature = "wamr_host",
+    not(feature = "engine_wasmi"),
     ignore = "requires the Calculator release guest"
 )]
 async fn real_calculator_guest_evaluates_buttons_and_closes() {
@@ -184,7 +187,7 @@ async fn real_calculator_guest_evaluates_buttons_and_closes() {
 
 #[task::test]
 #[cfg_attr(
-    feature = "wamr_host",
+    not(feature = "engine_wasmi"),
     ignore = "requires the Calculator release guest"
 )]
 async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
@@ -197,7 +200,7 @@ async fn real_calculator_guest_evaluates_buttons_with_small_fuel_slices() {
 /// needs between 16 and 20 KiB of the guest's 32 KiB stack.
 #[task::test]
 #[cfg_attr(
-    feature = "wamr_host",
+    not(feature = "engine_wasmi"),
     ignore = "requires the Calculator release guest"
 )]
 async fn real_calculator_guest_evaluates_the_deepest_nested_calls() {
@@ -264,7 +267,7 @@ async fn start_calculator(options: &[&str]) -> (&'static Manager, JoinHandle<isi
     let task = context.task_manager.get_current_task_identifier().await;
     let binary = match std::env::var_os("XILA_CALCULATOR_WASM") {
         Some(path) => std::path::PathBuf::from(path),
-        None if cfg!(feature = "wamr_host") => {
+        None if !cfg!(feature = "engine_wasmi") => {
             panic!("Set XILA_CALCULATOR_WASM to the Calculator release guest")
         }
         None => applications::build("xila-calculator").unwrap(),
@@ -276,14 +279,14 @@ async fn start_calculator(options: &[&str]) -> (&'static Manager, JoinHandle<isi
     )
     .await
     .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    #[cfg(feature = "engine_wasmi")]
+    let runner = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT);
+    #[cfg(not(feature = "engine_wasmi"))]
+    let runner = wasm::WasmExecutable::new(wasm::WamrEngine::DEFAULT);
+    runner
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let mut arguments: Vec<_> = vec!["--developer-mode".into()];
     arguments.extend(options.iter().map(|&option| option.into()));
     arguments.push("/applications/executables/calculator.wasm".into());

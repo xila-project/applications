@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only measurement")]
 //! Measures what loading the shipped applications costs under each translation
 //! mode: the heap peak while the module is built from its source, what stays

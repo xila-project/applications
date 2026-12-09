@@ -44,8 +44,14 @@ c_bindings = [
   "dep:xila_task_metrics",
 ]
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
-host = ["host_common", "dep:leb128fmt", "dep:wasmi", "dep:stackful"]
-wamr_host = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
+engine_wasmi = [
+  "host_common",
+  "dep:leb128fmt",
+  "dep:wasmi",
+  "dep:stackful",
+  "memory_32",
+]
+engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
 host_common = [
   "dep:wasmparser",
   "dep:xila",
@@ -57,7 +63,7 @@ host_common = [
   "dep:manifest",
   "dep:verification",
 ]
-default = ["host", "memory_32"]
+default = ["engine_wasmi", "memory_32"]
 memory_32 = []
 task_metrics = ["xila?/task_metrics", "dep:embassy-sync"]
 # Translate guest functions at their first call by default (`--translation`

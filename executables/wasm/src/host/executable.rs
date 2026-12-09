@@ -1,79 +1,113 @@
-use alloc::boxed::Box;
-use xila::executable::ExecutableTrait;
+use alloc::{boxed::Box, string::String, vec::Vec};
 
-use crate::host::{
-    DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, LaunchOptions,
-    execute_with_options,
+use portable_atomic_util::Arc;
+use xila::{
+    executable::{ExecutableContext, GET_MAIN_FUNCTION, MainFunction, Standard},
+    file_system::{
+        ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
+        MountOperations, Path, Permissions, ready,
+    },
+    shared::AnyByLayout,
+    task::TaskIdentifier,
 };
+
+use super::{Engine, ExecutionControl, LaunchOptions, main::execute};
 
 /// Default extra bytes for guests without a declared memory maximum.
 pub const DEFAULT_MEMORY_GROWTH_ALLOWANCE: usize = 64 * 1024;
 
-pub struct WasmExecutable;
+/// A runner with the engine and limits selected by its launcher.
+#[derive(Clone, Copy)]
+pub struct WasmExecutable<E> {
+    engine: E,
+    options: LaunchOptions,
+}
 
-impl WasmExecutable {
-    /// Create a runner with the limits of one board.
-    ///
-    /// - `SOURCE_LIMIT`: the largest module file that the runner reads, in bytes.
-    /// - `MEMORY_LIMIT`: the largest linear memory block that the runner
-    ///   reserves for one guest, in bytes. A declared maximum above it is lowered to
-    ///   it, and a guest whose initial memory exceeds it does not start.
-    /// - `GROWTH_ALLOWANCE`: the bytes above the initial memory that a guest
-    ///   without a declared maximum may grow by, within `MEMORY_LIMIT`.
-    /// - `TABLE_ELEMENT_LIMIT`: the maximum number of elements in each table.
-    pub const fn with_limits<
-        const SOURCE_LIMIT: usize,
-        const MEMORY_LIMIT: usize,
-        const GROWTH_ALLOWANCE: usize,
-        const TABLE_ELEMENT_LIMIT: usize,
-    >() -> impl ExecutableTrait {
-        ConfiguredWasmExecutable::<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE, TABLE_ELEMENT_LIMIT>
+impl<E: Engine> WasmExecutable<E> {
+    pub const fn new(engine: E) -> Self {
+        Self {
+            engine,
+            options: LaunchOptions::DEFAULT,
+        }
+    }
+
+    pub const fn with_options(mut self, options: LaunchOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    /// Run one guest with an independently owned stop handle. Join this future
+    /// before replacing its module or reclaiming its VFS and graphics resources.
+    pub fn execute(
+        self,
+        standard: Standard<'static>,
+        arguments: Vec<String>,
+        control: Arc<ExecutionControl>,
+    ) -> impl Future<Output = core::result::Result<(), core::num::NonZeroUsize>> {
+        execute(self.engine, standard, arguments, control, self.options)
+    }
+
+    /// Register this value as a Xila executable device.
+    pub async fn mount(
+        self,
+        context: &'static ExecutableContext,
+        task: TaskIdentifier,
+        path: impl AsRef<Path>,
+    ) -> xila::io_error::Result<()> {
+        let path = path.as_ref();
+        let filesystem = context.virtual_file_system;
+        let _ = filesystem.remove(task, path).await;
+        filesystem.mount_character_device(task, path, self).await?;
+        filesystem
+            .set_permissions(task, path, Permissions::EXECUTABLE)
+            .await?;
+        Ok(())
     }
 }
 
-impl ExecutableTrait for WasmExecutable {
-    fn main(
-        standard: xila::executable::Standard<'static>,
-        arguments: alloc::vec::Vec<alloc::string::String>,
-    ) -> xila::executable::MainFuture {
-        ConfiguredWasmExecutable::<
-            DEFAULT_SOURCE_LIMIT,
-            DEFAULT_MEMORY_LIMIT,
-            DEFAULT_MEMORY_GROWTH_ALLOWANCE,
-            DEFAULT_TABLE_ELEMENT_LIMIT,
-        >::main(standard, arguments)
+// Core's ExecutableTrait has a static entry point. Register the value through
+// the same device command so the entry point owns a copy of its engine.
+impl<E: Engine> MountOperations for WasmExecutable<E> {}
+impl<E: Engine> DirectCharacterDevice for WasmExecutable<E> {}
+
+impl<E: Engine> DirectBaseOperations for WasmExecutable<E> {
+    fn read(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        ready(|| Err(xila::io_error::Kind::Unsupported))
     }
-}
 
-struct ConfiguredWasmExecutable<
-    const SOURCE_LIMIT: usize,
-    const MEMORY_LIMIT: usize,
-    const GROWTH_ALLOWANCE: usize,
-    const TABLE_ELEMENT_LIMIT: usize,
->;
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        ready(|| Err(xila::io_error::Kind::Unsupported))
+    }
 
-impl<
-    const SOURCE_LIMIT: usize,
-    const MEMORY_LIMIT: usize,
-    const GROWTH_ALLOWANCE: usize,
-    const TABLE_ELEMENT_LIMIT: usize,
-> ExecutableTrait
-    for ConfiguredWasmExecutable<SOURCE_LIMIT, MEMORY_LIMIT, GROWTH_ALLOWANCE, TABLE_ELEMENT_LIMIT>
-{
-    fn main(
-        standard: xila::executable::Standard<'static>,
-        arguments: alloc::vec::Vec<alloc::string::String>,
-    ) -> xila::executable::MainFuture {
-        Box::pin(execute_with_options(
-            standard,
-            arguments,
-            Default::default(),
-            LaunchOptions::with_limits(
-                SOURCE_LIMIT,
-                MEMORY_LIMIT,
-                GROWTH_ALLOWANCE,
-                TABLE_ELEMENT_LIMIT,
-            ),
-        ))
+    fn control(
+        &self,
+        _: &mut core::task::Context<'_>,
+        command: ControlCommandIdentifier,
+        _: &AnyByLayout,
+        output: &mut AnyByLayout,
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
+        ready(|| {
+            if command != GET_MAIN_FUNCTION::IDENTIFIER {
+                return Err(xila::io_error::Kind::Unsupported);
+            }
+            let output = GET_MAIN_FUNCTION::cast_output(output)?;
+            let executable = *self;
+            let main: MainFunction = Some(Box::new(move |context, mut standard, arguments| {
+                standard.context = context;
+                Box::pin(executable.execute(standard, arguments, Arc::default()))
+            }));
+            *output = main.into();
+            Ok(())
+        })
     }
 }

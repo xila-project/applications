@@ -24,10 +24,12 @@ const MEMORY_IMPORT_PREFIX_LENGTH: usize = IMPORT_MODULE.len() + IMPORT_FIELD.le
 // The memory type itself moves from the old section into the new import.
 pub(super) const SOURCE_HEADROOM: usize = MEMORY_IMPORT_PREFIX_LENGTH + 11;
 
+// Keep module compilation out of the launch future's poll function.
 /// Wasmi 2.0.2 can use static storage only for a memory created by the host.
 /// Move the guest's memory declaration to an import without changing its
 /// type, index, exports, or data segments. Edit the source buffer in place.
 /// The block never exceeds `memory_limit` bytes (see [`MemoryPlan::new`]).
+#[inline(never)]
 pub(super) fn compile(
     engine: &Engine,
     mut source: Vec<u8>,
@@ -204,25 +206,14 @@ impl MemoryPlan {
     ) -> Result<Self> {
         let page_size_log2 = memory.page_size_log2.unwrap_or(16) as u8;
         let page_size = 1u128 << page_size_log2;
-        let initial = u128::from(memory.initial) * page_size;
-        if initial > memory_limit as u128 {
-            return Err(Limit::MemorySize {
-                required: initial,
-                maximum: memory_limit,
-            }
-            .into());
-        }
-        let maximum = match memory.maximum {
-            Some(maximum) => u128::from(maximum),
-            None => {
-                let address_space = 1u128 << if memory.memory64 { 64 } else { 32 };
-                let maximum_pages = (address_space / page_size).min(address_space - 1);
-                ((initial + growth_allowance as u128) / page_size).min(maximum_pages)
-            }
-        };
-        // Reserve only whole pages. The byte limit also bounds the conversion
-        // to the host pointer width.
-        let maximum = maximum.min(memory_limit as u128 / page_size);
+        let address_space = 1u128 << if memory.memory64 { 64 } else { 32 };
+        let maximum = super::operations::memory_pages(
+            memory,
+            page_size,
+            memory_limit,
+            growth_allowance,
+            (address_space / page_size).min(address_space - 1),
+        )?;
         let capacity = (maximum * page_size) as usize;
         let mut builder = MemoryType::builder();
         builder

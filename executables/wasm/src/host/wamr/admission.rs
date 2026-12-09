@@ -4,7 +4,7 @@ use wasmparser::{ExternalKind, Parser, Payload};
 use crate::host::{
     LaunchOptions,
     error::{Error, Result},
-    limits::Limit,
+    operations::memory_pages,
 };
 
 /// Apply the host's limits before WAMR instantiates or executes the module.
@@ -26,20 +26,14 @@ pub(super) fn maximum_pages(source: &[u8], options: LaunchOptions) -> Result<u32
                         return Err(Error::UnsupportedModule("linear memory page size"));
                     }
                     let page = 1u128 << shift;
-                    let required = u128::from(memory.initial) * page;
                     // Allocation requests in this WAMR profile have a 32-bit size.
-                    let limit = options.memory_limit.min(u32::MAX as usize);
-                    if required > limit as u128 {
-                        return Err(Limit::MemorySize {
-                            required,
-                            maximum: limit,
-                        }
-                        .into());
-                    }
-                    let maximum = memory.maximum.map(u128::from).unwrap_or_else(|| {
-                        (required + options.memory_growth_allowance as u128) / page
-                    });
-                    maximum_pages = maximum.min(limit as u128 / page) as u32;
+                    maximum_pages = memory_pages(
+                        memory,
+                        page,
+                        options.memory_limit.min(u32::MAX as usize),
+                        options.memory_growth_allowance,
+                        u128::from(u32::MAX),
+                    )? as u32;
                     if maximum_pages == 0 && memory.maximum != Some(0) {
                         return Err(Error::UnsupportedModule("no whole linear memory page fits"));
                     }

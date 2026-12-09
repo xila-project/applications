@@ -2,10 +2,12 @@ use wamr_rust_sdk::interpreter::{Arguments, Caller, HostFunction, Parameter};
 
 use super::State;
 use crate::host::{
-    translation::{GuestMemory, GuestPointer, GuestSlice, WasiVector},
+    GuestMemoryAccess,
+    operations::{clock_value, transfer_vectors, write_clock},
+    translation::WasiVector,
     vector_snapshot::snapshot_vectors,
-    wasi_error::{Error, kind_error},
-    wasi_limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
+    wasi_error::Error,
+    wasi_limits::MAXIMUM_IOVECS,
 };
 
 pub(super) const FUNCTIONS: &[HostFunction<State>] = &[
@@ -21,22 +23,14 @@ pub(super) const FUNCTIONS: &[HostFunction<State>] = &[
 
 fn clock_time_get(mut caller: Caller<'_, State>, arguments: Arguments<'_>) -> i32 {
     let time = caller.data().context.time_manager;
-    let nanoseconds = match arguments.i32(0).unwrap() {
-        0 => match time.realtime_now() {
-            Ok(now) => u64::try_from(now.as_nanos()),
-            Err(xila::time::Error::Overflow) => return Error::Overflow.into(),
-            Err(_) => return Error::Io.into(),
-        },
-        1 => u64::try_from(time.monotonic_now().as_nanos()),
-        _ => return Error::Notsup.into(),
+    let nanoseconds = match clock_value(time, arguments.i32(0).unwrap() as usize) {
+        Ok(value) => value,
+        Err(error) => return error.into(),
     };
-    let Ok(nanoseconds) = nanoseconds else {
-        return Error::Overflow.into();
-    };
-    let pointer = GuestPointer::new(arguments.i32(2).unwrap() as u32);
+    let pointer = arguments.i32(2).unwrap() as u32;
     if caller
         .data_and_memory()
-        .and_then(|(_, memory)| GuestMemory::new(memory).write(pointer, nanoseconds))
+        .and_then(|(_, memory)| write_clock(memory, u64::from(pointer), nanoseconds))
         .is_none()
     {
         caller.trap(c"invalid clock output pointer");
@@ -46,7 +40,6 @@ fn clock_time_get(mut caller: Caller<'_, State>, arguments: Arguments<'_>) -> i3
 
 fn write(mut caller: Caller<'_, State>, arguments: Arguments<'_>) -> Result<(), Error> {
     let (state, memory) = caller.data_and_memory().ok_or(Error::Fault)?;
-    let mut memory = GuestMemory::new(memory);
     let descriptor = match arguments.i32(0).unwrap() {
         1 => &mut state.output,
         2 => &mut state.error,
@@ -55,29 +48,14 @@ fn write(mut caller: Caller<'_, State>, arguments: Arguments<'_>) -> Result<(), 
     let table = arguments.i32(1).unwrap() as u32;
     let count = arguments.i32(2).unwrap() as u32;
     let written = arguments.i32(3).unwrap() as u32;
-    let mut storage = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let vectors = snapshot_vectors(&memory, table, count, written, &mut storage)?;
-    let mut total = 0;
-    for vector in vectors {
-        let length = vector.length.min((MAXIMUM_IO_BYTES - total) as u32);
-        if length == 0 {
-            continue;
-        }
-        let bytes = memory
-            .bytes(GuestSlice::new(vector.buffer, length))
-            .ok_or(Error::Fault)?;
-        let transferred = match descriptor.write(bytes) {
-            Ok(transferred) => transferred,
-            Err(_) if total > 0 => break,
-            Err(error) => return Err(kind_error(error)),
-        };
-        total += transferred;
-        if transferred < bytes.len() || total >= MAXIMUM_IO_BYTES {
-            break;
-        }
-    }
+    let mut storage = [WasiVector {
+        buffer: 0u32,
+        length: 0u32,
+    }; MAXIMUM_IOVECS];
+    let vectors = snapshot_vectors(memory, table, count, written, &mut storage)?;
+    let total = transfer_vectors(memory, descriptor, vectors, true)?;
     memory
-        .write(GuestPointer::new(written), total as u32)
+        .write_bytes(u64::from(written), &(total as u32).to_le_bytes())
         .ok_or(Error::Fault)
 }
 

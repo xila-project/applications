@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -156,14 +156,10 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     testing::load_file(vfs, binary, "/applications/executables/pixel_painter")
         .await
         .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let handle = xila::executable::execute(
         context,
         "/applications/executables/wasm",

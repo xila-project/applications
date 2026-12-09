@@ -69,13 +69,7 @@ fn transfer(
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let vectors = snapshot_vectors(
-        &borrow_memory(&memory, &mut caller),
-        iovs,
-        count,
-        output,
-        &mut snapshot,
-    )?;
+    let vectors = snapshot_vectors(memory.data(&caller), iovs, count, output, &mut snapshot)?;
     positioned(&mut caller.data_mut().wasi, fd)?;
 
     let mut total = 0u64;

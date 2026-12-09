@@ -336,6 +336,7 @@ pub async fn read_package_executable(
     identifier: &str,
     executable: &str,
     maximum_size: usize,
+    source_headroom: usize,
 ) -> Result<Vec<u8>> {
     let bundle = join(BUNDLES_DIRECTORY, identifier)?;
     // The bundle and the directories holding the manifest and the
@@ -387,7 +388,7 @@ pub async fn read_package_executable(
         }
         let mut verifier = ContentVerifier::new(expected_size, expected_digest)
             .map_err(|_| IntegrityError::SizeMismatch)?;
-        let mut buffer = allocate_source(length).map_err(IntegrityError::Limit)?;
+        let mut buffer = allocate_source(length, source_headroom).map_err(IntegrityError::Limit)?;
         buffer.resize(length, 0);
         read_exact_and_end(&mut file, &mut buffer, |chunk| {
             verifier

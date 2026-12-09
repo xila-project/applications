@@ -10,17 +10,19 @@ use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
 use wamr_rust_sdk::interpreter::{
-    Arguments, Call, Caller, HostFunction, HostModule, Module, Parameter, Runtime,
+    Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
+    Module as RuntimeModule, Parameter, Runtime,
 };
 use xila::{
-    executable::{ExecutableContext, Standard},
-    task::{self, TaskIdentifier, signal::Signal},
+    executable::ExecutableContext,
+    task::{self, TaskIdentifier},
     virtual_file_system::SynchronousFile,
 };
 
 use super::{
-    ExecutionControl, LaunchOptions,
+    CallStatus, Engine, EngineSettings, ExecutionControl, GuestLaunch, LaunchOptions, Translation,
     error::{Error, Result},
+    operations::Stop,
 };
 
 static IMPORTS: &[HostModule<State>] = &[
@@ -43,7 +45,7 @@ static IMPORTS: &[HostModule<State>] = &[
     },
 ];
 
-pub(super) struct State {
+pub struct State {
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     control: Arc<ExecutionControl>,
@@ -55,17 +57,12 @@ pub(super) struct State {
 }
 
 impl State {
-    fn check_stop(&self) -> Result<()> {
-        if self.control.is_stopped()
-            || super::shutdown_requested()
-            || matches!(
-                self.context.task_manager.peek_signal(self.task),
-                Ok(Some(Signal::Termination | Signal::Interrupt))
-            )
-        {
-            return Err(Error::Interrupted);
+    fn stop(&self) -> Stop<'_> {
+        Stop {
+            control: &self.control,
+            manager: self.context.task_manager,
+            task: self.task,
         }
-        Ok(())
     }
 }
 
@@ -103,73 +100,184 @@ fn native_stack_boundary() -> *const u8 {
         static _stack_end: u8;
     }
 
-    const MARGIN: usize = 12 * 1024;
     let end = &raw const _stack_end;
-    let size = (&raw const _stack_start).addr() - end.addr();
-    end.wrapping_add(MARGIN.min(size / 2))
+    let start = &raw const _stack_start;
+    end.with_addr(native_stack_boundary_address(start.addr(), end.addr()))
 }
 
-pub(super) fn prepare(source: &[u8], options: LaunchOptions) -> Result<(Runtime<State>, u32)> {
-    let maximum_pages = admission::maximum_pages(source, options)?;
-    Ok((Runtime::new(IMPORTS)?, maximum_pages))
+#[cfg(any(
+    all(test, target_os = "linux"),
+    all(target_os = "none", target_arch = "xtensa")
+))]
+fn native_stack_boundary_address(start: usize, end: usize) -> usize {
+    const MARGIN: usize = 12 * 1024;
+    // A start below the end is not a valid stack: use the end, with no margin.
+    end + MARGIN.min(start.saturating_sub(end) / 2)
 }
 
-pub(super) async fn run(
-    module: Module<'_, State>,
-    standard: Standard<'static>,
-    task: TaskIdentifier,
-    control: Arc<ExecutionControl>,
-    budget: NonZeroU32,
-    stack_size: usize,
-    maximum_pages: u32,
-) -> Result<()> {
-    let stack_size = u32::try_from(stack_size)
-        .ok()
-        .and_then(NonZeroU32::new)
-        .ok_or(Error::UnsupportedModule("invalid interpreter stack size"))?;
-    let context = standard.context;
-    let (_input, output, error) = standard.split();
-    let state = State {
-        context,
-        task,
-        control,
-        output: output.into_synchronous_file(),
-        error: error.into_synchronous_file(),
-        exit: None,
-        #[cfg(feature = "graphics")]
-        graphics: graphics::State::new(context.graphics_manager),
+/// Settings for the WAMR classic interpreter.
+#[derive(Clone, Copy)]
+pub struct WamrEngine {
+    pub stack_size: usize,
+    pub instruction_limit: NonZeroU32,
+}
+
+impl WamrEngine {
+    pub const DEFAULT: Self = Self {
+        stack_size: 12 * 1024,
+        instruction_limit: NonZeroU32::new(100_000).unwrap(),
     };
-    state.check_stop()?;
-    let mut instance = module.instantiate(state, stack_size, maximum_pages)?;
+}
 
-    // Linux keeps the default of the SDK. See #424.
-    #[cfg(all(target_os = "none", target_arch = "xtensa"))]
-    // SAFETY: Every call and resume of this guest runs on the executor stack
-    // that `native_stack_boundary` describes.
-    unsafe {
-        instance.set_native_stack_boundary(native_stack_boundary());
+pub struct Source {
+    bytes: alloc::vec::Vec<u8>,
+    maximum_pages: u32,
+}
+
+pub struct Module<'runtime> {
+    module: RuntimeModule<'runtime, State>,
+    maximum_pages: u32,
+}
+
+pub struct Instance<'module, 'runtime> {
+    instance: RuntimeInstance<'module, 'runtime, State>,
+    instruction_limit: NonZeroU32,
+}
+
+impl Engine for WamrEngine {
+    type Runtime = Runtime<State>;
+    type Source = Source;
+    type Module<'runtime> = Module<'runtime>;
+    type Instance<'module, 'runtime: 'module> = Instance<'module, 'runtime>;
+    type Continuation = ();
+
+    const SOURCE_HEADROOM: usize = 0;
+    const DEBUG_ERRORS: bool = false;
+
+    fn settings(&self) -> EngineSettings {
+        EngineSettings {
+            stack_size: self.stack_size,
+            instruction_limit: self.instruction_limit,
+            translation: Translation::DEFAULT,
+        }
     }
 
-    let mut call = instance.call(c"_start", budget);
-    loop {
-        instance.data().check_stop()?;
-        if let Some(code) = instance.data().exit {
-            return Err(Error::Runtime(code));
-        }
-        match call? {
-            Call::Complete => return Ok(()),
-            Call::Suspended => {
-                #[cfg(feature = "graphics")]
-                if let Some(pending) = instance.data_mut().graphics.pending.take() {
-                    graphics::complete_pending(&mut instance, pending).await?;
-                } else {
-                    task::yield_now().await;
-                }
-                #[cfg(not(feature = "graphics"))]
-                task::yield_now().await;
-                instance.data().check_stop()?;
-                call = instance.resume(budget);
-            }
-        }
+    fn prepare(
+        &self,
+        bytes: alloc::vec::Vec<u8>,
+        options: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        let maximum_pages = admission::maximum_pages(&bytes, options)?;
+        Ok((
+            Runtime::new(IMPORTS)?,
+            Source {
+                bytes,
+                maximum_pages,
+            },
+        ))
     }
+
+    async fn load<'runtime>(
+        &self,
+        runtime: &'runtime Self::Runtime,
+        source: Self::Source,
+        _: LaunchOptions,
+    ) -> Result<Module<'runtime>> {
+        let module = runtime.load(source.bytes)?;
+        Ok(Module {
+            module,
+            maximum_pages: source.maximum_pages,
+        })
+    }
+
+    async fn instantiate<'module, 'runtime: 'module>(
+        &self,
+        module: &'module mut Self::Module<'runtime>,
+        launch: GuestLaunch<'_>,
+    ) -> Result<Instance<'module, 'runtime>> {
+        let GuestLaunch {
+            standard,
+            task,
+            control,
+            settings,
+            ..
+        } = launch;
+        let stack_size = u32::try_from(settings.stack_size)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(Error::UnsupportedModule("invalid interpreter stack size"))?;
+        let context = standard.context;
+        let (_input, output, error) = standard.split();
+        let state = State {
+            context,
+            task,
+            control,
+            output: output.into_synchronous_file(),
+            error: error.into_synchronous_file(),
+            exit: None,
+            #[cfg(feature = "graphics")]
+            graphics: graphics::State::new(context.graphics_manager),
+        };
+        state.stop().check()?;
+        #[allow(unused_mut, reason = "The native stack boundary is set on Xtensa")]
+        let mut instance = module
+            .module
+            .instantiate(state, stack_size, module.maximum_pages)?;
+        // Linux keeps the default of the SDK. See #424.
+        #[cfg(all(target_os = "none", target_arch = "xtensa"))]
+        // SAFETY: Every call and resume of this guest runs on the executor stack
+        // that `native_stack_boundary` describes. Moving the executor to core 1
+        // requires its stack bounds instead (xila-project/platforms#246).
+        unsafe {
+            instance.set_native_stack_boundary(native_stack_boundary());
+        }
+
+        Ok(Instance {
+            instance,
+            instruction_limit: settings.instruction_limit,
+        })
+    }
+
+    async fn call<'module, 'runtime: 'module>(
+        &self,
+        guest: &mut Self::Instance<'module, 'runtime>,
+    ) -> Result<CallStatus<()>> {
+        let call = guest.instance.call(c"_start", guest.instruction_limit);
+        classify_call(guest.instance.data(), call)
+    }
+
+    async fn resume<'module, 'runtime: 'module>(
+        &self,
+        guest: &mut Self::Instance<'module, 'runtime>,
+        (): (),
+    ) -> Result<CallStatus<()>> {
+        let instance = &mut guest.instance;
+        #[cfg(feature = "graphics")]
+        if let Some(pending) = instance.data_mut().graphics.pending.take() {
+            graphics::complete_pending(instance, pending).await?;
+        } else {
+            task::yield_now().await;
+        }
+        #[cfg(not(feature = "graphics"))]
+        task::yield_now().await;
+
+        instance.data().stop().check()?;
+        let call = instance.resume(guest.instruction_limit);
+        classify_call(instance.data(), call)
+    }
+}
+
+fn classify_call(
+    state: &State,
+    call: core::result::Result<Call, wamr_rust_sdk::interpreter::Error>,
+) -> Result<CallStatus<()>> {
+    state.stop().check()?;
+    if let Some(code) = state.exit {
+        return Err(Error::Runtime(code));
+    }
+    Ok(match call? {
+        Call::Complete => CallStatus::Complete(()),
+        Call::Suspended => CallStatus::Suspended(()),
+    })
 }

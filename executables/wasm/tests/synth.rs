@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -215,14 +215,10 @@ async fn real_synth_guest_recovers_from_silent_mode_plays_releases_and_closes() 
     )
     .await
     .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let handle = xila::executable::execute(
         context,
         "/applications/executables/wasm",
