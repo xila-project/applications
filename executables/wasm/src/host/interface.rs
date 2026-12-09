@@ -129,4 +129,15 @@ mod tests {
         assert_eq!(memory.write_bytes(2, &[9]), Some(()));
         assert_eq!(memory, [1, 2, 9]);
     }
+
+    #[test]
+    fn guest_memory_rejects_ranges_past_the_end() {
+        let mut memory = [1, 2, 3];
+        let mut output = [0; 2];
+        assert_eq!(memory.read_bytes(2, &mut output), None);
+        assert_eq!(memory.read_bytes(u64::MAX, &mut output), None);
+        assert_eq!(memory.write_bytes(u64::MAX, &[9]), None);
+        assert_eq!(memory.read_bytes(4, &mut []), None);
+        assert_eq!(memory, [1, 2, 3]);
+    }
 }

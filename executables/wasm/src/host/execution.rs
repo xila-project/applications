@@ -210,7 +210,6 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                         let required = poll.required_clocks();
                         loop {
                             stop(store).check()?;
-                            stop(store).check()?;
                             let now = match clock_now(context, required) {
                                 Ok(now) => now,
                                 Err(error) => break i32::from(error),

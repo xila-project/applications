@@ -24,11 +24,11 @@ const MEMORY_IMPORT_PREFIX_LENGTH: usize = IMPORT_MODULE.len() + IMPORT_FIELD.le
 // The memory type itself moves from the old section into the new import.
 pub(super) const SOURCE_HEADROOM: usize = MEMORY_IMPORT_PREFIX_LENGTH + 11;
 
+// Keep module compilation out of the launch future's poll function.
 /// Wasmi 2.0.2 can use static storage only for a memory created by the host.
 /// Move the guest's memory declaration to an import without changing its
 /// type, index, exports, or data segments. Edit the source buffer in place.
 /// The block never exceeds `memory_limit` bytes (see [`MemoryPlan::new`]).
-// Keep module compilation out of the launch future's poll function.
 #[inline(never)]
 pub(super) fn compile(
     engine: &Engine,

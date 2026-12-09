@@ -111,7 +111,8 @@ fn native_stack_boundary() -> *const u8 {
 ))]
 fn native_stack_boundary_address(start: usize, end: usize) -> usize {
     const MARGIN: usize = 12 * 1024;
-    end + MARGIN.min((start - end) / 2)
+    // A start below the end is not a valid stack: use the end, with no margin.
+    end + MARGIN.min(start.saturating_sub(end) / 2)
 }
 
 /// Settings for the WAMR classic interpreter.
