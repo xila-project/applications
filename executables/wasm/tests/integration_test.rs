@@ -1,4 +1,4 @@
-#![cfg(not(feature = "wamr"))]
+#![cfg(feature = "host")]
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[cfg(feature = "host")]
 use xila::task;

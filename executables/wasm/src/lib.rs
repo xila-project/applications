@@ -7,7 +7,7 @@
 //!   It re-exports `fd_control` for custom VFS descriptor control commands
 //!   over `wasi_snapshot_preview1` and, when the `graphics` feature is enabled,
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
-//!   functions backed by the `host::xila_graphics_call` import, along with
+//!   functions backed by the `host.xila_graphics_call_retry` import, along with
 //!   `EventCode` and `EVENT_CLOSE_REQUESTED`.
 //! - **Host runtime (`host` feature)**:
 //!   The `wasmi`-based WebAssembly virtual machine executable (`WasmDevice`),
@@ -18,6 +18,16 @@
 #![no_std]
 
 extern crate alloc;
+
+#[cfg(all(
+    test,
+    any(feature = "host", feature = "wamr_host"),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+testing_support::instantiate_global_allocator!();
+
+#[cfg(all(feature = "host", feature = "wamr_host"))]
+compile_error!("Select one WebAssembly host: host (Wasmi) or wamr_host");
 
 // Core owns the event contract; the build script copies its source here.
 /// The frozen graphics event values shared with Core.
@@ -42,5 +52,5 @@ mod guest;
 pub use guest::*;
 
 // The retry ABI uses a negative status outside the Core graphics error range.
-#[cfg(all(feature = "wamr", feature = "graphics"))]
+#[cfg(all(feature = "graphics", any(feature = "guest", feature = "wamr_host")))]
 const GRAPHICS_RETRY: i32 = -1;

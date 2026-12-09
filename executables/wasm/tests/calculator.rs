@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    any(feature = "host", feature = "wamr_host"),
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -174,7 +174,7 @@ async fn wait_for_display_text(manager: &Manager, expected: &str, exact: bool) {
 }
 
 #[task::test]
-async fn real_calculator_guest_evaluates_buttons_and_closes_on_wasmi() {
+async fn real_calculator_guest_evaluates_buttons_and_closes() {
     run_calculator(&[]).await;
 }
 

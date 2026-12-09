@@ -1,8 +1,8 @@
 use crate::host::translation::{GuestMemory, GuestPointer, GuestSlice, WasiVector, WasmUsize};
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 use super::{Error, limits::MAXIMUM_IOVECS};
-#[cfg(feature = "wamr")]
+#[cfg(feature = "wamr_host")]
 use super::{wasi_error::Error, wasi_limits::MAXIMUM_IOVECS};
 
 /// Copy the first `MAXIMUM_IOVECS` entries of the iovec table at `table` and

@@ -564,20 +564,25 @@ See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for
 
 Build the firmware host with `wamr_host,graphics,memory_32` and default
 features disabled to select WAMR. The default `host` feature selects Wasmi.
+A firmware build selects one engine.
 
-Build Calculator with `--target wasm32-wasip1 --features wamr` for this host.
-The feature changes the imported graphics symbol to
-`host.xila_graphics_call_retry`. The host returns a private retry status
-when it must wait. It stops before the next guest instruction, waits for the
-graphics lock or a window event with cancellation enabled, and resumes the
-guest. The guest SDK repeats the import with the original arguments. The
-runner returns the completed status to that call. Rebuild the guest for this
-interface before installing it.
+Build Calculator with `--target wasm32-wasip1`. Both engines provide
+`host.xila_graphics_call_retry`, so one Calculator package works on both.
+Rebuild graphics guests that use the previous import before installing them.
 
-The prototype supports one running guest, byte or 64 KiB memory pages,
-Calculator's graphics calls and the WASI imports `clock_time_get`,
-`fd_write` on standard output and standard error, and `proc_exit`. It
-enforces the board's source, memory and table limits. It uses the instruction
+WAMR returns a retry status when it must wait. It stops before the next guest
+instruction, waits for the graphics lock or a window event with cancellation
+enabled, and resumes the guest. The SDK repeats the import with the original
+arguments. The host gives that call the completed status. If the arguments
+change, the host returns `InvalidValue`. Wasmi waits inside the host and
+returns the completed status on the first call.
+
+The WAMR SDK permits one live runtime. A second application gets `Busy`
+([issue 422](https://github.com/xila-project/applications/issues/422)).
+The prototype supports byte or 64 KiB memory pages and Calculator's graphics
+calls. It provides `clock_time_get`, `fd_write` for standard output and
+standard error, and `proc_exit`. It enforces the board's source, memory and
+table limits. It uses the instruction
 limit as a dispatch budget and applies `--stack-size` to the interpreter
 stack. `--translation` only affects Wasmi.
 

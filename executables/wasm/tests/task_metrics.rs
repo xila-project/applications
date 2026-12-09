@@ -1,4 +1,3 @@
-#![cfg(not(feature = "wamr"))]
 #![cfg(all(feature = "host", any(target_os = "linux", target_os = "macos")))]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 testing_support::instantiate_global_allocator!();

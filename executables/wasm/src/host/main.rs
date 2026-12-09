@@ -1,11 +1,11 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 use alloc::string::ToString;
 use alloc::{string::String, vec::Vec};
 use core::fmt::Write;
 use getargs_derive::GetArgs;
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 use wasmi::{Caller, Engine, Linker, Store, StoreLimitsBuilder};
 use xila::{
     executable::{ExecutableContext, Standard},
@@ -21,20 +21,20 @@ use crate::host::{
     limits::{Limit, allocate_source, check_source_size},
 };
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 use crate::host::{
     linear_memory,
     store::GlobalStore,
     wasi::{self, DirectoryVariant, FileSystemItem, FileVariant, Prestat, WasiContext},
 };
 
-const DEFAULT_STACK_SIZE: usize = if cfg!(feature = "wamr") {
+const DEFAULT_STACK_SIZE: usize = if cfg!(feature = "wamr_host") {
     12 * 1024
 } else {
     4096
 };
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 const START_FUNCTION_NAME: &str = "_start";
 
 #[cfg(test)]
@@ -157,9 +157,9 @@ mod parser_tests {
 struct WasmArguments<'a> {
     /// Path to the executable in the Xila filesystem.
     path: &'a str,
-    #[cfg_attr(feature = "wamr", doc = "Interpreter stack size in bytes.")]
+    #[cfg_attr(feature = "wamr_host", doc = "Interpreter stack size in bytes.")]
     #[cfg_attr(
-        not(feature = "wamr"),
+        not(feature = "wamr_host"),
         doc = "Legacy stack-size setting; currently managed by wasmi rather than applied here."
     )]
     #[arg(short = 's', long, default_value_t = DEFAULT_STACK_SIZE)]
@@ -298,9 +298,9 @@ pub async fn execute_with_options(
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(error) => {
-            #[cfg(not(feature = "wamr"))]
+            #[cfg(not(feature = "wamr_host"))]
             writeln!(standard.error(), "Error: {:?}", error).unwrap();
-            #[cfg(feature = "wamr")]
+            #[cfg(feature = "wamr_host")]
             writeln!(standard.error(), "Error: {error}").ok();
             Err(NonZeroUsize::new(1).unwrap())
         }
@@ -464,10 +464,10 @@ async fn main_inner(
     let task = context.task_manager.get_current_task_identifier().await;
 
     // Refuse an executable before provisioning anything on its behalf.
-    #[cfg(not(feature = "wamr"))]
+    #[cfg(not(feature = "wamr_host"))]
     let engine = Engine::new(&super::engine::configuration(translation));
     let source = read_executable(path, developer_mode, options.source_limit, context).await?;
-    #[cfg(not(feature = "wamr"))]
+    #[cfg(not(feature = "wamr_host"))]
     let (module, memory_plan, initializer) = linear_memory::compile(
         &engine,
         source,
@@ -475,12 +475,12 @@ async fn main_inner(
         options.memory_limit,
     )?;
 
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "wamr_host")]
     let (runtime, maximum_pages) = {
         let _ = translation;
         super::wamr::prepare(&source, options)?
     };
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "wamr_host")]
     let module = runtime.load(source)?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
@@ -529,7 +529,7 @@ async fn main_inner(
         )?;
     }
 
-    #[cfg(feature = "wamr")]
+    #[cfg(feature = "wamr_host")]
     {
         let _ = guest_arguments;
         super::wamr::run(
@@ -544,7 +544,7 @@ async fn main_inner(
         .await
     }
 
-    #[cfg(not(feature = "wamr"))]
+    #[cfg(not(feature = "wamr_host"))]
     {
         let (_standard_in, standard_out, standard_error) = standard.split();
         let root_directory =

@@ -1,4 +1,3 @@
-#![cfg(not(feature = "wamr"))]
 #![cfg(all(feature = "host", feature = "graphics"))]
 testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
@@ -69,7 +68,7 @@ async fn wasmi_adapter_uses_context_and_checked_exports() {
         "i32"
     };
     let import = format!(
-        r#"(import "host" "xila_graphics_call" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
+        r#"(import "host" "xila_graphics_call_retry" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
     );
     for export in [
         "",
@@ -424,7 +423,7 @@ async fn exercise_contended_graphics_call(cancel: bool) {
     let bytes = wat::parse_str(format!(r#"(module
         (import "test" "enter" (func $enter))
         (import "test" "progressed" (func $progressed (result i32)))
-        (import "host" "xila_graphics_call" (func $graphics (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))
+        (import "host" "xila_graphics_call_retry" (func $graphics (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))
         (memory (export "memory") 1)
         (func (export "test") (result i32)
             call $enter
@@ -475,7 +474,7 @@ async fn memory32_guest_uses_the_frozen_graphics_contract() {
         &engine,
         wat::parse_str(
             r#"(module
-                (import "host" "xila_graphics_call"
+                (import "host" "xila_graphics_call_retry"
                     (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
                 (memory (export "memory") 1)
                 (data (i32.const 128) "test\00")
@@ -608,7 +607,7 @@ async fn window_wait_event_wakes_on_events_timeouts_and_cancellation() {
         ("i32", "")
     };
     let import = format!(
-        r#"(import "host" "xila_graphics_call" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
+        r#"(import "host" "xila_graphics_call_retry" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
     );
     let wasm = wat::parse_str(format!(
         r#"(module {import} (memory (export "memory") 1)
@@ -797,7 +796,7 @@ async fn request_shutdown_interrupts_an_indefinite_window_wait() {
         ("i32", "")
     };
     let import = format!(
-        r#"(import "host" "xila_graphics_call" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
+        r#"(import "host" "xila_graphics_call_retry" (func $call (param i32 {word} {word} {word} {word} {word} {word} {word} i32 {word}) (result i32)))"#
     );
     let wasm = wat::parse_str(format!(
         r#"(module {import} (memory (export "memory") 1)

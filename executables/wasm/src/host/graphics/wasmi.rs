@@ -72,6 +72,6 @@ fn call(
 }
 
 pub fn add_to_linker(linker: &mut Linker<GlobalStore>) -> crate::host::error::Result<()> {
-    linker.func_wrap("host", "xila_graphics_call", call)?;
+    linker.func_wrap("host", "xila_graphics_call_retry", call)?;
     Ok(())
 }

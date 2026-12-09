@@ -50,7 +50,7 @@
 //! cannot hold the executor any longer than loading it eagerly already does.
 
 use getargs_derive::ValueEnum;
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 use wasmi::{CompilationMode, Config, CustomFuelCosts};
 
 /// When function bodies are translated to Wasmi's internal code.
@@ -72,7 +72,7 @@ impl Translation {
         Self::Eager
     };
 
-    #[cfg(not(feature = "wamr"))]
+    #[cfg(not(feature = "wamr_host"))]
     fn compilation_mode(self) -> CompilationMode {
         match self {
             Self::Eager => CompilationMode::Eager,
@@ -84,11 +84,11 @@ impl Translation {
 }
 
 /// Wasmi's default for copying bytes (`memory.copy`, `table.grow`, ...).
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 const BYTES_COPIED_PER_FUEL: u32 = 64;
 
 /// Engine configuration shared by every guest instance.
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 pub fn configuration(translation: Translation) -> Config {
     let mut configuration = Config::default();
     configuration.consume_fuel(true);
@@ -126,7 +126,7 @@ pub fn configuration(translation: Translation) -> Config {
     configuration
 }
 
-#[cfg(all(test, not(feature = "wamr")))]
+#[cfg(all(test, not(feature = "wamr_host")))]
 mod tests {
     extern crate std;
     use super::{Translation, configuration};

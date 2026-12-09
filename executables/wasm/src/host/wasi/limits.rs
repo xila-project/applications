@@ -12,7 +12,7 @@
 
 pub const MAXIMUM_IOVECS: usize = 16;
 pub const MAXIMUM_IO_BYTES: usize = 4096;
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 pub const MAXIMUM_PATH_BYTES: usize = 4096;
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "wamr_host"))]
 pub const RANDOM_CHUNK_BYTES: usize = 256;

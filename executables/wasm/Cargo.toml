@@ -45,8 +45,7 @@ c_bindings = [
 ]
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
 host = ["host_common", "dep:leb128fmt", "dep:wasmi", "dep:stackful"]
-wamr = ["dep:wamr-rust-sdk", "memory_32"]
-wamr_host = ["wamr", "host_common"]
+wamr_host = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
 host_common = [
   "dep:wasmparser",
   "dep:xila",

@@ -393,8 +393,6 @@ mod tests {
 
     #[task::test]
     async fn fd_control_forwards_opaque_command_and_payloads() {
-        testing_support::instantiate_global_allocator!();
-
         xila::log::initialize(&testing_support::logger::Logger).unwrap();
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
