@@ -66,7 +66,7 @@ host_common = [
 ]
 default = ["engine_wasmi", "memory_32"]
 memory_32 = []
-task_metrics = ["xila?/task_metrics", "dep:embassy-sync"]
+task_metrics = ["xila?/task_metrics"]
 # Translate guest functions at their first call by default (`--translation`
 # still overrides it), for targets where the load peak matters most.
 lazy_translation = []

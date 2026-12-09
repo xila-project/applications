@@ -24,10 +24,6 @@ wasm = { workspace = true, default-features = false, features = [
   "memory_32",
 ] }
 
-[[test]]
-name = "build_test"
-path = "tests/build_test.rs"
-
 [[bin]]
 name = "synth"
 path = "src/main.rs"
