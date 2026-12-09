@@ -22,6 +22,7 @@ else
   # exercise the same signature algorithm as the release.
   suite="$(jq -er --arg name "$(jq -er .name "$manifest")" \
     '.[$name] // "ed25519:" | split(":")[0]' packaging/public-keys.json)"
+  echo "Throwaway key suite: $suite"
   "$builder" key generate "$seed" "$public_key" --suite "$suite"
 fi
 
