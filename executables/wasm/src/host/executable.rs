@@ -38,13 +38,13 @@ impl<E: Engine> WasmExecutable<E> {
 
     /// Run one guest with an independently owned stop handle. Join this future
     /// before replacing its module or reclaiming its VFS and graphics resources.
-    pub async fn execute(
+    pub fn execute(
         self,
         standard: Standard<'static>,
         arguments: Vec<String>,
         control: Arc<ExecutionControl>,
-    ) -> core::result::Result<(), core::num::NonZeroUsize> {
-        execute(self.engine, standard, arguments, control, self.options).await
+    ) -> impl Future<Output = core::result::Result<(), core::num::NonZeroUsize>> {
+        execute(self.engine, standard, arguments, control, self.options)
     }
 
     /// Register this value as a Xila executable device.

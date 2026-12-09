@@ -249,7 +249,7 @@ pub(super) async fn execute<E: Engine>(
     match main_inner(
         engine,
         task,
-        standard.duplicate().await.unwrap(),
+        &standard,
         arguments,
         guest_arguments.to_vec(),
         control,
@@ -423,7 +423,7 @@ async fn read_executable(
 async fn main_inner<E: Engine>(
     engine: E,
     task: xila::task::TaskIdentifier,
-    standard: Standard<'static>,
+    standard: &Standard<'static>,
     arguments: WasmArguments<'_>,
     guest_arguments: Vec<String>,
     control: Arc<ExecutionControl>,
@@ -449,7 +449,7 @@ async fn main_inner<E: Engine>(
         context,
     )
     .await?;
-    let runtime = engine.runtime(settings)?;
+    let (runtime, source) = engine.prepare(source, options, settings)?;
     let mut module = engine.load(&runtime, source, options).await?;
 
     // Application directory provisioning is a convenience for the Wasm runner,
@@ -499,7 +499,7 @@ async fn main_inner<E: Engine>(
     }
 
     let launch = GuestLaunch {
-        standard,
+        standard: standard.duplicate().await?,
         task,
         control,
         options,

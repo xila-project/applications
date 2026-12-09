@@ -34,6 +34,7 @@ pub enum CallStatus<Continuation, Output = ()> {
 #[allow(async_fn_in_trait)]
 pub trait Engine: Copy + Send + Sync + 'static {
     type Runtime;
+    type Source;
     type Module<'runtime>;
     type Instance<'module, 'runtime: 'module>;
     type Continuation;
@@ -44,12 +45,18 @@ pub trait Engine: Copy + Send + Sync + 'static {
 
     fn settings(&self) -> EngineSettings;
 
-    fn runtime(&self, settings: EngineSettings) -> Result<Self::Runtime>;
+    /// Prepare the source and create a runtime for the launch.
+    fn prepare(
+        &self,
+        source: Vec<u8>,
+        options: LaunchOptions,
+        settings: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)>;
 
     async fn load<'runtime>(
         &self,
         runtime: &'runtime Self::Runtime,
-        source: Vec<u8>,
+        source: Self::Source,
         options: LaunchOptions,
     ) -> Result<Self::Module<'runtime>>;
 
@@ -74,7 +81,8 @@ pub trait Engine: Copy + Send + Sync + 'static {
 }
 
 /// Checked copy access for host imports. Offsets refer to the current linear
-/// memory. An invalid range returns `None` and transfers no bytes.
+/// memory. Offset zero is a null pointer for nonempty transfers.
+/// An invalid range returns `None` and transfers no bytes.
 pub trait GuestMemoryAccess {
     fn byte_len(&self) -> usize;
     fn read_bytes(&self, offset: u64, output: &mut [u8]) -> Option<()>;
@@ -87,15 +95,38 @@ impl GuestMemoryAccess for [u8] {
     }
 
     fn read_bytes(&self, offset: u64, output: &mut [u8]) -> Option<()> {
-        let start = usize::try_from(offset).ok()?;
-        output.copy_from_slice(self.get(start..start.checked_add(output.len())?)?);
+        let range =
+            super::vector_snapshot::checked_range(self.len(), offset, output.len() as u64).ok()?;
+        output.copy_from_slice(&self[range]);
         Some(())
     }
 
     fn write_bytes(&mut self, offset: u64, input: &[u8]) -> Option<()> {
-        let start = usize::try_from(offset).ok()?;
-        self.get_mut(start..start.checked_add(input.len())?)?
-            .copy_from_slice(input);
+        let range =
+            super::vector_snapshot::checked_range(self.len(), offset, input.len() as u64).ok()?;
+        self[range].copy_from_slice(input);
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GuestMemoryAccess;
+
+    #[test]
+    fn guest_memory_rejects_nonempty_transfers_at_zero() {
+        let mut memory = [1, 2, 3];
+        let mut output = [0];
+        assert_eq!(memory.read_bytes(0, &mut output), None);
+        assert_eq!(memory.write_bytes(0, &[9]), None);
+        assert_eq!(output, [0]);
+        assert_eq!(memory, [1, 2, 3]);
+
+        assert_eq!(memory.read_bytes(0, &mut []), Some(()));
+        assert_eq!(memory.write_bytes(0, &[]), Some(()));
+        assert_eq!(memory.read_bytes(1, &mut output), Some(()));
+        assert_eq!(output, [2]);
+        assert_eq!(memory.write_bytes(2, &[9]), Some(()));
+        assert_eq!(memory, [1, 2, 9]);
     }
 }

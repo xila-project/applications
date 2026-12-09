@@ -4,54 +4,181 @@
     not(feature = "memory_64"),
     target_os = "linux"
 ))]
+#![allow(clippy::disallowed_types, reason = "host-only test")]
 
-use core::num::NonZeroU32;
-use wasm::{WamrEngine, WasmExecutable, WasmiEngine};
-use xila::{executable, task, virtual_file_system::File};
+use core::{
+    num::NonZeroU32,
+    task::{Context, Poll},
+};
+use std::sync::Mutex;
+use wasm::{Engine, WamrEngine, WasmExecutable, WasmiEngine};
+use xila::{
+    executable::{self, Standard},
+    file_system::{
+        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+    },
+    task::{self, signal::Signal},
+    virtual_file_system::File,
+};
 
 testing_support::instantiate_global_allocator!();
 
+static OUTPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct OutputDevice;
+
+impl MountOperations for OutputDevice {}
+impl DirectCharacterDevice for OutputDevice {}
+
+impl DirectBaseOperations for OutputDevice {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        _: &mut [u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+
+    fn write(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &[u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        OUTPUT.lock().unwrap().extend_from_slice(buffer);
+        Poll::Ready(Ok(buffer.len()))
+    }
+}
+
 #[task::test]
-async fn both_engines_resume_the_same_guest() {
+async fn both_engines_write_output_exit_trap_and_stop() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
-    let task = context.task_manager.get_current_task_identifier().await;
-    let source = wat::parse_str(
-        r#"(module
-            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-            (func (export "_start") (local $counter i32)
-                (loop $count
-                    (local.set $counter (i32.add (local.get $counter) (i32.const 1)))
-                    (br_if $count (i32.lt_u (local.get $counter) (i32.const 200))))
-                (call $exit (i32.const 23))))"#,
-    )
-    .unwrap();
-    File::write_to_path(context.virtual_file_system, task, "/parity.wasm", &source)
+    let manager = context.task_manager;
+    let task = manager.get_current_task_identifier().await;
+    let filesystem = context.virtual_file_system;
+    filesystem
+        .mount_character_device(task, "/output", OutputDevice)
         .await
         .unwrap();
+
+    for (name, instructions) in [
+        ("exit", "(call $exit (i32.const 23))"),
+        ("trap", "unreachable"),
+        ("stop", "(loop $forever (br $forever))"),
+    ] {
+        let source = wat::parse_str(format!(
+            r#"(module
+                (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+                (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+                (memory (export "memory") 1 1)
+                (data (i32.const 8) "\20\00\00\00\05\00\00\00")
+                (data (i32.const 32) "hello")
+                (func (export "_start") (local $counter i32)
+                    (loop $count
+                        (local.set $counter (i32.add (local.get $counter) (i32.const 1)))
+                        (br_if $count (i32.lt_u (local.get $counter) (i32.const 200))))
+                    (if (call $write (i32.const 1) (i32.const 8) (i32.const 1) (i32.const 16))
+                        (then (call $exit (i32.const 90))))
+                    (if (i32.ne (i32.load (i32.const 16)) (i32.const 5))
+                        (then (call $exit (i32.const 91))))
+                    {instructions}))"#,
+        ))
+        .unwrap();
+        File::write_to_path(filesystem, task, format!("/{name}.wasm").as_str(), &source)
+            .await
+            .unwrap();
+    }
 
     let instruction_limit = NonZeroU32::new(32).unwrap();
-    let wasmi = WasmExecutable::new(WasmiEngine {
-        instruction_limit,
-        ..WasmiEngine::DEFAULT
-    });
-    let wamr = WasmExecutable::new(WamrEngine {
-        instruction_limit,
-        ..WamrEngine::DEFAULT
-    });
-    wasmi.mount(context, task, "/wasmi").await.unwrap();
-    wamr.mount(context, task, "/wamr").await.unwrap();
+    check_engine(
+        &standard,
+        WasmiEngine {
+            instruction_limit,
+            ..WasmiEngine::DEFAULT
+        },
+        "/wasmi",
+    )
+    .await;
+    check_engine(
+        &standard,
+        WamrEngine {
+            instruction_limit,
+            ..WamrEngine::DEFAULT
+        },
+        "/wamr",
+    )
+    .await;
+}
 
-    for path in ["/wasmi", "/wamr"] {
-        let handle = executable::execute(
-            context,
-            path,
-            vec!["--developer-mode".into(), "/parity.wasm".into()],
-            standard.duplicate().await.unwrap(),
-            None,
-        )
-        .await
-        .unwrap();
-        assert_eq!(handle.join().await, -23, "{path}");
+async fn check_engine(standard: &Standard<'static>, engine: impl Engine, path: &str) {
+    let context = standard.context;
+    let manager = context.task_manager;
+    let task = manager.get_current_task_identifier().await;
+    let filesystem = context.virtual_file_system;
+    let runner = WasmExecutable::new(engine);
+    runner.mount(context, task, path).await.unwrap();
+
+    let mut error_output = Vec::new();
+    for (name, status) in [("exit", -23), ("trap", -1), ("stop", -1)] {
+        let mut streams = standard.duplicate().await.unwrap();
+        OUTPUT.lock().unwrap().clear();
+        File::write_to_path(filesystem, task, "/error", b"")
+            .await
+            .unwrap();
+        streams.standard_out = File::open(filesystem, task, "/output", AccessFlags::Write.into())
+            .await
+            .unwrap();
+        streams.standard_error = File::open(filesystem, task, "/error", AccessFlags::Write.into())
+            .await
+            .unwrap();
+        let arguments = vec!["--developer-mode".into(), format!("/{name}.wasm")];
+
+        if name == "stop" {
+            let (handle, guest) = manager
+                .spawn(task, "Parity guest", None, move |_| async move {
+                    runner.execute(streams, arguments, Default::default()).await
+                })
+                .await
+                .unwrap();
+            // Wait for output so the signal reaches a guest that has started.
+            embassy_time::with_timeout(embassy_time::Duration::from_secs(5), async {
+                loop {
+                    if !OUTPUT.lock().unwrap().is_empty() || handle.is_finished() {
+                        break;
+                    }
+                    xila::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!handle.is_finished(), "{path} exited before the interrupt");
+            manager.send_signal(guest, Signal::Interrupt).unwrap();
+            let result =
+                embassy_time::with_timeout(embassy_time::Duration::from_secs(5), handle.join())
+                    .await
+                    .unwrap();
+            assert_eq!(result.unwrap_err().get(), 1, "{path} {name}");
+        } else {
+            let handle = executable::execute(context, path, arguments, streams, None)
+                .await
+                .unwrap();
+            assert_eq!(handle.join().await, status, "{path} {name}");
+        }
+        assert_eq!(*OUTPUT.lock().unwrap(), b"hello", "{path} {name}");
+
+        File::read_from_path(filesystem, task, "/error", &mut error_output)
+            .await
+            .unwrap();
+        if name == "trap" {
+            let error = String::from_utf8_lossy(&error_output);
+            assert!(
+                error.to_ascii_lowercase().contains("unreachable"),
+                "{path}: {error}"
+            );
+        } else {
+            assert!(error_output.is_empty(), "{path} {name}");
+        }
     }
 }

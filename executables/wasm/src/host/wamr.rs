@@ -100,10 +100,18 @@ fn native_stack_boundary() -> *const u8 {
         static _stack_end: u8;
     }
 
-    const MARGIN: usize = 12 * 1024;
     let end = &raw const _stack_end;
-    let size = (&raw const _stack_start).addr() - end.addr();
-    end.wrapping_add(MARGIN.min(size / 2))
+    let start = &raw const _stack_start;
+    end.with_addr(native_stack_boundary_address(start.addr(), end.addr()))
+}
+
+#[cfg(any(
+    all(test, target_os = "linux"),
+    all(target_os = "none", target_arch = "xtensa")
+))]
+fn native_stack_boundary_address(start: usize, end: usize) -> usize {
+    const MARGIN: usize = 12 * 1024;
+    end + MARGIN.min((start - end) / 2)
 }
 
 /// Settings for the WAMR classic interpreter.
@@ -120,6 +128,11 @@ impl WamrEngine {
     };
 }
 
+pub struct Source {
+    bytes: alloc::vec::Vec<u8>,
+    maximum_pages: u32,
+}
+
 pub struct Module<'runtime> {
     module: RuntimeModule<'runtime, State>,
     maximum_pages: u32,
@@ -132,6 +145,7 @@ pub struct Instance<'module, 'runtime> {
 
 impl Engine for WamrEngine {
     type Runtime = Runtime<State>;
+    type Source = Source;
     type Module<'runtime> = Module<'runtime>;
     type Instance<'module, 'runtime: 'module> = Instance<'module, 'runtime>;
     type Continuation = ();
@@ -147,21 +161,32 @@ impl Engine for WamrEngine {
         }
     }
 
-    fn runtime(&self, _: EngineSettings) -> Result<Self::Runtime> {
-        Ok(Runtime::new(IMPORTS)?)
+    fn prepare(
+        &self,
+        bytes: alloc::vec::Vec<u8>,
+        options: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        let maximum_pages = admission::maximum_pages(&bytes, options)?;
+        Ok((
+            Runtime::new(IMPORTS)?,
+            Source {
+                bytes,
+                maximum_pages,
+            },
+        ))
     }
 
     async fn load<'runtime>(
         &self,
         runtime: &'runtime Self::Runtime,
-        source: alloc::vec::Vec<u8>,
-        options: LaunchOptions,
+        source: Self::Source,
+        _: LaunchOptions,
     ) -> Result<Module<'runtime>> {
-        let maximum_pages = admission::maximum_pages(&source, options)?;
-        let module = runtime.load(source)?;
+        let module = runtime.load(source.bytes)?;
         Ok(Module {
             module,
-            maximum_pages,
+            maximum_pages: source.maximum_pages,
         })
     }
 
@@ -201,7 +226,8 @@ impl Engine for WamrEngine {
         // Linux keeps the default of the SDK. See #424.
         #[cfg(all(target_os = "none", target_arch = "xtensa"))]
         // SAFETY: Every call and resume of this guest runs on the executor stack
-        // that `native_stack_boundary` describes.
+        // that `native_stack_boundary` describes. Moving the executor to core 1
+        // requires its stack bounds instead (xila-project/platforms#246).
         unsafe {
             instance.set_native_stack_boundary(native_stack_boundary());
         }

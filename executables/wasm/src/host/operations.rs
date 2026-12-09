@@ -12,14 +12,19 @@ pub(super) struct Stop<'a> {
 }
 
 impl Stop<'_> {
-    pub fn check(self) -> Result<()> {
-        if self.control.is_stopped()
+    #[inline(never)]
+    pub fn requested(self) -> bool {
+        self.control.is_stopped()
             || super::shutdown_requested()
             || matches!(
                 self.manager.peek_signal(self.task),
                 Ok(Some(Signal::Termination | Signal::Interrupt))
             )
-        {
+    }
+
+    #[inline]
+    pub fn check(self) -> Result<()> {
+        if self.requested() {
             return Err(Error::Interrupted);
         }
         Ok(())
@@ -50,9 +55,6 @@ pub(super) fn write_clock(
     offset: u64,
     value: u64,
 ) -> Option<()> {
-    if offset == 0 {
-        return None;
-    }
     memory.write_bytes(offset, &value.to_le_bytes())
 }
 
@@ -83,42 +85,45 @@ pub(super) async fn wait_for_operation<F: core::future::Future>(
     stop: Stop<'_>,
     operation: F,
 ) -> Result<F::Output> {
-    use super::shutdown_poll_deadline;
-    use core::{
-        future::Future,
-        pin::{Pin, pin},
-        task::Poll,
-    };
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    use core::{future::Future, pin::Pin};
+    use core::{future::poll_fn, pin::pin, task::Poll};
 
     let mut operation = pin!(operation);
-    loop {
-        stop.check()?;
-        let mut timer = shutdown_poll_deadline(None).map(embassy_time::Timer::at);
-        let mut polled = false;
-        let result = core::future::poll_fn(|context| {
-            stop.control.register_waker(context.waker());
-            if let Err(error) = stop.check() {
-                return Poll::Ready(Some(Err(error)));
-            }
-            if let Poll::Ready(output) = operation.as_mut().poll(context) {
-                return Poll::Ready(Some(Ok(output)));
-            }
-            if let Some(timer) = timer.as_mut()
-                && Future::poll(Pin::new(timer), context).is_ready()
-            {
-                return Poll::Ready(None);
-            }
-            if core::mem::replace(&mut polled, true) {
-                return Poll::Ready(None);
-            }
-            Poll::Pending
-        })
-        .await;
-        if let Some(result) = result {
-            stop.check()?;
-            return result;
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    let mut timer = shutdown_poll_timer();
+
+    let output = poll_fn(|context| {
+        stop.control.register_waker(context.waker());
+        if stop.requested() {
+            return Poll::Ready(None);
         }
-    }
+        if let Poll::Ready(output) = operation.as_mut().poll(context) {
+            return Poll::Ready(Some(output));
+        }
+
+        // Process shutdown sets a flag from a signal handler. Check it
+        // periodically even when neither the operation nor the task wakes.
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        if Pin::new(&mut timer).poll(context).is_ready() {
+            timer = shutdown_poll_timer();
+            context.waker().wake_by_ref();
+        }
+        Poll::Pending
+    })
+    .await;
+    stop.check()?;
+    output.ok_or(Error::Interrupted)
+}
+
+#[cfg(all(
+    any(feature = "engine_wasmi", feature = "graphics"),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+fn shutdown_poll_timer() -> embassy_time::Timer {
+    embassy_time::Timer::after(embassy_time::Duration::from_millis(
+        super::SHUTDOWN_POLL_INTERVAL.as_millis() as u64,
+    ))
 }
 
 #[cfg(feature = "graphics")]
@@ -210,4 +215,30 @@ pub(super) fn transfer_vectors<Word: Copy + Into<u64>>(
         }
     }
     Ok(total)
+}
+
+#[cfg(all(test, any(feature = "engine_wasmi", feature = "graphics")))]
+mod tests {
+    extern crate std;
+    use super::*;
+    use xila::task;
+
+    #[task::test]
+    async fn stop_takes_precedence_over_a_completed_operation() {
+        let control = ExecutionControl::new();
+        let manager = task::test_manager();
+        let task = manager.get_current_task_identifier().await;
+        let result = wait_for_operation(
+            Stop {
+                control: &control,
+                manager,
+                task,
+            },
+            async {
+                control.request_stop();
+            },
+        )
+        .await;
+        assert!(matches!(result, Err(Error::Interrupted)));
+    }
 }

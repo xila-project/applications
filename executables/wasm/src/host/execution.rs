@@ -210,6 +210,7 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                         let required = poll.required_clocks();
                         loop {
                             stop(store).check()?;
+                            stop(store).check()?;
                             let now = match clock_now(context, required) {
                                 Ok(now) => now,
                                 Err(error) => break i32::from(error),
@@ -280,6 +281,7 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                         super::wasi::path::complete(store, result)
                     }
                 };
+                stop(store).check()?;
                 call.resume(&mut *store, &[Val::I32(errno)])?
             } else if let Some(code) = store.data().wasi.exit_code {
                 return Err(Error::Runtime(code));

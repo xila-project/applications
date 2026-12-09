@@ -95,3 +95,18 @@ fn recursive_guest_traps_when_reentry_runs_out_of_native_stack() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn native_stack_margin_is_capped_at_half_the_stack() {
+    let end = 0x1000;
+    assert_eq!(native_stack_boundary_address(end, end), end);
+    assert_eq!(native_stack_boundary_address(end + 8193, end), end + 4096);
+    assert_eq!(
+        native_stack_boundary_address(end + 24 * 1024, end),
+        end + 12 * 1024
+    );
+    assert_eq!(
+        native_stack_boundary_address(end + 40 * 1024, end),
+        end + 12 * 1024
+    );
+}

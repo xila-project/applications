@@ -12,6 +12,8 @@ Use an engine trait with asynchronous load, instantiate, call and resume
 methods. Call each backend through static dispatch. An async trait object
 would require an allocated future for each operation. The executable device
 uses the existing Xila entry point ABI.
+WAMR checks admission before it allocates a runtime. The prepared source
+keeps the approved memory limit with the module bytes until load.
 
 Compile the engines with additive Cargo features. Pass an engine value when
 mounting the runner. It supplies settings such as the instruction limit and
