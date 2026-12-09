@@ -131,9 +131,9 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
     parameters: Parameters,
     instruction_limit: NonZeroU32,
 ) -> Result<Results> {
-    let mut call = start_call(store, start, parameters, instruction_limit).await?;
+    let mut call = start_call(store, start, parameters, instruction_limit)?;
     loop {
-        match classify_call(store, call).await? {
+        match classify_call(store, call)? {
             super::CallStatus::Complete(result) => return Ok(result),
             super::CallStatus::Suspended(continuation) => {
                 call = resume_call(store, continuation, instruction_limit).await?;
@@ -142,7 +142,7 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
     }
 }
 
-pub(super) async fn start_call<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+pub(super) fn start_call<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
     store: &mut Store<GlobalStore>,
     start: TypedFunc<Parameters, Results>,
     parameters: Parameters,
@@ -158,7 +158,7 @@ pub(super) async fn start_call<Parameters: wasmi::WasmParams, Results: wasmi::Wa
         })
 }
 
-pub(super) async fn classify_call<Results>(
+pub(super) fn classify_call<Results>(
     store: &Store<GlobalStore>,
     call: TypedResumableCall<Results>,
 ) -> Result<super::CallStatus<TypedResumableCall<Results>, Results>> {

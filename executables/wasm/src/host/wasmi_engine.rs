@@ -41,7 +41,28 @@ pub struct Instance {
     // Drop the instance and store before the linked backing.
     _memory_buffer: Option<linear_memory::MemoryBuffer>,
     initializer: Option<String>,
+    initializing: bool,
     instruction_limit: NonZeroU32,
+}
+
+impl Instance {
+    fn start(&mut self, name: &str) -> Result<TypedResumableCall<()>> {
+        let function = self.instance.get_typed_func::<(), ()>(&self.store, name)?;
+        execution::start_call(&mut self.store, function, (), self.instruction_limit)
+    }
+
+    fn advance(
+        &mut self,
+        call: TypedResumableCall<()>,
+    ) -> Result<CallStatus<TypedResumableCall<()>>> {
+        let status = execution::classify_call(&self.store, call)?;
+        if self.initializing && matches!(status, CallStatus::Complete(())) {
+            self.initializing = false;
+            let call = self.start("_start")?;
+            return execution::classify_call(&self.store, call);
+        }
+        Ok(status)
+    }
 }
 
 impl Engine for WasmiEngine {
@@ -227,6 +248,7 @@ impl Engine for WasmiEngine {
             store,
             _memory_buffer: memory_buffer,
             initializer: module.initializer.take(),
+            initializing: false,
             instruction_limit: settings.instruction_limit,
         })
     }
@@ -235,19 +257,10 @@ impl Engine for WasmiEngine {
         &self,
         instance: &mut Self::Instance<'module, 'runtime>,
     ) -> Result<CallStatus<Self::Continuation>> {
-        let store = &mut instance.store;
-        if let Some(name) = instance.initializer.take() {
-            let function = instance.instance.get_typed_func::<(), ()>(&*store, &name)?;
-            execution::run(store, function, instance.instruction_limit).await?;
-            if store.data().wasi.exit_code.is_some() {
-                return Ok(CallStatus::Complete(()));
-            }
-        }
-        let start = instance
-            .instance
-            .get_typed_func::<(), ()>(&*store, "_start")?;
-        let call = execution::start_call(store, start, (), instance.instruction_limit).await?;
-        execution::classify_call(store, call).await
+        let initializer = instance.initializer.take();
+        instance.initializing = initializer.is_some();
+        let call = instance.start(initializer.as_deref().unwrap_or("_start"))?;
+        instance.advance(call)
     }
 
     async fn resume<'module, 'runtime: 'module>(
@@ -255,8 +268,8 @@ impl Engine for WasmiEngine {
         instance: &mut Self::Instance<'module, 'runtime>,
         call: Self::Continuation,
     ) -> Result<CallStatus<Self::Continuation>> {
-        let store = &mut instance.store;
-        let call = execution::resume_call(store, call, instance.instruction_limit).await?;
-        execution::classify_call(store, call).await
+        let call =
+            execution::resume_call(&mut instance.store, call, instance.instruction_limit).await?;
+        instance.advance(call)
     }
 }
