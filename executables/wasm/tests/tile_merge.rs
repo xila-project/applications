@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")

@@ -317,7 +317,7 @@ Other focused tests:
 cargo +1.97.0 test -p xila-graphics-bindgen --target x86_64-unknown-linux-gnu
 cargo +1.97.0 test -p xila-wasm --features graphics --target x86_64-unknown-linux-gnu
 cargo +1.97.0 test -p xila-wasm --no-default-features \
-  --features host,graphics,memory_64 --target x86_64-unknown-linux-gnu
+  --features engine_wasmi,graphics,memory_64 --target x86_64-unknown-linux-gnu
 ```
 
 Calculator is a wasm32 guest, so its acceptance test is not run in the memory64
