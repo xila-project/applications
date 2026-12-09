@@ -168,8 +168,11 @@ requirements and pass the same checks.
 - RAM: the classic interpreter retains the module source and uses a separate
   interpreter stack. One fixed allocation bounds guest linear memory and
   prevents growth copies. Host waits reuse the existing executor stack.
-- Flash memory: the pilot comparison recorded a saving. The full firmware
-  comparison must include the C platform, the Rust SDK and the actual imports.
+- Flash memory: the full classic WT32-SC01 firmware with WAMR classic used
+  768,608 fewer flash bytes than with Wasmi (see Findings). Engine-neutral
+  packages cost guest code size with either engine: the shared retry loop made
+  the Calculator guest 793 bytes larger (94,081 to 94,874 bytes, without
+  `wasm-opt`).
 - CPU time: an idle window can wait for an event. WAMR classic used 5.76 times
   the Calculator cycles of Wasmi lazy in the warmed QEMU harness. Measure
   Calculator latency with production imports and budgets.
