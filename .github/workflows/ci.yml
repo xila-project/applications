@@ -42,6 +42,8 @@ jobs:
         run: mise run ci:test-guest-header
       - name: "Lint | WASI guests"
         run: mise run ci:clippy-guest
+      - name: "Test | WASI guest retry interface"
+        run: mise run ci:check-retry-guest
       - name: "Build | WASI applications"
         run: mise run build:applications
       - name: "Report | Upload build artifacts"
@@ -81,6 +83,30 @@ jobs:
         run: mise run test:workspace
       - name: "Test | Reduced shell feature sets"
         run: mise run ci:test-shell-feature-sets
+  wamr:
+    name: "Build & Test / WAMR host"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - name: "Setup | Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: "Setup | Rust toolchain"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          cache-enabled: "false"
+      - name: "Setup | Locked npm dependencies"
+        run: mise run ci:deps-npm
+      - name: "Setup | WAMR build dependencies"
+        run: mise run ci:packages-wamr
+      - name: "Lint | WAMR host"
+        run: mise run ci:clippy-wamr
+      - name: "Test | WAMR host"
+        run: mise run ci:test-wamr
   abi:
     name: "Test / ABI (${{ matrix.memory }})"
     runs-on: ubuntu-latest
@@ -176,7 +202,7 @@ jobs:
            (matrix.app == 'shortcuts' && secrets.XILA_PACKAGE_SIGNING_SEED_SHORTCUTS_B64)) || '' }}
   required:
     if: always()
-    needs: [quality, guest, host, abi, localization, package]
+    needs: [quality, guest, host, wamr, abi, localization, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -185,10 +211,11 @@ jobs:
           QUALITY: ${{ needs.quality.result }}
           GUEST: ${{ needs.guest.result }}
           HOST: ${{ needs.host.result }}
+          WAMR: ${{ needs.wamr.result }}
           ABI: ${{ needs.abi.result }}
           LOCALIZATION: ${{ needs.localization.result }}
           PACKAGE: ${{ needs.package.result }}
-        run: test "$QUALITY" = success && test "$GUEST" = success && test "$HOST" = success && test "$ABI" = success && test "$LOCALIZATION" = success && test "$PACKAGE" = success
+        run: test "$QUALITY" = success && test "$GUEST" = success && test "$HOST" = success && test "$WAMR" = success && test "$ABI" = success && test "$LOCALIZATION" = success && test "$PACKAGE" = success
   release:
     name: "Release / Signed bundles"
     needs: required
