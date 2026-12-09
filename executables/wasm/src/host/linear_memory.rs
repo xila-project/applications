@@ -28,6 +28,8 @@ pub(super) const SOURCE_HEADROOM: usize = MEMORY_IMPORT_PREFIX_LENGTH + 11;
 /// Move the guest's memory declaration to an import without changing its
 /// type, index, exports, or data segments. Edit the source buffer in place.
 /// The block never exceeds `memory_limit` bytes (see [`MemoryPlan::new`]).
+// Keep module compilation out of the launch future's poll function.
+#[inline(never)]
 pub(super) fn compile(
     engine: &Engine,
     mut source: Vec<u8>,
