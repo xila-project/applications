@@ -25,10 +25,10 @@ xila_http = { git = "https://github.com/xila-project/core", branch = "main", def
 verification = { package = "xila-package-verification", git = "https://github.com/xila-project/package_manager", branch = "main", default-features = false }
 manifest = { package = "xila-package-manifest", git = "https://github.com/xila-project/package_manager", branch = "main" }
 audio = { package = "xila-audio", git = "https://github.com/xila-project/core", branch = "main" }
-nanoaudio = { git = "https://github.com/AlixANNERAUD/nanoaudio.git", rev = "596076c64827fd8bf9e8319addc2f215e0cde8be", default-features = false }
-nanoaudio-cpal = { git = "https://github.com/AlixANNERAUD/nanoaudio.git", rev = "596076c64827fd8bf9e8319addc2f215e0cde8be", default-features = false }
-nanoaudio-web = { git = "https://github.com/AlixANNERAUD/nanoaudio.git", rev = "596076c64827fd8bf9e8319addc2f215e0cde8be", default-features = false }
-nanoaudio-synth = { git = "https://github.com/AlixANNERAUD/nanoaudio.git", rev = "596076c64827fd8bf9e8319addc2f215e0cde8be", default-features = false }
+nanoaudio = { version = "0.2.2", default-features = false }
+nanoaudio-cpal = { version = "0.1.1", default-features = false }
+nanoaudio-web = { version = "0.1.1", default-features = false }
+nanoaudio-synth = { version = "0.1.0", default-features = false }
 abi_application = { package = "xila-abi-application", git = "https://github.com/xila-project/core", branch = "main" }
 xila_version = { package = "xila-version", git = "https://github.com/xila-project/core", branch = "main" }
 little_fs = { package = "xila-little-fs", git = "https://github.com/xila-project/core", branch = "main" }
@@ -120,7 +120,7 @@ embedded-io = { version = "0.7", features = ["alloc"] }
 embedded-tls = { version = "0.19", default-features = false, features = [
   "alloc",
 ] }
-getargs-derive = { git = "https://github.com/AlixANNERAUD/getargs-derive.git", rev = "65b20961504ad5ba387ea13f0e9501036941ab17" } # v0.1.0
+getargs-derive = "=0.1.0"
 
 [workspace]
 resolver = "3"
