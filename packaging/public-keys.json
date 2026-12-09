@@ -1,12 +1,12 @@
 {
-  "dev.xila.calculator": "ed25519:tCksw4lfGA6GtjUyeMYcLdj0fM9rDxpnUKXUjQBbGh8=",
-  "dev.xila.clock": "ed25519:DZSjm5Yua+eSQ4t7nQWr5IVnmoIZY9SAa19aYW8z0fA=",
-  "dev.xila.dashboard": "ed25519:QCkuspy2S7Tj2a2DSXhsenqM5QG+efV7y1y16OBRtyQ=",
-  "dev.xila.digits": "ed25519:fUbLh9aj4lTyD0v1EY6p2ZmYJ6pc+yZkg1e1d/E1A3E=",
-  "dev.xila.home-assistant": "ed25519:ILcEFGSq/aBQjNjeX11PzGF/DvCXJhh/h3lHhGydt70=",
-  "dev.xila.pixel-painter": "ed25519:6+D+aAmBmE1/cVZZq4j/zknnVb+hMBSF8gmfiPo8Dp4=",
-  "dev.xila.shortcuts": "ed25519:n5dP3w69OIA/CUAqmxd0xeRhhD7GbX+aMtu2XZGIjRQ=",
-  "dev.xila.synth": "ed25519:K70+kA9qcE5mhB78jUb1yOxjylZTEe8TrVp/oTPb+OE=",
-  "dev.xila.text-editor": "ed25519:omyNLUnQVA7IPIqQUXBUvecdG8kzJd9WaCkQvgXFAx4=",
-  "dev.xila.weather": "ed25519:ZuIryLmSRVAlJXzPevx9yfxPH64Nek8dJicexRN05ws="
+  "dev.xila.calculator": "ed25519:e3DS0x/BUVpgbKQPj1ENA9AxftQNIJbPHz58zFD4XW4=",
+  "dev.xila.clock": "ed25519:+mRmnYl8BWJk7BYLK3bTt5DEBhJxKb9jYcq9TXjOC+8=",
+  "dev.xila.dashboard": "ed25519:pyKhpYxpfAyNWjZ7bUNhDDhHTw3omgalYuCwufWJyek=",
+  "dev.xila.digits": "ed25519:bJmEfgiPDfgA1+L9rJ39jXT7/LmPOqAqfJBgn1KJe+0=",
+  "dev.xila.home-assistant": "ed25519:Efryqx/sWMVUgmv03vHZ7jW102ZO28u57VtVwu56mGQ=",
+  "dev.xila.pixel-painter": "ed25519:Z0Tun0fro1bG1wHQu+WynYMP7PLsDsAmHHdeg17/jdQ=",
+  "dev.xila.shortcuts": "ed25519:e8uJq00BhIXwFTdtM6Yl5SRODBdXXN56RZCCQTxutDQ=",
+  "dev.xila.synth": "ed25519:HdofPc1AiMvhQ68zW6DnYTEYmC3YGJ3jVK+ng1zfG2o=",
+  "dev.xila.text-editor": "ed25519:Ehf5tVq1V+ekckH53B7ZSUxHtPVgpNiuztRjZixSSNs=",
+  "dev.xila.weather": "ed25519:yl1oRb2YObFuUGWhQsUvv+taQLK+fzpGd/F2Qv1JTTw="
 }
