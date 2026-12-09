@@ -18,7 +18,11 @@ if [[ "${SIGN_WITH_SECRET:-false}" == true ]]; then
   "$builder" key public "$seed" "$public_key"
   python3 tools/ci/check_signing_key.py "$manifest" packaging/public-keys.json "$public_key"
 else
-  "$builder" key generate "$seed" "$public_key"
+  # Sign with a throwaway key of the pinned suite, so that pull requests
+  # exercise the same signature algorithm as the release.
+  suite="$(jq -er --arg name "$(jq -er .name "$manifest")" \
+    '.[$name] // "ed25519:" | split(":")[0]' packaging/public-keys.json)"
+  "$builder" key generate "$seed" "$public_key" --suite "$suite"
 fi
 
 name="$(jq -er .name "$manifest")"
