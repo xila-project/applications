@@ -4,7 +4,7 @@
 - Date: 2026-12-09
 - Source: Recorded ([Applications issue 403](https://github.com/xila-project/applications/issues/403))
 - Crate: xila-wasm
-- Supersedes on acceptance: [0001](0001-run-guests-with-wasmi.md)
+- Amends: [0001](0001-run-guests-with-wasmi.md)
 - Review trigger: a production Calculator launch comparison on the classic WT32-SC01, or an upstream release that includes the required WAMR and SDK APIs
 
 ## Context
@@ -84,9 +84,9 @@ with the classic WT32-SC01 firmware, 4 MiB of emulated PSRAM and
 `-icount shift=7,sleep=off`. The probe replaces the physical display with a
 480 × 320 screen device. It uses the board's production graphics imports
 and launches Calculator from the LittleFS seed with the board limits.
-Each engine uses a byte-page Calculator guest built for its graphics
-interface. The probe asks the window to close after it appears. Both
-guests exit with status 0.
+The measurements used byte-page Calculator guests built for the
+prototype graphics interface of each engine. The probe asks the window to
+close after it appears. Both guests exit with status 0.
 
 The heap counter covers all firmware allocations in SRAM and PSRAM.
 Peak covers launch through exit and exceeds the earlier boot peak for
@@ -97,7 +97,9 @@ both engines. Figures are in bytes.
 | Wasmi | 62,136 | 357,288 | 357,792 | 295,656 |
 | WAMR classic | 61,144 | 264,896 | 265,440 | 204,296 |
 
-The WAMR probe used 92,352 fewer bytes of total heap at peak.
+In QEMU, the WAMR probe used 92,352 fewer bytes of total heap at peak.
+The firmware configurations have a 196,608-byte SRAM heap budget.
+Calculator needs PSRAM with either engine.
 
 ## Proposal
 
@@ -106,15 +108,18 @@ host runs Calculator. It reserves one linear memory block up to the board
 and guest limit ([0015](0015-one-memory-block-per-guest.md)). Instructions
 run in resumable slices. The guest graphics interface retries a pending
 import after the runner has waited for an event or stop signal. The runner
-holds no graphics lock or guest memory borrow while it waits.
+holds no graphics lock or guest memory borrow while it waits. Both engines
+provide the same graphics import. A Calculator package built with this
+interface is engine-neutral. Rebuild graphics guests that use the previous
+import.
 
 ### Engine by target
 
-| Target | Proposed engine | Reason |
+| Target | Proposed engine | Conditions |
 | --- | --- | --- |
-| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | On the classic WT32-SC01, WAMR uses less flash, static RAM and peak heap. Each board must still meet its memory and execution budgets. |
+| Microcontrollers | WAMR classic on boards that pass the parity and hardware checks. Keep Wasmi available as a Cargo fallback. | The classic WT32-SC01 firmware build used less flash and static RAM with WAMR. QEMU with emulated PSRAM and a screen device measured lower peak heap with WAMR. Calculator needs PSRAM with either engine. WAMR classic used 5.76 times the Calculator cycles of Wasmi lazy in the separate warmed harness. The SDK permits one live runtime, so a second application gets `Busy` ([issue 422](https://github.com/xila-project/applications/issues/422)). Verify memory and execution budgets on each board. |
 | Browser, with Xila itself built for `wasm32` | Wasmi through the Cargo host feature. | The existing Rust build works in the browser. A WAMR browser host requires a separate C port. |
-| Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host and guest behavior until desktop measurements and parity checks support a change. |
+| Desktop | Wasmi by default. Keep WAMR opt-in on compatible native targets for comparison. | The measured savings come from ESP32 builds. Desktop keeps the existing host until desktop measurements and parity checks support a change. The same one-runtime limit applies to WAMR. |
 
 Write host functions once against an engine-neutral interface for checked
 guest memory, per-instance state and requests to wait or stop. Keep import
@@ -154,8 +159,9 @@ requirements and pass the same checks.
   prevents growth copies. Host waits reuse the existing executor stack.
 - Flash memory: the pilot comparison recorded a saving. The full firmware
   comparison must include the C platform, the Rust SDK and the actual imports.
-- CPU time: an idle window can wait for an event. The speed results give a
-  reason to measure Calculator latency with production imports and budgets.
+- CPU time: an idle window can wait for an event. WAMR classic used 5.76 times
+  the Calculator cycles of Wasmi lazy in the warmed QEMU harness. Measure
+  Calculator latency with production imports and budgets.
 - Security and stability: WAMR checks the binary before it runs. The runner
   limits memory and tables and refuses unsliced automatic initializers. Typed
   callbacks keep instance data and linear memory at the lifetime of the call.
