@@ -14,9 +14,8 @@ strip = false
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 license = "Apache-2.0"
-repository = "https://github.com/xila-project/core"
 
 [workspace.dependencies]
 xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
@@ -26,29 +25,22 @@ verification = { package = "xila-package-verification", git = "https://github.co
 manifest = { package = "xila-package-manifest", git = "https://github.com/xila-project/package_manager", branch = "main" }
 audio = { package = "xila-audio", git = "https://github.com/xila-project/core", branch = "main" }
 nanoaudio = { version = "0.2.2", default-features = false }
-nanoaudio-cpal = { version = "0.1.1", default-features = false }
-nanoaudio-web = { version = "0.1.1", default-features = false }
 nanoaudio-synth = { version = "0.1.0", default-features = false }
 abi_application = { package = "xila-abi-application", git = "https://github.com/xila-project/core", branch = "main" }
 xila_version = { package = "xila-version", git = "https://github.com/xila-project/core", branch = "main" }
 little_fs = { package = "xila-little-fs", git = "https://github.com/xila-project/core", branch = "main" }
 virtual_file_system = { package = "xila-virtual-file-system", git = "https://github.com/xila-project/core", branch = "main" }
-graphics = { package = "xila-graphics", git = "https://github.com/xila-project/core", branch = "main" }
 time = { package = "xila-time", git = "https://github.com/xila-project/core", branch = "main" }
 task = { package = "xila-task", git = "https://github.com/xila-project/core", branch = "main" }
 users = { package = "xila-users", git = "https://github.com/xila-project/core", branch = "main" }
-memory = { package = "xila-memory", git = "https://github.com/xila-project/core", branch = "main" }
 executable = { package = "xila-executable", git = "https://github.com/xila-project/core", branch = "main" }
 file_system = { package = "xila-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 io_error = { package = "xila-io-error", git = "https://github.com/xila-project/core", branch = "main" }
 authentication = { package = "xila-authentication", git = "https://github.com/xila-project/core", branch = "main" }
 log = { package = "xila-log", git = "https://github.com/xila-project/core", branch = "main" }
-shared = { package = "xila-shared", git = "https://github.com/xila-project/core", branch = "main" }
-network = { package = "xila-network", git = "https://github.com/xila-project/core", branch = "main" }
 debug_protocol = { package = "xila-debug-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 transfer_protocol = { package = "xila-transfer-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 peripherals = { package = "xila-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
-bootsplash = { package = "xila-bootsplash", git = "https://github.com/xila-project/core", branch = "main" }
 embedded-i18n = { version = "=0.2.1", default-features = false, features = [
   "backend-json",
 ] }
@@ -64,26 +56,9 @@ drivers_core = { package = "xila-drivers-core", git = "https://github.com/xila-p
 drivers_peripherals = { package = "xila-drivers-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
 
 # - Executables
-file_manager = { package = "xila-file-manager", path = "executables/file_manager" }
 command_line_shell = { package = "xila-command-line-shell", path = "executables/shell/command_line" }
-graphical_shell = { package = "xila-graphical-shell", path = "executables/shell/graphical" }
 wasm = { package = "xila-wasm", path = "executables/wasm", default-features = false }
-terminal = { package = "xila-terminal", path = "executables/terminal" }
-settings = { package = "xila-settings", path = "executables/settings" }
-debug_application = { package = "xila-debug-application", path = "executables/debug" }
-transfer_application = { package = "xila-transfer-application", path = "executables/transfer" }
-activity = { package = "xila-activity", path = "executables/activity" }
 pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_painter" }
-tile_merge = { package = "xila-tile-merge", path = "executables/tile_merge" }
-serpent = { package = "xila-serpent", path = "executables/serpent" }
-text_editor = { package = "xila-text-editor", path = "executables/text_editor" }
-calculator = { package = "xila-calculator", path = "executables/calculator" }
-weather = { package = "xila-weather", path = "executables/weather" }
-clock = { package = "xila-clock", path = "executables/clock" }
-synth = { package = "xila-synth", path = "executables/synth" }
-dashboard = { package = "xila-dashboard", path = "executables/dashboard" }
-home_assistant = { package = "xila-home-assistant", path = "executables/home_assistant" }
-shortcuts = { package = "xila-shortcuts", path = "executables/shortcuts" }
 
 # - Libraries
 xila_task_metrics = { package = "xila-task-metrics", path = "libraries/task_metrics" }
@@ -93,14 +68,11 @@ wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_respons
 wasm_guest_build = { package = "xila-wasm-guest-build", path = "tools/wasm_guest_build" }
 
 # - External crates
-embedded-hal = { version = "1", default-features = false }
 miniserde = { version = "0.1", default-features = false }
-bindgen = { version = "0.73" }
 cbindgen = { version = "0.29" }
 syn = { version = "3.0" }
 quote = { version = "1.0" }
 lvgl_rust_sys = { version = "0.3.2", package = "lvgl-rust-sys", default-features = false }
-embassy-executor = { version = "0.10", default-features = false }
 embassy-futures = { version = "0.1" }
 embassy-sync = { version = "0.8" }
 portable-atomic-util = { version = "0.2", default-features = false, features = [
@@ -109,18 +81,7 @@ portable-atomic-util = { version = "0.2", default-features = false, features = [
 embassy-time = { version = "0.5" }
 critical-section = { version = "1.2" }
 portable-atomic = { version = "1", default-features = false }
-smoltcp = { version = "0.14" }
-linked_list_allocator = { version = "0.10", default-features = false, features = [
-  "const_mut_refs",
-] }
-smol_str = { version = "0.3" }
-darling = { version = "0.24" }
-regex = { version = "1" }
-embedded-io-async = { version = "0.7", features = ["alloc"] }
 embedded-io = { version = "0.7", features = ["alloc"] }
-embedded-tls = { version = "0.19", default-features = false, features = [
-  "alloc",
-] }
 getargs-derive = "=0.1.0"
 
 [workspace]

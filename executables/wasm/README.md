@@ -60,7 +60,7 @@ bundles use this task. It differs from a plain `cargo build` in these points:
 - It runs `wasm-opt` on each module.
 
 The first two options are unstable. The task sets `RUSTC_BOOTSTRAP=1` for its
-build command so that the pinned Rust 1.97.0 accepts them. The toolchain needs
+build command so that the pinned Rust 1.100.0 accepts them. The toolchain needs
 the `rust-src` component, which `rust-toolchain.toml` lists. The task also
 replaces `RUSTFLAGS`. The output is
 `target/wasm32-wasip1/release-wasm/<application>.wasm`.
@@ -120,7 +120,7 @@ inspection gives a maximum call depth of 7,984 and 3,184 bytes. Each of these
 guests sets a 16 KiB stack (`16384`). A guest with a deeper call chain can set a
 larger `-zstack-size`.
 
-Third-party guests opt in the same way. For Rust 1.97.0 targeting
+Third-party guests opt in the same way. For Rust 1.100.0 targeting
 `wasm32-wasip1`, pass these linker arguments, for example from a build script
 with `cargo:rustc-link-arg-bins`, or with `-C link-arg=...` in the Cargo target
 configuration:
@@ -291,18 +291,18 @@ as the module is built.
 From the Core repository root on Linux, set `XILA_APPLICATIONS_MANIFEST` to the pinned Applications checkout’s `Cargo.toml`:
 
 ```sh
-rustup target add --toolchain 1.97.0 wasm32-wasip1
+rustup target add --toolchain 1.100.0 wasm32-wasip1
 export XILA_APPLICATIONS_MANIFEST=/absolute/path/to/applications/Cargo.toml
 
 # Headless acceptance: builds the real guest, enters 1 + 2 = through LVGL
 # button events, checks the displayed result, requests close, checks cleanup.
-cargo +1.97.0 test -p xila-wasm --features graphics \
+cargo +1.100.0 test -p xila-wasm --features graphics \
   --target x86_64-unknown-linux-gnu --test calculator
 
 # Interactive native display. Click calculator buttons; press Enter in the
 # launching terminal to request close and let the test finish successfully.
 cd /absolute/path/to/applications
-cargo +1.97.0 test --manifest-path executables/calculator/Cargo.toml \
+cargo +1.100.0 test --manifest-path executables/calculator/Cargo.toml \
   --target x86_64-unknown-linux-gnu --test calculator_test \
   -- --ignored --nocapture
 ```
@@ -314,9 +314,9 @@ The guest handles that event as a numeric code, not an invalid Rust enum variant
 Other focused tests:
 
 ```sh
-cargo +1.97.0 test -p xila-graphics-bindgen --target x86_64-unknown-linux-gnu
-cargo +1.97.0 test -p xila-wasm --features graphics --target x86_64-unknown-linux-gnu
-cargo +1.97.0 test -p xila-wasm --no-default-features \
+cargo +1.100.0 test -p xila-graphics-bindgen --target x86_64-unknown-linux-gnu
+cargo +1.100.0 test -p xila-wasm --features graphics --target x86_64-unknown-linux-gnu
+cargo +1.100.0 test -p xila-wasm --no-default-features \
   --features engine_wasmi,graphics,memory_64 --target x86_64-unknown-linux-gnu
 ```
 

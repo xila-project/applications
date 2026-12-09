@@ -26,6 +26,10 @@ fn generate() {
         graphics_bindgen::EVENT_CODE_SOURCE,
     )
     .expect("failed to write the event contract");
+    // Only guest bindings read LVGL. Cargo cannot enable a dependency for
+    // `guest` and `graphics` together, so a build without `guest` names it too.
+    #[cfg(not(feature = "guest"))]
+    use lvgl_rust_sys as _;
     #[cfg(feature = "guest")]
     {
         let bindings = lvgl_rust_sys::_bindgen_raw_src();
