@@ -32,6 +32,13 @@ extends = "ci:rust-wasi"
 env.XILA_CHECK_WASM_GRAPHICS_HEADER = "1"
 run = "cargo check --locked --target wasm32-wasip1 -p xila-wasm --no-default-features --features default_guest"
 
+[tasks."ci:test-guest-unit-tests"]
+description = "Run the guest-only WebAssembly unit tests under the pinned wasmtime runner"
+extends = "ci:rust-wasi"
+tools."aqua:bytecodealliance/wasmtime" = "{{ vars.wasmtime_version }}"
+env.CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime"
+run = "cargo test --locked --target wasm32-wasip1 -p xila-wasm --no-default-features --features guest,graphics,memory_32"
+
 [tasks."build:applications"]
 extends = "ci:rust-wasi"
 
