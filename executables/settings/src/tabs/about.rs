@@ -6,7 +6,7 @@ use xila::{
     graphics::lvgl::{self},
     internationalization::{self, t},
     memory,
-    shared::unit::{BYTES_SUFFIX, Unit},
+    shared::unit::{BYTES_SUFFIX, IntegerUnit},
     virtual_file_system::File,
 };
 
@@ -88,7 +88,7 @@ impl AboutTab {
         self.create_list_item(t!(c"general.fields.locale"), &locale)?;
 
         let memory = memory::global_manager().get_total_size();
-        let memory = Unit::new(memory as f32, BYTES_SUFFIX.symbol);
+        let memory = IntegerUnit::new(memory as u64, BYTES_SUFFIX.symbol);
         let memory = CString::new(format!("{}", memory))
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.memory"), &memory)?;
