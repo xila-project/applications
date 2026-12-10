@@ -32,7 +32,7 @@ pub struct DebugExecutable;
 
 impl ExecutableTrait for DebugExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { run(standard, arguments).await })
+        Box::pin(run(standard, arguments))
     }
 }
 

@@ -37,7 +37,7 @@ impl FileManagerExecutable {
 
 impl ExecutableTrait for FileManagerExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { main(standard, arguments).await })
+        Box::pin(main(standard, arguments))
     }
 }
 

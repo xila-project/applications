@@ -85,7 +85,7 @@ pub struct ShellExecutable;
 
 impl ExecutableTrait for ShellExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { main(standard, arguments).await })
+        Box::pin(main(standard, arguments))
     }
 }
 

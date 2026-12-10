@@ -30,7 +30,7 @@ pub struct PackageExecutable;
 
 impl ExecutableTrait for PackageExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { main(standard, arguments).await })
+        Box::pin(main(standard, arguments))
     }
 }
 
