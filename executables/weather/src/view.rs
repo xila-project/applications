@@ -1,6 +1,7 @@
 //! Presentation helpers: readable labels and chart series from API values.
 
 use alloc::{format, string::String, vec::Vec};
+use core::fmt::NumBuffer;
 use embedded_i18n::t;
 
 /// Short description of a WMO weather interpretation code, as used by
@@ -122,16 +123,25 @@ pub fn format_fixed(value: f64, decimals: u8) -> String {
     } else {
         0
     };
-    let sign = if rounded < 0 { "-" } else { "" };
     let magnitude = rounded.unsigned_abs();
     let whole = magnitude / divisor;
-    if decimals == 0 {
-        format!("{sign}{whole}")
-    } else {
+    let mut output = String::new();
+    if rounded < 0 {
+        output.push('-');
+    }
+    let mut buffer = NumBuffer::<u64>::new();
+    output.push_str(whole.format_into(&mut buffer));
+    if decimals != 0 {
         let fraction = magnitude % divisor;
         let width = usize::from(decimals);
-        format!("{sign}{whole}.{fraction:0width$}")
+        output.push('.');
+        let fraction_text = fraction.format_into(&mut buffer);
+        for _ in fraction_text.len()..width {
+            output.push('0');
+        }
+        output.push_str(fraction_text);
     }
+    output
 }
 
 #[cfg(test)]
