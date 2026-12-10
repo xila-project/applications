@@ -566,6 +566,11 @@ engines. The default is Wasmi. For a WAMR-only build, disable default features
 and enable `engine_wamr`. Enable `graphics` for the graphics imports. The
 platform selects the Core graphics color format.
 
+Boards with PSRAM can enable `engine_wamr_fast_interpreter`. It selects the
+WAMR fast interpreter, which translates guest code into RAM before execution.
+This improves execution speed but increases the load time and RAM use. Boards
+without PSRAM keep `engine_wamr`, which uses the classic interpreter.
+
 Pass `WasmiEngine::DEFAULT` or `WamrEngine::DEFAULT` to
 `WasmExecutable::new`, then call `mount` to register the runner. Set the
 instruction limit, Wasmi translation mode or WAMR stack size on the engine
