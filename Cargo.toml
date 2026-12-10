@@ -17,6 +17,11 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 
+# Fail every build on a dependency that no target uses (xila-project/workspace#60).
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+
 [workspace.dependencies]
 xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
 time_zone = { package = "xila-time-zone", git = "https://github.com/xila-project/core", branch = "main" }

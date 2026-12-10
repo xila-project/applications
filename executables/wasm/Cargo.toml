@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 build = "build/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 portable-atomic-util = { workspace = true, optional = true }
 xila_task_metrics = { workspace = true }

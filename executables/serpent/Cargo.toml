@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "A snake-style game for Xila WebAssembly."
 
+[lints]
+workspace = true
+
 [build-dependencies]
 wasm_guest_build = { workspace = true }
 
