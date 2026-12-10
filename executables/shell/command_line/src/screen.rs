@@ -101,7 +101,8 @@ fn is_wide_emoji(value: u32) -> bool {
         || (0x1F947..=0x1F9FF).contains(&value)
         || (0x1FA70..=0x1FA7C).contains(&value)
         || (0x1FA80..=0x1FAC6).contains(&value)
-        || (0x1FAC8..=0x1FADD).contains(&value)
+        || (0x1FAC8..=0x1FAC8).contains(&value)
+        || (0x1FACC..=0x1FADD).contains(&value)
         || (0x1FADF..=0x1FAEB).contains(&value)
         || (0x1FAEF..=0x1FAFA).contains(&value)
 }
@@ -535,7 +536,14 @@ mod tests {
         assert_eq!(position("", "\u{1FAEB}", 80), 2);
         assert_eq!(position("", "\u{1FAF9}\u{1FAFA}", 80), 4);
         // The code points around them stay one column.
-        assert_eq!(position("", "\u{1F6DA}\u{1F7D9}\u{1F7DB}\u{1FADE}", 80), 4);
+        assert_eq!(
+            position(
+                "",
+                "\u{1F6DA}\u{1F7D9}\u{1F7DB}\u{1FAC9}\u{1FACB}\u{1FADE}",
+                80
+            ),
+            6
+        );
         assert_eq!(position("", "\x1b[31mred\x1b[0m", 80), 3);
         assert_eq!(position("", "a\tb", 80), 2);
         // A double width character that does not fit wraps and leaves a cell
