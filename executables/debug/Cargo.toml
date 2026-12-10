@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 device = { workspace = true }
 portable-atomic-util = { workspace = true }

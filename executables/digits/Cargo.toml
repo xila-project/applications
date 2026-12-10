@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Handwritten digit recognition through the Xila NN device."
 
+[lints]
+workspace = true
+
 [build-dependencies]
 wasm_guest_build = { workspace = true }
 

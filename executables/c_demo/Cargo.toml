@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Built-in native C ABI demonstration"
 
+[lints]
+workspace = true
+
 [lib]
 name = "c_demo"
 

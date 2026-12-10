@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 description = "Device transfer responder: file copy, listing and execution over the console"
 
+[lints]
+workspace = true
+
 [features]
 development_transfer = [
   "dep:embedded-i18n",

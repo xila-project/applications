@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Shows and controls Home Assistant entities on a Xila device."
 
+[lints]
+workspace = true
+
 [build-dependencies]
 wasm_guest_build = { workspace = true }
 
