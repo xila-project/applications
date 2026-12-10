@@ -105,7 +105,7 @@ fn stop(store: &Store<GlobalStore>) -> Stop<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "memory_32"))]
 pub(crate) fn complete_test_path_call(store: &mut Store<GlobalStore>) -> i32 {
     let Some(PendingCall::Path(operation)) = store.data_mut().pending.take() else {
         panic!("expected a pending path call");
