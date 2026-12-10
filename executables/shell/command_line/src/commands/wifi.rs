@@ -492,11 +492,7 @@ async fn connect<C: CommandContext>(
     if interface.control(GET_WIFI_CONNECTION_STATE, &()).await? != WifiConnectionState::DISCONNECTED
     {
         // The controller accepts a connection only while it is disconnected.
-        interface.control(DISCONNECT_WIFI_CLIENT, &()).await?;
-        wait_for_state(interface, DISCONNECT_TIMEOUT, |state| {
-            state == WifiConnectionState::DISCONNECTED
-        })
-        .await?;
+        disconnect(interface).await?;
     }
     context
         .write_out_fmt(format_args!(
@@ -550,6 +546,33 @@ async fn wait_for_state(
     }
 }
 
+/// Disconnect, and wait for the disconnection.
+///
+/// The driver can run another bounded operation, for example a connection
+/// retry. While the operation runs, the radio answers that an operation is
+/// already in progress, so the command sends the request again until the
+/// radio accepts it. `Timeout` means that the radio stayed busy, or that the
+/// driver did not report the disconnection in time.
+async fn disconnect(interface: &mut File<'_>) -> Result<(), WifiError> {
+    let mut waited = Duration::ZERO;
+    loop {
+        match interface.control(DISCONNECT_WIFI_CLIENT, &()).await {
+            Ok(()) => break,
+            Err(Kind::AlreadyInProgress) => (),
+            Err(error) => return Err(WifiError::Control(error)),
+        }
+        if waited >= DISCONNECT_TIMEOUT {
+            return Err(WifiError::Timeout);
+        }
+        xila::task::sleep(POLL_INTERVAL).await;
+        waited += POLL_INTERVAL;
+    }
+    wait_for_state(interface, DISCONNECT_TIMEOUT, |state| {
+        state == WifiConnectionState::DISCONNECTED
+    })
+    .await
+}
+
 async fn forget<C: CommandContext>(
     context: &mut C,
     interface: &mut File<'_>,
@@ -578,23 +601,22 @@ async fn forget<C: CommandContext>(
     if !saved? {
         return Err(WifiError::NotSaved(display_name));
     }
-    let connected = interface.control(GET_WIFI_CONNECTION_STATE, &()).await?
-        == WifiConnectionState::CONNECTED
+    // A pending retry of the saved network is invisible in the connection
+    // state: the driver reports `DISCONNECTED` between retries, and the radio
+    // is busy during each attempt. Always disconnect, so that a pending
+    // connection or retry ends. Keep the active connection when it is
+    // another network.
+    let state = interface.control(GET_WIFI_CONNECTION_STATE, &()).await?;
+    let other = state == WifiConnectionState::CONNECTED
         && interface
             .control(GET_WIFI_CONNECTION_INFO, &())
-            .await?
-            .ssid
-            .as_bytes()
-            .ok()
-            == Some(name.as_bytes());
-    if connected {
-        interface.control(DISCONNECT_WIFI_CLIENT, &()).await?;
-        wait_for_state(interface, DISCONNECT_TIMEOUT, |state| {
-            state == WifiConnectionState::DISCONNECTED
-        })
-        .await?;
+            .await
+            .is_ok_and(|information| information.ssid.as_bytes().ok() != Some(name.as_bytes()));
+    if !other {
+        disconnect(interface).await?;
     }
-    // The driver's in-memory profile is separate from this file.
+    // The driver keeps its own in-memory copy of this profile until the
+    // radio restarts, and reads this file again at every start.
     // See xila-project/platforms#354.
     virtual_file_system.remove(task, &PROFILE_PATH).await?;
     context
