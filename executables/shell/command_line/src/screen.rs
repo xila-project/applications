@@ -62,10 +62,8 @@ fn char_width(character: char) -> usize {
 }
 
 /// East Asian Wide subranges of the emoji blocks, from `EastAsianWidth.txt`
-/// of Unicode 17.0.0. The rest of the emoji blocks is Neutral, including the
-/// text presentation emoji such as U+1F321, and takes one column. The table
-/// does not contain the wide emoji that Unicode 18.0.0 adds
-/// (xila-project/applications#443).
+/// of Unicode 18.0.0. The rest of the emoji blocks is Neutral, including the
+/// text presentation emoji such as U+1F321, and takes one column.
 fn is_wide_emoji(value: u32) -> bool {
     (0x1F300..=0x1F320).contains(&value)
         || (0x1F32D..=0x1F335).contains(&value)
@@ -91,22 +89,22 @@ fn is_wide_emoji(value: u32) -> bool {
         || (0x1F680..=0x1F6C5).contains(&value)
         || (0x1F6CC..=0x1F6CC).contains(&value)
         || (0x1F6D0..=0x1F6D2).contains(&value)
-        || (0x1F6D5..=0x1F6D8).contains(&value)
+        || (0x1F6D5..=0x1F6D9).contains(&value)
         || (0x1F6DC..=0x1F6DF).contains(&value)
         || (0x1F6EB..=0x1F6EC).contains(&value)
         || (0x1F6F4..=0x1F6FC).contains(&value)
+        || (0x1F7DA..=0x1F7DA).contains(&value)
         || (0x1F7E0..=0x1F7EB).contains(&value)
         || (0x1F7F0..=0x1F7F0).contains(&value)
         || (0x1F90C..=0x1F93A).contains(&value)
         || (0x1F93C..=0x1F945).contains(&value)
         || (0x1F947..=0x1F9FF).contains(&value)
         || (0x1FA70..=0x1FA7C).contains(&value)
-        || (0x1FA80..=0x1FA8A).contains(&value)
-        || (0x1FA8E..=0x1FAC6).contains(&value)
+        || (0x1FA80..=0x1FAC6).contains(&value)
         || (0x1FAC8..=0x1FAC8).contains(&value)
-        || (0x1FACD..=0x1FADC).contains(&value)
-        || (0x1FADF..=0x1FAEA).contains(&value)
-        || (0x1FAEF..=0x1FAF8).contains(&value)
+        || (0x1FACC..=0x1FADD).contains(&value)
+        || (0x1FADF..=0x1FAEB).contains(&value)
+        || (0x1FAEF..=0x1FAFA).contains(&value)
 }
 
 /// Cell offset from column 0 of the prompt row after laying out `prompt` and
@@ -530,6 +528,22 @@ mod tests {
         assert_eq!(position("", "\u{1F321}", 80), 1);
         assert_eq!(position("", "\u{1F336}", 80), 1);
         assert_eq!(position("", "\u{1F3F4}", 80), 2);
+        // The wide emoji that Unicode 18.0.0 adds take two columns.
+        assert_eq!(position("", "\u{1F6D9}", 80), 2);
+        assert_eq!(position("", "\u{1F7DA}", 80), 2);
+        assert_eq!(position("", "\u{1FA8B}\u{1FA8C}\u{1FA8D}", 80), 6);
+        assert_eq!(position("", "\u{1FACC}\u{1FADD}", 80), 4);
+        assert_eq!(position("", "\u{1FAEB}", 80), 2);
+        assert_eq!(position("", "\u{1FAF9}\u{1FAFA}", 80), 4);
+        // The code points around them stay one column.
+        assert_eq!(
+            position(
+                "",
+                "\u{1F6DA}\u{1F7D9}\u{1F7DB}\u{1FAC9}\u{1FACB}\u{1FADE}",
+                80
+            ),
+            6
+        );
         assert_eq!(position("", "\x1b[31mred\x1b[0m", 80), 3);
         assert_eq!(position("", "a\tb", 80), 2);
         // A double width character that does not fit wraps and leaves a cell
