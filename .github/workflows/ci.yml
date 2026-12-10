@@ -40,6 +40,8 @@ jobs:
         run: mise run ci:packages-linker
       - name: "Test | WASI graphics C header"
         run: mise run ci:test-guest-header
+      - name: "Test | WASI guest unit tests"
+        run: mise run ci:test-guest-unit-tests
       - name: "Lint | WASI guests"
         run: mise run ci:clippy-guest
       - name: "Build | WASI applications"

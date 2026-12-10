@@ -6,6 +6,7 @@ nextest_version = "0.9.148"
 actionlint_version = "1.7.7"
 shellcheck_version = "0.11.0"
 binaryen_version = "133"
+wasmtime_version = "48.0.11"
 
 [tasks."check:guest"]
 description = "Check all WASI guest applications"
