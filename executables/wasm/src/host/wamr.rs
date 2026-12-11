@@ -1,4 +1,6 @@
 mod admission;
+#[cfg(feature = "wamr_diagnostics")]
+mod diagnostics;
 #[cfg(feature = "graphics")]
 mod graphics;
 mod wasi;
@@ -169,8 +171,11 @@ impl Engine for WamrEngine {
         _: EngineSettings,
     ) -> Result<(Self::Runtime, Self::Source)> {
         let maximum_pages = admission::maximum_pages(&bytes, options)?;
+        let runtime = Runtime::new(IMPORTS)?;
+        #[cfg(feature = "wamr_diagnostics")]
+        diagnostics::enable();
         Ok((
-            Runtime::new(IMPORTS)?,
+            runtime,
             Source {
                 bytes,
                 maximum_pages,
@@ -276,7 +281,15 @@ fn classify_call(
     if let Some(code) = state.exit {
         return Err(Error::Runtime(code));
     }
-    Ok(match call? {
+    let call = match call {
+        Ok(call) => call,
+        Err(error) => {
+            #[cfg(feature = "wamr_diagnostics")]
+            diagnostics::report_trap(&error);
+            return Err(Error::from(error));
+        }
+    };
+    Ok(match call {
         Call::Complete => CallStatus::Complete(()),
         Call::Suspended => CallStatus::Suspended(()),
     })

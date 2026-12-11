@@ -56,6 +56,14 @@ engine_wasmi = [
 ]
 engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
 engine_wamr_fast_interpreter = ["engine_wamr", "wamr-rust-sdk/fast_interpreter"]
+# WAMR diagnostics: the guest call stack dump with function names when a
+# guest traps, and the WAMR log messages, sent to the Xila logger. Off by
+# default: the WAMR options and the message strings cost flash.
+wamr_diagnostics = [
+  "engine_wamr",
+  "wamr-rust-sdk/dump-call-stack",
+  "wamr-rust-sdk/name-section",
+]
 host_common = [
   "dep:portable-atomic-util",
   "dep:wasmparser",

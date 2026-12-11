@@ -86,6 +86,7 @@ run = """
 set -eu
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
 """
 
 [tasks."ci:test-wamr"]
