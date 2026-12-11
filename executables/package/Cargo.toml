@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Native, CLI-only Xila package installer (verified once at installation)"
 
+[lints]
+workspace = true
+
 [features]
 slh-dsa-sha2-128s = [
   "xila-package-manager/slh-dsa-sha2-128s",

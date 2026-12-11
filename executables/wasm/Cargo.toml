@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 build = "build/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 portable-atomic-util = { workspace = true, optional = true }
 xila_task_metrics = { workspace = true }
@@ -27,7 +30,7 @@ manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-09", optional = true, features = [
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-11", optional = true, features = [
   "interpreter",
 ] }
 
@@ -52,6 +55,7 @@ engine_wasmi = [
   "memory_32",
 ]
 engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
+engine_wamr_fast_interpreter = ["engine_wamr", "wamr-rust-sdk/fast_interpreter"]
 host_common = [
   "dep:portable-atomic-util",
   "dep:wasmparser",

@@ -12,6 +12,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
+  CARGO_BUILD_WARNINGS: deny
   MISE_ENV: ci
   CARGO_TERM_COLOR: always
 jobs:

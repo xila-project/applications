@@ -5,6 +5,9 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true, features = ["graphics"] }

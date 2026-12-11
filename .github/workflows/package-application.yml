@@ -14,6 +14,7 @@ permissions:
   contents: read
 
 env:
+  CARGO_BUILD_WARNINGS: deny
   MISE_ENV: ci
   CARGO_TERM_COLOR: always
 
