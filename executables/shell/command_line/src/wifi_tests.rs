@@ -3,9 +3,9 @@ use super::*;
 use crate::execution::write_all;
 use core::time::Duration;
 use device::wifi::{
-    CONNECT_WIFI_CLIENT, START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication,
-    WifiClientConfiguration, WifiConnectionErrorKind, WifiPassword, WifiScanConfiguration,
-    WifiSsid,
+    CONNECT_WIFI_CLIENT, SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint,
+    WifiAuthentication, WifiClientConfiguration, WifiConnectionErrorKind, WifiPassword,
+    WifiRadioState, WifiScanConfiguration, WifiSsid,
 };
 use drivers_core::wifi::{MockWifiAccessPoint, MockWifiConfiguration, MockWifiController};
 use xila::{
@@ -247,6 +247,32 @@ async fn forget_removes_the_saved_network_only() {
     assert_ne!(
         shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
         0
+    );
+}
+
+#[task::test]
+async fn forget_with_the_radio_off_removes_the_saved_network() {
+    // With the radio off, a disconnect request fails. The forget command
+    // must not send one, and must still remove the profile.
+    let mut shell = shell(b"").await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    let mut interface = open_interface(&shell).await;
+    interface
+        .control(SET_WIFI_RADIO_STATE, &WifiRadioState::OFF)
+        .await
+        .unwrap();
+    interface
+        .close(shell.context.virtual_file_system)
+        .await
+        .unwrap();
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains("Removed the saved network Xila demo.")
     );
 }
 

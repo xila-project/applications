@@ -606,13 +606,19 @@ async fn forget<C: CommandContext>(
     // is busy during each attempt. Always disconnect, so that a pending
     // connection or retry ends. Keep the active connection when it is
     // another network.
+    // With the radio off, nothing is pending, and the driver reads the
+    // profile file again when the radio starts: only remove the file.
+    let radio = interface.control(GET_WIFI_RADIO_STATE, &()).await?;
     let state = interface.control(GET_WIFI_CONNECTION_STATE, &()).await?;
-    let other = state == WifiConnectionState::CONNECTED
-        && interface
-            .control(GET_WIFI_CONNECTION_INFO, &())
-            .await
-            .is_ok_and(|information| information.ssid.as_bytes().ok() != Some(name.as_bytes()));
-    if !other {
+    let skip = radio != WifiRadioState::ON
+        || (state == WifiConnectionState::CONNECTED
+            && interface
+                .control(GET_WIFI_CONNECTION_INFO, &())
+                .await
+                .is_ok_and(|information| {
+                    information.ssid.as_bytes().ok() != Some(name.as_bytes())
+                }));
+    if !skip {
         disconnect(interface).await?;
     }
     // The driver keeps its own in-memory copy of this profile until the
