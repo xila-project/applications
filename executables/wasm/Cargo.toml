@@ -30,7 +30,7 @@ manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-11", optional = true, features = [
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", rev = "19527e591e9fb1ab3f464ba550f6775b32b0d41f", optional = true, features = [
   "interpreter",
 ] }
 
@@ -63,6 +63,8 @@ wamr_diagnostics = [
   "engine_wamr",
   "wamr-rust-sdk/dump-call-stack",
   "wamr-rust-sdk/name-section",
+  "wamr-rust-sdk/log",
+  "wamr-rust-sdk/host-output",
 ]
 host_common = [
   "dep:portable-atomic-util",

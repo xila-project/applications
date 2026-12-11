@@ -571,13 +571,19 @@ WAMR fast interpreter, which translates guest code into RAM before execution.
 This improves execution speed but increases the load time and RAM use. Boards
 without PSRAM keep `engine_wamr`, which uses the classic interpreter.
 
-Enable `wamr_diagnostics` to debug guests: it selects the SDK options that
-dump the guest call stack with function names when a guest traps and that emit
-the WAMR log messages, and the host sends both to the Xila logger through the
-SDK's `WAMR_BH_VPRINTF` output hook. The feature is off by default because the
-WAMR options and the message strings cost flash, so the board crates leave it
-out. The frames show function names only for guests built with a `name`
-section; released guests are built without one.
+Enable `wamr_diagnostics` to debug guests. It selects the SDK features
+`dump-call-stack`, `name-section`, `log` and `host-output`. They dump the guest
+call stack with function names when a guest traps and emit the WAMR log
+messages. WAMR sends both to the host function `wamr_sdk_vprintf` of this
+crate, which formats the C format string into a 256-byte buffer without heap use
+and writes the text to the Xila log. The formatter supports the conversions
+that WAMR uses (`%d`, `%i`, `%u`, `%x`, `%X`, `%c`, `%s`, `%p`, the flags `-`
+and `0`, a decimal width, a string precision and the length modifiers `l`, `ll`,
+`z`, `j` and `t`). At the first other conversion it prints the rest of the
+format string as it is. The feature is off by default because the WAMR options
+and the message strings cost flash, so the board crates leave it out. The frames
+show function names only for guests built with a `name` section; released
+guests are built without one.
 
 Pass `WasmiEngine::DEFAULT` or `WamrEngine::DEFAULT` to
 `WasmExecutable::new`, then call `mount` to register the runner. Set the

@@ -97,6 +97,7 @@ set -eu
 test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
+cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
 """
 
 [tasks."ci:test-wasm-engines"]
