@@ -32,8 +32,10 @@ default = [
 # These three features are off with default-features = false unless the
 # target enables them.
 
-# Edit and redraw the command line on the terminal.
-line-editing = []
+# Edit and redraw the command line on the terminal. The line editor queries
+# the terminal device's private control command, whose kind byte comes from
+# the `device::kind` registry.
+line-editing = ["dep:device"]
 # Recall commands from this session. Enables line-editing.
 history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
