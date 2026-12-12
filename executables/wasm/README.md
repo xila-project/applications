@@ -211,6 +211,13 @@ path operation resolves beneath its preopened directory using Core's
 `ENOTCAPABLE`, and a directory opened by a guest keeps its preopen as its
 confinement root.
 
+The WASI functions do not depend on an engine. Each function is generic over
+the `WasiCaller` trait (`src/host/wasi/caller.rs`) and returns a WASI status
+or an interrupt. A call that must wait gives a pending value to the adapter:
+a yield, a clock poll or a started path operation. The engine adapter stops
+the guest, waits for the value with `complete` and gives the status to the
+guest when it resumes. The Wasmi adapter is `src/host/wasi/wasmi_adapter.rs`.
+
 | Import | Behavior |
 |---|---|
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
@@ -558,6 +565,7 @@ such as fs-verity.
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
+- [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
 
 ## Engine selection
 

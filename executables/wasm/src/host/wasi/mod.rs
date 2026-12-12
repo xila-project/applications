@@ -1,3 +1,4 @@
+mod caller;
 #[cfg(all(test, feature = "memory_32"))]
 mod conformance;
 mod context;
@@ -22,7 +23,11 @@ mod socket;
 mod time;
 pub(crate) mod types;
 use super::vector_snapshot;
+#[cfg(feature = "engine_wasmi")]
+pub(crate) mod wasmi_adapter;
 
+pub use caller::Pending;
+pub(crate) use caller::{Interrupt, Outcome, WasiCaller, complete};
 pub use context::*;
 pub use error::Error;
 

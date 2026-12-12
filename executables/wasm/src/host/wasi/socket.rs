@@ -12,41 +12,39 @@
 //! add a socket variant to `FileSystemItem` (and its `fd_fdstat_get` filetype),
 //! after which these imports validate `flags`/`how` and drive that subsystem.
 
-use wasmi::Caller;
-
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
         translation::WasmUsize,
-        wasi::{Error, error::WasiResult},
+        wasi::{Error, WasiCaller},
     },
 };
 
-fn not_a_socket(caller: &Caller<'_, GlobalStore>, fd: i32) -> Error {
-    if caller.data().wasi.files.contains_key(&(fd as u32)) {
+fn not_a_socket(caller: &mut impl WasiCaller, fd: i32) -> i32 {
+    if caller.wasi().files.contains_key(&(fd as u32)) {
         Error::Notsock
     } else {
         Error::Badf
     }
+    .into()
 }
 
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn sock_accept(caller: Caller<GlobalStore>, fd: i32, _flags: i32, _accepted: WasmUsize) -> Result<WasiResult, wasmi::Error> {
-        Ok(i32::from(not_a_socket(&caller, fd)))
+    fn sock_accept(caller, fd: i32, _flags: i32, _accepted: WasmUsize) -> i32 {
+        Ok(not_a_socket(caller, fd))
     }
 
-    fn sock_recv(caller: Caller<GlobalStore>, fd: i32, _iovs: WasmUsize, _count: WasmUsize, _flags: i32, _received: WasmUsize, _output_flags: WasmUsize) -> Result<WasiResult, wasmi::Error> {
-        Ok(i32::from(not_a_socket(&caller, fd)))
+    fn sock_recv(caller, fd: i32, _iovs: WasmUsize, _count: WasmUsize, _flags: i32, _received: WasmUsize, _output_flags: WasmUsize) -> i32 {
+        Ok(not_a_socket(caller, fd))
     }
 
-    fn sock_send(caller: Caller<GlobalStore>, fd: i32, _iovs: WasmUsize, _count: WasmUsize, _flags: i32, _sent: WasmUsize) -> Result<WasiResult, wasmi::Error> {
-        Ok(i32::from(not_a_socket(&caller, fd)))
+    fn sock_send(caller, fd: i32, _iovs: WasmUsize, _count: WasmUsize, _flags: i32, _sent: WasmUsize) -> i32 {
+        Ok(not_a_socket(caller, fd))
     }
 
-    fn sock_shutdown(caller: Caller<GlobalStore>, fd: i32, _how: i32) -> Result<WasiResult, wasmi::Error> {
-        Ok(i32::from(not_a_socket(&caller, fd)))
+    fn sock_shutdown(caller, fd: i32, _how: i32) -> i32 {
+        Ok(not_a_socket(caller, fd))
     }
 }

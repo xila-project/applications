@@ -1,21 +1,20 @@
 //! Wasmi-specific cooperative execution. No guest borrow crosses an await.
 use super::{
     error::{Error, Result},
-    operations::{self, Stop, wait_for_operation},
-    shutdown_poll_deadline,
+    operations::Stop,
     store::GlobalStore,
-    translation::GuestMemory,
-    wasi::poll_memory::{ClockPoll, PollError},
+    wasi::wasmi_adapter::WasmiStore,
 };
 use alloc::string::ToString;
-use core::{fmt, num::NonZeroU32, time::Duration};
+use core::{fmt, num::NonZeroU32};
 use wasmi::{Store, TypedFunc, TypedResumableCall, Val};
 
 pub enum PendingCall {
-    Yield,
-    ClockPoll {
-        poll: ClockPoll,
-        memory: wasmi::Memory,
+    /// A WASI call. The memory handle, not a reference to its bytes, lets the
+    /// completion borrow the memory again.
+    Wasi {
+        call: super::wasi::Pending,
+        memory: Option<wasmi::Memory>,
     },
     #[cfg(feature = "graphics")]
     Graphics {
@@ -23,10 +22,7 @@ pub enum PendingCall {
         memory: wasmi::Memory,
     },
     #[cfg(feature = "graphics")]
-    WindowWaitEvent {
-        call: super::graphics::GraphicsCall,
-    },
-    Path(super::wasi::path::PendingPathCall),
+    WindowWaitEvent { call: super::graphics::GraphicsCall },
     #[cfg(feature = "task_metrics")]
     TaskMetrics {
         request: super::metrics_call::Request,
@@ -43,59 +39,6 @@ impl fmt::Display for Suspend {
 }
 impl wasmi::errors::HostError for Suspend {}
 
-pub(crate) fn clock_now(
-    context: &xila::executable::ExecutableContext,
-    required: [bool; 2],
-) -> core::result::Result<[u64; 2], PollError> {
-    clock_snapshot(context.time_manager, required)
-}
-
-pub(crate) fn clock_value(
-    manager: &xila::time::Manager<'_>,
-    id: usize,
-) -> core::result::Result<u64, PollError> {
-    operations::clock_value(manager, id).map_err(|error| match error {
-        super::wasi_error::Error::Overflow => PollError::Overflow,
-        super::wasi_error::Error::Notsup => PollError::NotSupported,
-        _ => PollError::Io,
-    })
-}
-
-fn clock_snapshot(
-    manager: &xila::time::Manager<'_>,
-    required: [bool; 2],
-) -> core::result::Result<[u64; 2], PollError> {
-    let mut now = [0; 2];
-    for id in 0..2 {
-        if required[id] {
-            now[id] = clock_value(manager, id)?;
-        }
-    }
-    Ok(now)
-}
-
-/// How the run loop waits before checking a clock poll again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PollWait {
-    /// A deadline is ahead: sleep until it.
-    Sleep(Duration),
-    /// A zero relative timeout, the guest busy-wait idiom: a throttled yield,
-    /// so the guest cannot starve the other tasks.
-    Throttled,
-    /// A deadline that has already passed: yield once, then complete it.
-    Yield,
-}
-
-fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
-    if !delay.is_zero() {
-        PollWait::Sleep(delay)
-    } else if zero_relative_timeout {
-        PollWait::Throttled
-    } else {
-        PollWait::Yield
-    }
-}
-
 fn stop(store: &Store<GlobalStore>) -> Stop<'_> {
     let state = store.data();
     Stop {
@@ -107,10 +50,15 @@ fn stop(store: &Store<GlobalStore>) -> Stop<'_> {
 
 #[cfg(all(test, feature = "memory_32"))]
 pub(crate) fn complete_test_path_call(store: &mut Store<GlobalStore>) -> i32 {
-    let Some(PendingCall::Path(operation)) = store.data_mut().pending.take() else {
+    let Some(PendingCall::Wasi {
+        call: super::wasi::Pending::Path(operation),
+        memory,
+    }) = store.data_mut().pending.take()
+    else {
         panic!("expected a pending path call");
     };
-    super::wasi::path::complete(store, xila::task::block_on(operation.0))
+    let result = xila::task::block_on(operation.0);
+    super::wasi::path::complete(&mut WasmiStore { store, memory }, result)
 }
 
 pub async fn run(
@@ -188,68 +136,29 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
         TypedResumableCall::HostTrap(call) => {
             if call.host_error().downcast_ref::<Suspend>().is_some() {
                 let pending = pending.ok_or_else(|| wasmi::Error::new("missing pending call"))?;
-                let context = store.data().context;
                 let errno = match pending {
-                    PendingCall::Yield => {
-                        xila::task::yield_throttled().await;
-                        0
+                    PendingCall::Wasi { call, memory } => {
+                        super::wasi::complete(&mut WasmiStore { store, memory }, call).await?
                     }
                     #[cfg(feature = "task_metrics")]
                     PendingCall::TaskMetrics { request, memory } => {
                         // A sample costs more than the fuel of the call:
                         // let other tasks run however often the guest asks.
                         xila::task::yield_now().await;
+                        let context = store.data().context;
                         let (bytes, data) = memory.data_and_store_mut(&mut *store);
                         request.complete(
                             &mut data.task_metrics,
                             context.task_manager,
-                            &mut GuestMemory::new(bytes),
+                            &mut super::translation::GuestMemory::new(bytes),
                         )
-                    }
-                    PendingCall::ClockPoll { poll, memory } => {
-                        let required = poll.required_clocks();
-                        loop {
-                            stop(store).check()?;
-                            let now = match clock_now(context, required) {
-                                Ok(now) => now,
-                                Err(error) => break i32::from(error),
-                            };
-                            match poll_wait(poll.delay(now), poll.has_zero_relative_timeout()) {
-                                PollWait::Sleep(delay) => {
-                                    let nanoseconds =
-                                        u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
-                                    let deadline = shutdown_poll_deadline(Some(
-                                        xila::task::deadline_after_nanoseconds(nanoseconds),
-                                    ));
-                                    let waker = core::future::poll_fn(|context| {
-                                        core::task::Poll::Ready(context.waker().clone())
-                                    })
-                                    .await;
-                                    let stop = stop(store);
-                                    stop.control.register_waker(&waker);
-                                    stop.check()?;
-                                    xila::task::wait_for_wake(deadline).await;
-                                }
-                                PollWait::Throttled => xila::task::yield_throttled().await,
-                                PollWait::Yield => xila::task::yield_now().await,
-                            }
-                            let now = match clock_now(context, required) {
-                                Ok(now) => now,
-                                Err(error) => break i32::from(error),
-                            };
-                            match poll
-                                .complete(&mut GuestMemory::new(memory.data_mut(&mut *store)), now)
-                            {
-                                Ok(0) => continue,
-                                Ok(_) => break 0,
-                                Err(error) => break i32::from(error),
-                            }
-                        }
                     }
                     #[cfg(feature = "graphics")]
                     PendingCall::Graphics { call, memory } => {
                         if let Some(manager) = store.data().graphics.manager() {
-                            let mut guard = wait_for_operation(stop(store), manager.lock()).await?;
+                            let mut guard =
+                                super::operations::wait_for_operation(stop(store), manager.lock())
+                                    .await?;
                             super::graphics::complete_call(&mut guard, &mut *store, memory, call)
                         } else {
                             super::graphics::GraphicsError::Unavailable as i32
@@ -262,8 +171,9 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                                 clippy::unnecessary_cast,
                                 reason = "The guest word can have either width"
                             )]
-                            let deadline = operations::window_deadline(call.arguments[1] as u32);
-                            operations::wait_for_window_event(
+                            let deadline =
+                                super::operations::window_deadline(call.arguments[1] as u32);
+                            super::operations::wait_for_window_event(
                                 stop(store),
                                 manager,
                                 &store.data().graphics,
@@ -274,10 +184,6 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                         } else {
                             super::graphics::GraphicsError::Unavailable as i32
                         }
-                    }
-                    PendingCall::Path(operation) => {
-                        let result = wait_for_operation(stop(store), operation.0).await?;
-                        super::wasi::path::complete(store, result)
                     }
                 };
                 stop(store).check()?;
@@ -291,151 +197,4 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
             }
         }
     })
-}
-
-#[cfg(test)]
-#[allow(clippy::disallowed_types, reason = "host-only unit tests")]
-mod clock_tests {
-    use super::*;
-    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-
-    struct WallClock(AtomicU64, AtomicBool);
-    impl WallClock {
-        fn new(seconds: u64) -> Self {
-            Self(AtomicU64::new(seconds), AtomicBool::new(false))
-        }
-    }
-    impl xila::time::RealtimeSource for WallClock {
-        fn read(&self) -> xila::time::Result<xila::time::RealtimeSample> {
-            if self.1.load(Ordering::Relaxed) {
-                return Err(xila::time::Error::DeviceError(
-                    xila::io_error::Kind::InputOutput,
-                ));
-            }
-            Ok(xila::time::RealtimeSample {
-                timestamp: Duration::from_secs(self.0.load(Ordering::Relaxed)).into(),
-                source: xila::time::ClockSource::Host,
-                resolution: Duration::from_millis(1),
-                accuracy: None,
-            })
-        }
-    }
-
-    struct Monotonic(core::sync::atomic::AtomicU64);
-    impl xila::time::MonotonicClock for Monotonic {
-        fn now(&self) -> Duration {
-            Duration::from_millis(self.0.load(Ordering::Relaxed))
-        }
-    }
-
-    #[test]
-    fn poll_wait_sleeps_for_deadlines_and_throttles_busy_waits() {
-        // A deadline ahead sleeps for the full remaining delay.
-        assert_eq!(
-            poll_wait(Duration::from_millis(5), false),
-            PollWait::Sleep(Duration::from_millis(5))
-        );
-        assert_eq!(
-            poll_wait(Duration::from_secs(10), true),
-            PollWait::Sleep(Duration::from_secs(10))
-        );
-        // A zero relative timeout is a busy-wait: throttle it.
-        assert_eq!(poll_wait(Duration::ZERO, true), PollWait::Throttled);
-        // A deadline that has just passed completes after a plain yield.
-        assert_eq!(poll_wait(Duration::ZERO, false), PollWait::Yield);
-    }
-
-    #[test]
-    fn monotonic_clock_is_independent_of_wall_clock_corrections() {
-        let device = WallClock::new(1000);
-        let clock = Monotonic(AtomicU64::new(500));
-        let manager = xila::time::Manager::with_monotonic_clock(&device, &clock).unwrap();
-        let first = clock_snapshot(&manager, [true, true]).unwrap();
-        device.0.store(2000, Ordering::Relaxed);
-        clock.0.store(501, Ordering::Relaxed);
-        assert_eq!(clock_value(&manager, 0), Ok(1_000_001_000_000));
-        manager.synchronize(&device).unwrap();
-        let forward = clock_snapshot(&manager, [true, true]).unwrap();
-        device.0.store(1500, Ordering::Relaxed);
-        clock.0.store(502, Ordering::Relaxed);
-        manager.synchronize(&device).unwrap();
-        let backward = clock_snapshot(&manager, [true, true]).unwrap();
-        assert_eq!(first[0], 1_000_000_000_000);
-        assert_eq!(backward[0], 1_500_000_000_000);
-        assert_eq!(first[1], 500_000_000);
-        assert_eq!(forward[1], 501_000_000);
-        assert_eq!(backward[1], 502_000_000);
-    }
-
-    #[test]
-    fn wasi_realtime_overflow_and_unsigned_range_are_errors() {
-        let clock = Monotonic(AtomicU64::new(0));
-        let manager = xila::time::Manager::with_clock(&clock);
-        assert_eq!(clock_value(&manager, 0), Err(PollError::Io));
-        assert_eq!(clock_value(&manager, 1), Ok(0));
-        for nanos in [-1, u64::MAX as i128 + 1] {
-            manager
-                .set_realtime(xila::time::RealtimeSample {
-                    timestamp: xila::time::Timestamp::from_nanos(nanos),
-                    source: xila::time::ClockSource::Manual,
-                    resolution: Duration::from_nanos(1),
-                    accuracy: None,
-                })
-                .unwrap();
-            assert_eq!(clock_value(&manager, 0), Err(PollError::Overflow));
-        }
-        manager
-            .set_realtime(xila::time::RealtimeSample {
-                timestamp: xila::time::Timestamp::from_nanos(i128::MAX),
-                source: xila::time::ClockSource::Manual,
-                resolution: Duration::from_nanos(1),
-                accuracy: None,
-            })
-            .unwrap();
-        clock.0.store(1, Ordering::Relaxed);
-        assert_eq!(clock_value(&manager, 0), Err(PollError::Overflow));
-    }
-
-    #[test]
-    fn wasi_monotonic_nanoseconds_report_overflow() {
-        let device = WallClock::new(1_000);
-        let clock = Monotonic(AtomicU64::new(18_446_744_073_710));
-        let manager = xila::time::Manager::with_monotonic_clock(&device, &clock).unwrap();
-        assert!(clock_snapshot(&manager, [true, true]).is_err());
-    }
-    #[test]
-    fn monotonic_poll_ignores_utc_failure_before_and_after_suspension() {
-        use crate::host::{translation::GuestPointer, wasi::poll_memory::Subscription};
-        let device = WallClock::new(1_000);
-        let clock = Monotonic(AtomicU64::new(500));
-        let manager = xila::time::Manager::with_monotonic_clock(&device, &clock).unwrap();
-        let mut bytes = [0u8; 256];
-        let mut memory = GuestMemory::new(&mut bytes);
-        memory
-            .write(
-                GuestPointer::new(8),
-                Subscription {
-                    userdata: 42,
-                    tag: 0,
-                    clock: 1,
-                    timeout: 10_000_000,
-                    precision: 0,
-                    flags: 0,
-                },
-            )
-            .unwrap();
-        manager.invalidate();
-        let poll =
-            ClockPoll::prepare(&memory, 8, 64, 1, 200, |id| clock_value(&manager, id)).unwrap();
-        let now = clock_snapshot(&manager, poll.required_clocks()).unwrap();
-        assert_eq!(poll.delay(now), Duration::from_millis(10));
-        assert_eq!(poll.complete(&mut memory, now).unwrap(), 0);
-        clock.0.store(510, Ordering::Relaxed);
-        let now = clock_snapshot(&manager, poll.required_clocks()).unwrap();
-        assert_eq!(poll.delay(now), Duration::ZERO);
-        assert_eq!(poll.complete(&mut memory, now).unwrap(), 1);
-        let event: crate::host::wasi::poll_memory::PollEvent =
-            memory.read(GuestPointer::new(64)).unwrap();
-        assert_eq!(event.userdata, 42);
-    }
 }

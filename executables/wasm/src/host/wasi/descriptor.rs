@@ -3,21 +3,17 @@
 //! `fd_filestat_set_times`, `fd_fdstat_set_flags`, `fd_fdstat_set_rights` and
 //! `fd_renumber`.
 
-use wasmi::Caller;
 use xila::file_system::{AccessFlags, StateFlags};
 
 use crate::{
     define_wasi_module,
-    host::{
-        store::GlobalStore,
-        wasi::{
-            Error,
-            context::FileSystemItem,
-            error::{WasiResult, kind_error, wrap_function},
-            path::set_directory_times,
-            rights::{self, right},
-            time::{realtime_nanoseconds, requested_times},
-        },
+    host::wasi::{
+        Error, WasiCaller,
+        context::FileSystemItem,
+        error::{kind_error, wrap_function},
+        path::set_directory_times,
+        rights::{self, right},
+        time::{realtime_nanoseconds, requested_times},
     },
 };
 
@@ -58,9 +54,9 @@ const ADVICE_COUNT: i32 = 6;
 
 /// Flush an open file. Directories have nothing to flush: the file system
 /// commits directory entries as part of each namespace operation.
-fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u32) -> Result<(), Error> {
-    caller.data().wasi.require_rights(fd, needed)?;
-    match caller.data_mut().wasi.get_file_system_item(fd as u32) {
+fn flush(caller: &mut impl WasiCaller, fd: i32, needed: u32) -> Result<(), Error> {
+    caller.wasi().require_rights(fd, needed)?;
+    match caller.wasi().get_file_system_item(fd as u32) {
         None => Err(Error::Badf),
         Some(item) => match item.as_synchronous_file_mut() {
             Some(file) => file.flush().map_err(kind_error),
@@ -72,29 +68,26 @@ fn flush(caller: &mut Caller<'_, GlobalStore>, fd: i32, needed: u32) -> Result<(
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn fd_sync(caller: Caller<GlobalStore>, fd: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_sync(caller, fd: i32) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            flush(&mut caller, fd, right::FD_SYNC)?;
+            flush(caller, fd, right::FD_SYNC)?;
             Ok(())
         })
     }
 
-    fn fd_datasync(caller: Caller<GlobalStore>, fd: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_datasync(caller, fd: i32) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            flush(&mut caller, fd, right::FD_DATASYNC)?;
+            flush(caller, fd, right::FD_DATASYNC)?;
             Ok(())
         })
     }
 
     // Advice is a hint that Xila's file systems have no use for (no page
     // cache, no read-ahead), so a valid request on an open file is a success.
-    fn fd_advise(caller: Caller<GlobalStore>, fd: i32, _offset: i64, _length: i64, advice: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_advise(caller, fd: i32, _offset: i64, _length: i64, advice: i32) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_ADVISE)?;
-            let mut caller = caller;
-            caller.data_mut().wasi.file(fd)?;
+            caller.wasi().require_rights(fd, right::FD_ADVISE)?;
+            caller.wasi().file(fd)?;
             if !(0..ADVICE_COUNT).contains(&advice) {
                 return Err(Error::Inval.into());
             }
@@ -105,11 +98,10 @@ define_wasi_module! {
     // Like posix_fallocate: grow the file to `offset + length` when it is
     // shorter (new bytes read as zero) and never shrink it. A zero length is
     // invalid, and the descriptor must be writable.
-    fn fd_allocate(caller: Caller<GlobalStore>, fd: i32, offset: i64, length: i64) -> Result<WasiResult, wasmi::Error> {
+    fn fd_allocate(caller, fd: i32, offset: i64, length: i64) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_ALLOCATE)?;
-            let mut caller = caller;
-            let file = caller.data_mut().wasi.file(fd)?;
+            caller.wasi().require_rights(fd, right::FD_ALLOCATE)?;
+            let file = caller.wasi().file(fd)?;
             if length as u64 == 0 {
                 return Err(Error::Inval.into());
             }
@@ -124,29 +116,28 @@ define_wasi_module! {
         })
     }
 
-    fn fd_filestat_set_size(caller: Caller<GlobalStore>, fd: i32, size: i64) -> Result<WasiResult, wasmi::Error> {
+    fn fd_filestat_set_size(caller, fd: i32, size: i64) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_FILESTAT_SET_SIZE)?;
-            let mut caller = caller;
-            caller.data_mut().wasi.file(fd)?.set_size(size as u64).map_err(kind_error)?;
+            caller.wasi().require_rights(fd, right::FD_FILESTAT_SET_SIZE)?;
+            caller.wasi().file(fd)?.set_size(size as u64).map_err(kind_error)?;
             Ok(())
         })
     }
 
-    fn fd_filestat_set_times(caller: Caller<GlobalStore>, fd: i32, atim: i64, mtim: i64, flags: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_filestat_set_times(caller, fd: i32, atim: i64, mtim: i64, flags: i32) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_FILESTAT_SET_TIMES)?;
-            let mut caller = caller;
-            let (access, modification) = requested_times(atim as u64, mtim as u64, flags, || realtime_nanoseconds(&caller))?;
+            caller.wasi().require_rights(fd, right::FD_FILESTAT_SET_TIMES)?;
+            let context = caller.context();
+            let (access, modification) = requested_times(atim as u64, mtim as u64, flags, || realtime_nanoseconds(context))?;
             if access.is_none() && modification.is_none() {
                 return Ok(());
             }
-            if caller.data().wasi.is_directory(fd as u32) {
+            if caller.wasi().is_directory(fd as u32) {
                 // Directories carry no handle authority to update through:
                 // address the directory by its path, still beneath its preopen.
-                set_directory_times(&mut caller, fd, access, modification)?;
+                set_directory_times(caller, fd, access, modification)?;
             } else {
-                caller.data_mut().wasi.file(fd)?.set_times(access, modification).map_err(kind_error)?;
+                caller.wasi().file(fd)?.set_times(access, modification).map_err(kind_error)?;
             }
             Ok(())
         })
@@ -155,11 +146,10 @@ define_wasi_module! {
     // The flags replace the descriptor's status flags. Append and nonblocking
     // are honoured; the synchronisation flags are not, because the file
     // systems offer no per-descriptor write-through mode.
-    fn fd_fdstat_set_flags(caller: Caller<GlobalStore>, fd: i32, flags: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_fdstat_set_flags(caller, fd: i32, flags: i32) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_FDSTAT_SET_FLAGS)?;
-            let mut caller = caller;
-            let file = caller.data_mut().wasi.file(fd)?;
+            caller.wasi().require_rights(fd, right::FD_FDSTAT_SET_FLAGS)?;
+            let file = caller.wasi().file(fd)?;
             file.set_state(fdflags::decode(flags)?).map_err(kind_error)?;
             Ok(())
         })
@@ -167,10 +157,9 @@ define_wasi_module! {
 
     // Rights can only be removed: asking for a right the descriptor no longer
     // holds is ENOTCAPABLE. See `rights` for the model.
-    fn fd_fdstat_set_rights(caller: Caller<GlobalStore>, fd: i32, base: i64, inheriting: i64) -> Result<WasiResult, wasmi::Error> {
+    fn fd_fdstat_set_rights(caller, fd: i32, base: i64, inheriting: i64) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let wasi = &mut caller.data_mut().wasi;
+            let wasi = caller.wasi();
             let descriptor = wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
             let (held_base, held_inheriting) = descriptor.rights;
             descriptor.rights = (rights::reduce(held_base, base)?, rights::reduce(held_inheriting, inheriting)?);
@@ -184,10 +173,9 @@ define_wasi_module! {
     // and a directory's confinement root move with the descriptor, so a
     // renumbered preopen stays a preopen, and the descriptor it replaced stops
     // being one.
-    fn fd_renumber(caller: Caller<GlobalStore>, fd: i32, to: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_renumber(caller, fd: i32, to: i32) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let wasi = &mut caller.data_mut().wasi;
+            let wasi = caller.wasi();
             let (from, to) = (fd as u32, to as u32);
             if !wasi.files.contains_key(&from) || !wasi.files.contains_key(&to) {
                 return Err(Error::Badf.into());
@@ -201,7 +189,7 @@ define_wasi_module! {
                 Some(prestat) => wasi.prestats.insert(to, prestat),
                 None => wasi.prestats.remove(&to),
             };
-            let virtual_file_system = caller.data().context.virtual_file_system;
+            let virtual_file_system = caller.context().virtual_file_system;
             match replaced.item {
                 FileSystemItem::File(file)
                 | FileSystemItem::StandardInput(file)

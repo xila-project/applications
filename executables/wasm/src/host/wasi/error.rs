@@ -1,20 +1,17 @@
 use xila::io_error::Kind;
 use xila::io_error::PosixErrno;
 
-/// Preview 1 errno results are always a 32-bit ABI value for both guest pointer widths.
+/// An errno, or an interrupt that the engine handles.
 #[cfg(feature = "engine_wasmi")]
-pub type WasiResult = i32;
-
-#[cfg(feature = "engine_wasmi")]
-pub enum CombinedError {
+pub(crate) enum CombinedError {
     Wasi(Error),
-    Wasmi(wasmi::Error),
+    Interrupt(super::wasi::Interrupt),
 }
 
 #[cfg(feature = "engine_wasmi")]
-impl From<wasmi::Error> for CombinedError {
-    fn from(e: wasmi::Error) -> Self {
-        CombinedError::Wasmi(e)
+impl From<super::wasi::Interrupt> for CombinedError {
+    fn from(interrupt: super::wasi::Interrupt) -> Self {
+        CombinedError::Interrupt(interrupt)
     }
 }
 
@@ -25,27 +22,21 @@ impl From<Error> for CombinedError {
     }
 }
 
-/// The errno (or the trap) a host function reports for `result`.
+/// The errno (or the interrupt) a WASI function reports for `result`.
 #[cfg(feature = "engine_wasmi")]
-pub fn status(result: CombinedResult<()>) -> Result<WasiResult, wasmi::Error> {
+pub(crate) fn status(result: CombinedResult<()>) -> super::wasi::Outcome {
     match result {
         Ok(()) => Ok(0),
         Err(CombinedError::Wasi(error)) => Ok(i32::from(error)),
-        Err(CombinedError::Wasmi(error)) => Err(error),
+        Err(CombinedError::Interrupt(interrupt)) => Err(interrupt),
     }
 }
 
 #[cfg(feature = "engine_wasmi")]
 macro_rules! wrap_function {
     ($body:expr) => {{
-        // Evaluates $body directly inside a try-block pattern
         let result: crate::host::wasi::error::CombinedResult<()> = (|| $body)();
-
-        match result {
-            Ok(()) => Ok(0),
-            Err(crate::host::wasi::error::CombinedError::Wasi(e)) => Ok(i32::from(e)),
-            Err(crate::host::wasi::error::CombinedError::Wasmi(e)) => Err(e),
-        }
+        crate::host::wasi::error::status(result)
     }};
 }
 
@@ -53,7 +44,7 @@ macro_rules! wrap_function {
 pub(crate) use wrap_function;
 
 #[cfg(feature = "engine_wasmi")]
-pub type CombinedResult<T> = Result<T, CombinedError>;
+pub(crate) type CombinedResult<T> = Result<T, CombinedError>;
 
 // Generate the range test from the enum so new variants are checked automatically.
 macro_rules! preview1_errors {

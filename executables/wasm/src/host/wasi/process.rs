@@ -1,9 +1,4 @@
-use wasmi::Caller;
-
-use crate::{
-    define_wasi_module,
-    host::{store::GlobalStore, wasi::error::WasiResult},
-};
+use crate::{define_wasi_module, host::wasi::Interrupt};
 
 /// Highest signal number of the Preview 1 `signal` enumeration (`sys`).
 const SIGNAL_MAXIMUM: i32 = 30;
@@ -34,31 +29,23 @@ fn disposition(signal: i32) -> Disposition {
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn proc_exit(
-        caller: Caller<GlobalStore>,
-        code: i32,
-    ) -> Result<(), wasmi::Error> {
-        let mut caller = caller;
-        caller.data_mut().wasi.exit_code = Some(code);
-        Err(wasmi::Error::new("exit"))
+    fn proc_exit(caller, code: i32) -> () {
+        caller.wasi().exit_code = Some(code);
+        Err(Interrupt::Exit)
     }
 
     // `raise` for a program that cannot install handlers: ignorable signals
     // return, terminating signals end the guest as `proc_exit(128 + signal)`
     // (the status a shell reports for a signalled child), and the stopping
     // signals are ENOTSUP because nothing can ever resume the guest.
-    fn proc_raise(
-        caller: Caller<GlobalStore>,
-        signal: i32,
-    ) -> Result<WasiResult, wasmi::Error> {
+    fn proc_raise(caller, signal: i32) -> i32 {
         match disposition(signal) {
             Disposition::Invalid => Ok(i32::from(super::Error::Inval)),
             Disposition::Ignore => Ok(0),
             Disposition::Stop => Ok(i32::from(super::Error::Notsup)),
             Disposition::Terminate => {
-                let mut caller = caller;
-                caller.data_mut().wasi.exit_code = Some(128 + signal);
-                Err(wasmi::Error::new("exit"))
+                caller.wasi().exit_code = Some(128 + signal);
+                Err(Interrupt::Exit)
             }
         }
     }
