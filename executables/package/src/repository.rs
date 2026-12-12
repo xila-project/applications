@@ -36,7 +36,6 @@ pub const REPOSITORIES: &str = "/configuration/system/packages/repositories";
 pub const ORIGINS: &str = "/configuration/system/packages/installed";
 /// Largest index accepted on a device (the format allows more).
 const MAX_INDEX_BYTES: usize = 256 * 1024;
-const TARGET: &str = "wasm32-wasip1";
 
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
     format!("{context}: {detail}")
@@ -476,7 +475,11 @@ async fn find(
         if entry.name != name || trust::entry_path(&entry.name, &entry.version) != path {
             return Err(rejected(&repository.name, &path, trust::Error::NotListed));
         }
-        if trust::compatible(&entry, TARGET, install::running_xila_version()) {
+        let running = install::running_xila_version();
+        if [install::WASM_TARGET, install::RUNNING_TARGET]
+            .into_iter()
+            .any(|target| trust::compatible(&entry, target, running))
+        {
             return Ok(Some(Match {
                 repository,
                 trusted,
@@ -697,8 +700,10 @@ async fn resolve(
     }
     match matches.len() {
         0 => Err(format!(
-            "{name}{} not found for {TARGET} in the configured repositories",
-            version.map(|v| format!(" {v}")).unwrap_or_default()
+            "{name}{} not found for {} or {} in the configured repositories",
+            version.map(|v| format!(" {v}")).unwrap_or_default(),
+            install::WASM_TARGET,
+            install::RUNNING_TARGET,
         )),
         1 => Ok(matches.pop().expect("one match")),
         _ => {
@@ -709,6 +714,15 @@ async fn resolve(
             ))
         }
     }
+}
+
+/// Refuse a native entry before the download: the registry cannot authorize
+/// native code (xila-project/package_manager#140).
+pub(crate) fn refuse_native(entry: &RegistryEntry) -> Result<(), String> {
+    if install::is_native(&entry.target) {
+        return Err(install::NATIVE_FROM_REPOSITORY.into());
+    }
+    Ok(())
 }
 
 fn origin_of(found: &Match) -> Origin {
@@ -737,6 +751,7 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(vfs, task, repositories, name, version).await?;
+    refuse_native(&found.entry)?;
     let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
     let rotations = signed_rotations(&records);
     if mode == Mode::Upgrade {
@@ -903,6 +918,7 @@ pub async fn install_archive(
         Some(manifest.version()),
     )
     .await?;
+    refuse_native(&found.entry)?;
     let digest = install::archive_sha256(vfs, task, archive).await?;
     let size = vfs
         .get_link_statistics_for_task(task, &Path::from_str(archive))

@@ -9,6 +9,8 @@ mod cli;
 mod http;
 mod information;
 mod install;
+#[cfg(all(test, target_os = "linux"))]
+mod native_tests;
 mod privilege;
 mod repository;
 mod transaction;

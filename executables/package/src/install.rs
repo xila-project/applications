@@ -27,9 +27,9 @@ use xila::{
 use xila_package_manager::installation::{self, Activated, Mode};
 use xila_package_manager::trust::SignedRotation;
 use xila_package_manifest::{
-    DOWNLOAD_PREFIX, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES, ORIGIN_FORMAT_VERSION,
-    ORIGIN_SCHEMA_URL, Origin, RegistryEntry, SIGNATURE_PATH, STAGING_PREFIX, XilaVersion,
-    validate_path,
+    DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES,
+    ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, RegistryEntry, SIGNATURE_PATH,
+    STAGING_PREFIX, XilaVersion, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
 use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
@@ -199,12 +199,49 @@ pub(crate) const fn running_xila_version() -> XilaVersion {
     XilaVersion::new(xila_version::RUNNING.major, xila_version::RUNNING.minor)
 }
 
+/// The target of WebAssembly packages. The Wasm runtime runs them on every device.
+pub(crate) const WASM_TARGET: &str = "wasm32-wasip1";
+
+/// The Rust target triple of this build. A native package runs here when its
+/// target is compatible with it (`xila_package_manifest::target_compatible`).
+pub(crate) const RUNNING_TARGET: &str = env!("XILA_PACKAGE_RUNNING_TARGET");
+
+/// Why a native package is refused when the package came from a repository.
+/// The registry trust chain has no authorization for native code
+/// (xila-project/package_manager#140).
+pub(crate) const NATIVE_FROM_REPOSITORY: &str = "native packages cannot be installed from a repository: the registry cannot authorize native code";
+
+/// Why a native package is refused without a publisher key.
+const NATIVE_WITHOUT_KEY: &str =
+    "native packages run with full trust: sign them and install with --public-key";
+
+/// Whether a package of `target` is native code instead of WebAssembly.
+pub(crate) fn is_native(target: &str) -> bool {
+    target != WASM_TARGET
+}
+
 /// Check a manifest against this device. It reads the inventory one entry at
 /// a time and never builds the whole list, which keeps the peak heap near the
 /// size of the manifest bytes.
-fn check_compatibility(manifest: &IndexedManifest) -> Result<(), String> {
-    if manifest.target() != "wasm32-wasip1" {
-        return Err("package is not a WASI Preview 1 application".into());
+///
+/// `native` is `None` when the installation may accept native code, or the
+/// reason to refuse it. `device` is the target that native packages run on.
+fn check_compatibility(
+    manifest: &IndexedManifest,
+    device: &str,
+    native: Option<&str>,
+) -> Result<(), String> {
+    let native_package = is_native(manifest.target());
+    if native_package {
+        if let Some(reason) = native {
+            return Err(reason.into());
+        }
+        if !target_compatible(manifest.target(), device) {
+            return Err(format!(
+                "package targets {}, this device runs {device} and {WASM_TARGET}",
+                manifest.target()
+            ));
+        }
     }
     let running = running_xila_version();
     if !xila_package_manifest::compatible(manifest.xila_version(), running) {
@@ -221,11 +258,19 @@ fn check_compatibility(manifest: &IndexedManifest) -> Result<(), String> {
     }
     for file in manifest.files() {
         let file = file.map_err(|e| format!("invalid package manifest: {e:?}"))?;
-        if xila_package_manifest::is_bundle_executable(&file.path) && file.path.ends_with(".wasm") {
+        // A native executable has no extension convention; `.wasm` marks WebAssembly.
+        if xila_package_manifest::is_bundle_executable(&file.path)
+            && file.path.ends_with(".wasm") != native_package
+        {
             return Ok(());
         }
     }
-    Err("package contains no bundled WASI executable".into())
+    Err(if native_package {
+        "package contains no bundled native executable"
+    } else {
+        "package contains no bundled WASI executable"
+    }
+    .into())
 }
 
 async fn extract(
@@ -234,6 +279,7 @@ async fn extract(
     archive: &str,
     staging: &str,
     trusted: Option<&SuitePublicKey>,
+    native: Option<&str>,
 ) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
@@ -244,6 +290,7 @@ async fn extract(
         let mut parser = TarStreamParser::new();
         let mut active: Option<File<'static>> = None;
         let mut block = [0u8; BLOCKSIZE];
+        let mut checked = false;
 
         let result = async {
             while next_block(&mut source, &mut block).await? {
@@ -262,6 +309,16 @@ async fn extract(
                     Some(StreamEvent::Entry { filename, size, .. }) => {
                         close_output(vfs, &mut active).await?;
                         let path = filename.as_str().map_err(|_| "invalid TAR filename")?;
+                        // The verifier authenticated the manifest with the header of
+                        // the first payload file. Refuse an incompatible package
+                        // before any payload byte reaches the staging directory.
+                        if !checked && !matches!(path, MANIFEST_PATH | SIGNATURE_PATH) {
+                            let manifest = verifier
+                                .manifest()
+                                .ok_or_else(|| "package manifest is missing".to_string())?;
+                            check_compatibility(manifest, RUNNING_TARGET, native)?;
+                            checked = true;
+                        }
                         let file = open_target(vfs, task, staging, path).await?;
                         active = Some(file);
                         if size == 0 {
@@ -289,7 +346,9 @@ async fn extract(
             let manifest = verifier
                 .finish()
                 .map_err(|e| format!("package verification failed: {e:?}"))?;
-            check_compatibility(&manifest)?;
+            if !checked {
+                check_compatibility(&manifest, RUNNING_TARGET, native)?;
+            }
             Ok(manifest)
         }
         .await;
@@ -362,14 +421,22 @@ pub(crate) async fn remove_tree(
     Ok(())
 }
 
+/// Make the staged tree read-only. With `native`, the files of the
+/// `executables` directory also get the execute permission, which the launcher
+/// requires for a native program. A WebAssembly module is data for the
+/// runtime, so it stays non-executable.
 async fn seal_tree(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
     root: &str,
+    native: bool,
 ) -> Result<(), String> {
     let mut pending = alloc::vec![root.to_string()];
+    let executables = format!("{root}/{EXECUTABLES_DIRECTORY}/");
     let readonly_file =
         Permissions::from_octal(0o444).ok_or_else(|| "invalid file mode".to_string())?;
+    let program =
+        Permissions::from_octal(0o555).ok_or_else(|| "invalid program mode".to_string())?;
     let readonly_directory =
         Permissions::from_octal(0o555).ok_or_else(|| "invalid directory mode".to_string())?;
     while let Some(path) = pending.pop() {
@@ -405,7 +472,16 @@ async fn seal_tree(
                 .await
                 .map_err(|e| error("cannot seal package directory", e))?;
         } else if stat.kind == Kind::File {
-            vfs.set_permissions(task, Path::from_str(&path), readonly_file)
+            let mode = if native
+                && path
+                    .strip_prefix(&executables)
+                    .is_some_and(|name| !name.contains('/'))
+            {
+                program
+            } else {
+                readonly_file
+            };
+            vfs.set_permissions(task, Path::from_str(&path), mode)
                 .await
                 .map_err(|e| error("cannot seal package file", e))?;
         } else {
@@ -518,15 +594,22 @@ pub async fn install_verified(
     mode: Mode,
     rotations: &[SignedRotation<'_>],
 ) -> Result<Installed, String> {
+    // Native code runs with full trust (Core decision 0048). Only a publisher
+    // key that the administrator chose can vouch for it.
+    let native = match (key, expected) {
+        (_, Some(_)) => Some(NATIVE_FROM_REPOSITORY),
+        (None, None) => Some(NATIVE_WITHOUT_KEY),
+        (Some(_), None) => None,
+    };
     let (staging_name, staging) = new_staging(vfs, task).await?;
     let verified = async {
-        let manifest = extract(vfs, task, archive, &staging, key).await?;
+        let manifest = extract(vfs, task, archive, &staging, key, native).await?;
         if let Some(entry) = expected {
             entry
                 .check_indexed_manifest(&manifest)
                 .map_err(|_| "package differs from its registry entry".to_string())?;
         }
-        seal_tree(vfs, task, &staging).await?;
+        seal_tree(vfs, task, &staging, is_native(manifest.target())).await?;
         Ok::<_, String>(manifest)
     }
     .await;
@@ -771,9 +854,9 @@ mod tests {
     #[test]
     fn rejects_unsupported_capabilities_and_missing_wasi_executable() {
         let mut manifest = test_manifest();
-        assert!(check_compatibility(&indexed(&manifest)).is_ok());
+        assert!(check_compatibility(&indexed(&manifest), RUNNING_TARGET, None).is_ok());
         manifest.capabilities.push("network".into());
-        assert!(check_compatibility(&indexed(&manifest)).is_err());
+        assert!(check_compatibility(&indexed(&manifest), RUNNING_TARGET, None).is_err());
         manifest.capabilities.clear();
         for path in [
             "resources/clock.wasm",
@@ -781,8 +864,82 @@ mod tests {
             "executables/nested/clock.wasm",
         ] {
             manifest.files[0].path = path.into();
-            assert!(check_compatibility(&indexed(&manifest)).is_err(), "{path}");
+            assert!(
+                check_compatibility(&indexed(&manifest), RUNNING_TARGET, None).is_err(),
+                "{path}"
+            );
         }
+    }
+
+    fn native_manifest(target: &str) -> Manifest {
+        let mut manifest = test_manifest();
+        manifest.target = target.into();
+        manifest.files[0].path = "executables/clock".into();
+        manifest
+    }
+
+    #[test]
+    fn accepts_a_native_package_for_a_compatible_target() {
+        let device = "riscv32imac-unknown-none-elf";
+        for (target, accepted) in [
+            (device, true),
+            ("riscv32imc-unknown-none-elf", true),
+            ("riscv32imafc-unknown-none-elf", false),
+            ("riscv64imac-unknown-none-elf", false),
+            ("thumbv7em-none-eabihf", false),
+            ("wasm32-wasip2", false),
+        ] {
+            let manifest = indexed(&native_manifest(target));
+            let result = check_compatibility(&manifest, device, None);
+            assert_eq!(result.is_ok(), accepted, "{target}: {result:?}");
+            if !accepted {
+                let problem = result.unwrap_err();
+                assert!(
+                    problem.contains(&format!("package targets {target}")),
+                    "{problem}"
+                );
+                assert!(problem.contains(device), "{problem}");
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_native_code_the_installation_did_not_authorize() {
+        let manifest = indexed(&native_manifest(RUNNING_TARGET));
+        assert!(check_compatibility(&manifest, RUNNING_TARGET, None).is_ok());
+        let problem =
+            check_compatibility(&manifest, RUNNING_TARGET, Some(NATIVE_WITHOUT_KEY)).unwrap_err();
+        assert_eq!(problem, NATIVE_WITHOUT_KEY);
+        // The same refusal never applies to a WebAssembly package.
+        assert!(
+            check_compatibility(
+                &indexed(&test_manifest()),
+                RUNNING_TARGET,
+                Some(NATIVE_WITHOUT_KEY)
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_native_package_needs_a_native_executable_and_a_wasm_package_a_module() {
+        let mut native = native_manifest(RUNNING_TARGET);
+        for path in [
+            "executables/clock.wasm",
+            "resources/clock",
+            "executables/a/clock",
+        ] {
+            native.files[0].path = path.into();
+            let problem = check_compatibility(&indexed(&native), RUNNING_TARGET, None).unwrap_err();
+            assert!(
+                problem.contains("no bundled native executable"),
+                "{path}: {problem}"
+            );
+        }
+        let mut wasm = test_manifest();
+        wasm.files[0].path = "executables/clock".into();
+        let problem = check_compatibility(&indexed(&wasm), RUNNING_TARGET, None).unwrap_err();
+        assert!(problem.contains("no bundled WASI executable"), "{problem}");
     }
 
     #[test]
@@ -808,7 +965,8 @@ mod tests {
         {
             let mut manifest = test_manifest();
             manifest.xila_version = incompatible;
-            let problem = check_compatibility(&indexed(&manifest)).unwrap_err();
+            let problem =
+                check_compatibility(&indexed(&manifest), RUNNING_TARGET, None).unwrap_err();
             assert!(problem.contains(&incompatible.to_string()), "{problem}");
             assert!(problem.contains(&running.to_string()), "{problem}");
         }
