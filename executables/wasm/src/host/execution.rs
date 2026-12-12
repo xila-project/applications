@@ -60,7 +60,10 @@ pub async fn run(
 }
 
 /// Run a typed guest function and complete its suspended imports.
-pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+pub async fn run_with_arguments<
+    Parameters: wasmi::WasmParams + Clone,
+    Results: wasmi::WasmResults,
+>(
     store: &mut Store<GlobalStore>,
     start: TypedFunc<Parameters, Results>,
     parameters: Parameters,
@@ -77,20 +80,40 @@ pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::W
     }
 }
 
-pub(super) fn start_call<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+pub(super) fn start_call<Parameters: wasmi::WasmParams + Clone, Results: wasmi::WasmResults>(
     store: &mut Store<GlobalStore>,
     start: TypedFunc<Parameters, Results>,
     parameters: Parameters,
     instruction_limit: NonZeroU32,
 ) -> Result<TypedResumableCall<Results>> {
     stop(store).check()?;
-    store.set_fuel(instruction_limit.get() as u64)?;
-    start
-        .call_resumable(&mut *store, parameters)
-        .map_err(|error| {
-            store.data_mut().pending = None;
-            error.into()
-        })
+    // Wasmi 2.0.6 pauses a call whose callee is translated out of fuel, but
+    // not a call whose entry function is. That case returns a plain error
+    // before the guest runs, and the error does not give the fuel that the
+    // translation needs. Start again with a doubled slice until it fits.
+    // Nothing of the guest has run at that point, so a second start is safe.
+    // This holds only while no host function calls back into the guest: a
+    // nested call could return the same error after guest code ran.
+    let mut fuel = u64::from(instruction_limit.get());
+    loop {
+        store.set_fuel(fuel)?;
+        match start.call_resumable(&mut *store, parameters.clone()) {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    wasmi::errors::ErrorKind::ResumableOutOfFuel(_)
+                ) && fuel < u64::MAX / 2 =>
+            {
+                fuel *= 2;
+            }
+            result => {
+                return result.map_err(|error| {
+                    store.data_mut().pending = None;
+                    error.into()
+                });
+            }
+        }
+    }
 }
 
 pub(super) fn classify_call<Results>(

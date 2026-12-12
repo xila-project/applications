@@ -35,23 +35,20 @@
 //! lowers the load peak and the resident size of guests that never call most
 //! of their code, at the cost of a translation pause on each first call.
 //!
-//! Translation charges no fuel (see [`configuration`]), so it runs to its end
-//! without yielding to the executor. The pause at a first call is bounded:
-//!
-//! - it translates one function body, in a single pass roughly linear in the
-//!   size of that body;
-//! - a body is never larger than the module, which is read whole into memory
-//!   before loading, so the source limit caps it (Wasmi 2.0 has no limit
-//!   on the size of one body);
-//! - each function is translated at most once, so a guest cannot repeat it.
-//!
-//! All lazy pauses together never do more work than eager translation does in
-//! one go inside `Module::new`, which never yields either. A guest therefore
-//! cannot hold the executor any longer than loading it eagerly already does.
+//! Translation is charged to the running guest with Wasmi's default fuel
+//! costs, so a slice can end inside it. Wasmi then pauses the call, and the
+//! executor resumes it after a refuel of at least the fuel that the
+//! translation requires (see `execution::resume_call`). The entry function is
+//! the exception: Wasmi cannot pause a call that has not started, so
+//! `execution::start_call` starts it again with a larger slice. Wasmi
+//! translates each function at most once, and a function body is never larger
+//! than the module, which is read whole into memory before loading. A guest
+//! therefore cannot hold the executor longer than loading it eagerly already
+//! does.
 
 use getargs_derive::ValueEnum;
 #[cfg(feature = "engine_wasmi")]
-use wasmi::{CompilationMode, Config, CustomFuelCosts};
+use wasmi::{CompilationMode, Config};
 
 /// When function bodies are translated to Wasmi's internal code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -83,32 +80,18 @@ impl Translation {
     }
 }
 
-/// Wasmi's default for copying bytes (`memory.copy`, `table.grow`, ...).
-#[cfg(feature = "engine_wasmi")]
-const BYTES_COPIED_PER_FUEL: u32 = 64;
-
 /// Engine configuration shared by every guest instance.
 #[cfg(feature = "engine_wasmi")]
 pub fn configuration(translation: Translation) -> Config {
     let mut configuration = Config::default();
     configuration.consume_fuel(true);
     configuration.compilation_mode(translation.compilation_mode());
-    // Fuel is a scheduling slice here, not a budget. Wasmi charges lazy
-    // translation to the running guest's fuel, and in Wasmi 2.0 running out of
-    // fuel while translating a callee is a plain error rather than a resumable
-    // pause (https://github.com/wasmi-labs/wasmi/pull/2055): the caller has
-    // already run, so the guest cannot be restarted either. Translation is
-    // bounded by the module size and happens once per function, so charge
-    // nothing for it and the slice can never end inside a translation.
-    //
-    // Since Wasmi 2.0.1, entering a function also costs one fuel per eight
-    // locals (zero-initialization). That is not configurable and is small
-    // against the instruction budget of a slice, so slices keep their length.
-    configuration.fuel_cost(CustomFuelCosts {
-        bytes_copied_per_fuel: BYTES_COPIED_PER_FUEL,
-        fuel_per_bytes_translated: 0,
-        fuel_per_bytes_validated: 0,
-    });
+    // Fuel is a scheduling slice, not a budget. Wasmi validates the whole
+    // module when it loads it, and charges lazy translation to the running
+    // guest with its default costs. A slice
+    // that ends inside a translation is resumable since Wasmi 2.0.6
+    // (https://github.com/wasmi-labs/wasmi/pull/2156), and `resume_call`
+    // refuels it with the fuel the translation requires.
     configuration
         .wasm_mutable_global(true)
         .wasm_sign_extension(true)

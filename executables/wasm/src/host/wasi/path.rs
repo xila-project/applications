@@ -849,7 +849,7 @@ mod tests {
     use xila::file_system::PathOwned;
     use xila::task;
 
-    async fn call<Parameters: wasmi::WasmParams>(
+    async fn call<Parameters: wasmi::WasmParams + Clone>(
         function: wasmi::TypedFunc<Parameters, i32>,
         store: &mut wasmi::Store<crate::host::store::GlobalStore>,
         parameters: Parameters,

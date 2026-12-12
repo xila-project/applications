@@ -12,7 +12,7 @@ use wasm::{
 use wasmi::{Config, Engine, Linker, Module, Store, TypedFunc, WasmParams};
 use xila::task;
 
-async fn invoke_guest<Parameters: WasmParams>(
+async fn invoke_guest<Parameters: WasmParams + Clone>(
     function: TypedFunc<Parameters, i32>,
     store: &mut Store<GlobalStore>,
     parameters: Parameters,

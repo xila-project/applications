@@ -14,7 +14,7 @@ portable-atomic-util = { workspace = true, optional = true }
 xila_task_metrics = { workspace = true }
 leb128fmt = { version = "0.1", default-features = false, optional = true }
 wasmparser = { version = "0.228", default-features = false, optional = true }
-wasmi = { version = "2.0.2", default-features = false, features = [
+wasmi = { version = "2.0.6", default-features = false, features = [
   "validate",
   "auto-dispatch",
   "prefer-btree-collections",
