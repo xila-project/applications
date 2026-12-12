@@ -19,7 +19,7 @@ development_transfer = [
   "dep:io_error",
   "dep:sha2",
   "dep:task",
-  "dep:transfer_protocol",
+  "dep:console_protocol",
   "dep:users",
   "dep:virtual_file_system",
 ]
@@ -32,12 +32,13 @@ file_system = { workspace = true, optional = true }
 io_error = { workspace = true, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 task = { workspace = true, optional = true }
-transfer_protocol = { workspace = true, optional = true }
+console_protocol = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
+console_protocol = { workspace = true, features = ["debugging"] }
 memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 testing = { workspace = true }
 testing_support = { workspace = true }

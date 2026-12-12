@@ -75,10 +75,10 @@ static const char *status_name(XilaStatus status, char hex[static 11]) {
 }
 
 /* Successful writes may be short. Zero progress must not spin forever. */
-static XilaStatus write_all(const XilaApi *api, XilaFile *file, const char *text, size_t length) {
+static XilaStatus write_all(const XilaSystemTable *system_table, XilaFile *file, const char *text, size_t length) {
     while (length != 0) {
         size_t count = 0;
-        XilaStatus status = api->file_write(file, text, length, &count);
+        XilaStatus status = system_table->file_write(file, text, length, &count);
         if (status != XILA_STATUS_OK) return status;
         if (count == 0) return XILA_STATUS_WRITE_ZERO;
         text += count;
@@ -88,14 +88,14 @@ static XilaStatus write_all(const XilaApi *api, XilaFile *file, const char *text
 }
 
 static int32_t failure(const XilaStartup *startup, const char *operation, XilaStatus status) {
-    const XilaApi *api = startup->api;
+    const XilaSystemTable *system_table = startup->system_table;
     XilaFile *error = startup->standard_error;
-    (void)write_all(api, error, operation, c_strlen(operation));
-    (void)write_all(api, error, ": ", 2);
+    (void)write_all(system_table, error, operation, c_strlen(operation));
+    (void)write_all(system_table, error, ": ", 2);
     char hex[11];
     const char *name = status_name(status, hex);
-    (void)write_all(api, error, name, c_strlen(name));
-    (void)write_all(api, error, "\n", 1);
+    (void)write_all(system_table, error, name, c_strlen(name));
+    (void)write_all(system_table, error, "\n", 1);
     return 1;
 }
 
@@ -112,21 +112,21 @@ static bool xila_version_compatible(uint32_t declared, uint32_t running) {
 
 int32_t c_demo_main(const XilaStartup *startup) {
     if (startup == NULL || startup->size < sizeof(*startup)) return 1;
-    const XilaApi *api = startup->api;
+    const XilaSystemTable *system_table = startup->system_table;
     uint32_t compiled_version =
         ((uint32_t)XILA_VERSION_MAJOR << 16) | (uint32_t)XILA_VERSION_MINOR;
-    if (api == NULL || api->size < sizeof(*api) ||
-        !xila_version_compatible(compiled_version, api->version)) return 1;
+    if (system_table == NULL || system_table->size < sizeof(*system_table) ||
+        !xila_version_compatible(compiled_version, system_table->version)) return 1;
     XilaStatus status;
 #define CHECK(operation) do { status = (operation); if (status != XILA_STATUS_OK) \
     return failure(startup, #operation, status); } while (0)
-#define PRINT(text) CHECK(write_all(api, startup->standard_output, text, c_strlen(text)))
-#define PRINT_LINE(buffer, end) CHECK(write_all(api, startup->standard_output, buffer, \
+#define PRINT(text) CHECK(write_all(system_table, startup->standard_output, text, c_strlen(text)))
+#define PRINT_LINE(buffer, end) CHECK(write_all(system_table, startup->standard_output, buffer, \
     (size_t)((end) - (buffer))))
     PRINT("Hello from native C!\n");
     for (size_t i = 0; i < startup->argument_count; ++i) {
         PRINT("argument: ");
-        CHECK(write_all(api, startup->standard_output, startup->arguments[i].data,
+        CHECK(write_all(system_table, startup->standard_output, startup->arguments[i].data,
                         startup->arguments[i].length));
         PRINT("\n");
     }
@@ -134,7 +134,7 @@ int32_t c_demo_main(const XilaStartup *startup) {
     char hex[11];
     char *limit = line + sizeof(line) - 1;
     char *cursor;
-    uint32_t version = api->version;
+    uint32_t version = system_table->version;
     cursor = append_str(line, limit, "ABI: ");
     cursor = format_u64(cursor, limit, version >> 16);
     cursor = append_str(cursor, limit, ".");
@@ -143,14 +143,14 @@ int32_t c_demo_main(const XilaStartup *startup) {
     PRINT_LINE(line, cursor);
     uint64_t monotonic = 0;
     int64_t realtime = 0;
-    status = api->time_monotonic(&monotonic);
+    status = system_table->time_monotonic(&monotonic);
     cursor = append_str(line, limit, "monotonic: ");
     cursor = append_str(cursor, limit, status_name(status, hex));
     cursor = append_str(cursor, limit, " (");
     cursor = format_u64(cursor, limit, monotonic);
     cursor = append_str(cursor, limit, " ns)\n");
     PRINT_LINE(line, cursor);
-    status = api->time_realtime(&realtime);
+    status = system_table->time_realtime(&realtime);
     cursor = append_str(line, limit, "realtime: ");
     cursor = append_str(cursor, limit, status_name(status, hex));
     cursor = append_str(cursor, limit, " (");
@@ -159,24 +159,24 @@ int32_t c_demo_main(const XilaStartup *startup) {
     PRINT_LINE(line, cursor);
 
     XilaFile *file = NULL;
-    CHECK(api->file_open(startup->home, "c-demo.txt", 10,
+    CHECK(system_table->file_open(startup->home, "c-demo.txt", 10,
         XILA_OPEN_READ | XILA_OPEN_WRITE | XILA_OPEN_CREATE | XILA_OPEN_TRUNCATE, &file));
     static const char contents[] = "A file written through Xila's C ABI.\n";
-    status = write_all(api, file, contents, sizeof(contents) - 1);
-    if (status == XILA_STATUS_OK) status = api->file_flush(file);
-    if (status == XILA_STATUS_OK) status = api->file_seek(file, 0, XILA_SEEK_START, NULL);
+    status = write_all(system_table, file, contents, sizeof(contents) - 1);
+    if (status == XILA_STATUS_OK) status = system_table->file_flush(file);
+    if (status == XILA_STATUS_OK) status = system_table->file_seek(file, 0, XILA_SEEK_START, NULL);
     if (status == XILA_STATUS_OK) {
         for (;;) {
             size_t count = 0;
-            status = api->file_read(file, line, sizeof(line), &count);
+            status = system_table->file_read(file, line, sizeof(line), &count);
             if (status != XILA_STATUS_OK || count == 0) break;
-            status = write_all(api, startup->standard_output, line, count);
+            status = write_all(system_table, startup->standard_output, line, count);
             if (status != XILA_STATUS_OK) break;
         }
     }
-    XilaStatus closed = api->file_close(file);
+    XilaStatus closed = system_table->file_close(file);
     if (status != XILA_STATUS_OK) return failure(startup, "home file", status);
     CHECK(closed);
-    CHECK(api->file_flush(startup->standard_output));
+    CHECK(system_table->file_flush(startup->standard_output));
     return 0;
 }

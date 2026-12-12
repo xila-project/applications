@@ -15,9 +15,9 @@ desktop hosts, 16 KiB on bare metal), with the process capability, the standard
 streams of the caller and READ | WRITE on the user's home. Dropping the future
 cancels the program safely, even while it is suspended in a blocking call: the
 coroutine stack is freed and the host state closes every handle the program
-still held. The entry checks the startup and API table headers, calls through
-`startup->api`, and closes the file it opens. It leaves borrowed capabilities
-with the host. `c-demo.txt` in the user's home is overwritten on each run.
+still held. The entry checks the startup and system table headers, calls through
+`startup->system_table`, and closes the file it opens. It leaves borrowed
+capabilities with the host. `c-demo.txt` in the user's home is overwritten on each run.
 
 `build.rs` uses `cc` and the generated ABI header supplied through
 `DEP_XILA_ABI_APPLICATION_INCLUDE`. C11 warnings are errors. A target C

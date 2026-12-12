@@ -14,6 +14,10 @@ use std::{
     task::{Context, Poll},
 };
 
+use console_protocol::{
+    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH,
+    MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request, encode_frame,
+};
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
     ExecutableContext, ExecutableTrait, MainFuture, Standard, execute, mount_executables,
@@ -25,10 +29,6 @@ use file_system::{
 };
 use sha2::{Digest, Sha256};
 use task::TaskIdentifier;
-use transfer_protocol::{
-    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH,
-    MAXIMUM_TEXT, Message, encode_frame,
-};
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::File;
 
@@ -67,7 +67,22 @@ fn responses(output: &[u8]) -> Vec<Response> {
         }) = decoder.push(byte)
         {
             responses.push(match message {
-                Message::Welcome { privileged, .. } => Response::Welcome { privileged },
+                Message::Welcome {
+                    privileged,
+                    version,
+                    services,
+                    ..
+                } => {
+                    assert_eq!(version, VERSION);
+                    assert_eq!(
+                        services,
+                        Services {
+                            file_transfer: true,
+                            debugging: false
+                        }
+                    );
+                    Response::Welcome { privileged }
+                }
                 Message::Done => Response::Done,
                 Message::Failure { code, text } => Response::Failure(code, text.into()),
                 Message::FileStatistics { kind, size } => Response::FileStatistics(kind, size),
@@ -171,12 +186,31 @@ async fn initialize() -> (&'static ExecutableContext, TaskIdentifier) {
 }
 
 #[task::test]
+async fn a_transfer_session_rejects_debugging_requests() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let input = frames(&[Message::DebugRequest(Request::Screenshot), Message::End]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    assert!(matches!(
+        answers.as_slice(),
+        [
+            Response::Welcome { privileged: true },
+            Response::Failure(FailureCode::InvalidRequest, _),
+            Response::Done
+        ]
+    ));
+}
+
+#[task::test]
 async fn a_session_writes_lists_reads_and_removes_a_file() {
     let (context, task) = initialize().await;
     let file_system = context.virtual_file_system;
 
     // Off by default: no marker, no session.
-    let hello = frames(&[Message::Hello { version: 1 }]);
+    let hello = frames(&[Message::Hello { version: VERSION }]);
     let (status, output) = transfer(context, task, &["serve"], &hello).await;
     assert_ne!(status, 0);
     assert!(responses(&output).is_empty());
@@ -307,7 +341,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     let content: Vec<u8> = (0..1300u32).map(|value| value as u8).collect();
     let digest: [u8; 32] = Sha256::digest(&content).into();
     let input = frames(&[
-        Message::Hello { version: 1 },
+        Message::Hello { version: VERSION },
         Message::WriteBegin {
             path: "/transfer-test/file.bin",
             size: content.len() as u64,
