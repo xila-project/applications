@@ -92,6 +92,8 @@ pub(super) fn start_call<Parameters: wasmi::WasmParams + Clone, Results: wasmi::
     // before the guest runs, and the error does not give the fuel that the
     // translation needs. Start again with a doubled slice until it fits.
     // Nothing of the guest has run at that point, so a second start is safe.
+    // This holds only while no host function calls back into the guest: a
+    // nested call could return the same error after guest code ran.
     let mut fuel = u64::from(instruction_limit.get());
     loop {
         store.set_fuel(fuel)?;

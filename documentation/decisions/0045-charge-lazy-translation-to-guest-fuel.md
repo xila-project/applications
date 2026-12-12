@@ -16,7 +16,7 @@ Wasmi 2.0.6 does not cover the entry function. A resumable call translates its e
 
 ## Decision
 
-The engine uses Wasmi's default fuel costs again. Translation and validation are charged to the guest like any other work.
+The engine uses Wasmi's default fuel costs again. Lazy translation is charged to the guest like any other work. Validation of the whole module runs when the module is loaded, before the guest runs.
 
 The executor resumes a paused call with at least the fuel that the call requires, as it already did for bulk operations. `execution::start_call` handles the entry function: it starts the call again with a doubled slice until the translation fits. Nothing of the guest has run when the error occurs, so the second start is safe. The doubling is bounded by the size of the entry function. The first slice of the guest can be up to the required fuel longer than the instruction limit.
 

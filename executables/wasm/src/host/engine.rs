@@ -86,8 +86,9 @@ pub fn configuration(translation: Translation) -> Config {
     let mut configuration = Config::default();
     configuration.consume_fuel(true);
     configuration.compilation_mode(translation.compilation_mode());
-    // Fuel is a scheduling slice, not a budget. Wasmi charges validation and
-    // lazy translation to the running guest with its default costs. A slice
+    // Fuel is a scheduling slice, not a budget. Wasmi validates the whole
+    // module when it loads it, and charges lazy translation to the running
+    // guest with its default costs. A slice
     // that ends inside a translation is resumable since Wasmi 2.0.6
     // (https://github.com/wasmi-labs/wasmi/pull/2156), and `resume_call`
     // refuels it with the fuel the translation requires.
