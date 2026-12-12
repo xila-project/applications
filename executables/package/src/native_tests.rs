@@ -387,6 +387,21 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
         .unwrap_err();
     assert!(error.contains("package rejected"), "{error}");
 
+    // A valid signed manifest cannot authorize different file contents.
+    let mut damaged = signed;
+    let payload = damaged
+        .windows(PROGRAM.len())
+        .position(|bytes| bytes == PROGRAM)
+        .unwrap();
+    damaged[payload] ^= 1;
+    let error = device
+        .install("install", &damaged, KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("InvalidDigest"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+
     // No signature: rejected with a key, installed with the explicit override.
     let mut unsigned = Fixture::native("1.0.0", &developer);
     unsigned.signer = None;

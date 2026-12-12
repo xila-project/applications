@@ -250,14 +250,14 @@ async fn information_command(
             alloc::vec![information::installed(&manifest, origin.as_ref())?]
         }
         installed => {
-            let installed = installed.as_ref().map(|manifest| manifest.version());
+            let installed = installed.map(|manifest| manifest.version().to_string());
             let offers =
                 repository::available(vfs, task, name, version, options.repository).await?;
             let wanted = match version {
                 Some(version) => format!("{name} {version}"),
                 None => name.to_string(),
             };
-            let (warnings, blocks) = information::offered(&offers, &wanted, installed);
+            let (warnings, blocks) = information::offered(&offers, &wanted, installed.as_deref());
             for warning in warnings {
                 let _ = writeln!(standard.error(), "{warning}");
             }

@@ -590,12 +590,16 @@ pub async fn install_verified(
                 .check_indexed_manifest(&manifest)
                 .map_err(|_| "package differs from its registry entry".to_string())?;
         }
-        seal_tree(vfs, task, &staging, is_native(manifest.target())).await?;
-        Ok::<_, String>(manifest)
+        let native = is_native(manifest.target());
+        let name = manifest.name().to_string();
+        let version = manifest.version().to_string();
+        drop(manifest);
+        seal_tree(vfs, task, &staging, native).await?;
+        Ok::<_, String>((name, version))
     }
     .await;
-    let manifest = match verified {
-        Ok(manifest) => manifest,
+    let (name, version) = match verified {
+        Ok(identity) => identity,
         Err(problem) => {
             return match remove_tree(vfs, task, &staging).await {
                 Ok(()) => Err(problem),
@@ -607,8 +611,8 @@ pub async fn install_verified(
         schema: Some(ORIGIN_SCHEMA_URL.into()),
         format_version: ORIGIN_FORMAT_VERSION,
         repository: repository.map(Into::into),
-        name: manifest.name().into(),
-        version: manifest.version().into(),
+        name: name.clone(),
+        version: version.clone(),
         archive_sha256: archive_sha256.into(),
         package_key: expected.map(|entry| entry.package_key.clone()),
     };
@@ -623,14 +627,14 @@ pub async fn install_verified(
     .await
     {
         Ok(activated) => Ok(Installed {
-            name: manifest.name().into(),
-            version: manifest.version().into(),
+            name,
+            version,
             activated,
         }),
         Err(problem) => {
             // Finish or undo a journaled step, and delete the staging directory.
             let recovered = installation::recover(&mut session.storage, &LAYOUT).await;
-            let problem = format!("cannot install {}: {problem}", manifest.name());
+            let problem = format!("cannot install {name}: {problem}");
             match recovered {
                 Ok(_) => Err(problem),
                 Err(cleanup) => Err(format!("{problem}; recovery also failed: {cleanup}")),
