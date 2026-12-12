@@ -19,7 +19,7 @@ development_transfer = [
   "dep:io_error",
   "dep:sha2",
   "dep:task",
-  "dep:transfer_protocol",
+  "dep:console_protocol",
   "dep:users",
   "dep:virtual_file_system",
 ]
@@ -32,7 +32,7 @@ file_system = { workspace = true, optional = true }
 io_error = { workspace = true, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 task = { workspace = true, optional = true }
-transfer_protocol = { workspace = true, optional = true }
+console_protocol = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 

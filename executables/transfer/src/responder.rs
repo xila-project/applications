@@ -1,13 +1,17 @@
 //! The request loop of a transfer session.
 //!
 //! Every buffer has a fixed size: one input chunk, the line decoder (one line
-//! and one payload), one output line and one file chunk. No buffer depends on
+//! decoded in place), one output line and one file chunk. No buffer depends on
 //! the size of a file.
 
 use alloc::{
     format,
     string::{String, ToString},
     vec::Vec,
+};
+use console_protocol::{
+    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_TEXT, Message,
+    Services, VERSION, encode_frame,
 };
 use core::time::Duration;
 use embassy_time::with_deadline;
@@ -19,10 +23,6 @@ use file_system::{
 };
 use sha2::{Digest, Sha256};
 use task::TaskIdentifier;
-use transfer_protocol::{
-    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_TEXT, Message,
-    VERSION, encode_frame,
-};
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{Directory, DirectoryCapability, File, RemovalMode, VirtualFileSystem};
 
@@ -264,6 +264,10 @@ impl Session<'_> {
             version: VERSION,
             privileged: self.privileged,
             maximum_data: MAXIMUM_DATA as u16,
+            services: Services {
+                file_transfer: true,
+                debugging: false,
+            },
         }
     }
 
@@ -325,7 +329,7 @@ impl Session<'_> {
             self.abort_write().await;
         }
         let result = match message {
-            Message::Hello { .. } => {
+            Message::Hello { version: VERSION } => {
                 let welcome = self.welcome();
                 return self.send(&welcome).await.map(|()| Flow::Continue);
             }

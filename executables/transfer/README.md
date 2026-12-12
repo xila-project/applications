@@ -5,7 +5,9 @@ It is off by default. A board must enable the feature and mount
 `TransferExecutable` at `/applications/executables/transfer` to offer the
 command.
 
-Log in to the device console before starting `xila device` from the host.
+The responder uses version 2 of the Xila console protocol and advertises the
+file transfer service. Log in to the device console before starting
+`xila device` from the host.
 Run `sudo transfer enable` on the device to allow sessions. The command creates
 `/configuration/system/device_transfer_enabled`. This marker must be a regular
 file owned by root, with no group or other write permission. Its parent
