@@ -1,6 +1,6 @@
 # 0001. Run WebAssembly guests with Wasmi
 
-- Status: Accepted
+- Status: Superseded by [0043](0043-run-guests-with-wamr-classic-by-default.md)
 - Date: 2026-10-12
 - Source: Recorded (https://github.com/xila-project/core/pull/247, https://github.com/xila-project/core/issues/123, https://github.com/xila-project/applications/issues/26)
 - Crates: xila-wasm
