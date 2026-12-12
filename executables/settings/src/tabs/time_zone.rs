@@ -308,12 +308,7 @@ impl TimeZoneSection {
         if self.preview_label.is_null() {
             return;
         }
-        let utc = self
-            .context
-            .time_manager
-            .realtime_now()
-            .and_then(|utc| utc.try_as_seconds())
-            .ok();
+        let utc = self.context.time_manager.realtime_seconds().ok();
         if self.last_preview == Some(utc) {
             return;
         }

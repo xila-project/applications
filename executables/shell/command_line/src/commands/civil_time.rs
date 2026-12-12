@@ -5,9 +5,6 @@
 
 use alloc::string::String;
 
-/// Nanoseconds per second.
-pub(super) const NANOS_PER_SECOND: i128 = 1_000_000_000;
-
 /// Seconds per day.
 const SECONDS_PER_DAY: i64 = 86_400;
 

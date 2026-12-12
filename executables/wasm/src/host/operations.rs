@@ -35,19 +35,25 @@ pub(super) fn clock_value(
     time: &xila::time::Manager<'_>,
     id: usize,
 ) -> core::result::Result<u64, WasiError> {
-    let nanoseconds = match id {
-        0 => time
-            .realtime_now()
-            .map_err(|error| match error {
+    let (seconds, nanoseconds) = match id {
+        0 => {
+            let timestamp = time.realtime_now().map_err(|error| match error {
                 xila::time::Error::Overflow => WasiError::Overflow,
                 _ => WasiError::Io,
-            })?
-            .as_nanos()
-            .try_into(),
-        1 => time.monotonic_now().as_nanos().try_into(),
+            })?;
+            let seconds = u64::try_from(timestamp.seconds()).map_err(|_| WasiError::Overflow)?;
+            (seconds, timestamp.subsecond_nanoseconds())
+        }
+        1 => {
+            let duration = time.monotonic_now();
+            (duration.as_secs(), duration.subsec_nanos())
+        }
         _ => return Err(WasiError::Notsup),
     };
-    nanoseconds.map_err(|_| WasiError::Overflow)
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|seconds| seconds.checked_add(u64::from(nanoseconds)))
+        .ok_or(WasiError::Overflow)
 }
 
 pub(super) fn write_clock(

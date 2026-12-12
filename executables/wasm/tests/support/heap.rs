@@ -75,7 +75,8 @@ impl ManagerTrait for TrackingMemoryManager {
     }
 
     fn get_free(&self) -> usize {
-        0
+        // Match the host test allocator. Zero would refuse LVGL allocations.
+        (isize::MAX as usize).saturating_sub(self.get_used())
     }
 }
 

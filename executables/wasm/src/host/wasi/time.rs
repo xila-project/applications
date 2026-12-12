@@ -188,10 +188,13 @@ mod tests {
         assert_eq!(&memory.data(&store)[8..16], &42u64.to_le_bytes());
         assert_eq!(time.call(&mut store, 1).unwrap(), 0);
         assert_eq!(time.call(&mut store, 2).unwrap(), 58);
-        for nanos in [-1_000_000_000, u64::MAX as i128 + 10_000_000_000] {
+        for timestamp in [
+            xila::time::Timestamp::from_seconds(-1),
+            xila::time::Timestamp::from_seconds(18_446_744_074),
+        ] {
             time_manager
                 .set_realtime(xila::time::RealtimeSample {
-                    timestamp: xila::time::Timestamp::from_nanos(nanos),
+                    timestamp,
                     source: xila::time::ClockSource::Manual,
                     resolution: Duration::from_secs(1),
                     accuracy: None,
@@ -203,7 +206,7 @@ mod tests {
         }
         time_manager
             .set_realtime(xila::time::RealtimeSample {
-                timestamp: xila::time::Timestamp::from_nanos(1_234_567_890_123),
+                timestamp: xila::time::Timestamp::new(1_234, 567_890_123).unwrap(),
                 source: xila::time::ClockSource::Manual,
                 resolution: Duration::from_secs(1),
                 accuracy: None,

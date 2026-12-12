@@ -73,17 +73,6 @@ impl UserCommand for DateCommand {
     }
 }
 
-/// Splits a timestamp into signed Unix seconds and nanoseconds within the
-/// second.
-fn split_timestamp(timestamp: Timestamp) -> Result<(i64, u32)> {
-    let nanos = timestamp.as_nanos();
-    let seconds = nanos.div_euclid(civil_time::NANOS_PER_SECOND);
-    let nanoseconds = nanos.rem_euclid(civil_time::NANOS_PER_SECOND) as u32;
-    i64::try_from(seconds)
-        .map(|seconds| (seconds, nanoseconds))
-        .map_err(|_| Error::Time(time::Error::Overflow))
-}
-
 async fn set_utc<C: CommandContext>(
     context: &mut C,
     task_manager: &xila::task::Manager,
@@ -97,9 +86,7 @@ async fn set_utc<C: CommandContext>(
     if seconds < BUILD_DATE_FLOOR {
         return Err(Error::BeforeBuildDate);
     }
-    let timestamp = Timestamp::from_nanos(
-        i128::from(seconds) * civil_time::NANOS_PER_SECOND + i128::from(nanoseconds),
-    );
+    let timestamp = Timestamp::new(seconds, nanoseconds).map_err(Error::Time)?;
     time::manual::set_realtime_manual(task_manager, task, manager, timestamp)
         .await
         .map_err(Error::ManualTime)?;
@@ -118,7 +105,8 @@ async fn show<C: CommandContext>(
     task: TaskIdentifier,
 ) -> Result<()> {
     if let Ok(timestamp) = manager.realtime_now() {
-        let (seconds, nanoseconds) = split_timestamp(timestamp)?;
+        let seconds = timestamp.seconds();
+        let nanoseconds = timestamp.subsecond_nanoseconds();
         context
             .write_out_fmt(format_args!(
                 "{} UTC\n",

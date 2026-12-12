@@ -140,7 +140,7 @@ mod tests {
                 ));
             }
             Ok(xila::time::RealtimeSample {
-                timestamp: Duration::from_secs(self.0.load(Ordering::Relaxed)).into(),
+                timestamp: Duration::from_secs(self.0.load(Ordering::Relaxed)).try_into()?,
                 source: xila::time::ClockSource::Host,
                 resolution: Duration::from_millis(1),
                 accuracy: None,
@@ -200,26 +200,42 @@ mod tests {
         let manager = xila::time::Manager::with_clock(&clock);
         assert_eq!(clock_value(&manager, 0), Err(PollError::Io));
         assert_eq!(clock_value(&manager, 1), Ok(0));
-        for nanos in [-1, u64::MAX as i128 + 1] {
+        let maximum_seconds = (u64::MAX / 1_000_000_000) as i64;
+        let maximum_fraction = (u64::MAX % 1_000_000_000) as u32;
+        for (timestamp, expected) in [
+            (
+                xila::time::Timestamp::new(-1, 999_999_999).unwrap(),
+                Err(PollError::Overflow),
+            ),
+            (
+                xila::time::Timestamp::new(maximum_seconds, maximum_fraction).unwrap(),
+                Ok(u64::MAX),
+            ),
+            (
+                xila::time::Timestamp::new(maximum_seconds, maximum_fraction + 1).unwrap(),
+                Err(PollError::Overflow),
+            ),
+        ] {
             manager
                 .set_realtime(xila::time::RealtimeSample {
-                    timestamp: xila::time::Timestamp::from_nanos(nanos),
+                    timestamp,
                     source: xila::time::ClockSource::Manual,
                     resolution: Duration::from_nanos(1),
                     accuracy: None,
                 })
                 .unwrap();
-            assert_eq!(clock_value(&manager, 0), Err(PollError::Overflow));
+            assert_eq!(clock_value(&manager, 0), expected);
         }
         manager
             .set_realtime(xila::time::RealtimeSample {
-                timestamp: xila::time::Timestamp::from_nanos(i128::MAX),
+                timestamp: xila::time::Timestamp::new(i64::MAX, 999_999_999).unwrap(),
                 source: xila::time::ClockSource::Manual,
                 resolution: Duration::from_nanos(1),
                 accuracy: None,
             })
             .unwrap();
         clock.0.store(1, Ordering::Relaxed);
+        assert_eq!(manager.realtime_now(), Err(xila::time::Error::Overflow));
         assert_eq!(clock_value(&manager, 0), Err(PollError::Overflow));
     }
 
