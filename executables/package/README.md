@@ -103,6 +103,45 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Native packages
+
+A package whose target does not start with `wasm32-` holds native code. Every
+`wasm32-*` target is WebAssembly, and the installer runs only `wasm32-wasip1`.
+The installer installs a native package when
+`xila_package_manifest::target_compatible` accepts the target of the package
+for the target that the installer was built for. For example,
+`riscv32imc-unknown-none-elf` installs on a `riscv32imac-unknown-none-elf`
+build, and the reverse does not. The Xila version of the package is its native
+binary interface version and follows the rule of the other packages.
+
+A native package follows the same trust rules as a WebAssembly package. It
+installs from a repository, from a local archive that a repository vouches for,
+with `--public-key` and with `--allow-untrusted`, with the same checks. The
+repository key signs each registry entry with the target of the archive, and
+the maintainer reviews every registry change. A signed entry with a native
+target is the authorization to install that archive. Native code runs with
+full trust and shares the address space of the kernel. The installer checks
+the target and the Xila version on the authenticated manifest before it writes
+the first payload file to the staging directory. See
+[package_manager #140](https://github.com/xila-project/package_manager/issues/140)
+and decision 0043.
+
+A native package ships at least one file in `executables/` that does not end
+in `.wasm`. The installer seals these files with the mode `0555`, so the
+launcher can execute them. A shortcut can name the file, for example
+`@bundle/executables/hello`. The files of a Wasm package stay at `0444`.
+
+The launcher runs the file through a registered native loader. The platform
+must register it (`native-dev` of Core). Core plans to execute native code in
+place from flash ([Core #689](https://github.com/xila-project/core/issues/689)),
+and the payload format can change then.
+
+The host tests build archives with the package manager's writer for the target
+of the test host, install, upgrade and remove them, and check the refusals.
+They launch the installed file through the launcher with a recording stand-in
+for the loader. A test with the real loader needs the SDK toolchain and stays
+in Core.
+
 ## Move installed packages from format 2 to format 3
 
 Before you update the system, record each affected package identifier, its
@@ -197,3 +236,4 @@ The application must be explicitly registered in each native platform's
 - [0017. The package front end also provides the read-only info and search commands](../../documentation/decisions/0017-package-info-and-search-commands.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
+- [0043. Install native packages with the rules of WebAssembly packages](../../documentation/decisions/0043-install-native-packages-like-webassembly-packages.md)

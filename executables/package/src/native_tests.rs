@@ -1,0 +1,852 @@
+//! Native packages on the virtual file system: installation, upgrade, removal,
+//! refusal and launch. The fixtures are real archives that the package
+//! manager's writer produces, with canonical manifests and Ed25519 signatures.
+
+use crate::{
+    install::{self, RUNNING_TARGET, WASM_TARGET},
+    repository,
+    transaction::{self, LAYOUT},
+};
+use alloc::{
+    boxed::Box,
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
+use ed25519_dalek::{Signer, SigningKey};
+use portable_atomic::{AtomicUsize, Ordering};
+use std::{collections::BTreeMap, sync::Mutex, task::Context, task::Poll};
+use xila::{
+    executable::{
+        self, ExecutableContext, ExecutableFormat, FormatHandler, FormatLaunch, FormatRequest,
+        Standard,
+    },
+    file_system::{
+        DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Permissions, Size,
+    },
+    task,
+    task::TaskIdentifier,
+    users::UserIdentifier,
+    virtual_file_system::{Directory, File, VirtualFileSystem},
+};
+use xila_package_manager::installation::Storage;
+use xila_package_manifest::{
+    Archive, ENTRY_DOMAIN, FORMAT_VERSION, INDEX_DOMAIN, INDEX_FORMAT_VERSION, INDEX_PATH,
+    INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, PackageKey, ROOT_DOMAIN,
+    ROOT_PATH, ROOT_SCHEMA_URL, RegistryEntry, Repository, Root, SIGNATURE_SUFFIX, SIGNED_DOMAIN,
+    SuitePolicy, SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion,
+};
+use xila_package_verification::Sha256Verifier;
+use xila_package_writer::{SourceFile, write_package};
+
+const NAME: &str = "example.xila.native";
+const PROGRAM: &[u8] = b"\x7fELF native program";
+const SHORTCUT: &[u8] = br#"{"name":"Native","command":"@bundle/executables/hello","arguments":[],"terminal":true,"icon_string":"N","icon_color":[1,2,3]}"#;
+const PROGRAM_MODE: Permissions = Permissions::from_octal(0o555).unwrap();
+const DATA_MODE: Permissions = Permissions::from_octal(0o444).unwrap();
+const KEY_PATH: &str = "/temporary/developer.pub";
+const OTHER_KEY_PATH: &str = "/temporary/other.pub";
+
+/// A test archive and what it declares.
+struct Fixture<'a> {
+    version: &'a str,
+    target: &'a str,
+    xila_version: XilaVersion,
+    program: &'a str,
+    program_bytes: &'a [u8],
+    signer: Option<&'a SigningKey>,
+}
+
+impl<'a> Fixture<'a> {
+    fn native(version: &'a str, signer: &'a SigningKey) -> Self {
+        Self {
+            version,
+            target: RUNNING_TARGET,
+            xila_version: install::running_xila_version(),
+            program: "executables/hello",
+            program_bytes: PROGRAM,
+            signer: Some(signer),
+        }
+    }
+
+    fn webassembly(version: &'a str, signer: &'a SigningKey) -> Self {
+        Self {
+            target: WASM_TARGET,
+            program: "executables/hello.wasm",
+            program_bytes: b"\0asm",
+            ..Self::native(version, signer)
+        }
+    }
+
+    fn manifest(&self) -> Manifest {
+        let mut files = alloc::vec![
+            describe(self.program, self.program_bytes),
+            describe("shortcuts/main.json", SHORTCUT),
+        ];
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Manifest {
+            schema: Some(xila_package_manifest::SCHEMA_URL.into()),
+            format_version: FORMAT_VERSION,
+            name: NAME.into(),
+            version: self.version.into(),
+            target: self.target.into(),
+            xila_version: self.xila_version,
+            capabilities: Vec::new(),
+            files,
+            metadata: None,
+        }
+    }
+
+    fn archive(&self) -> Vec<u8> {
+        let manifest = self.manifest();
+        let mut payloads = alloc::vec![
+            (self.program, self.program_bytes),
+            ("shortcuts/main.json", SHORTCUT),
+        ];
+        payloads.sort_by_key(|(path, _)| *path);
+        let payloads: Vec<SourceFile<'_>> = payloads
+            .into_iter()
+            .map(|(path, bytes)| SourceFile { path, bytes })
+            .collect();
+        let signature = self.signer.map(|signer| {
+            let json = xila_package_manifest::encode(&manifest).unwrap();
+            sign(signer, SIGNED_DOMAIN, json.as_bytes())
+        });
+        let mut archive = Vec::new();
+        write_package(&mut archive, &manifest, &payloads, signature.as_deref()).unwrap();
+        archive
+    }
+}
+
+/// An Ed25519 signature record: the suite byte, then the signature.
+fn sign(signer: &SigningKey, domain: &[u8], bytes: &[u8]) -> Vec<u8> {
+    let message =
+        xila_package_manifest::signed_message(domain, &public_key(signer), bytes).unwrap();
+    [&[1][..], &signer.sign(&message).to_bytes()].concat()
+}
+
+fn describe(path: &str, bytes: &[u8]) -> ManifestFile {
+    let mut hasher = Sha256Verifier::new();
+    hasher.update(bytes).unwrap();
+    let digest = hasher.finalize().unwrap();
+    ManifestFile {
+        path: path.into(),
+        size: bytes.len() as u64,
+        sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+    }
+}
+
+fn signer(seed: u8) -> SigningKey {
+    SigningKey::from_bytes(&[seed; 32])
+}
+
+fn public_key(signer: &SigningKey) -> SuitePublicKey {
+    SuitePublicKey::from_ed25519(signer.verifying_key().as_bytes())
+}
+
+async fn write(vfs: &'static VirtualFileSystem, task: TaskIdentifier, path: &str, bytes: &[u8]) {
+    File::write_to_path(vfs, task, Path::from_str(path), bytes)
+        .await
+        .unwrap();
+}
+
+/// Run `package` with `words` as root, as the shell does after `sudo`.
+async fn package(standard: &mut Standard<'static>, words: &[&str]) -> Result<(), String> {
+    let arguments: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+    crate::run(standard, &arguments).await
+}
+
+struct Device {
+    standard: Standard<'static>,
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+}
+
+impl Device {
+    /// A device that trusts the key of `signer(1)` for the archives it installs.
+    async fn new() -> Self {
+        let standard = testing::initialize(false, false).await;
+        let vfs = standard.context.virtual_file_system;
+        let task = standard
+            .context
+            .task_manager
+            .get_current_task_identifier()
+            .await;
+        standard
+            .context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        write(vfs, task, KEY_PATH, public_key(&signer(1)).as_bytes()).await;
+        write(vfs, task, OTHER_KEY_PATH, public_key(&signer(2)).as_bytes()).await;
+        Self {
+            standard,
+            vfs,
+            task,
+        }
+    }
+
+    async fn install(&mut self, command: &str, archive: &[u8], key: &str) -> Result<(), String> {
+        let path = format!("/temporary/{NAME}.xpk");
+        write(self.vfs, self.task, &path, archive).await;
+        let result = package(&mut self.standard, &[command, &path, "--public-key", key]).await;
+        self.vfs
+            .remove(self.task, Path::from_str(&path))
+            .await
+            .unwrap();
+        result
+    }
+
+    /// The permissions of a file of the installed package.
+    async fn mode(&self, relative: &str) -> Permissions {
+        self.vfs
+            .get_statistics(&Path::from_str(&format!(
+                "{}/{relative}",
+                LAYOUT.bundle(NAME)
+            )))
+            .await
+            .unwrap()
+            .permissions
+    }
+
+    async fn exists(&self, relative: &str) -> bool {
+        transaction::VirtualStorage::new(self.vfs, self.task)
+            .exists(&format!("{}/{relative}", LAYOUT.bundle(NAME)))
+            .await
+            .unwrap()
+    }
+
+    async fn installed_version(&self) -> Option<String> {
+        install::installed_manifest(self.vfs, self.task, NAME)
+            .await
+            .unwrap()
+            .map(|manifest| manifest.version().to_string())
+    }
+
+    /// Whether the bundles directory holds no entry, hidden staging included.
+    async fn is_clean(&self) -> bool {
+        let mut directory =
+            Directory::open(self.vfs, self.task, Path::from_str(install::INSTALLED_ROOT))
+                .await
+                .unwrap();
+        let mut clean = true;
+        while let Some(entry) = directory.read().await.unwrap() {
+            clean &= matches!(entry.name.as_str(), "." | "..");
+        }
+        directory.close(self.vfs).await.unwrap();
+        clean
+    }
+}
+
+#[task::test]
+async fn installs_upgrades_and_removes_a_native_package() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+
+    device
+        .install(
+            "install",
+            &Fixture::native("1.0.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    let program = format!("{}/executables/hello", LAYOUT.bundle(NAME));
+    let mut bytes = Vec::new();
+    File::read_from_path(
+        device.vfs,
+        device.task,
+        Path::from_str(&program),
+        &mut bytes,
+    )
+    .await
+    .unwrap();
+    assert_eq!(bytes, PROGRAM);
+    assert_eq!(
+        install::list(device.vfs, device.task).await.unwrap(),
+        [NAME]
+    );
+    // Only the file of `executables/` is a program.
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    assert_eq!(device.mode("shortcuts/main.json").await, DATA_MODE);
+
+    // An installed package is not installed twice, but it upgrades.
+    let mut newer = Fixture::native("1.1.0", &developer);
+    let error = device
+        .install("install", &newer.archive(), KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("already installed"), "{error}");
+    newer.program_bytes = b"\x7fELF native program, second version";
+    device
+        .install("upgrade", &newer.archive(), KEY_PATH)
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
+    bytes.clear();
+    File::read_from_path(
+        device.vfs,
+        device.task,
+        Path::from_str(&program),
+        &mut bytes,
+    )
+    .await
+    .unwrap();
+    assert_eq!(bytes, newer.program_bytes);
+
+    package(&mut device.standard, &["remove", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+}
+
+#[task::test]
+async fn refuses_a_native_package_that_does_not_fit_the_device() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let running = install::running_xila_version();
+
+    // The target check runs before the payload is read: this payload does not
+    // match its hash, and the error still names the target.
+    let mut wrong_target = Fixture::native("1.0.0", &developer);
+    wrong_target.target = "thumbv7em-none-eabihf";
+    let mut archive = wrong_target.archive();
+    let offset = archive
+        .windows(PROGRAM.len())
+        .position(|window| window == PROGRAM)
+        .unwrap();
+    archive[offset + 8] ^= 1;
+    let error = device
+        .install("install", &archive, KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("package targets thumbv7em-none-eabihf"),
+        "{error}"
+    );
+    assert!(error.contains(RUNNING_TARGET), "{error}");
+
+    // A WebAssembly target other than the supported one is not native code.
+    for target in ["wasm32-wasip2", "wasm32-unknown-unknown"] {
+        wrong_target.target = target;
+        let error = device
+            .install("install", &wrong_target.archive(), KEY_PATH)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("not a WASI Preview 1 application"),
+            "{error}"
+        );
+    }
+
+    // The native binary interface is the Xila version.
+    for version in [
+        XilaVersion::new(running.major, running.minor.wrapping_add(1)),
+        XilaVersion::new(running.major.wrapping_add(1), running.minor),
+    ] {
+        let mut wrong_version = Fixture::native("1.0.0", &developer);
+        wrong_version.xila_version = version;
+        let error = device
+            .install("install", &wrong_version.archive(), KEY_PATH)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("package requires Xila {version}")),
+            "{error}"
+        );
+    }
+
+    // A package of the right target without a native executable.
+    let mut no_program = Fixture::native("1.0.0", &developer);
+    no_program.program = "executables/hello.wasm";
+    let error = device
+        .install("install", &no_program.archive(), KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("no bundled native executable"), "{error}");
+
+    assert_eq!(device.installed_version().await, None);
+    assert!(
+        device.is_clean().await,
+        "refusals leave no staging directory"
+    );
+}
+
+#[task::test]
+async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+
+    // A key that did not sign the package.
+    let signed = Fixture::native("1.0.0", &developer).archive();
+    let error = device
+        .install("install", &signed, OTHER_KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("package rejected"), "{error}");
+
+    // No signature: rejected with a key, installed with the explicit override.
+    let mut unsigned = Fixture::native("1.0.0", &developer);
+    unsigned.signer = None;
+    let archive = unsigned.archive();
+    let error = device
+        .install("install", &archive, KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("package rejected"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+
+    let path = format!("/temporary/{NAME}.xpk");
+    write(device.vfs, device.task, &path, &archive).await;
+    package(
+        &mut device.standard,
+        &["install", &path, "--allow-untrusted"],
+    )
+    .await
+    .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+}
+
+/// The files of the test registry, keyed by URL, and the response in progress.
+#[derive(Default)]
+struct Pages {
+    files: BTreeMap<String, Vec<u8>>,
+    head: Option<Vec<u8>>,
+    body: Vec<u8>,
+    offset: usize,
+}
+
+/// The HTTPS client device, backed by `Pages`: every request written starts
+/// the response for its URL, published as its head and then its body.
+struct Client(&'static Mutex<Pages>);
+
+impl MountOperations for Client {}
+impl DirectCharacterDevice for Client {}
+
+impl DirectBaseOperations for Client {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        let mut pages = self.0.lock().unwrap();
+        if let Some(head) = pages.head.take() {
+            buffer[..head.len()].copy_from_slice(&head);
+            return Poll::Ready(Ok(head.len()));
+        }
+        let start = pages.offset;
+        let count = buffer.len().min(pages.body.len() - start);
+        buffer[..count].copy_from_slice(&pages.body[start..start + count]);
+        pages.offset += count;
+        Poll::Ready(Ok(count))
+    }
+
+    fn write(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &[u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        let request = core::str::from_utf8(buffer).unwrap();
+        let path = request.split(' ').nth(1).unwrap();
+        let host = request
+            .lines()
+            .find_map(|line| line.strip_prefix("Host: "))
+            .unwrap();
+        let mut pages = self.0.lock().unwrap();
+        let (head, body) = match pages.files.get(&format!("https://{host}{path}")) {
+            Some(body) => (
+                &b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"[..],
+                body.clone(),
+            ),
+            None => (&b"HTTP/1.1 404 Not Found\r\n\r\n"[..], Vec::new()),
+        };
+        pages.head = Some(head.to_vec());
+        pages.body = body;
+        pages.offset = 0;
+        Poll::Ready(Ok(buffer.len()))
+    }
+}
+
+const REGISTRY: &str = "https://registry.example";
+
+/// A signed registry that the installer reaches through `Client`. Its root
+/// key is `signer(7)`, its repository key `signer(9)` and the package key of
+/// every entry `signer(1)`, the developer key of the fixtures.
+struct Registry {
+    pages: &'static Mutex<Pages>,
+    index_version: u64,
+}
+
+impl Registry {
+    /// Mount the client device and configure the repository `xila`.
+    async fn mount(device: &Device) -> Self {
+        let pages: &'static Mutex<Pages> = Box::leak(Box::default());
+        let (vfs, task) = (device.vfs, device.task);
+        vfs.create_directory(task, &"/devices/network").await.ok();
+        vfs.mount_character_device(
+            task,
+            Path::from_str("/devices/network/https_client"),
+            Client(pages),
+        )
+        .await
+        .unwrap();
+        repository::ensure_directory(vfs, task, repository::REPOSITORIES)
+            .await
+            .unwrap();
+        let root = xila_package_manifest::encode_public_key(&public_key(&signer(7)));
+        let seed = Repository::new("xila", REGISTRY, &root).unwrap();
+        write(
+            vfs,
+            task,
+            &format!("{}/xila.json", repository::REPOSITORIES),
+            xila_package_manifest::encode_repository(&seed)
+                .unwrap()
+                .as_bytes(),
+        )
+        .await;
+        Self {
+            pages,
+            index_version: 0,
+        }
+    }
+
+    /// Replace the registry content with a new index that lists `fixtures`
+    /// and serves their entries and archives.
+    fn publish(&mut self, fixtures: &[&Fixture<'_>]) {
+        self.index_version += 1;
+        let key =
+            |signer: &SigningKey| xila_package_manifest::encode_public_key(&public_key(signer));
+        let named = |id: &str, signer: &SigningKey| NamedKey {
+            id: id.into(),
+            public_key: key(signer),
+        };
+        let mut pages = self.pages.lock().unwrap();
+        pages.files.clear();
+        let mut put = |path: &str, bytes: &[u8], domain: &[u8], by: &SigningKey| {
+            pages
+                .files
+                .insert(format!("{REGISTRY}/{path}"), bytes.to_vec());
+            pages.files.insert(
+                format!("{REGISTRY}/{path}{SIGNATURE_SUFFIX}"),
+                sign(by, domain, bytes),
+            );
+        };
+        let root = xila_package_manifest::encode_root(&Root {
+            schema: Some(ROOT_SCHEMA_URL.into()),
+            format_version: TRUST_FORMAT_VERSION,
+            version: 1,
+            root_keys: alloc::vec![named("root", &signer(7))],
+            root_policy: SuitePolicy::Ed25519,
+            repository_keys: alloc::vec![named("repository", &signer(9))],
+            repository_policy: SuitePolicy::Ed25519,
+            package_policy: SuitePolicy::Ed25519,
+        })
+        .unwrap();
+        put(ROOT_PATH, root.as_bytes(), ROOT_DOMAIN, &signer(7));
+
+        let mut files = Vec::new();
+        let mut archives = Vec::new();
+        for fixture in fixtures {
+            let archive = fixture.archive();
+            let url = format!("{REGISTRY}/archives/{}.xpk", fixture.version);
+            let entry = RegistryEntry::from_manifest(
+                &fixture.manifest(),
+                PackageKey {
+                    generation: 1,
+                    public_key: key(&signer(1)),
+                },
+                Archive {
+                    url: url.clone(),
+                    sha256: describe("archive", &archive).sha256,
+                    size: archive.len() as u64,
+                },
+            )
+            .unwrap();
+            let bytes = xila_package_manifest::encode_registry_entry(&entry).unwrap();
+            let path = xila_package_manager::trust::entry_path(NAME, fixture.version);
+            put(&path, bytes.as_bytes(), ENTRY_DOMAIN, &signer(9));
+            let listed = describe(&path, bytes.as_bytes());
+            files.push(IndexFile {
+                path,
+                sha256: listed.sha256,
+                size: listed.size,
+            });
+            archives.push((url, archive));
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        let index = xila_package_manifest::encode_index(&Index {
+            schema: Some(INDEX_SCHEMA_URL.into()),
+            format_version: INDEX_FORMAT_VERSION,
+            version: self.index_version,
+            expires: 4_000_000_000,
+            files,
+        })
+        .unwrap();
+        put(INDEX_PATH, index.as_bytes(), INDEX_DOMAIN, &signer(9));
+        pages.files.extend(archives);
+    }
+}
+
+/// The registry trust chain treats native and WebAssembly entries alike: the
+/// installer selects the newest entry that fits the device.
+#[task::test]
+async fn installing_from_a_repository_selects_the_newest_entry_that_fits_the_device() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let mut foreign = Fixture::native("3.0.0", &developer);
+    foreign.target = "xtensa-esp32-none-elf";
+    registry.publish(&[
+        &Fixture::webassembly("1.1.0", &developer),
+        &Fixture::native("2.0.0", &developer),
+        &foreign,
+    ]);
+
+    // The entry for another target is skipped, the native one is installed.
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.repository.as_deref(), Some("xila"));
+    assert!(origin.package_key.is_some());
+
+    // A version that does not fit is not installable.
+    package(&mut device.standard, &["remove", NAME])
+        .await
+        .unwrap();
+    let error = package(&mut device.standard, &["install", &format!("{NAME}@3.0.0")])
+        .await
+        .unwrap_err();
+    assert!(error.contains("not found for wasm32-wasip1"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+}
+
+#[task::test]
+async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let first = Fixture::webassembly("1.0.0", &developer);
+    registry.publish(&[&first]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.mode("executables/hello.wasm").await, DATA_MODE);
+
+    let native = Fixture::native("2.0.0", &developer);
+    registry.publish(&[&first, &native]);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    assert!(!device.exists("executables/hello.wasm").await);
+
+    // The registry also vouches for a native archive that the user downloaded.
+    package(&mut device.standard, &["remove", NAME])
+        .await
+        .unwrap();
+    let path = format!("/temporary/{NAME}.xpk");
+    write(device.vfs, device.task, &path, &native.archive()).await;
+    package(&mut device.standard, &["install", &path])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+
+    // `package info` lists the native entry.
+    let offers = repository::available(device.vfs, device.task, NAME, None, None)
+        .await
+        .unwrap();
+    let entry = offers[0].entry.as_ref().unwrap().as_ref().unwrap();
+    assert_eq!(
+        (entry.version.as_str(), entry.target.as_str()),
+        ("2.0.0", RUNNING_TARGET)
+    );
+}
+
+#[task::test]
+async fn a_repository_refuses_a_native_archive_that_it_does_not_pin() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+
+    // Same name and version, other content: the entry pins another SHA-256.
+    let mut other = Fixture::native("2.0.0", &developer);
+    other.program_bytes = b"\x7fELF another program";
+    let path = format!("/temporary/{NAME}.xpk");
+    write(device.vfs, device.task, &path, &other.archive()).await;
+    let error = package(&mut device.standard, &["install", &path])
+        .await
+        .unwrap_err();
+    assert!(error.contains("not the"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+}
+
+#[task::test]
+async fn a_package_changes_between_webassembly_and_native_on_upgrade() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+
+    device
+        .install(
+            "install",
+            &Fixture::webassembly("1.0.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    assert_eq!(device.mode("executables/hello.wasm").await, DATA_MODE);
+
+    // WebAssembly to native: the new program is executable, the module is gone.
+    device
+        .install(
+            "upgrade",
+            &Fixture::native("1.1.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    assert!(!device.exists("executables/hello.wasm").await);
+
+    // Native to WebAssembly: the module is not executable, the program is gone.
+    device
+        .install(
+            "upgrade",
+            &Fixture::webassembly("1.2.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.2.0"));
+    assert_eq!(device.mode("executables/hello.wasm").await, DATA_MODE);
+    assert!(!device.exists("executables/hello").await);
+}
+
+#[task::test]
+async fn a_repository_does_not_upgrade_a_native_package_installed_from_an_archive() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    device
+        .install(
+            "install",
+            &Fixture::native("1.0.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+
+    // A registry that offers a newer WebAssembly version does not change it.
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::webassembly("1.1.0", &developer)]);
+    let error = package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap_err();
+    assert!(error.contains("installed from a local archive"), "{error}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+}
+
+#[task::test]
+async fn webassembly_packages_keep_working_and_stay_non_executable() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    device
+        .install(
+            "install",
+            &Fixture::webassembly("1.0.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    assert_eq!(device.mode("executables/hello.wasm").await, DATA_MODE);
+    assert_eq!(device.mode("shortcuts/main.json").await, DATA_MODE);
+}
+
+static LAUNCHES: AtomicUsize = AtomicUsize::new(0);
+
+/// Stands in for the native loader: it records that the launcher dispatched
+/// the installed file by its ELF magic, then reports a failure so that no
+/// program starts.
+struct Recorder;
+
+impl FormatHandler for Recorder {
+    fn launch(&self, mut request: FormatRequest) -> FormatLaunch<'_> {
+        Box::pin(async move {
+            let mut magic = [0; 4];
+            request.file.read(&mut magic).await.unwrap();
+            assert_eq!(&magic, b"\x7fELF");
+            assert_eq!(request.file_size, PROGRAM.len() as u64);
+            assert_eq!(request.name, "hello");
+            LAUNCHES.fetch_add(1, Ordering::SeqCst);
+            Err(executable::Error::from(xila::io_error::Kind::Unsupported))
+        })
+    }
+}
+
+static FORMATS: [ExecutableFormat; 1] = [ExecutableFormat::new(*b"\x7fELF", &Recorder)];
+
+#[task::test]
+async fn the_launcher_runs_an_installed_native_program_for_any_user() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    device
+        .install(
+            "install",
+            &Fixture::native("1.0.0", &developer).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+
+    let source = device.standard.context;
+    let mut context = ExecutableContext::new(
+        source.task_manager,
+        source.users_manager,
+        source.virtual_file_system,
+        source.time_manager,
+    );
+    context.formats = &FORMATS;
+    let context: &'static ExecutableContext = Box::leak(Box::new(context));
+
+    let administrator = context
+        .users_manager
+        .get_user_identifier("administrator")
+        .await
+        .unwrap();
+    context
+        .task_manager
+        .set_user(device.task, administrator)
+        .unwrap();
+    let program = format!("{}/executables/hello", LAYOUT.bundle(NAME));
+    let launched = executable::execute(
+        context,
+        Path::from_str(&program),
+        Vec::new(),
+        device.standard,
+        None,
+    )
+    .await;
+    assert!(launched.is_err(), "the recording handler starts no program");
+    assert_eq!(
+        LAUNCHES.load(Ordering::SeqCst),
+        1,
+        "the file reached the loader"
+    );
+}
