@@ -1,11 +1,11 @@
-# 0043. Run WebAssembly guests with the WAMR classic interpreter by default
+# 0047. Run WebAssembly guests with the WAMR classic interpreter by default
 
 - Status: Accepted
 - Date: 2026-12-12
 - Source: Recorded (https://github.com/xila-project/applications/issues/403, maintainer decision of 2026-12-12)
 - Crates: xila-wasm
 - Supersedes: [0001](0001-run-guests-with-wasmi.md)
-- Amends: [0040](0040-evaluate-wamr-classic-for-small-targets.md)
+- Amends: [0040](0040-evaluate-wamr-classic-for-small-targets.md), [0044](0044-engine-neutral-wasi-host.md), [0046](0046-resume-wamr-imports-with-their-result.md)
 - Review trigger: a smaller engine (tinywasm, measured in issue 403) gives the same RAM and flash memory use with faster execution, or a guest needs a Wasm proposal that the WAMR classic interpreter does not support
 
 ## Context
@@ -22,7 +22,7 @@ The `wasm` executable runs guests with the WAMR classic interpreter by default o
 
 The engine is selected at registration (record 0042): the host passes `WamrEngine::DEFAULT` or `WasmiEngine::DEFAULT` to `WasmExecutable::new`. One engine compiles per build.
 
-**Dependency on [issue 470](https://github.com/xila-project/applications/issues/470).** The WAMR host provides only three WASI Preview 1 functions today: `clock_time_get`, `fd_write` (standard output and error) and `proc_exit`. The Wasmi host provides 46. Every seeded guest except Calculator imports WASI functions beyond those three (files, paths, descriptors, environment, arguments, poll), so those guests cannot run on a WAMR-default board until issue 470 gives both engines one WASI host. The boards' switch to `wasm-engine-wamr` therefore must not merge before issue 470 merges.
+**WASI dependency resolved by [issue 470](https://github.com/xila-project/applications/issues/470).** Before 2026-12-12 the WAMR host provided only three WASI Preview 1 functions (`clock_time_get`, `fd_write` for standard output and error, `proc_exit`) against 46 on Wasmi, so guests that use files, paths, descriptors, environment, arguments or poll ran on Wasmi only. Issue 470 merged as pull requests #479 (record [0044](0044-engine-neutral-wasi-host.md), one engine-neutral WASI host) and #480 (record [0046](0046-resume-wamr-imports-with-their-result.md), the WAMR adapter resumes a waiting import with its result), with the SDK pinned to tag `xila-integration-2026-12-12-import-result`. The WAMR host now provides all 46 WASI Preview 1 functions, so every guest runs on either engine.
 
 ## Impact on the design priorities
 
@@ -40,7 +40,7 @@ The engine is selected at registration (record 0042): the host passes `WamrEngin
 
 ## Consequences
 
-Boards whose chip cannot build the WAMR interpreter profile (the RISC-V ESP32-C6 and ESP32-P4) keep Wasmi. The browser host keeps Wasmi. Switching an engine changes fuel and cycle costs, so each board's launch limits and slice calibration are reviewed per board. Until issue 470 merges, only guests that stay within the three WAMR WASI functions (Calculator among the seeded guests) run on the WAMR-default boards; the rest need the engine-neutral WASI host. Revisit this record with the tinywasm measurement of issue 403, or when a guest needs a proposal that WAMR classic lacks.
+Boards whose chip cannot build the WAMR interpreter profile (the RISC-V ESP32-C6 and ESP32-P4) keep Wasmi. The browser host keeps Wasmi. Switching an engine changes fuel and cycle costs, so each board's launch limits and slice calibration are reviewed per board. Revisit this record with the tinywasm measurement of issue 403, or when a guest needs a proposal that WAMR classic lacks.
 
 ## References
 

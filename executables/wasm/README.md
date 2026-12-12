@@ -1,7 +1,7 @@
 # Wasm runtime
 
 `wasm` is the WebAssembly runtime and includes the guest graphics wrappers.
-Xila runs guests with the WAMR classic interpreter by default (decision 0043);
+Xila runs guests with the WAMR classic interpreter by default (decision 0047);
 Wasmi stays available through the `engine_wasmi` Cargo feature. Xila's shared
 `EventCode` enum defines guest event values independently of LVGL. The host
 translates native event variants into that contract. Graphics call IDs and
@@ -554,8 +554,8 @@ such as fs-verity.
 
 ## Design decisions
 
-- [0001. Run WebAssembly guests with Wasmi](../../documentation/decisions/0001-run-guests-with-wasmi.md) (superseded by 0043)
-- [0043. Run WebAssembly guests with the WAMR classic interpreter by default](../../documentation/decisions/0043-run-guests-with-wamr-classic-by-default.md)
+- [0001. Run WebAssembly guests with Wasmi](../../documentation/decisions/0001-run-guests-with-wasmi.md) (superseded by 0047)
+- [0047. Run WebAssembly guests with the WAMR classic interpreter by default](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md)
 - [0002. Keep the Wasm runtime and the guest API in Applications](../../documentation/decisions/0002-wasm-runtime-and-guest-api-in-applications.md)
 - [0003. Let each application own its launcher shortcut](../../documentation/decisions/0003-app-owned-launcher-shortcuts.md)
 - [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
@@ -580,7 +580,7 @@ such as fs-verity.
 ## Engine selection
 
 The `engine_wasmi` and `engine_wamr` Cargo features compile their respective
-engines. Xila's default engine is the WAMR classic interpreter (decision 0043):
+engines. Xila's default engine is the WAMR classic interpreter (decision 0047):
 the Platforms board crates enable `wasm-engine-wamr` by default, and Wasmi
 stays one feature away for hosts that cannot build the C engine. This crate's
 own `default` feature set still selects `engine_wasmi`, which the host tests
@@ -619,7 +619,7 @@ targets. Its interpreter variant and page support come from the SDK features.
 
 ## WAMR classic engine
 
-See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md) (the evaluated proposal) and [decision 0043](../../documentation/decisions/0043-run-guests-with-wamr-classic-by-default.md) (the default).
+See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md) (the evaluated proposal) and [decision 0047](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md) (the default).
 
 Build Calculator with `--target wasm32-wasip1`. Both engines provide
 `host.xila_graphics_call_retry`, so one Calculator package works on both.
