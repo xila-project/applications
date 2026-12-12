@@ -1,6 +1,5 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
-use xila::file_system::Path;
 
 use super::{CommandContext, UserCommand, directory::resolve_path};
 
@@ -21,7 +20,7 @@ impl UserCommand for MoveCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

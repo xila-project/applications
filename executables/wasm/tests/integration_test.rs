@@ -1,9 +1,10 @@
+#![cfg(feature = "engine_wasmi")]
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[cfg(feature = "host")]
+#[cfg(feature = "engine_wasmi")]
 use xila::task;
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[cfg(feature = "host")]
+#[cfg(feature = "engine_wasmi")]
 #[task::test]
 #[ignore = "The guest's stdin test requires interactive input"]
 async fn main() {
@@ -12,7 +13,7 @@ async fn main() {
     extern crate alloc;
 
     use command_line_shell::ShellExecutable;
-    use wasm::WasmExecutable;
+
     use xila::executable::{build_crate, mount_executables};
     use xila::file_system::Path;
     use xila::log;
@@ -28,17 +29,18 @@ async fn main() {
         .await
         .unwrap();
 
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     mount_executables!(
         context,
         virtual_file_system,
         task,
-        &[
-            (
-                "/applications/executables/command_line_shell",
-                ShellExecutable
-            ),
-            ("/applications/executables/wasm", WasmExecutable),
-        ]
+        &[(
+            "/applications/executables/command_line_shell",
+            ShellExecutable
+        ),]
     )
     .await
     .unwrap();

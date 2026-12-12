@@ -17,6 +17,7 @@
 //! for compilation. It does not re-verify resources on each access, and it is
 //! not a runtime integrity guarantee like fs-verity.
 
+use super::limits::{allocate_source, check_source_size};
 use alloc::{vec, vec::Vec};
 use core::fmt;
 use manifest::{EXECUTABLES_DIRECTORY, MANIFEST_PATH, MAX_MANIFEST_BYTES};
@@ -74,6 +75,8 @@ pub enum IntegrityError {
     DigestMismatch,
     /// Reading the bundle failed.
     FileSystem(xila::io_error::Kind),
+    /// The executable exceeds a board limit.
+    Limit(super::limits::Limit),
 }
 
 impl fmt::Display for IntegrityError {
@@ -107,6 +110,7 @@ impl fmt::Display for IntegrityError {
                 formatter.write_str("its SHA-256 does not match its installed package manifest")
             }
             Self::FileSystem(error) => write!(formatter, "its package cannot be read ({error})"),
+            Self::Limit(limit) => limit.fmt(formatter),
         }
     }
 }
@@ -323,11 +327,16 @@ async fn expected_content(
 /// of the file makes the digest differ. Working memory beyond that buffer is the
 /// transient manifest (at most `MAX_MANIFEST_BYTES`, released before the
 /// executable is read) and the fixed-size SHA-256 state.
+///
+/// An executable larger than `maximum_size` bytes is refused before its
+/// buffer is allocated.
 pub async fn read_package_executable(
     virtual_file_system: &VirtualFileSystem,
     task: TaskIdentifier,
     identifier: &str,
     executable: &str,
+    maximum_size: usize,
+    source_headroom: usize,
 ) -> Result<Vec<u8>> {
     let bundle = join(BUNDLES_DIRECTORY, identifier)?;
     // The bundle and the directories holding the manifest and the
@@ -363,6 +372,7 @@ pub async fn read_package_executable(
 
     let (expected_size, expected_digest) =
         expected_content(virtual_file_system, task, &bundle, identifier, executable).await?;
+    let length = check_source_size(expected_size, maximum_size).map_err(IntegrityError::Limit)?;
 
     let path = join(bundle.as_str(), executable)?;
     let (mut file, size) = open_protected(
@@ -376,11 +386,9 @@ pub async fn read_package_executable(
         if size != expected_size {
             return Err(IntegrityError::SizeMismatch);
         }
-        let length = usize::try_from(expected_size).map_err(|_| IntegrityError::SizeMismatch)?;
         let mut verifier = ContentVerifier::new(expected_size, expected_digest)
             .map_err(|_| IntegrityError::SizeMismatch)?;
-        let mut buffer =
-            Vec::with_capacity(length.saturating_add(super::linear_memory::SOURCE_HEADROOM));
+        let mut buffer = allocate_source(length, source_headroom).map_err(IntegrityError::Limit)?;
         buffer.resize(length, 0);
         read_exact_and_end(&mut file, &mut buffer, |chunk| {
             verifier
@@ -405,16 +413,16 @@ mod tests {
     #[test]
     fn classifies_installed_package_executables() {
         assert_eq!(
-            classify("/applications/bundles/xila.clock/executables/clock.wasm"),
+            classify("/applications/bundles/dev.xila.clock/executables/clock.wasm"),
             Ok(Origin::Package {
-                identifier: "xila.clock",
+                identifier: "dev.xila.clock",
                 executable: "executables/clock.wasm",
             })
         );
         for unmanaged in [
             "/temporary/clock.wasm",
             "/applications/executables/clock.wasm",
-            "/applications/bundlesx/xila.clock/executables/clock.wasm",
+            "/applications/bundlesx/dev.xila.clock/executables/clock.wasm",
             "/applications/bundles",
         ] {
             assert_eq!(classify(unmanaged), Ok(Origin::Unmanaged), "{unmanaged}");
@@ -425,12 +433,12 @@ mod tests {
     fn aliases_cannot_leave_the_managed_category() {
         for alias in [
             "clock.wasm",
-            "applications/bundles/xila.clock/executables/clock.wasm",
-            "//applications/bundles/xila.clock/executables/clock.wasm",
-            "/applications//bundles/xila.clock/executables/clock.wasm",
-            "/applications/./bundles/xila.clock/executables/clock.wasm",
-            "/applications/x/../bundles/xila.clock/executables/clock.wasm",
-            "/applications/bundles/xila.clock/executables/clock.wasm/",
+            "applications/bundles/dev.xila.clock/executables/clock.wasm",
+            "//applications/bundles/dev.xila.clock/executables/clock.wasm",
+            "/applications//bundles/dev.xila.clock/executables/clock.wasm",
+            "/applications/./bundles/dev.xila.clock/executables/clock.wasm",
+            "/applications/x/../bundles/dev.xila.clock/executables/clock.wasm",
+            "/applications/bundles/dev.xila.clock/executables/clock.wasm/",
         ] {
             assert_eq!(
                 classify(alias),
@@ -447,10 +455,10 @@ mod tests {
             Err(IntegrityError::NotInstalled)
         );
         for path in [
-            "/applications/bundles/xila.clock",
-            "/applications/bundles/xila.clock/.xila/manifest.json",
-            "/applications/bundles/xila.clock/clock.wasm",
-            "/applications/bundles/xila.clock/executables/nested/clock.wasm",
+            "/applications/bundles/dev.xila.clock",
+            "/applications/bundles/dev.xila.clock/.xila/manifest.json",
+            "/applications/bundles/dev.xila.clock/clock.wasm",
+            "/applications/bundles/dev.xila.clock/executables/nested/clock.wasm",
         ] {
             assert_eq!(
                 classify(path),

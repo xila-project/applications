@@ -33,11 +33,13 @@ mod print_working_directory;
 #[cfg(feature = "time-commands")]
 mod real_time_clock;
 mod realpath;
+#[cfg(feature = "factory-reset")]
+mod reset;
 mod sleep;
 mod statistics;
 mod tail;
 #[cfg(feature = "time-zone-command")]
-mod time_zone;
+pub(crate) mod time_zone;
 mod touch;
 mod tree;
 #[cfg(feature = "time-commands")]
@@ -45,6 +47,8 @@ mod uptime;
 #[cfg(feature = "network")]
 mod web_request;
 mod which;
+#[cfg(feature = "wifi-command")]
+pub(crate) mod wifi;
 mod word_count;
 
 use crate::Result;
@@ -57,6 +61,8 @@ use xila::{
     task::TaskIdentifier,
 };
 
+#[cfg(feature = "wifi-command")]
+use self::wifi::WifiCommand;
 use self::{
     change_directory::ChangeDirectoryCommand,
     chmod::ChmodCommand,
@@ -110,7 +116,7 @@ pub trait UserCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        paths: &[&Path],
+        paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -124,6 +130,8 @@ pub enum UserCommandKind {
     Exit,
     Poweroff,
     Reboot,
+    #[cfg(feature = "factory-reset")]
+    Reset,
     ChangeDirectory,
     Echo,
     List,
@@ -156,6 +164,8 @@ pub enum UserCommandKind {
     Tail,
     #[cfg(feature = "time-zone-command")]
     TimeZone,
+    #[cfg(feature = "wifi-command")]
+    Wifi,
     Touch,
     Sleep,
     Help,
@@ -199,6 +209,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::Reboot,
         power::RebootArguments::HELP,
     ),
+    #[cfg(feature = "factory-reset")]
+    ("reset", UserCommandKind::Reset, reset::ResetArguments::HELP),
     (
         "cd",
         UserCommandKind::ChangeDirectory,
@@ -308,6 +320,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::TimeZone,
         time_zone::TimeZoneArguments::HELP,
     ),
+    #[cfg(feature = "wifi-command")]
+    ("wifi", UserCommandKind::Wifi, wifi::WifiArguments::HELP),
     ("help", UserCommandKind::Help, help::HelpArguments::HELP),
     ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
     ("find", UserCommandKind::Find, find::FindArguments::HELP),
@@ -337,7 +351,7 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     (
         "sudo",
         UserCommandKind::Sudo,
-        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun one external command as root, or as USER, after entering your password. Only members of the administrator group may use it, from a terminal that can hide the password. COMMAND is an entry of /applications/executables, given by name or absolute path, and runs with a fixed, minimal environment. WebAssembly guests do not run under sudo.",
+        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone built-in is supported when enabled. WebAssembly guests do not run under sudo.",
     ),
 ];
 
@@ -352,7 +366,7 @@ pub async fn dispatch_user_command<'a, I, C>(
     kind: UserCommandKind,
     context: &mut C,
     options: &mut getargs::Options<&'a str, I>,
-    paths: &[&Path],
+    paths: &str,
 ) -> Result<(), crate::Error<'a>>
 where
     I: Iterator<Item = &'a str>,
@@ -367,6 +381,8 @@ where
         UserCommandKind::Reboot => {
             power::execute(context, options, xila::lifecycle::Action::Restart).await
         }
+        #[cfg(feature = "factory-reset")]
+        UserCommandKind::Reset => reset::execute(context, options).await,
         UserCommandKind::Exit => ExitCommand.execute(context, options, paths).await,
         UserCommandKind::ChangeDirectory => {
             ChangeDirectoryCommand
@@ -436,6 +452,8 @@ where
                 .execute(context, options, paths)
                 .await
         }
+        #[cfg(feature = "wifi-command")]
+        UserCommandKind::Wifi => WifiCommand.execute(context, options, paths).await,
         UserCommandKind::Touch => TouchCommand.execute(context, options, paths).await,
         UserCommandKind::Sleep => SleepCommand.execute(context, options, paths).await,
         UserCommandKind::Help => help::HelpCommand.execute(context, options, paths).await,
@@ -462,6 +480,10 @@ where
         Err(crate::Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {
             context.write_out_fmt(format_args!("{error}\n")).await?;
             Ok(())
+        }
+        #[cfg(feature = "wifi-command")]
+        Err(crate::Error::ArgumentParsing(_)) if matches!(kind, UserCommandKind::Wifi) => {
+            Err(crate::Error::Wifi(wifi::WifiError::Usage))
         }
         result => result,
     }
@@ -499,7 +521,9 @@ mod tests {
             self.task.expect("help must not access the current task")
         }
         fn current_directory(&self) -> &xila::file_system::Path {
-            panic!("help must not access the filesystem")
+            self.task
+                .expect("help must not access the current directory");
+            xila::file_system::Path::ROOT
         }
         fn set_current_directory(&mut self, _: xila::file_system::PathOwned) {
             panic!("help must not change directory")
@@ -564,6 +588,8 @@ mod tests {
             ("dns_resolve", UserCommandKind::DnsResolve),
             #[cfg(feature = "network")]
             ("ip", UserCommandKind::Ip),
+            #[cfg(feature = "wifi-command")]
+            ("wifi", UserCommandKind::Wifi),
         ] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),
@@ -575,7 +601,7 @@ mod tests {
                     kind,
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 let mut task_context = Context::from_waker(Waker::noop());
                 assert!(matches!(
@@ -607,7 +633,7 @@ mod tests {
                 resolve_user_command(name).unwrap(),
                 &mut context,
                 &mut options,
-                &[],
+                "",
             )
             .await
             .unwrap_err();
@@ -633,7 +659,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["-a", "example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::DnsResolve, &mut context, &mut options, &[])
+        super::dispatch_user_command(UserCommandKind::DnsResolve, &mut context, &mut options, "")
             .await
             .unwrap();
 
@@ -662,7 +688,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::Ping, &mut context, &mut options, &[])
+        super::dispatch_user_command(UserCommandKind::Ping, &mut context, &mut options, "")
             .await
             .unwrap();
 
@@ -693,7 +719,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[]
+            ""
         ));
         let start = std::time::Instant::now();
         poll_fn(|task_context| {
@@ -717,7 +743,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[],
+            "",
         )
         .await
         .unwrap();
@@ -739,7 +765,7 @@ mod tests {
             resolve_user_command("sleep").unwrap(),
             &mut context,
             &mut options,
-            &[]
+            ""
         ));
         let mut task_context = Context::from_waker(Waker::noop());
         assert!(matches!(
@@ -778,7 +804,7 @@ mod tests {
                     resolve_user_command("help").expect("help must be registered"),
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 assert!(matches!(
                     future
@@ -805,12 +831,12 @@ mod tests {
     }
 
     #[test]
-    fn help_rejects_unknown_commands_and_extra_arguments() {
+    fn help_rejects_extra_arguments_and_unknown_options() {
         use core::{
             future::Future,
             task::{Context, Poll, Waker},
         };
-        for arguments in [["nonexistent", ""], ["ls", "extra"], ["--unknown", ""]] {
+        for arguments in [["ls", "extra"], ["--unknown", ""]] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),
                 ..Default::default()
@@ -823,7 +849,7 @@ mod tests {
                 resolve_user_command("help").expect("help must be registered"),
                 &mut context,
                 &mut options,
-                &[]
+                ""
             ));
             assert!(matches!(
                 future
@@ -839,7 +865,7 @@ mod tests {
     async fn help_discovers_mounted_executables_and_ignores_nonexecutable_entries() {
         use xila::{
             executable::mount_executables,
-            file_system::{AccessFlags, CreateFlags, Flags, Path},
+            file_system::{AccessFlags, CreateFlags, Flags},
             virtual_file_system::{Directory, File},
         };
         let standard = testing::initialize(false, false).await;
@@ -875,16 +901,13 @@ mod tests {
             task: Some(task),
             ..Default::default()
         };
-        let paths = [
-            Path::from_str("/help_missing"),
-            Path::from_str("/help_test"),
-        ];
+        let paths = "/help_missing:/help_test";
         let mut options = getargs::Options::new([].into_iter());
         super::dispatch_user_command(
             resolve_user_command("help").unwrap(),
             &mut context,
             &mut options,
-            &paths,
+            paths,
         )
         .await
         .unwrap();
@@ -901,25 +924,24 @@ mod tests {
             resolve_user_command("help").unwrap(),
             &mut context,
             &mut options,
-            &paths,
+            paths,
         )
         .await
         .unwrap();
         assert!(context.output.contains(xila::internationalization::t!(
             "help.external_executable_description"
         )));
-        for command in ["missing", "plain_file", "subdirectory"] {
+        for (command, status) in [("missing", 127), ("plain_file", 126), ("subdirectory", 127)] {
             let mut options = getargs::Options::new([command].into_iter());
-            assert!(matches!(
-                super::dispatch_user_command(
-                    resolve_user_command("help").unwrap(),
-                    &mut context,
-                    &mut options,
-                    &paths
-                )
-                .await,
-                Err(crate::Error::CommandNotFound)
-            ));
+            let error = super::dispatch_user_command(
+                resolve_user_command("help").unwrap(),
+                &mut context,
+                &mut options,
+                paths,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.command_status(), status);
         }
     }
 
@@ -943,7 +965,7 @@ mod tests {
                     kind,
                     &mut context,
                     &mut options,
-                    &[]
+                    ""
                 ));
                 let mut task_context = Context::from_waker(Waker::noop());
                 let Poll::Ready(result) = future.as_mut().poll(&mut task_context) else {

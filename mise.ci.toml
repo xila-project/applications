@@ -9,6 +9,7 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "clippy",
   "rustfmt",
+  "rust-src",
 ], targets = [
   "wasm32-wasip1",
 ] }
@@ -30,6 +31,13 @@ extends = "ci:rust-wasi"
 extends = "ci:rust-wasi"
 env.XILA_CHECK_WASM_GRAPHICS_HEADER = "1"
 run = "cargo check --locked --target wasm32-wasip1 -p xila-wasm --no-default-features --features default_guest"
+
+[tasks."ci:test-guest-unit-tests"]
+description = "Run the guest-only WebAssembly unit tests under the pinned wasmtime runner"
+extends = "ci:rust-wasi"
+tools."aqua:bytecodealliance/wasmtime" = "{{ vars.wasmtime_version }}"
+env.CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime"
+run = "cargo test --locked --target wasm32-wasip1 -p xila-wasm --no-default-features --features guest,graphics,memory_32"
 
 [tasks."build:applications"]
 extends = "ci:rust-wasi"
@@ -66,14 +74,41 @@ fi
 
 [tasks."ci:clippy-guest"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -- -D warnings"
+run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -- -D warnings"
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings"
+run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_transfer,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
+
+[tasks."ci:clippy-wamr"]
+extends = "ci:rust-wasi"
+run = """
+set -eu
+cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
+"""
+
+[tasks."ci:test-wamr"]
+extends = "ci:rust-wasi"
+tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
+run = """
+set -eu
+test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
+"""
+
+[tasks."ci:test-wasm-engines"]
+extends = "ci:rust-wasi"
+run = """
+set -eu
+cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test engine_parity
+cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr_fast_interpreter,graphics --test engine_parity
+cargo check --locked -p xila-wasm --all-features --features xila/graphics_rendering_xrgb8888
+"""
 
 [tasks."ci:test-shell-feature-sets"]
-description = "Lint and test the shell with defaults disabled and with only line editing"
+description = "Lint and test reduced shell feature sets and factory reset"
 extends = "ci:rust-wasi"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
@@ -82,13 +117,15 @@ cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-feat
 cargo nextest run --locked -p xila-command-line-shell --no-default-features
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features line-editing -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features line-editing
+cargo nextest run --locked -p xila-command-line-shell --no-default-features --features factory-reset -E "test(factory_reset)"
+cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:localization"]
 extends = "ci:rust-wasi"
 run = """
 set -eu
-cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
+cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
 """
 
 [tasks."ci:localization-group"]
@@ -117,6 +154,10 @@ fi
 description = "Write the Core commit locked in Cargo.lock to the step output"
 run = 'python3 tools/ci/locked_revision.py core >> "$GITHUB_OUTPUT"'
 
+[tasks."ci:package-manager-revision"]
+description = "Write the package_manager commit locked in Cargo.lock to the step output"
+run = 'python3 tools/ci/locked_revision.py package_manager >> "$GITHUB_OUTPUT"'
+
 [tasks."ci:font-japanese"]
 description = "Install the verified Japanese font from the matching Core checkout"
 run = "bash .ci-core-fonts/tools/localization/fetch-japanese-font.sh"
@@ -134,6 +175,7 @@ run = "actionlint"
 "apt:clang" = { env = "ci" }
 "apt:mold" = { env = "ci" }
 "apt:libclang-dev" = { env = "ci" }
+"apt:cmake" = { env = "wamr" }
 "apt:pkg-config" = { env = "host" }
 "apt:libasound2-dev" = { env = "host" }
 "apt:libudev-dev" = { env = "host" }
@@ -150,14 +192,27 @@ run = "mise -E ci bootstrap packages apply --manager apt --update --yes"
 description = "Install required native GUI and linker packages through mise bootstrap"
 run = "mise -E ci,host bootstrap packages apply --manager apt --update --yes"
 
+[tasks."ci:packages-wamr"]
+description = "Install CMake and native build dependencies, including libclang for bindgen"
+run = "mise -E ci,host,wamr bootstrap packages apply --manager apt --update --yes"
+
 [tasks."ci:deps-npm"]
 description = "Install locked application Node dependencies with the pinned toolchain"
 tools.node = "{{ vars.node_version }}"
 run = "npm ci"
 
 [tasks."ci:stage-package"]
-description = "Validate one application's manifest and shortcut and stage the input directory of the package action"
+description = "Validate one application's manifest and shortcut and stage the package source"
 run = 'python3 tools/ci/stage_package.py --application "${CI_APPLICATION:?}" --wasm-directory "${CI_WASM_DIRECTORY:?}" --output "${CI_PACKAGE_STAGING:?}"'
+
+[tasks."ci:build-package-builder"]
+description = "Build the pinned package builder"
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+run = "cargo build --locked --release --manifest-path package-manager/Cargo.toml -p xila-package-builder"
+
+[tasks."ci:build-signed-package"]
+description = "Build and sign the staged application"
+run = "bash tools/ci/build_signed_package.sh"
 
 [tasks."ci:verify-package"]
 description = "Verify the produced package with xila-package, write its SHA-256 sidecar and report the digest"

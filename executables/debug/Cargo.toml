@@ -5,11 +5,16 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 device = { workspace = true }
 portable-atomic-util = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
+  "graphics_input_injection",
   "graphics_rendering_xrgb8888",
+  "graphics_user_interface_inspection",
 ] }
 log = { workspace = true }
 debug_protocol = { workspace = true }

@@ -4,10 +4,11 @@ mod context;
 mod descriptor;
 mod directory;
 mod environment;
-mod error;
+use super::wasi_error as error;
 mod file;
+use super::wasi_limits as limits;
 mod offset;
-mod path;
+pub(crate) mod path;
 mod poll;
 pub mod poll_memory;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod scheduling;
 mod socket;
 mod time;
 pub(crate) mod types;
+use super::vector_snapshot;
 
 pub use context::*;
 pub use error::Error;

@@ -1,9 +1,10 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 testing_support::instantiate_global_allocator!();
 
 use xila::task;
 use xila::{
     executable::{self, Standard},
+    file_system::AccessFlags,
     virtual_file_system::File,
 };
 
@@ -26,14 +27,10 @@ async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     // __install may exist in an old third-party binary, but must never run.
     let binary = wat::parse_str(
@@ -62,6 +59,53 @@ async fn wasm_runs_only_start_and_rejects_legacy_install_mode() {
     );
 }
 
+/// A released guest traps on panic without a message of its own, so the
+/// runner's report is the only diagnostic.
+#[task::test]
+async fn wasm_reports_a_guest_trap_on_standard_error() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let virtual_file_system = context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
+
+    let binary = wat::parse_str(r#"(module (func (export "_start") unreachable))"#).unwrap();
+    let path = "/applications/executables/trap-fixture.wasm";
+    File::write_to_path(virtual_file_system, task, path, &binary)
+        .await
+        .unwrap();
+
+    let errors = "/trap-fixture-errors";
+    File::write_to_path(virtual_file_system, task, errors, b"")
+        .await
+        .unwrap();
+    let mut streams = standard.duplicate().await.unwrap();
+    let error_file = File::open(virtual_file_system, task, errors, AccessFlags::Write.into())
+        .await
+        .unwrap();
+    core::mem::replace(&mut streams.standard_error, error_file)
+        .close(virtual_file_system)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        execute(&streams, vec!["--developer-mode".into(), path.into()]).await,
+        -1
+    );
+    // The file system commits the report when the last handle closes.
+    streams.close(virtual_file_system).await.unwrap();
+
+    let mut report = Vec::new();
+    File::read_from_path(virtual_file_system, task, errors, &mut report)
+        .await
+        .unwrap();
+    let report = String::from_utf8(report).unwrap();
+    assert!(report.contains("UnreachableCodeReached"), "{report:?}");
+}
+
 /// A guest whose entry point changes state, then calls a function far larger
 /// than one execution slice. With lazy translation that callee is translated
 /// mid-run; this must never end the run, whatever the slice size.
@@ -70,14 +114,10 @@ async fn lazy_translation_of_a_large_callee_survives_small_slices() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    executable::mount_executables!(
-        context,
-        context.virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     let body = "i32.const 1 drop ".repeat(4000);
     let binary = wat::parse_str(format!(

@@ -10,15 +10,17 @@ red (R), blue (B), green (G), yellow (Y), violet (V), and brown (Br). Choose a
 The 160×100 logical picture scales to the available canvas with letterboxing;
 resizing or rotating the display preserves the drawing.
 
-Save/Open uses the absolute path in the text field. On touch displays, tapping
-the field opens the system keyboard. The default is
-`<home>/applications/pixel_painter/data/drawing.xpnt` in the user's home
-(`/users/<user name>` for new accounts), provisioned by the launcher for each
-user. Enter a path inside an existing writable SD mount
-to use removable storage; no particular SD mount path is assumed. Filesystem
-availability and permissions determine whether a save is possible.
+Choose **Open** or **Save as** to open the system file browser. The initial path
+is `<home>/applications/pixel_painter/data/drawing.xpnt` in the user's home
+(`/users/<user name>` for new accounts). The launcher creates the data directory
+for each user. You can also browse to a mounted SD card. Saving requires write
+permission for the destination.
 
-An optional first command-line argument supplies the initial path. XPNT version 1
+An optional first command-line argument supplies the initial path. After a
+successful Open or Save as, the next picker starts at that file. Cancelling the
+picker keeps the drawing and path unchanged.
+
+XPNT version 1
 files contain an eight-byte header (`XPNT`, version 1, width 160, height 100, reserved
 0) followed by 16,000 palette indexes in row order. Opens reject wrong dimensions,
 invalid palette indexes, truncated files, and trailing data before modifying the
@@ -28,7 +30,7 @@ Open and Close each require a second attempt before discarding unsaved work.
 Clear can be undone. Failed reads/writes leave the drawing in memory and show a
 translated status message. Saving writes the chosen file directly: WASI currently
 has no rename/sync adapter, so a failed write may leave that file incomplete.
-Successful Save does not promise power-loss durability. The browser demo's OPFS
+Successful Save as does not promise power-loss durability. The browser demo's OPFS
 autosave/shutdown flow handles persistence of its virtual disk.
 
 The guest stores 16 KB of pixels and a 16 KB undo snapshot, plus a temporary
@@ -50,8 +52,8 @@ mise run run:cargo -- -p xila-native-example
 ```
 
 Smoke test: launch Pixel Painter from the desk, draw a fast diagonal,
-switch colors and brush sizes, undo a stroke, Clear and Undo, Save, reopen, and
-resize the window. Enter an invalid or read-only path and confirm the drawing
+switch colors and brush sizes, undo a stroke, Clear and Undo, Save as, reopen,
+and resize the window. Cancel an Open or Save as and confirm the drawing
 remains available. Reopen a saved picture after restarting the demo, and test
 the unsaved Open/Close confirmations. The runtime test also executes the real
 guest through Wasmi and checks pointer snapshots, Save/Open, Clear/Undo, corrupt
@@ -66,3 +68,4 @@ WT32-SC01 Plus validation remains part of #320, #321 (display), #322 (touch), an
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)

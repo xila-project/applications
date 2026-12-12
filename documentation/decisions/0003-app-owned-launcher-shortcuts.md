@@ -1,6 +1,6 @@
 # 0003. Let each application own its launcher shortcut
 
-- Status: Accepted
+- Status: Accepted. See the update below.
 - Date: 2026-10-29
 - Source: Recorded (https://github.com/xila-project/applications/pull/32, https://github.com/xila-project/applications/pull/34, https://github.com/xila-project/applications/issues/22)
 - Crates: xila-wasm, xila-graphical-shell, xila-package-application
@@ -38,3 +38,19 @@ Installing a package updates the drawer on the next scan, without a duplicate sh
 - [applications#34](https://github.com/xila-project/applications/pull/34)
 - `documentation/shell-shortcuts.md`
 - `executables/<app>/shortcut.json`
+
+
+## Update for package format 3
+
+A package can contain several descriptors. The Shell enumerates
+`/applications/bundles/<package-id>/shortcuts/<name>.json`. The
+`@bundle/` prefix still refers to the bundle root. The installed path
+identifies each shortcut, so packages can use the same filename and entries
+can have the same display name. The package installer checks the signed
+inventory for a bundled WASI executable. See
+[package_manager#33](https://github.com/xila-project/package_manager/issues/33).
+
+The desk retains up to 32 shortcuts and creates widgets only for those
+entries. It sorts by display name, then by shortcut path. This keeps the
+number of widgets bounded across all desk pages. The Shell reads at most
+2,048 descriptor bytes plus one byte to detect an overlong file.

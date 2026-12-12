@@ -12,6 +12,18 @@ use xila::{
 
 use crate::terminal::Terminal;
 
+// Private control queried by the command-line shell. The kind byte comes
+// from the device kind registry, not from a literal
+// (xila-project/applications#466).
+xila::file_system::define_command!(
+    REQUIRES_FULL_LINE_REDRAW,
+    Read,
+    device::kind::TERMINAL,
+    0x80,
+    (),
+    ()
+);
+
 fn map_error(error: crate::Error) -> Kind {
     match error {
         // A contended try-lock: the caller can wait and retry.
@@ -137,6 +149,7 @@ impl BaseOperations for Terminal {
                 *IS_A_TERMINAL::cast_output(output)? = 1;
                 Ok(())
             }
+            REQUIRES_FULL_LINE_REDRAW::IDENTIFIER => Ok(()),
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 *GET_TERMINAL_ATTRIBUTES::cast_output(output)? =
                     self.terminal_attributes().map_err(map_error)?;
@@ -158,3 +171,32 @@ impl BaseOperations for Terminal {
 }
 impl MountOperations for Terminal {}
 impl CharacterDevice for Terminal {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The command carries the registered terminal kind byte, and its
+    /// declaration reads that byte from the `device::kind` registry instead
+    /// of repeating a literal kind byte (xila-project/applications#466).
+    #[test]
+    fn full_line_redraw_command_uses_the_kind_registry() {
+        assert_eq!(
+            REQUIRES_FULL_LINE_REDRAW::IDENTIFIER.get_kind(),
+            device::kind::TERMINAL
+        );
+        let source = include_str!("device.rs");
+        let start = source
+            .find("define_command!")
+            .expect("the REQUIRES_FULL_LINE_REDRAW declaration");
+        let end = source[start..]
+            .find(");")
+            .map(|offset| start + offset)
+            .unwrap_or(source.len());
+        let declaration = &source[start..end];
+        assert!(
+            declaration.contains("device::kind::TERMINAL"),
+            "the command kind must come from the device::kind registry, not a literal: {declaration}"
+        );
+    }
+}

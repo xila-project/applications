@@ -1,11 +1,11 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{ffi::c_void, ptr::null_mut};
+use core::{cmp::Ordering, ffi::c_void, ptr::null_mut};
 
 use crate::{
     error::{Error, Result, ShortcutDirectoryFailure},
     home::{Action, Home},
     shortcut::{SHORTCUT_PATH, Shortcut},
-    views::{self, Grid, Views},
+    views::{self, FULL, Grid, Panels, Views},
 };
 use xila::{
     executable::{self, ExecutableContext, Standard},
@@ -34,7 +34,7 @@ const HIDDEN: lvgl::lv_obj_flag_t = lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN;
 
 struct Stack {
     parent: Object,
-    root: Object,
+    panels: *mut Panels,
     active: Object,
     departing: Object,
     keyboard: *mut lvgl::lv_group_t,
@@ -59,6 +59,7 @@ impl Stack {
         // SAFETY: the lock is held. A non-null object is a live child window.
         unsafe {
             let previous = self.active;
+            let previous_view = self.view;
             self.finish_slide();
             self.active = object;
             let animate = slide.filter(|_| {
@@ -77,6 +78,12 @@ impl Stack {
             } else {
                 View::Application
             };
+            let leaving = if previous_view == View::Application {
+                previous
+            } else {
+                null_mut()
+            };
+            self.move_panels(leaving);
             self.sync_visibility();
             self.sync_keyboard();
 
@@ -131,20 +138,56 @@ impl Stack {
         }
     }
 
-    unsafe fn sync_visibility(&self) {
-        // SAFETY: the lock is held and these are live children of the parent.
+    /// Slide the window, the desk and the overview to the current view.
+    /// `leaving` is the window that was in front, or null.
+    unsafe fn move_panels(&mut self, leaving: Object) {
+        // SAFETY: the lock is held. The panels outlive the stack callbacks.
         unsafe {
-            let application = self.view == View::Application;
-            views::show(self.root, !application);
-            for window in self.windows() {
-                views::show(
-                    window,
-                    application && (window == self.active || window == self.departing),
-                );
+            let panels = &mut *self.panels;
+            panels.application = self.view == View::Application;
+            match self.view {
+                View::Application => {
+                    if panels.lift > 0 {
+                        panels.window = self.active;
+                    }
+                    panels.animate(Some(0), Some(0));
+                }
+                View::Desk | View::Overview => {
+                    if panels.window.is_null() && panels.lift < FULL {
+                        panels.window = leaving;
+                    }
+                    let pull = if self.view == View::Overview { FULL } else { 0 };
+                    panels.animate(Some(FULL), Some(pull));
+                }
             }
         }
     }
 
+    /// Show the window in front and the window that moves with a lift.
+    unsafe fn sync_visibility(&self) {
+        // SAFETY: the lock is held and these are live children of the parent.
+        unsafe {
+            let application = self.view == View::Application;
+            let moving = (*self.panels).window;
+            for window in self.windows() {
+                let visible = window == moving
+                    || (application && (window == self.active || window == self.departing));
+                views::show(window, visible);
+                // Read no coordinate here: LVGL has not laid out the windows yet.
+                if window != moving {
+                    lvgl::lv_obj_set_y(window, 0);
+                }
+            }
+        }
+    }
+
+    /// Give the keypad to the application or to the shell views.
+    ///
+    /// A keypad with another group belongs to a Core modal, for example a
+    /// dialog or a file browser. The modal restores its own previous group
+    /// when it closes. The next call then moves the keypad to the current view.
+    /// A keypad without a group has none left: the shell took it for a shortcut,
+    /// or a modal that closed in a nested order could not restore it.
     unsafe fn sync_keyboard(&self) {
         // SAFETY: the groups and devices stay live under the graphics lock.
         unsafe {
@@ -153,12 +196,28 @@ impl Stack {
             } else {
                 self.keyboard
             };
+            Self::assign_keyboard(group, None, &*self.panels);
+        }
+    }
+
+    unsafe fn assign_keyboard(
+        group: *mut lvgl::lv_group_t,
+        previous: Option<*mut lvgl::lv_group_t>,
+        panels: &Panels,
+    ) {
+        // SAFETY: the caller holds the lock and keeps the input groups live.
+        unsafe {
             let mut device = lvgl::lv_indev_get_next(null_mut());
             while !device.is_null() {
-                if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD
-                    && lvgl::lv_indev_get_group(device) != group
-                {
-                    lvgl::lv_indev_set_group(device, group);
+                if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD {
+                    let current = lvgl::lv_indev_get_group(device);
+                    let movable = current.is_null() || panels.owns_keypad(current);
+                    if movable
+                        && current != group
+                        && previous.is_none_or(|previous| current == previous)
+                    {
+                        lvgl::lv_indev_set_group(device, group);
+                    }
                 }
                 device = lvgl::lv_indev_get_next(device);
             }
@@ -225,6 +284,16 @@ impl Stack {
                     stack.select(object, None);
                 }
             } else {
+                let panels = &mut *stack.panels;
+                let moving = panels.window;
+                if !moving.is_null() && !stack.windows().any(|window| window == moving) {
+                    // The lifted window closed: end the gesture, so that the
+                    // panels follow the view and no longer the finger. Keep
+                    // the running slides: each view change replaces them.
+                    panels.window = null_mut();
+                    panels.hint = 0;
+                    panels.cancel = true;
+                }
                 stack.finish_slide();
                 let active = stack.active;
                 if !active.is_null() && !stack.windows().any(|window| window == active) {
@@ -283,6 +352,9 @@ unsafe fn animate_window(window: Object, start: i32, end: i32) {
     }
 }
 
+// Each entry on the desk gets a button, icon and label.
+const MAXIMUM_DESK_SHORTCUTS: usize = 32;
+
 pub(crate) struct ShortcutEntry {
     pub(crate) path: String,
     pub(crate) name: String,
@@ -300,6 +372,29 @@ impl ShortcutEntry {
             color,
         }
     }
+
+    fn order(&self, other: &Self) -> Ordering {
+        self.name
+            .cmp(&other.name)
+            .then_with(|| self.path.cmp(&other.path))
+    }
+
+    /// Keep the first entries in display order, regardless of directory order.
+    fn retain(self, entries: &mut Vec<Self>) -> bool {
+        if entries.len() < MAXIMUM_DESK_SHORTCUTS {
+            entries.push(self);
+            return true;
+        }
+
+        if let Some(last) = entries
+            .iter_mut()
+            .max_by(|first, second| first.order(second))
+            && self.order(last).is_lt()
+        {
+            *last = self;
+        }
+        false
+    }
 }
 
 pub(crate) struct Desk {
@@ -316,17 +411,18 @@ pub(crate) struct Desk {
 impl Desk {
     pub(crate) async fn new(context: &'static ExecutableContext, parent: Object) -> Result<Self> {
         let manager = graphics::ffi_manager();
-        let (views, stack) = graphics::lock!(manager, {
+        let (views, stack) = {
+            let mut guard = manager.lock().await;
             // SAFETY: the graphics lock is held. The layout owns the parent
             // until after the Desk drops and detaches its callbacks.
             unsafe {
-                let views = Views::new(parent)?;
+                let mut views = Views::new(parent, &mut guard)?;
                 let mut stack = Box::new(Stack {
                     parent,
-                    root: views.root,
+                    panels: &raw mut *views.panels,
                     active: null_mut(),
                     departing: null_mut(),
-                    keyboard: views.keyboard,
+                    keyboard: views.keyboard(),
                     view: View::Desk,
                     overview_from_desk: false,
                     changed: false,
@@ -350,7 +446,7 @@ impl Desk {
                 }
                 (views, stack)
             }
-        });
+        };
         let mut desk = Self {
             context,
             manager,
@@ -365,26 +461,21 @@ impl Desk {
         Ok(desk)
     }
 
-    pub(crate) fn root(&self) -> Object {
-        self.views.root
-    }
-    pub(crate) fn cards(&self) -> Object {
-        self.views.cards
-    }
-    pub(crate) fn pages(&self) -> Object {
-        self.views.pages
+    pub(crate) fn panels(&mut self) -> *mut Panels {
+        &raw mut *self.views.panels
     }
 
     #[inline(never)]
     pub(crate) async fn run(&mut self, home: &mut Home) {
         let (launch, refresh) = {
             let mut guard = self.manager.lock().await;
-            let launch = home.take_action(&mut guard).and_then(|action| {
-                let result = self.apply(&mut guard, action);
-                // SAFETY: the guard protects the live input devices and groups.
-                unsafe { self.stack.sync_keyboard() };
-                result
-            });
+            let launch = home
+                .take_action(&mut guard)
+                .and_then(|action| self.apply(&mut guard, action));
+            // Also without an action: a modal that closed may have restored a
+            // group of an earlier view.
+            // SAFETY: the guard protects the live input devices and groups.
+            unsafe { self.stack.sync_keyboard() };
             (launch, self.update_views(&mut guard))
         };
         if let Some(path) = launch
@@ -403,11 +494,13 @@ impl Desk {
         // the parent tree. The shell owns the views and their keyboard group.
         unsafe {
             match action {
-                Action::Desk | Action::Overview | Action::Back => {
+                Action::Desk | Action::Overview | Action::ShowOverview | Action::Back => {
                     stack.finish_slide();
-                    stack.view = match (action, stack.view) {
+                    let previous = stack.view;
+                    stack.view = match (action, previous) {
                         (Action::Overview, View::Overview) => View::Desk,
-                        (Action::Overview, previous) => {
+                        (Action::ShowOverview, View::Overview) => View::Overview,
+                        (Action::Overview | Action::ShowOverview, previous) => {
                             stack.overview_from_desk = previous == View::Desk;
                             View::Overview
                         }
@@ -418,14 +511,23 @@ impl Desk {
                         }
                         _ => View::Desk,
                     };
+                    let leaving = if previous == View::Application {
+                        stack.active
+                    } else {
+                        null_mut()
+                    };
+                    if stack.view == View::Application {
+                        lvgl::lv_obj_move_foreground(stack.active);
+                    }
+                    stack.move_panels(leaving);
                     stack.sync_visibility();
                     if stack.view == View::Application {
                         stack.focus_application();
-                    } else if stack.view == View::Overview {
-                        stack.changed = true;
                     }
                 }
-                Action::Open(identifier) if stack.view == View::Overview => {
+                Action::Open(identifier)
+                    if stack.view == View::Overview || stack.view == View::Desk =>
+                {
                     if let Some(window) = stack
                         .windows()
                         .find(|&window| window as usize == identifier)
@@ -437,7 +539,7 @@ impl Desk {
                 Action::Close | Action::CloseWindow(_) if stack.view == View::Overview => {
                     let identifier = match action {
                         Action::CloseWindow(identifier) => identifier,
-                        _ => self.views.focused_index(),
+                        _ => self.views.focused_card(),
                     };
                     if identifier != 0
                         && stack.windows().any(|window| window as usize == identifier)
@@ -473,27 +575,46 @@ impl Desk {
         // SAFETY: the guard holds the graphics lock and Desk owns the views.
         unsafe {
             let changed = core::mem::take(&mut self.stack.changed);
-            let view = self.stack.view;
-            if view != View::Overview {
+            // Return to the desk when the last open window closes.
+            if changed && self.stack.view == View::Overview && self.stack.windows().next().is_none()
+            {
+                self.stack.view = View::Desk;
+                self.stack.move_panels(null_mut());
+                self.stack.sync_keyboard();
+            }
+            let panels = &*self.views.panels;
+            // Each part exists only while it is visible, also during a gesture.
+            let desk = views::visible(panels.root);
+            let overview = views::visible(panels.overview);
+            if !overview {
                 self.views.clear_cards();
+                self.overview_size = (0, 0);
             }
-            if view != View::Desk && self.grid.take().is_some() {
-                self.views.clear_pages();
-                self.shortcuts = Vec::new();
-            }
-            self.views.show_overview(view == View::Overview);
-            if view == View::Application {
-                if changed {
+            if !desk {
+                if self.grid.take().is_some() {
+                    self.views.clear_pages();
+                    self.shortcuts = Vec::new();
+                }
+                self.views.clear_strip();
+                if changed && self.stack.view == View::Application {
                     self.stack.focus_application();
                 }
                 return false;
             }
+            // The grid hides the strip on small displays: then build no icon.
+            if !views::visible(panels.strip) {
+                self.views.clear_strip();
+            } else if (changed || lvgl::lv_obj_get_child_count(panels.strip) == 0)
+                && let Err(error) = self.build_strip(guard)
+            {
+                warning!("Failed to build application strip: {error:?}");
+            }
 
-            lvgl::lv_obj_update_layout(self.views.root);
-            if view == View::Overview {
+            lvgl::lv_obj_update_layout(panels.root);
+            if overview {
                 let size = (
-                    lvgl::lv_obj_get_width(self.views.root),
-                    lvgl::lv_obj_get_height(self.views.root),
+                    lvgl::lv_obj_get_width(panels.root),
+                    lvgl::lv_obj_get_height(panels.root),
                 );
                 let resized = core::mem::replace(&mut self.overview_size, size) != size;
                 if (changed || resized)
@@ -501,10 +622,8 @@ impl Desk {
                 {
                     warning!("Failed to build overview: {error:?}");
                 }
-                false
-            } else {
-                self.grid != Some(Grid::for_desk(self.views.root))
             }
+            self.grid != Some(Grid::for_desk(panels.root))
         }
     }
 
@@ -512,7 +631,7 @@ impl Desk {
         // SAFETY: the lock protects the parent, live windows and card tree.
         unsafe {
             self.views.clear_cards();
-            self.views.add_desk_card()?;
+            self.views.prepare_cards();
             for window in self.stack.windows().rev() {
                 let identifier = window as usize;
                 let index = lvgl::lv_obj_get_index(window) as usize;
@@ -535,16 +654,32 @@ impl Desk {
         Ok(())
     }
 
+    fn build_strip(&self, guard: &mut graphics::GraphicsGuard<'_>) -> Result<()> {
+        // SAFETY: the graphics lock protects the strip and all live windows.
+        unsafe {
+            self.views.clear_strip();
+            for window in self.stack.windows() {
+                let identifier = window as usize;
+                let index = lvgl::lv_obj_get_index(window) as usize;
+                let (icon, color) =
+                    guard.with_lvgl(|lvgl| self.manager.get_window_icon(lvgl, index))??;
+                self.views.add_strip_icon(identifier, &icon, color)?;
+            }
+        }
+        Ok(())
+    }
+
     async fn load_desk(&mut self) {
         let mut entries = self.read_shortcuts().await;
-        entries.sort_unstable_by(|first, second| first.name.cmp(&second.name));
+        entries.sort_unstable_by(ShortcutEntry::order);
         graphics::lock!(self.manager, {
             // SAFETY: the lock protects the view tree. A window can open while
             // the shortcut directory is read, so check the view again.
             unsafe {
-                if self.stack.view == View::Desk {
-                    lvgl::lv_obj_update_layout(self.views.root);
-                    let grid = Grid::for_desk(self.views.root);
+                let root = self.views.panels.root;
+                if views::visible(root) {
+                    lvgl::lv_obj_update_layout(root);
+                    let grid = Grid::for_desk(root);
                     self.views.clear_pages();
                     self.shortcuts.clear();
                     if let Err(error) = self.views.build_pages(grid, entries, &mut self.shortcuts) {
@@ -564,6 +699,7 @@ impl Desk {
             .await;
         let file_system = self.context.virtual_file_system;
         let mut entries = Vec::new();
+        let mut all_fit = true;
         let mut buffer = Vec::new();
 
         let creation = file_system.create_directory(task, &SHORTCUT_PATH).await;
@@ -574,7 +710,10 @@ impl Desk {
                     .filter(|entry| entry.kind == Kind::File && entry.name.ends_with(".json"))
                 {
                     match Shortcut::read(self.context, &entry.name, &mut buffer).await {
-                        Ok(shortcut) => entries.push(ShortcutEntry::new(entry.name, shortcut)),
+                        Ok(shortcut) => {
+                            all_fit &=
+                                ShortcutEntry::new(entry.name, shortcut).retain(&mut entries);
+                        }
                         Err(error) => warning!("Failed to read shortcut {}: {error:?}", entry.name),
                     }
                 }
@@ -597,18 +736,34 @@ impl Desk {
                 for bundle in directory
                     .filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
                 {
-                    let Some(path) = bundles
+                    let Some(shortcuts) = bundles
                         .append(&bundle.name)
-                        .and_then(|directory| directory.append("shortcut.json"))
+                        .and_then(|directory| directory.append("shortcuts"))
                     else {
                         continue;
                     };
-                    match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
-                        Ok(shortcut) => {
-                            entries.push(ShortcutEntry::new(String::from(path.as_str()), shortcut))
-                        }
+                    let directory = match Directory::open(file_system, task, &shortcuts).await {
+                        Ok(directory) => directory,
+                        Err(xila::io_error::Kind::NotFound) => continue,
                         Err(error) => {
-                            warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            warning!("Failed to open shortcuts for {}: {error:?}", bundle.name);
+                            continue;
+                        }
+                    };
+                    for entry in directory.filter(|entry| {
+                        entry.kind == Kind::File && crate::shortcut::is_bundle_shortcut(&entry.name)
+                    }) {
+                        let Some(path) = Path::append(&shortcuts, &entry.name) else {
+                            continue;
+                        };
+                        match Shortcut::read_from_path(self.context, &path, &mut buffer).await {
+                            Ok(shortcut) => {
+                                all_fit &= ShortcutEntry::new(path.as_str().into(), shortcut)
+                                    .retain(&mut entries);
+                            }
+                            Err(error) => {
+                                warning!("Failed to read shortcut {}: {error:?}", path.as_str())
+                            }
                         }
                     }
                 }
@@ -616,8 +771,14 @@ impl Desk {
             Err(xila::io_error::Kind::NotFound) => {}
             Err(error) => warning!("Failed to open application bundles: {error:?}"),
         }
+        if !all_fit {
+            warning!(
+                "The desk displays the first {MAXIMUM_DESK_SHORTCUTS} shortcuts in display order"
+            );
+        }
         entries
     }
+
     async fn execute_shortcut(&self, shortcut_name: &str) -> Result<()> {
         let task = self
             .context
@@ -638,9 +799,7 @@ impl Desk {
             Shortcut::read(self.context, shortcut_name, &mut buffer).await?
         };
         if shortcut_name.starts_with('/') {
-            let bundle = xila::file_system::Path::from_str(shortcut_name)
-                .go_parent()
-                .ok_or(Error::FailedToGetShortcutFilePath)?;
+            let bundle = crate::shortcut::bundle_root(Path::from_str(shortcut_name))?;
             shortcut.resolve_bundle_paths(bundle)?;
         }
 
@@ -671,25 +830,29 @@ impl Desk {
 
 impl Drop for Desk {
     fn drop(&mut self) {
-        let _ = self.manager.lock_function_sync(|| {
-            // SAFETY: the lock excludes the callbacks. Layout keeps parent
-            // alive until it moves the surviving windows back to the screen.
-            unsafe {
-                let stack = &mut *self.stack;
-                lvgl::lv_obj_remove_event_cb_with_user_data(
-                    stack.parent,
-                    Some(Stack::changed),
-                    (&raw mut *stack).cast(),
-                );
-                stack.finish_slide();
-                for window in stack.windows() {
-                    views::show(window, true);
-                }
-                stack.view = View::Application;
-                stack.sync_keyboard();
-                self.views.delete();
+        let mut guard = self.manager.synchronous_lock();
+        // SAFETY: the lock excludes the callbacks. Layout keeps parent
+        // alive until it moves the surviving windows back to the screen.
+        unsafe {
+            let stack = &mut *self.stack;
+            lvgl::lv_obj_remove_event_cb_with_user_data(
+                stack.parent,
+                Some(Stack::changed),
+                (&raw mut *stack).cast(),
+            );
+            stack.finish_slide();
+            self.views.panels.stop();
+            for window in stack.windows() {
+                views::show(window, true);
+                lvgl::lv_obj_set_y(window, 0);
             }
-            Ok(())
-        });
+            // An open modal keeps its devices and restores focus when it closes.
+            Stack::assign_keyboard(
+                lvgl::lv_group_get_default(),
+                Some(stack.keyboard),
+                &self.views.panels,
+            );
+            self.views.delete(&mut guard);
+        }
     }
 }

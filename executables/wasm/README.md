@@ -49,38 +49,85 @@ sign extension for this target; the guests of this repository add no
 
 Disabling Wasmi's memory64 support in `memory_32` builds saves about 2 KiB.
 
+## Guest builds
+
+`mise run build:applications` builds the released guests. CI and the signed
+bundles use this task. It differs from a plain `cargo build` in these points:
+
+- It rebuilds `std` and `panic_abort` for size (`-Zbuild-std=std,panic_abort`,
+  `-Zbuild-std-features=optimize_for_size`).
+- It compiles with `-Cpanic=immediate-abort`.
+- It runs `wasm-opt` on each module.
+
+The first two options are unstable. The task sets `RUSTC_BOOTSTRAP=1` for its
+build command so that the pinned Rust 1.100.0 accepts them. The toolchain needs
+the `rust-src` component, which `rust-toolchain.toml` lists. The task also
+replaces `RUSTFLAGS`. The output is
+`target/wasm32-wasip1/release-wasm/<application>.wasm`.
+
+A released guest that panics traps without a message and without a location.
+This also applies to a failed `unwrap`, `expect` or `assert!`. The runner
+writes the trap (`UnreachableCodeReached`) to standard error and exits with
+status 1.
+
+To get the panic message, build the guest with a plain Cargo command, then run
+it with `--developer-mode`:
+
+```sh
+cargo build --locked -p xila-calculator --target wasm32-wasip1 --profile release-wasm
+```
+
+This command writes the same output file, so run the task again before you
+package a guest. Third-party guests can use the task's options with their own
+build. See [record 0036](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md).
+
 ## Guest linear memory
 
-The runner reserves one block per guest when it starts. If the module declares
-a maximum, the block has that size. Otherwise the block holds the initial
-memory plus a growth allowance of 64 KiB by default. Platforms can set the
-allowance in bytes with `WasmExecutable::with_memory_growth_allowance` when they
-mount the runner. A guest grows in whole pages. If a request exceeds the block,
-`memory.grow` returns `-1`. Growth keeps existing data at the same address.
+The runner reserves one linear memory block per guest. Its size is the module's
+declared maximum, or the initial memory plus a growth allowance if the module
+has no maximum. The board can lower this size with its linear memory limit.
+The runner refuses a module whose initial memory exceeds that limit.
+The runner reserves and grows memory in whole guest pages. If a request
+exceeds the block, `memory.grow` returns `-1`. Growth keeps existing data at the same address.
 The runner releases the block when the guest exits.
 
+Platforms set these limits with `LaunchOptions::with_limits`. Pass the first
+three values in bytes and the last in elements per table. Set the options on
+the runner with `WasmExecutable::new(engine).with_options(options)`.
+The defaults are 4 MiB for the module file, 16 MiB for linear memory, 64 KiB
+for the growth allowance, and 65,536 elements per table. An initial table
+above the limit prevents instantiation. `table.grow` returns `-1` when the
+table would exceed the limit. The runner checks the file size before it
+reserves a source buffer. Failure to allocate the source buffer or linear memory block ends the launch with an error.
+Each launch has its own limits. Interpreter allocations and total heap use
+across guests need a separate admission policy.
+
 The shared guest build script, `tools/wasm_guest_build`, sets 1-byte linear
-memory pages (`--page-size=1`), a 32 KiB stack (`-zstack-size=32768`), and a
+memory pages (`--page-size=1`), a stack size (`-zstack-size`), and a
 maximum (`--max-memory`) for each bundled application. The initial memory
 holds the stack and the static data without rounding up to a multiple of
-64 KiB. Each application's `build.rs` selects its maximum in bytes.
+64 KiB. Each application's `build.rs` selects both its maximum linear memory
+and its stack size in bytes.
 
 The stack is placed first in memory, so an overflow stops the guest with an
 out-of-bounds memory access trap instead of corrupting its data. The deepest
 call chain of the bundled guests is the calculator's: an expression nested to
 the parser's limit of 32 levels needs between 16 and 20 KiB of stack, and a
-host test evaluates one. The other guests used at most 11.3 KiB in the host
-tests (the synthesizer, then 10.3 KiB for the text editor). A guest with a
-deeper call chain can set a larger `-zstack-size`.
+host test evaluates one, so Calculator keeps a 32 KiB stack (`32768`). The
+eight other guests with host tests used at most 11.3 KiB (the synthesizer, then
+10.3 KiB for the text editor). Digits and Weather have no host tests; static
+inspection gives a maximum call depth of 7,984 and 3,184 bytes. Each of these
+guests sets a 16 KiB stack (`16384`). A guest with a deeper call chain can set a
+larger `-zstack-size`.
 
-Third-party guests opt in the same way. For Rust 1.97.0 targeting
+Third-party guests opt in the same way. For Rust 1.100.0 targeting
 `wasm32-wasip1`, pass these linker arguments, for example from a build script
 with `cargo:rustc-link-arg-bins`, or with `-C link-arg=...` in the Cargo target
 configuration:
 
 ```text
 --page-size=1
--zstack-size=32768
+-zstack-size=16384
 --max-memory=65536
 ```
 
@@ -98,6 +145,63 @@ Validators must enable the proposal too, for example
 `wasm-tools validate --features=wasm2,custom-page-sizes` or Wasmparser's
 `WasmFeatures::CUSTOM_PAGE_SIZES`.
 
+## Task metrics
+
+The host import `host.xila_task_metrics` gives every guest system executor
+totals. A trusted launcher can grant a guest access to per-task activity.
+Rust guests call `wasm::task_metrics::read` with the `guest` feature and
+compute loads with `executor_loads`, `total_load` and `task_shares`.
+
+```rust,ignore
+fn read(executors: &mut [ExecutorRecord], tasks: &mut [TaskRecord])
+    -> Result<SnapshotHeader, Error>;
+```
+
+The import has the signature
+`(header, executors, executor_capacity, tasks, task_capacity) -> status`.
+All five parameters have the guest pointer width. Capacities count records.
+The little-endian records have no padding. The current record version is 1.
+
+| Record | Size | Fields in order |
+|---|---|---|
+| `SnapshotHeader` | 24 bytes | timestamp (u64), executor count (u32), task count (u32), record version (u64) |
+| `ExecutorRecord` | 32 bytes | executor, busy, idle, timestamp (u64 each) |
+| `TaskRecord` | 32 bytes | busy (u64), identifier (u32), reserved zero (u32), generation (u64), executor (u64) |
+
+| Status | Meaning |
+|---|---|
+| 0 | Sample written |
+| 2 | An output range is invalid or overlaps another nonempty range |
+| 3 | Metrics are unavailable |
+| 4 | A rate limit or contention prevented the sample. Retry later. |
+
+The host validates the full output ranges before sampling. Empty record
+buffers are valid. Every output byte stays unchanged on any nonzero status,
+including `Busy`. On success each record buffer receives the smallest of its
+capacity, the header count and the host limit (4 executors or 32 tasks).
+Without a per-task grant, the task count is zero and the task buffer stays
+unchanged. A granted guest also sees zero if there are no registered tasks.
+
+Match task records by identifier and generation. This pair identifies one
+Core task registration. Tasks appear in identifier order. Executor identifiers
+are opaque and stay stable while the same executor address and start time
+appear in consecutive host samples. If the executor stops appearing, a
+later sample can assign it a new identifier. A task whose executor has no
+record in the host sample has `NO_EXECUTOR`.
+
+The minimum interval is one second per guest by default. A board can set
+`LaunchOptions::task_metrics_interval_milliseconds` in its native launcher. The board also
+permits at most one sampling attempt every 50 ms across all guests. The host
+uses a monotonic clock for both limits and fixed storage for sampling.
+
+Trusted native code can set `LaunchOptions::allow_per_task_metrics` when it
+sets the runner options with `with_options`. The default runner leaves the grant off. Runner
+and guest arguments, the guest environment and the module cannot grant access.
+
+Enable `xila-wasm/task_metrics` in the host build to include the sampler and
+enable Core task metrics. Without this feature, the import returns status 3
+without reading guest memory.
+
 ## WASI Preview 1
 
 All 46 `wasi_snapshot_preview1` functions are provided (plus the Xila-specific
@@ -110,7 +214,8 @@ confinement root.
 | Import | Behavior |
 |---|---|
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
-| `fd_tell` | Current cursor; `ESPIPE` for standard streams |
+| `fd_tell` | Current cursor. `FD_SEEK` implies `FD_TELL`. Standard streams return `ESPIPE`. |
+| `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. Retrying a partial record can require a backend seek. |
 | `fd_sync`, `fd_datasync` | Flush the file (a directory has nothing to flush) |
 | `fd_advise` | Validates the advice (`EINVAL` outside 0-5) and succeeds: there is no page cache |
 | `fd_allocate` | Like `posix_fallocate`: grows to `offset + len`, never shrinks, `len == 0` is `EINVAL`, overflow `EFBIG`, read-only `EBADF` |
@@ -128,14 +233,27 @@ confinement root.
 
 ### Rights
 
-Descriptors hold every right unless a reduction was made, either by the guest
-(`fd_fdstat_set_rights`, which can only remove rights) or by `path_open`
-through a directory whose inheriting rights are reduced (the requested rights
-must then be a subset, else `ENOTCAPABLE`). Reductions are recorded per
-descriptor only when made, reported by `fd_fdstat_get` and enforced by every
-descriptor and path function. Rights requested through an unreduced directory
-are not recorded and only select the access mode. Rights are not the
-confinement mechanism: the preopen and Xila's permissions are.
+The host gives the standard streams and the root preopen their existing full
+rights. `path_open` ignores bits outside the Preview 1 snapshot and returns
+`ENOTCAPABLE` if either requested mask exceeds the parent's inheriting rights.
+It removes file-only base rights from new directories. The base mask selects
+the file access mode.
+
+`path_open` rejects unknown flag bits with `EINVAL` and unsupported
+synchronization flags with `ENOTSUP`. It applies append and nonblocking
+to files. Directory opens reject descriptor flags with `ENOTSUP`.
+Truncation without creation requires an existing writable file. Exclusive
+open requires creation. A directory open cannot create or truncate.
+
+`fd_fdstat_get` reports both effective masks. `fd_fdstat_set_rights` can only
+remove rights. The call ignores reserved bits in the request. Operations
+that require a missing right return `ENOTCAPABLE`.
+The Xila `fd_control` import requires `FD_READ` for read commands and
+`FD_WRITE` for write commands. Commands with both or neither direction flag
+require both rights. The virtual file system also checks the file access mode
+for write commands.
+`fd_control` refuses `GET_MAIN_FUNCTION` with `ENOTSUP`, because its output
+is a host function address.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so
@@ -173,18 +291,18 @@ as the module is built.
 From the Core repository root on Linux, set `XILA_APPLICATIONS_MANIFEST` to the pinned Applications checkout’s `Cargo.toml`:
 
 ```sh
-rustup target add --toolchain 1.97.0 wasm32-wasip1
+rustup target add --toolchain 1.100.0 wasm32-wasip1
 export XILA_APPLICATIONS_MANIFEST=/absolute/path/to/applications/Cargo.toml
 
 # Headless acceptance: builds the real guest, enters 1 + 2 = through LVGL
 # button events, checks the displayed result, requests close, checks cleanup.
-cargo +1.97.0 test -p xila-wasm --features graphics \
+cargo +1.100.0 test -p xila-wasm --features graphics \
   --target x86_64-unknown-linux-gnu --test calculator
 
 # Interactive native display. Click calculator buttons; press Enter in the
 # launching terminal to request close and let the test finish successfully.
 cd /absolute/path/to/applications
-cargo +1.97.0 test --manifest-path executables/calculator/Cargo.toml \
+cargo +1.100.0 test --manifest-path executables/calculator/Cargo.toml \
   --target x86_64-unknown-linux-gnu --test calculator_test \
   -- --ignored --nocapture
 ```
@@ -196,10 +314,10 @@ The guest handles that event as a numeric code, not an invalid Rust enum variant
 Other focused tests:
 
 ```sh
-cargo +1.97.0 test -p xila-graphics-bindgen --target x86_64-unknown-linux-gnu
-cargo +1.97.0 test -p xila-wasm --features graphics --target x86_64-unknown-linux-gnu
-cargo +1.97.0 test -p xila-wasm --no-default-features \
-  --features host,graphics,memory_64 --target x86_64-unknown-linux-gnu
+cargo +1.100.0 test -p xila-graphics-bindgen --target x86_64-unknown-linux-gnu
+cargo +1.100.0 test -p xila-wasm --features graphics --target x86_64-unknown-linux-gnu
+cargo +1.100.0 test -p xila-wasm --no-default-features \
+  --features engine_wasmi,graphics,memory_64 --target x86_64-unknown-linux-gnu
 ```
 
 Calculator is a wasm32 guest, so its acceptance test is not run in the memory64
@@ -226,7 +344,8 @@ Run the headless Wasm app acceptance and ABI boundary tests with:
 
 ```sh
 cargo test -p xila-wasm --features graphics,xila/graphics_rendering_xrgb8888 \
-  --test graphics_canvas --test pixel_painter
+  --test graphics_canvas --test pixel_painter --test tile_merge \
+  --test serpent --test serpent_memory
 ```
 
 - `subsystems/graphics/bindings_generator` discovers and orders one shared LVGL ABI
@@ -283,8 +402,9 @@ it in guest members:
 wasm = { workspace = true, default-features = false, features = ["guest", "graphics", "memory_32"] }
 ```
 
-`default_guest` additionally enables C wrappers and emits `xila_graphics.h` in
-the build output directory. No build step rewrites the guest source files.
+`default_guest` enables C wrappers and emits `xila_graphics.h` and
+`xila_task_metrics.h` in the build output directory. Include
+`xila_task_metrics.h` for the C metrics import, record limits and layouts.
 Weather's guest and host-test wiring compile against this crate, but graphical
 execution still requires APIs beyond the Calculator subset listed below.
 
@@ -356,7 +476,7 @@ suspension is not supported; WASI command guests should use exported `_start`.
 The former `--install` option and the guest `__install` export are removed:
 the host rejects `--install` and never runs an `__install` export, so installing
 or discovering an application never executes guest code. Applications supply
-their launcher metadata in a bundle-local `shortcut.json`.
+their launcher metadata in a bundle-local `shortcuts/main.json`.
 The command-line stack-size option remains unimplemented.
 
 The current graphics ABI audit and staged delivery roadmap are tracked in
@@ -383,7 +503,7 @@ translation coverage gate; no full LVGL/WASI compatibility is claimed.
 ## Cooperative execution control
 
 Host callers can retain an `Arc<ExecutionControl>` and pass a clone to
-`execute_with_control`. `request_stop()` stops only that execution and cannot be
+`WasmExecutable::execute`. `request_stop()` stops only that execution and cannot be
 cleared. Join the execution future before replacing its module or releasing its
 storage/graphics. Fuel slices, yield and clock-poll waits observe the token and
 termination or interrupt signals sent to the guest's task, which is how the OS
@@ -429,7 +549,178 @@ such as fs-verity.
 - [0009. Never start a guest with a granted identity](../../documentation/decisions/0009-no-granted-identity-for-guests.md)
 - [0010. Release the WebAssembly source bytes after compilation](../../documentation/decisions/0010-release-source-bytes-after-compilation.md)
 - [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md)
-- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
+- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md) (superseded by 0037)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0023. Give guests task metrics as fixed-size records](../../documentation/decisions/0023-task-metrics-as-fixed-size-records.md)
+- [0033. Wait for window events and signals without polling](../../documentation/decisions/0033-wait-for-window-events-and-signals.md)
+- [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
+- [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
+- [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
+
+## Engine selection
+
+The `engine_wasmi` and `engine_wamr` Cargo features compile their respective
+engines. The default is Wasmi. For a WAMR-only build, disable default features
+and enable `engine_wamr`. Enable `graphics` for the graphics imports. The
+platform selects the Core graphics color format.
+
+Boards with PSRAM can enable `engine_wamr_fast_interpreter`. It selects the
+WAMR fast interpreter, which translates guest code into RAM before execution.
+This improves execution speed but increases the load time and RAM use. Boards
+without PSRAM keep `engine_wamr`, which uses the classic interpreter.
+
+Pass `WasmiEngine::DEFAULT` or `WamrEngine::DEFAULT` to
+`WasmExecutable::new`, then call `mount` to register the runner. Set the
+instruction limit, Wasmi translation mode or WAMR stack size on the engine
+value. The runner command accepts overrides for a single launch. A native
+build can compile both engines and mount separate runners.
+
+The browser uses Wasmi. The WAMR engine accepts 32-bit guests on native
+targets. Its interpreter variant and page support come from the SDK features.
+
+## WAMR classic prototype
+
+See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md).
+
+Build Calculator with `--target wasm32-wasip1`. Both engines provide
+`host.xila_graphics_call_retry`, so one Calculator package works on both.
+Rebuild graphics guests that use the previous import before installing them.
+The WAMR Calculator tests need the release guest from `mise run build:applications`.
+Set `XILA_CALCULATOR_WASM` to its absolute path for `mise -E ci run ci:test-wamr`.
+
+WAMR returns a retry status when it must wait. It stops before the next guest
+instruction, waits for the graphics lock or a window event with cancellation
+enabled, and resumes the guest. The SDK repeats the import with the original
+arguments. The host gives that call the completed status. If the arguments
+change, the host returns `InvalidValue`. Wasmi waits inside the host and
+returns the completed status on the first call.
+
+Several WAMR guests can run at the same time. Each launch owns its SDK runtime
+and instance, and the runtimes share one interpreter. The prototype supports
+byte or 64 KiB memory pages and Calculator's graphics calls. It provides
+`clock_time_get`, `fd_write` for standard output and standard error, and
+`proc_exit`. It enforces the board's source, memory and table limits. It uses
+the instruction limit as a dispatch budget and applies `--stack-size` to the
+interpreter stack. Deeply nested Calculator expressions can exhaust the
+default 12 KiB interpreter stack
+([issue 424](https://github.com/xila-project/applications/issues/424)).
+`--translation` only affects Wasmi.
+
+Other WASI imports, task metrics, memory64, automatic initializers and browser
+hosts remain outside the prototype. Tables must declare a maximum within the
+board limit.
+
+### Update the WAMR forks
+
+Xila depends on two forks until upstream contains what it needs
+([issue 423](https://github.com/xila-project/applications/issues/423)):
+[WAMR](https://github.com/AlixANNERAUD/wasm-micro-runtime) and the
+[Rust SDK](https://github.com/AlixANNERAUD/wamr-rust-sdk). The SDK uses the WAMR
+fork as a Git submodule. Each fork has:
+
+- A branch `xila/integration`: upstream `main` plus the Xila patches. You can
+  rebase and force-push it at any time.
+- Annotated tags `xila-integration-<date>`, with an optional `.<number>` suffix
+  for a second state on the same day: one for each state that Xila pins,
+  with the same name in both forks. The WAMR submodule of the SDK tag is the
+  commit of the WAMR tag. Never move or delete a tag, and never delete a fork.
+  Xila lockfiles reference these commits.
+
+`Cargo.toml` pins the SDK by tag. To pin a new state, run the commands below
+from an Applications checkout without local changes. The tests need CMake,
+Clang, wabt, the [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases)
+(set `WASISDK_ROOT` if it is not in `/opt/wasi-sdk`) and the Node dependencies
+(`mise -E ci run ci:deps-npm`).
+
+1. Clone the forks. Set `FORKS` to an absolute path outside this checkout.
+
+   ```sh
+   export FORKS="$HOME/wamr-forks"
+   git clone https://github.com/AlixANNERAUD/wasm-micro-runtime "$FORKS/wamr"
+   git clone https://github.com/AlixANNERAUD/wamr-rust-sdk "$FORKS/sdk"
+   git -C "$FORKS/wamr" remote add upstream https://github.com/wasm-micro-runtime/wasm-micro-runtime
+   git -C "$FORKS/sdk" remote add upstream https://github.com/wasm-micro-runtime/wamr-rust-sdk
+   ```
+
+2. Fetch, then switch to the integration branches. `switch -C` discards local
+   commits of an earlier attempt.
+
+   ```sh
+   submodule=crates/wamr-sys/wasm-micro-runtime
+   for name in wamr sdk; do
+     git -C "$FORKS/$name" fetch origin
+     git -C "$FORKS/$name" fetch upstream
+     git -C "$FORKS/$name" switch -C xila/integration origin/xila/integration
+   done
+   git -C "$FORKS/sdk" submodule update --init
+   ```
+
+3. Rebase the WAMR patches. The result is a linear patch stack. Drop a patch
+   that upstream now contains (`git rebase --skip`).
+
+   ```sh
+   git -C "$FORKS/wamr" rebase upstream/main
+   ```
+
+4. Rebase the SDK patches.
+
+   ```sh
+   git -C "$FORKS/sdk" rebase upstream/main
+   ```
+
+   At a `Cargo.lock` conflict, keep the upstream file (`ours` during a rebase):
+   `git -C "$FORKS/sdk" checkout --ours Cargo.lock`. At a submodule conflict,
+   take the new WAMR head:
+   `git -C "$FORKS/sdk" update-index --cacheinfo "160000,$(git -C "$FORKS/wamr" rev-parse HEAD),$submodule"`.
+   Then run `git add` on the resolved files and `git rebase --continue`.
+
+5. Move the SDK submodule to the new WAMR head. Skip the commit if the
+   submodule does not change.
+
+   ```sh
+   git -C "$FORKS/sdk/$submodule" fetch "$FORKS/wamr" xila/integration
+   git -C "$FORKS/sdk/$submodule" switch --detach FETCH_HEAD
+   git -C "$FORKS/sdk" commit -m "build(wamr-sys): update WAMR" "$submodule"
+   ```
+
+6. Test the forks. The first command runs the WAMR unit test suites that differ
+   from upstream.
+
+   ```sh
+   tools/wamr_forks.sh test "$FORKS/wamr" "$FORKS/wamr-build"
+   (cd "$FORKS/sdk" && cargo test --lib)
+   ```
+
+7. Test Xila with the local SDK, then remove the temporary patch.
+
+   ```sh
+   printf '\n[patch."https://github.com/AlixANNERAUD/wamr-rust-sdk"]\nwamr-rust-sdk = { path = "%s" }\n' "$FORKS/sdk" >> Cargo.toml
+   cargo fetch
+   mise run build:applications
+   mise -E ci run ci:clippy-wamr
+   XILA_CALCULATOR_WASM="$PWD/target/wasm32-wasip1/release-wasm/calculator.wasm" mise -E ci run ci:test-wamr
+   git checkout Cargo.toml Cargo.lock
+   ```
+
+8. Push both branches and create the two tags. Add a suffix such as `.2` for a
+   second state on the same day. If the SDK push fails after the WAMR push, run
+   the command again with a new tag name.
+
+   ```sh
+   tag="xila-integration-$(date +%F)"
+   tools/wamr_forks.sh tag "$FORKS/wamr" "$FORKS/sdk" "$tag"
+   ```
+
+9. Set the new `tag` of `wamr-rust-sdk` in `executables/wasm/Cargo.toml`. Relock,
+   repeat the two WAMR tasks of step 7 and commit.
+
+   ```sh
+   cargo update -p wamr-rust-sdk -p wamr-sys
+   ```
+
+Exit condition: when upstream WAMR and `wamr-rust-sdk` contain the changes of
+[issue 427](https://github.com/xila-project/applications/issues/427) that Xila
+needs, depend on upstream and remove this section and `tools/wamr_forks.sh`.
+Keep both forks and their tags, because published Xila versions need them.

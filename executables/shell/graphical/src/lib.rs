@@ -85,7 +85,7 @@ pub struct ShellExecutable;
 
 impl ExecutableTrait for ShellExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { main(standard, arguments).await })
+        Box::pin(main(standard, arguments))
     }
 }
 
@@ -122,17 +122,8 @@ impl Shell {
 
     async fn start_desktop(&mut self) -> error::Result<()> {
         self.login = None;
-        let desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
-        let home = Box::new(
-            Home::new(
-                graphics::ffi_manager(),
-                desk.root(),
-                desk.cards(),
-                desk.pages(),
-                self.layout.overview_button(),
-            )
-            .await?,
-        );
+        let mut desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
+        let home = Box::new(Home::new(graphics::ffi_manager(), desk.panels()).await?);
         self.desk = Some(desk);
         self.home = Some(home);
         Ok(())
@@ -161,7 +152,6 @@ impl Shell {
 
                 task_manager
                     .set_environment_variable(task, "User", user_name.as_str())
-                    .await
                     .map_err(Error::FailedToSetEnvironmentVariable)?;
 
                 self.start_desktop().await.inspect_err(|error| {
@@ -328,9 +318,88 @@ mod tests {
         }
 
         #[task::test]
+        async fn dialog_restores_keypad_focus_to_the_live_shell_group() {
+            use graphics::modal_dialog::{Dialog, DialogOptions, DialogStatus};
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let keypad = manager
+                .with_lvgl(|_| {
+                    // SAFETY: the session protects the test-owned input device.
+                    unsafe {
+                        let keypad = lvgl::lv_indev_create();
+                        assert!(!keypad.is_null());
+                        lvgl::lv_indev_set_type(keypad, lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD);
+                        lvgl::lv_indev_enable(keypad, false);
+                        Ok(keypad)
+                    }
+                })
+                .await
+                .unwrap();
+
+            let mut shell = Shell::new(standard).await.unwrap();
+            shell.start_desktop().await.unwrap();
+            let options = || DialogOptions {
+                title: c"Dialog",
+                message: c"Close this dialog.",
+                buttons: &[c"Close"],
+                destructive: false,
+            };
+            let (dialog, modal_group) = manager
+                .with_lvgl(|session| {
+                    // SAFETY: the shell lives through this operation. The screen
+                    // owns the dialog so it can also outlive the shell.
+                    unsafe {
+                        let screen = manager.get_current_screen(session)?;
+                        let shell_group = lvgl::lv_indev_get_group(keypad);
+                        assert!(!shell_group.is_null());
+                        assert_ne!(shell_group, lvgl::lv_group_get_default());
+
+                        let mut dialog = Dialog::create(session, screen, options())?;
+                        assert_ne!(lvgl::lv_indev_get_group(keypad), shell_group);
+                        let backdrop = lvgl::lv_obj_get_child(screen, -1);
+                        let message_box = lvgl::lv_obj_get_child(backdrop, 0);
+                        let button =
+                            lvgl::lv_obj_get_child(lvgl::lv_msgbox_get_footer(message_box), 0);
+                        assert!(!button.is_null());
+                        lvgl::lv_obj_send_event(
+                            button,
+                            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                            null_mut(),
+                        );
+                        assert_eq!(dialog.get_status(session), DialogStatus::Button(0));
+                        assert_eq!(lvgl::lv_indev_get_group(keypad), shell_group);
+                        dialog.reset(session, options())?;
+                        Ok((dialog, lvgl::lv_indev_get_group(keypad)))
+                    }
+                })
+                .await
+                .unwrap();
+
+            drop(shell);
+
+            manager
+                .with_lvgl(|session| {
+                    // SAFETY: the keypad stays live until the test deletes it.
+                    unsafe {
+                        assert_eq!(lvgl::lv_indev_get_group(keypad), modal_group);
+                        dialog.delete(session);
+                        assert_eq!(
+                            lvgl::lv_indev_get_group(keypad),
+                            lvgl::lv_group_get_default()
+                        );
+                        lvgl::lv_indev_delete(keypad);
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+
+        #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
-            static HOME_DELETE: &str = "home";
+            static PILL_DELETE: &str = "pill";
             static DESK_DELETE: &str = "desk";
             static HEADER_DELETE: &str = "header";
             static BODY_DELETE: &str = "body";
@@ -356,8 +425,9 @@ mod tests {
 
             let mut shell = Shell::new(standard).await.unwrap();
             shell.start_desktop().await.unwrap();
-            let desk_window = shell.desk.as_ref().unwrap().root();
-            let home_pill = shell.home.as_ref().unwrap().pill_object();
+            let panels = shell.desk.as_mut().unwrap().panels();
+            // SAFETY: the desk owns the panels until the shell drops.
+            let (desk_window, pill) = unsafe { ((*panels).root, (*panels).pill) };
             let header = shell.layout.header_object();
             let body = shell.layout.body_object();
 
@@ -373,11 +443,7 @@ mod tests {
                     let textarea = lvgl::lv_textarea_create(app_window_object);
                     assert!(!textarea.is_null());
 
-                    attach_probe(
-                        home_pill,
-                        lvgl::lv_event_code_t_LV_EVENT_DELETE,
-                        &HOME_DELETE,
-                    );
+                    attach_probe(pill, lvgl::lv_event_code_t_LV_EVENT_DELETE, &PILL_DELETE);
                     attach_probe(
                         desk_window,
                         lvgl::lv_event_code_t_LV_EVENT_DELETE,
@@ -405,8 +471,8 @@ mod tests {
 
             assert_eq!(
                 EVENT_LOG.lock().unwrap().as_slice(),
-                &["home", "desk", "header", "body"],
-                "Shell must drop home, its own windows, and layout children in order without freeing the screen or open app windows or dispatching Desk's screen callback"
+                &["pill", "desk", "header", "body"],
+                "Shell must drop the pill, its own windows, and layout children in order without freeing the screen or open app windows or dispatching Desk's screen callback"
             );
 
             manager
@@ -607,7 +673,16 @@ mod tests {
 
             EVENT_LOG.lock().unwrap().clear();
 
-            let error = run_with_timeout("Shell::new_with", Duration::from_secs(5), move || {
+            // `Login::new_with` reads the accounts, so the shell is built on
+            // this task and not on a thread of `run_with_timeout`.
+            let (finished, watchdog) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                if watchdog.recv_timeout(Duration::from_secs(5)).is_err() {
+                    std::eprintln!("Shell::new_with hung (likely deadlocked on the graphics lock)");
+                    std::process::exit(1)
+                }
+            });
+            let error = {
                 let layout = Layout::new(standard.context);
                 let login = Login::new_with(standard.context, manager, |window, _guard| {
                     // SAFETY: the guard held by `Login::new_with` owns the
@@ -623,8 +698,9 @@ mod tests {
                     }
                     Err(Error::FailedToCreateObject)
                 });
-                xila::task::block_on(Shell::new_with(standard, layout, login)).err()
-            });
+                Shell::new_with(standard, layout, login).await.err()
+            };
+            finished.send(()).unwrap();
 
             assert!(matches!(error, Some(Error::FailedToCreateObject)));
             assert_eq!(
@@ -844,10 +920,196 @@ mod tests {
             assert_eq!(screen_style(manager, screen), baseline_style);
         }
 
+        /// A context that has no account, like a device before its first login.
+        async fn context_without_account(
+            standard: &xila::executable::Standard<'static>,
+            manager: &'static graphics::Manager,
+        ) -> &'static xila::executable::ExecutableContext {
+            let old_context = standard.context;
+            let task = old_context.task_manager.get_current_task_identifier().await;
+            old_context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .unwrap();
+            old_context
+                .virtual_file_system
+                .remove(task, "/system/accounts/users/administrator")
+                .await
+                .unwrap();
+            let users = Box::leak(Box::new(xila::users::Manager::new()));
+            users
+                .add_group(
+                    xila::users::names::SUDO_GROUP_IDENTIFIER,
+                    xila::users::names::SUDO_GROUP_NAME,
+                    &[],
+                )
+                .await
+                .unwrap();
+            let mut context = xila::executable::ExecutableContext::new(
+                old_context.task_manager,
+                users,
+                old_context.virtual_file_system,
+                old_context.time_manager,
+            );
+            context.graphics_manager = Some(manager);
+            Box::leak(Box::new(context))
+        }
+
+        #[task::test]
+        async fn login_creates_the_first_graphical_account() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let mut login = Login::new(context).await.unwrap();
+            assert!(login.is_creating_first_account());
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            login.set_fields(c"alice", &password, &password).await;
+            login.authenticate().await.unwrap();
+            assert_eq!(
+                login.get_logged_user(),
+                Some(
+                    context
+                        .users_manager
+                        .get_user_identifier("alice")
+                        .await
+                        .unwrap()
+                )
+            );
+        }
+
+        #[task::test]
+        async fn login_refuses_invalid_first_account_fields() {
+            use xila::authentication::Error as AuthenticationError;
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let mut login = Login::new(context).await.unwrap();
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            let other =
+                alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
+                    .unwrap();
+
+            let empty = alloc::ffi::CString::default();
+
+            login.set_fields(c"", &password, &password).await;
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::InvalidUserName
+                ))
+            ));
+            login.set_fields(c"alice", &empty, &empty).await;
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::EmptyPassword
+                ))
+            ));
+            login.set_fields(c"alice", &password, &other).await;
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::PasswordsDoNotMatch)
+            ));
+            login.set_fields(c"1alice", &password, &password).await;
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::InvalidUserName
+                ))
+            ));
+
+            // The form stays open, no account exists and no session started.
+            assert!(login.is_creating_first_account());
+            assert_eq!(login.get_logged_user(), None);
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("alice")
+                    .await
+                    .is_err()
+            );
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("1alice")
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                context.task_manager.get_user(task).unwrap(),
+                xila::users::UserIdentifier::ROOT
+            );
+
+            // A valid form then creates the account.
+            login.set_fields(c"alice", &password, &password).await;
+            login.authenticate().await.unwrap();
+            assert!(login.get_logged_user().is_some());
+        }
+
+        #[task::test]
+        async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_first_account()
+        {
+            use xila::authentication::Error as AuthenticationError;
+
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let mut login = Login::new(context).await.unwrap();
+            assert!(login.is_creating_first_account());
+
+            // Another login creates the first account after the form opened.
+            let authentication_context = xila::authentication::Context {
+                virtual_file_system: context.virtual_file_system,
+                task_manager: context.task_manager,
+                users_manager: context.users_manager,
+                task,
+            };
+            let other_password = alloc::format!("{}0", testing::administrator_password());
+            let other = xila::authentication::user::create_first_user(
+                &authentication_context,
+                "bob",
+                &other_password,
+            )
+            .await
+            .unwrap();
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            login.set_fields(c"alice", &password, &password).await;
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationFailed(
+                    AuthenticationError::AccountAlreadyExists
+                ))
+            ));
+            // The form is the normal login, and no session started.
+            assert!(!login.is_creating_first_account());
+            assert_eq!(login.get_logged_user(), None);
+            assert!(
+                context
+                    .users_manager
+                    .get_user_identifier("alice")
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                context.task_manager.get_user(task).unwrap(),
+                xila::users::UserIdentifier::ROOT
+            );
+
+            // The normal login of the other account works.
+            let other_password = alloc::ffi::CString::new(other_password).unwrap();
+            let empty = alloc::ffi::CString::default();
+            login.set_fields(c"bob", &other_password, &empty).await;
+            login.authenticate().await.unwrap();
+            assert_eq!(login.get_logged_user(), Some(other));
+        }
+
         #[task::test]
         async fn login_sets_a_first_password_before_the_session_starts() {
             let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
+            headless_graphics_manager().await;
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
@@ -855,10 +1117,7 @@ mod tests {
                 .get_user_identifier("administrator")
                 .await
                 .unwrap();
-            let group = users_manager
-                .get_user_primary_group(administrator)
-                .await
-                .unwrap();
+            let group = users_manager.get_user_primary_group(administrator).unwrap();
             // The record that the seed writes: an empty hash and salt.
             let record = alloc::format!(
                 r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
@@ -873,7 +1132,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let initial_user = context.task_manager.get_user(task).await.unwrap();
+            let initial_user = context.task_manager.get_user(task).unwrap();
 
             // Generated passwords: the new one, and a different confirmation.
             let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
@@ -883,19 +1142,18 @@ mod tests {
             let empty = alloc::ffi::CString::default();
 
             let mut login = Login::new(context).await.unwrap();
-            let guard = manager.lock().await;
 
-            login.set_fields(c"administrator", &empty, &empty);
+            login.set_fields(c"administrator", &empty, &empty).await;
             login.authenticate().await.unwrap();
             assert!(login.is_setting_first_password());
             assert_eq!(login.get_logged_user(), None);
 
-            login.set_fields(c"administrator", &chosen, &other);
+            login.set_fields(c"administrator", &chosen, &other).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::PasswordsDoNotMatch)
             ));
-            login.set_fields(c"administrator", &empty, &empty);
+            login.set_fields(c"administrator", &empty, &empty).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -903,25 +1161,17 @@ mod tests {
                 ))
             ));
             assert_eq!(login.get_logged_user(), None);
-            assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
-                initial_user
-            );
+            assert_eq!(context.task_manager.get_user(task).unwrap(), initial_user);
 
-            login.set_fields(c"administrator", &chosen, &chosen);
+            login.set_fields(c"administrator", &chosen, &chosen).await;
             login.authenticate().await.unwrap();
             assert_eq!(login.get_logged_user(), Some(administrator));
-            assert_eq!(
-                context.task_manager.get_user(task).await.unwrap(),
-                administrator
-            );
-            drop(guard);
+            assert_eq!(context.task_manager.get_user(task).unwrap(), administrator);
             drop(login);
             // Account records are readable by root only.
             context
                 .task_manager
                 .set_user(task, xila::users::UserIdentifier::ROOT)
-                .await
                 .unwrap();
 
             let authentication_context = xila::authentication::Context {
@@ -944,7 +1194,7 @@ mod tests {
         #[task::test]
         async fn login_leaves_the_first_password_when_another_login_set_one() {
             let standard = testing::initialize(false, false).await;
-            let manager = headless_graphics_manager().await;
+            headless_graphics_manager().await;
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
@@ -952,10 +1202,7 @@ mod tests {
                 .get_user_identifier("administrator")
                 .await
                 .unwrap();
-            let group = users_manager
-                .get_user_primary_group(administrator)
-                .await
-                .unwrap();
+            let group = users_manager.get_user_primary_group(administrator).unwrap();
             let record = alloc::format!(
                 r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
                 administrator.as_u16(),
@@ -975,13 +1222,11 @@ mod tests {
                 users_manager,
                 task,
             };
-            let empty = alloc::string::String::new();
             let other = alloc::format!("{}0", testing::administrator_password());
             let chosen = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
 
             let mut login = Login::new(context).await.unwrap();
-            let guard = manager.lock().await;
-            login.set_fields(c"administrator", c"", c"");
+            login.set_fields(c"administrator", c"", c"").await;
             login.authenticate().await.unwrap();
             assert!(login.is_setting_first_password());
 
@@ -989,13 +1234,12 @@ mod tests {
             xila::authentication::user::set_first_password(
                 &authentication_context,
                 "administrator",
-                &empty,
                 &other,
             )
             .await
             .unwrap();
 
-            login.set_fields(c"administrator", &chosen, &chosen);
+            login.set_fields(c"administrator", &chosen, &chosen).await;
             assert!(matches!(
                 login.authenticate().await,
                 Err(Error::AuthenticationFailed(
@@ -1004,7 +1248,6 @@ mod tests {
             ));
             assert!(!login.is_setting_first_password());
             assert_eq!(login.get_logged_user(), None);
-            drop(guard);
             drop(login);
             assert!(
                 xila::authentication::user::authenticate_user(
@@ -1015,6 +1258,76 @@ mod tests {
                 .await
                 .is_ok()
             );
+        }
+
+        /// A device that never answers, to suspend the task that reads it.
+        struct StalledDevice;
+        impl MountOperations for StalledDevice {
+            fn unmount(&self) -> xila::io_error::Result<()> {
+                Ok(())
+            }
+        }
+        impl DirectCharacterDevice for StalledDevice {}
+        impl DirectBaseOperations for StalledDevice {
+            fn read(
+                &self,
+                _: &mut Context<'_>,
+                _: &mut [u8],
+                _: Size,
+            ) -> Poll<xila::io_error::Result<usize>> {
+                Poll::Pending
+            }
+
+            fn write(
+                &self,
+                _: &mut Context<'_>,
+                _: &[u8],
+                _: Size,
+            ) -> Poll<xila::io_error::Result<usize>> {
+                Poll::Pending
+            }
+        }
+
+        /// Destructors take the graphics lock with `block_on`. On the same
+        /// executor, that wait never ends if a suspended task holds the lock.
+        #[task::test]
+        async fn login_releases_the_graphics_lock_while_the_check_is_suspended() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .unwrap();
+            let mut login = Login::new(context).await.unwrap();
+            login.set_fields(c"administrator", c"password", c"").await;
+            login.click_submit().await;
+            let record = "/system/accounts/users/administrator";
+            let backup = "/system/accounts/administrator-test-backup";
+            let file_system = context.virtual_file_system;
+            file_system.rename(task, &record, &backup).await.unwrap();
+            file_system
+                .mount_character_device(task, record, StalledDevice)
+                .await
+                .unwrap();
+
+            {
+                let mut events = core::pin::pin!(login.event_handler());
+                for _ in 0..32 {
+                    let poll = core::future::poll_fn(|context| {
+                        Poll::Ready(core::future::Future::poll(events.as_mut(), context))
+                    })
+                    .await;
+                    assert!(poll.is_pending(), "the check must wait for the device");
+                    assert!(
+                        manager.try_lock().is_some(),
+                        "a suspended check must not hold the graphics lock"
+                    );
+                }
+            }
+            file_system.unmount(record, false).await.unwrap();
+            file_system.rename(task, &backup, &record).await.unwrap();
         }
     }
 }

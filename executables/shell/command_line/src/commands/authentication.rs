@@ -165,6 +165,48 @@ impl Shell {
     }
 
     pub async fn authenticate(&mut self) -> Result<Option<String>> {
+        let task_manager = &self.context.task_manager;
+        let task = task_manager.get_current_task_identifier().await;
+        let authentication_context = authentication::Context {
+            virtual_file_system: self.context.virtual_file_system,
+            task_manager,
+            users_manager: self.context.users_manager,
+            task,
+        };
+        if !authentication::has_accounts(&authentication_context)
+            .await
+            .map_err(Error::AuthenticationFailed)?
+        {
+            writeln!(
+                self.standard.out(),
+                "{}",
+                t!("authentication.prompts.create_account")
+            )?;
+            write!(
+                self.standard.out(),
+                "{}",
+                t!("authentication.prompts.username")
+            )?;
+            let _ = self.standard.out().flush().await;
+            let mut user_name = String::with_capacity(32);
+            if !self.read_login_line(&mut user_name).await? {
+                return Ok(None);
+            }
+            let Some(password) = self.read_new_password().await? else {
+                return Ok(None);
+            };
+            let user_identifier = authentication::user::create_first_user(
+                &authentication_context,
+                &user_name,
+                &password.0,
+            )
+            .await
+            .map_err(Error::AuthenticationFailed)?;
+            self.start_session(task, task_manager, user_identifier, &user_name)
+                .await?;
+            return Ok(Some(user_name));
+        }
+
         write!(
             self.standard.out(),
             "{}",
@@ -190,15 +232,6 @@ impl Shell {
             return Ok(None);
         }
 
-        // - Check the user name and the password
-        let task_manager = &self.context.task_manager;
-        let task = task_manager.get_current_task_identifier().await;
-        let authentication_context = authentication::Context {
-            virtual_file_system: self.context.virtual_file_system,
-            task_manager,
-            users_manager: self.context.users_manager,
-            task,
-        };
         let user_identifier = match authentication::user::authenticate_user(
             &authentication_context,
             &user_name,
@@ -217,7 +250,6 @@ impl Shell {
                 authentication::user::set_first_password(
                     &authentication_context,
                     &user_name,
-                    &password.0,
                     &new_password.0,
                 )
                 .await
@@ -226,6 +258,18 @@ impl Shell {
             Err(error) => return Err(Error::AuthenticationFailed(error)),
         };
 
+        self.start_session(task, task_manager, user_identifier, &user_name)
+            .await?;
+        Ok(Some(user_name))
+    }
+
+    async fn start_session(
+        &self,
+        task: xila::task::TaskIdentifier,
+        task_manager: &xila::task::Manager,
+        user_identifier: xila::users::UserIdentifier,
+        user_name: &str,
+    ) -> Result<()> {
         let home = self
             .context
             .virtual_file_system
@@ -234,20 +278,17 @@ impl Shell {
             .map_err(Error::FailedToCreateDirectory)?;
         task_manager
             .set_environment_variable(task, "HOME", home.as_str())
-            .await
             .map_err(Error::FailedToSetEnvironmentVariable)?;
 
         // - Set the user
         task_manager
             .set_user(task, user_identifier)
-            .await
             .map_err(Error::FailedToSetTaskUser)?;
 
         task_manager
-            .set_environment_variable(task, "User", &user_name)
-            .await
+            .set_environment_variable(task, "User", user_name)
             .map_err(Error::FailedToSetEnvironmentVariable)?;
 
-        Ok(Some(user_name))
+        Ok(())
     }
 }

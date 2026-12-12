@@ -1,5 +1,4 @@
-use core::ptr::null_mut;
-use std::{ffi::CString, string::ToString, thread::sleep, time::Duration};
+use std::{ffi::CString, string::ToString};
 
 use embedded_i18n::t;
 use nanoaudio_synth::Waveform;
@@ -47,17 +46,17 @@ enum Control {
 }
 
 pub struct Interface {
-    window: *mut Object,
-    status: *mut Object,
-    retry: *mut Object,
-    settings: *mut Object,
-    playing: *mut Object,
-    octave: *mut Object,
-    tone_dropdown: *mut Object,
-    volume_slider: *mut Object,
-    volume_label: *mut Object,
-    keys: [*mut Object; 13],
-    controls: Vec<(*mut Object, Control)>,
+    window: ObjectHandle,
+    status: ObjectHandle,
+    retry: ObjectHandle,
+    settings: ObjectHandle,
+    playing: ObjectHandle,
+    octave: ObjectHandle,
+    tone_dropdown: ObjectHandle,
+    volume_slider: ObjectHandle,
+    volume_label: ObjectHandle,
+    keys: [ObjectHandle; 13],
+    controls: Vec<(ObjectHandle, Control)>,
     keyboard: Keyboard,
     compact: bool,
     tone: usize,
@@ -65,13 +64,13 @@ pub struct Interface {
     audio: Option<AudioOutput>,
 }
 
-fn text(label: *mut Object, value: &str) -> wasm::Result<()> {
+fn text(label: ObjectHandle, value: &str) -> wasm::Result<()> {
     let value = CString::new(value).map_err(|_| -1)?;
     unsafe { label_set_text(label, value.as_ptr()) }
 }
 
 /// Plain container without the card styling `object_create` gets from the theme.
-unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
+unsafe fn container(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
@@ -83,7 +82,7 @@ unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
 }
 
 /// Wrapping row of controls, vertically centred.
-unsafe fn row(parent: *mut Object) -> wasm::Result<*mut Object> {
+unsafe fn row(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
     unsafe {
         let row = container(parent)?;
         object_set_size(row, percentage(100)?, size_content())?;
@@ -94,7 +93,7 @@ unsafe fn row(parent: *mut Object) -> wasm::Result<*mut Object> {
     }
 }
 
-unsafe fn label(parent: *mut Object, value: &str, font: u32) -> wasm::Result<*mut Object> {
+unsafe fn label(parent: ObjectHandle, value: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label_create(parent)?;
         object_set_font(label, font, 0)?;
@@ -103,7 +102,7 @@ unsafe fn label(parent: *mut Object, value: &str, font: u32) -> wasm::Result<*mu
     }
 }
 
-unsafe fn button(parent: *mut Object, value: &str, variant: u32) -> wasm::Result<*mut Object> {
+unsafe fn button(parent: ObjectHandle, value: &str, variant: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let button = button_create(parent)?;
         object_set_theme_variant(button, variant)?;
@@ -126,9 +125,10 @@ fn note_name(note: u8) -> String {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             object_update_layout(window)?;
@@ -202,7 +202,7 @@ impl Interface {
             let height = object_get_height(keyboard_area)?;
             let white_width = width / WHITE_KEYS.len() as i32;
             let black_width = white_width * 3 / 5;
-            let mut keys = [null_mut(); 13];
+            let mut keys = [0; 13];
             for (position, semitone) in WHITE_KEYS.iter().enumerate() {
                 let key = button_create(keyboard_area)?;
                 object_set_theme_variant(key, PRIMARY)?;
@@ -343,7 +343,7 @@ impl Interface {
         self.render_settings()
     }
 
-    fn changed(&mut self, target: *mut Object) -> wasm::Result<()> {
+    fn changed(&mut self, target: ObjectHandle) -> wasm::Result<()> {
         if target == self.tone_dropdown {
             let selected = unsafe { dropdown_get_selected(self.tone_dropdown)? } as usize;
             self.tone = selected.min(TONES.len() - 1);
@@ -363,26 +363,22 @@ impl Interface {
 
     pub unsafe fn run(&mut self) -> wasm::Result<()> {
         loop {
+            let mut queue_empty = false;
             // Drain a bounded number of events before producing the next PCM block.
             for _ in 0..32 {
-                let mut code = EventCode::All as u32;
-                let mut target: *mut Object = null_mut();
-                unsafe {
-                    window_pop_event(
-                        self.window,
-                        &mut code,
-                        (&mut target as *mut *mut Object).cast(),
-                    )?;
-                }
+                let Some(EventRecord {
+                    kind: code, target, ..
+                }) = next_window_event(self.window)?
+                else {
+                    queue_empty = true;
+                    break;
+                };
                 if code == EVENT_CLOSE_REQUESTED {
                     self.audio = None;
                     unsafe {
-                        object_delete(u32::try_from(self.window as usize).map_err(|_| -1)?)?;
+                        object_delete(self.window)?;
                     }
                     return Ok(());
-                }
-                if code == EventCode::All as u32 {
-                    break;
                 }
                 if let Some(index) = self.keys.iter().position(|key| *key == target) {
                     if code == EventCode::Pressed as u32 {
@@ -418,7 +414,14 @@ impl Interface {
                 self.audio = None;
                 self.render_status()?;
             }
-            sleep(Duration::from_millis(2));
+            if queue_empty {
+                let timeout = if self.audio.is_some() {
+                    2
+                } else {
+                    WAIT_WITHOUT_TIME_LIMIT
+                };
+                wait_window_event(self.window, timeout)?;
+            }
         }
     }
 }

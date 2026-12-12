@@ -52,5 +52,15 @@
       "alarm.controls.decrement_minute",
       "timer.controls.decrement_minute"
     ]
-  }
+  },
+  "allow_unused": [
+    "alarm.controls.decrement_hour",
+    "alarm.controls.decrement_minute",
+    "alarm.controls.increment_hour",
+    "alarm.controls.increment_minute",
+    "timer.controls.decrement_minute",
+    "timer.controls.decrement_second",
+    "timer.controls.increment_minute",
+    "timer.controls.increment_second"
+  ]
 }

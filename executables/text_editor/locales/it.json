@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Scegli un percorso, quindi crea o apri un file di testo",
-    "placeholder": "Inserisci un percorso assoluto",
     "new_file_default_name": "Nuovo file di testo",
     "picker_instructions": "Scegli Apri, Salva o Cartella per esplorare i file"
   },

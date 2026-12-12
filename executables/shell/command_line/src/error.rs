@@ -49,6 +49,15 @@ pub enum Error<'a> {
     /// The value is neither a valid POSIX TZ string nor a zone name of the build.
     InvalidTimeZoneSetting,
     FailedToSetTimeZone(xila::io_error::Kind),
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneRequiresRoot,
+    /// `sudo -u USER time_zone VALUE` where USER is not root.
+    #[cfg(feature = "time-zone-command")]
+    TimeZoneTargetNotRoot,
+    /// Arguments of a `sudo` command that failed the check before the prompt.
+    /// The text is already rendered, because the parse error borrows the arguments.
+    #[cfg(feature = "time-zone-command")]
+    SudoInvalidArguments(alloc::string::String),
     FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
@@ -68,10 +77,10 @@ pub enum Error<'a> {
     NetworkUnavailable,
     /// `sudo` was given no command, an unknown option or `-u` without a user.
     SudoUsage,
-    /// The caller is not a member of the administrator group.
+    /// The caller is not a member of the sudo group.
     SudoNotAllowed,
     SudoUnknownUser(alloc::string::String),
-    /// `sudo` runs external commands only.
+    /// `sudo` runs external commands and the `time_zone` built-in only.
     SudoBuiltIn(alloc::string::String),
     /// Too many failed attempts: the caller must wait this many seconds.
     SudoLockedOut(u64),
@@ -95,7 +104,7 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     BeforeBuildDate,
     /// The command is reserved to the root user.
-    #[cfg(feature = "time-commands")]
+    #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
     NotRoot,
     /// `TZ` is set but is not a valid POSIX time zone rule string.
     #[cfg(feature = "time-commands")]
@@ -117,6 +126,25 @@ pub enum Error<'a> {
     ManualTime(xila::time::manual::ManualError),
     /// The new password and its confirmation are different.
     PasswordsDoNotMatch,
+    /// A command was found, but the user may not execute it.
+    PermissionDenied,
+    NotExecutable,
+    CommandFailedToStart(xila::executable::Error),
+    /// A `wifi` action failed.
+    #[cfg(feature = "wifi-command")]
+    Wifi(crate::commands::wifi::WifiError),
+    /// `reset --factory` stopped before it completed. Run it again to finish.
+    #[cfg(feature = "factory-reset")]
+    FactoryReset(authentication::Error),
+    #[cfg(feature = "factory-reset")]
+    FactoryResetUsage,
+    #[cfg(feature = "factory-reset")]
+    FactoryResetTerminalRequired,
+    #[cfg(feature = "factory-reset")]
+    FactoryResetRestartUnavailable,
+    #[cfg(feature = "factory-reset")]
+    FactoryResetRestartFailed(lifecycle::Error),
+    /// A crash report command failed.
     #[cfg(feature = "crash-command")]
     CrashReports(xila::io_error::Kind),
 }
@@ -140,6 +168,17 @@ impl<'a> From<getargs_derive::Error<'a>> for Error<'a> {
 impl Error<'_> {
     pub fn get_discriminant(&self) -> NonZeroU16 {
         unsafe { *<*const _>::from(self).cast::<NonZeroU16>() }
+    }
+
+    pub(crate) fn command_status(&self) -> usize {
+        match self {
+            Error::CommandNotFound => 127,
+            Error::PermissionDenied
+            | Error::NotExecutable
+            | Error::CommandFailedToStart(_)
+            | Error::SudoFailedToExecute(_) => 126,
+            _ => 1,
+        }
     }
 }
 
@@ -413,6 +452,16 @@ impl Display for Error<'_> {
             Error::InvalidTimeZoneSetting => {
                 write!(formatter, "{}", t!("time_zone.errors.invalid"))
             }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneRequiresRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.root_required"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::TimeZoneTargetNotRoot => {
+                write!(formatter, "{}", t!("time_zone.errors.target_not_root"))
+            }
+            #[cfg(feature = "time-zone-command")]
+            Error::SudoInvalidArguments(message) => write!(formatter, "{message}"),
             Error::FailedToSetTimeZone(error) => {
                 write!(
                     formatter,
@@ -471,8 +520,30 @@ impl Display for Error<'_> {
             Error::InvalidDateTime => write!(formatter, "{}", t!("errors.invalid_date_time")),
             #[cfg(feature = "time-commands")]
             Error::BeforeBuildDate => write!(formatter, "{}", t!("errors.before_build_date")),
-            #[cfg(feature = "time-commands")]
+            #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
             Error::NotRoot => write!(formatter, "{}", t!("errors.not_root")),
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryReset(error) => {
+                write!(formatter, "{} {error}", t!("factory_reset.failed"))
+            }
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetUsage => write!(formatter, "{}", t!("factory_reset.usage")),
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetTerminalRequired => {
+                write!(formatter, "{}", t!("factory_reset.terminal_required"))
+            }
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetRestartUnavailable => {
+                write!(formatter, "{}", t!("factory_reset.restart_unavailable"))
+            }
+            #[cfg(feature = "factory-reset")]
+            Error::FactoryResetRestartFailed(error) => {
+                write!(
+                    formatter,
+                    "{} {error}",
+                    t!("factory_reset.restart_manually")
+                )
+            }
             #[cfg(feature = "time-commands")]
             Error::InvalidTimeZone(error) => write!(formatter, "{error}"),
             #[cfg(feature = "time-commands")]
@@ -504,6 +575,19 @@ impl Display for Error<'_> {
             }
             Error::PasswordsDoNotMatch => {
                 write!(formatter, "{}", t!("errors.passwords_do_not_match"))
+            }
+            Error::PermissionDenied => {
+                write!(formatter, "{}", t!("errors.permission_denied"))
+            }
+            #[cfg(feature = "wifi-command")]
+            Error::Wifi(error) => write!(formatter, "{error}"),
+            Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
+            Error::CommandFailedToStart(error) => {
+                write!(
+                    formatter,
+                    "{}: {error}",
+                    t!("errors.failed_to_execute_command")
+                )
             }
         }
     }

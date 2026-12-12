@@ -39,7 +39,18 @@
       "brightness": "Luminosità",
       "dark_mode": "Modalità scura",
       "primary_color": "Colore primario",
+      "screen_dim": "Riduci la luminosità dopo",
+      "screen_off": "Spegni lo schermo dopo",
       "secondary_color": "Colore secondario"
+    },
+    "idle": {
+      "minutes_1": "1 minuto",
+      "minutes_10": "10 minuti",
+      "minutes_2": "2 minuti",
+      "minutes_30": "30 minuti",
+      "minutes_5": "5 minuti",
+      "never": "Mai",
+      "seconds_30": "30 secondi"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Data di compilazione:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Descrizione:",
       "developer": "Sviluppato da:",
@@ -104,10 +117,10 @@
       "other_region": "Altri",
       "saved": "Fuso orario salvato. Le applicazioni avviate da ora in poi lo usano.",
       "unsynchronized": "L'orologio non è impostato.",
+      "root_required": "Solo root può modificare il fuso orario di sistema. Usa sudo time_zone nella shell.",
       "errors": {
         "invalid": "Non è una stringa TZ POSIX valida.",
         "too_long": "Questa stringa TZ è troppo lunga.",
-        "permission_denied": "Solo un amministratore può cambiare il fuso orario.",
         "save_failed": "Impossibile salvare il fuso orario."
       },
       "editor": "Scegli per",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "Nessuno"
+    "none": "Nessuno",
+    "unknown": "sconosciuto"
   },
   "app": {
     "title": "Impostazioni"
@@ -160,5 +174,15 @@
     "not_found": "Rete non trovata",
     "timeout": "Tempo di connessione scaduto",
     "connection_failed": "Connessione non riuscita"
+  },
+  "factory_reset": {
+    "title": "Ripristino di fabbrica",
+    "cancel": "Annulla",
+    "confirm": "Cancella e riavvia",
+    "warning": "Verranno cancellati gli account, i dati personali, i rapporti di arresto anomalo salvati e le impostazioni Wi-Fi. I file system montati e le applicazioni installate verranno conservati. Il dispositivo si riavvierà.",
+    "progress": "Cancellazione dei dati…",
+    "restart_unavailable": "Riavvio non disponibile. Il ripristino non è iniziato.",
+    "failed": "Il ripristino si è interrotto. Avvialo di nuovo per completarlo.",
+    "restart_manually": "Dati cancellati. Riavvia il dispositivo manualmente."
   }
 }

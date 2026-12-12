@@ -2,6 +2,8 @@ use super::*;
 use alloc::{boxed::Box, format, vec};
 use core::num::NonZeroUsize;
 use xila::executable::{ExecutableTrait, MainFuture, mount_executables};
+#[cfg(feature = "factory-reset")]
+use xila::internationalization::t;
 use xila::task;
 
 async fn shell() -> Shell {
@@ -115,7 +117,6 @@ async fn sequential_shell_invocations_do_not_accumulate_nesting_depth() {
             .context
             .task_manager
             .get_environment_variable(shell.task, crate::SCRIPT_DEPTH_VARIABLE)
-            .await
             .is_err()
     );
 }
@@ -127,7 +128,6 @@ async fn shell_invocations_restore_inherited_depth_after_errors() {
         .context
         .task_manager
         .set_environment_variable(shell.task, crate::SCRIPT_DEPTH_VARIABLE, "1")
-        .await
         .unwrap();
     for arguments in [
         vec!["-s".into(), "/missing".into()],
@@ -139,7 +139,6 @@ async fn shell_invocations_restore_inherited_depth_after_errors() {
                 .context
                 .task_manager
                 .get_environment_variable(shell.task, crate::SCRIPT_DEPTH_VARIABLE)
-                .await
                 .unwrap()
                 .get_value(),
             "1"
@@ -168,7 +167,6 @@ async fn script_mode_streams_commands_and_keeps_shell_state_without_consuming_st
             .context
             .task_manager
             .get_environment_variable(shell.task, "NAME")
-            .await
             .unwrap()
             .get_value(),
         "hello world"
@@ -307,7 +305,6 @@ async fn script_mode_reports_missing_and_oversized_files_with_nonzero_status() {
         .context
         .task_manager
         .set_user(shell.task, administrator)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -543,7 +540,7 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
     let task = shell.task;
     let virtual_file_system = context.virtual_file_system;
 
-    // The first `Paths` entry (`/system/executables` exists in the default
+    // The first `PATH` entry (`/system/executables` exists in the default
     // hierarchy) holds a directory named like the command: it must not shadow
     // the executable mounted in the later entry.
     xila::virtual_file_system::Directory::create(
@@ -565,17 +562,16 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
         .task_manager
         .set_environment_variable(
             task,
-            "Paths",
+            "PATH",
             "/system/executables:/applications/executables",
         )
-        .await
         .unwrap();
 
-    // A bare command name is resolved through `Paths` and runs with its arguments.
+    // A bare command name is resolved through `PATH` and runs with its arguments.
     assert_eq!(shell.execute_line("package alpha beta").await.unwrap(), 0);
     assert_eq!(contents(&shell, "/shell-output").await, "alpha\nbeta\n");
 
-    // `which` resolves the same bare name through `Paths`.
+    // `which` resolves the same bare name through `PATH`.
     assert_eq!(shell.execute_line("which package").await.unwrap(), 0);
     assert_eq!(
         contents(&shell, "/shell-output").await,
@@ -584,6 +580,113 @@ async fn paths_resolution_runs_a_mounted_executable_and_which_finds_it() {
 
     // A directory given by path is not an executable.
     assert_ne!(shell.execute_line("which /applications").await.unwrap(), 0);
+}
+
+#[task::test]
+async fn shell_startup_leaves_the_old_search_variable_untouched() {
+    let standard = testing::initialize(false, false).await;
+    let manager = standard.context.task_manager;
+    let task = manager.get_current_task_identifier().await;
+    manager
+        .set_environment_variable(task, "Paths", "/system/executables")
+        .unwrap();
+
+    let _shell = Shell::new(standard).await;
+    assert!(manager.get_environment_variable(task, "PATH").is_err());
+    let old_variable = manager.get_environment_variable(task, "Paths").unwrap();
+    assert_eq!(old_variable.get_value(), "/system/executables");
+}
+
+#[task::test]
+async fn search_path_changes_apply_to_commands_scripts_and_child_tasks() {
+    let mut shell = shell().await;
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[
+            (&"/applications/executables/package", Package),
+            (&"/applications/executables/shell", crate::ShellExecutable),
+        ]
+    )
+    .await
+    .unwrap();
+    write_file(&shell, "/temporary/path-script", b"package script\n").await;
+
+    for (source, expected) in [
+        ("export PATH=:/missing:applications/executables::", 0),
+        ("package missing", 127),
+        (
+            "export PATH=/missing:/applications/executables:/applications/executables",
+            0,
+        ),
+        ("which package", 0),
+        ("which echo", 0),
+        ("help package", 0),
+        ("package 'one;two'|cat", 0),
+        ("package background &", 0),
+        ("shell -s /temporary/path-script", 0),
+        ("export PATH=", 0),
+        ("which package", 127),
+        ("unset PATH", 0),
+        ("package missing", 127),
+        ("cd /applications/executables", 0),
+        ("./package relative", 0),
+    ] {
+        assert_eq!(
+            shell.execute_line(source).await.unwrap(),
+            expected,
+            "{source}"
+        );
+    }
+    for job in shell.background_jobs.drain(..) {
+        assert_eq!(job.join().await, 0);
+    }
+    let output = contents(&shell, "/shell-output").await;
+    for expected in [
+        "/applications/executables/package\n",
+        "echo: shell built-in\n",
+        "package: ",
+        "one;two\n",
+        "background\n",
+        "script\n",
+        "relative\n",
+    ] {
+        assert!(output.contains(expected), "{output:?}");
+    }
+}
+
+#[task::test]
+async fn lookup_and_start_failures_set_command_status() {
+    let mut shell = shell().await;
+    let path = "/temporary/plain";
+    write_file(&shell, path, b"not an executable").await;
+    assert_eq!(
+        shell
+            .execute_line("absent && echo wrong || echo $?")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line(path).await.unwrap(), 126);
+    assert_eq!(
+        shell.execute_line("which /temporary/plain").await.unwrap(),
+        126
+    );
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(shell.task, path, xila::file_system::Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+    assert_eq!(
+        shell
+            .execute_line("/temporary/plain || echo $?")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(contents(&shell, "/shell-output").await, "127\n126\n");
 }
 
 #[task::test]
@@ -707,7 +810,6 @@ async fn redirection_checks_existing_file_permissions_before_truncating() {
         .context
         .task_manager
         .set_user(shell.task, administrator)
-        .await
         .unwrap();
     assert_eq!(
         shell.execute_line("echo changed>/protected").await.unwrap(),
@@ -874,7 +976,6 @@ async fn script_mode_rejects_shell_nesting_beyond_the_limit() {
             crate::SCRIPT_DEPTH_VARIABLE,
             &crate::MAX_SHELL_DEPTH.to_string(),
         )
-        .await
         .unwrap();
 
     assert_eq!(
@@ -936,7 +1037,6 @@ async fn expansion_is_bounded_and_does_not_reinterpret_variable_contents() {
         .context
         .task_manager
         .set_environment_variable(shell.task, "VALUE", "one two; echo wrong")
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -953,7 +1053,6 @@ async fn expansion_is_bounded_and_does_not_reinterpret_variable_contents() {
         .context
         .task_manager
         .set_environment_variable(shell.task, "VALUE", &"x".repeat(MAX_EXPANDED_BYTES))
-        .await
         .unwrap();
     assert_eq!(shell.execute_line("echo $VALUE").await.unwrap(), 1);
 }
@@ -990,7 +1089,6 @@ async fn interactive_eof_executes_the_final_line_once() {
         .context
         .task_manager
         .set_environment_variable(shell.task, "User", "root")
-        .await
         .unwrap();
     // Create input directly so EOF, rather than a trailing newline, ends the command.
     let mut input = File::open(
@@ -1067,14 +1165,14 @@ async fn realpath_resolves_relative_and_multiple_existing_operands() {
     let mut shell = shell().await;
     assert_eq!(
         shell
-            .execute_line("mkdir /realpath; echo value > /realpath/file; cd /realpath; realpath . file /realpath/../realpath/file")
+            .execute_line("mkdir /realpath; echo value > /realpath/file; cd /realpath; realpath . file /realpath/../realpath/file /../realpath")
             .await
             .unwrap(),
         0
     );
     assert_eq!(
         contents(&shell, "/shell-output").await,
-        "/realpath\n/realpath/file\n/realpath/file\n"
+        "/realpath\n/realpath/file\n/realpath/file\n/realpath\n"
     );
     assert_eq!(shell.execute_line("help realpath").await.unwrap(), 0);
     assert!(
@@ -1218,7 +1316,6 @@ async fn mv_checks_write_permission_on_both_parent_directories() {
         .context
         .task_manager
         .set_user(shell.task, other)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -1233,14 +1330,12 @@ async fn mv_checks_write_permission_on_both_parent_directories() {
         .context
         .task_manager
         .set_user(shell.task, owner)
-        .await
         .unwrap();
     assert!(vfs.get_statistics(&"/mv-protected/source").await.is_ok());
     shell
         .context
         .task_manager
         .set_user(shell.task, other)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -1255,7 +1350,6 @@ async fn mv_checks_write_permission_on_both_parent_directories() {
         .context
         .task_manager
         .set_user(shell.task, owner)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -1330,6 +1424,8 @@ struct LoginTerminalState {
     blocked: std::sync::Mutex<bool>,
     /// Fail one read after this many bytes have been read.
     read_error_after: std::sync::Mutex<Option<usize>>,
+    /// Keep reads pending once this many bytes have been read.
+    pause_after: std::sync::Mutex<Option<usize>>,
     /// When set, setting attributes reports success but changes nothing.
     ignores_changes: bool,
 }
@@ -1368,12 +1464,28 @@ impl LoginTerminalState {
             set_attempts: std::sync::Mutex::new(0),
             blocked: std::sync::Mutex::new(false),
             read_error_after: std::sync::Mutex::new(None),
+            pause_after: std::sync::Mutex::new(None),
             ignores_changes,
         }))
     }
 
     fn set_blocked(&self, blocked: bool) {
         *self.blocked.lock().unwrap() = blocked;
+    }
+
+    /// Keep reads pending once `count` bytes have been read, until
+    /// [`Self::resume`].
+    fn pause_after(&self, count: usize) {
+        *self.pause_after.lock().unwrap() = Some(count);
+    }
+
+    fn resume(&self) {
+        *self.pause_after.lock().unwrap() = None;
+    }
+
+    /// Number of bytes read so far.
+    fn read_count(&self) -> usize {
+        self.input.lock().unwrap().1.len()
     }
 
     /// Input not read yet.
@@ -1408,6 +1520,9 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         }
         let echo = self.0.attributes().is_echo_enabled();
         let (remaining, echo_per_byte) = &mut *self.0.input.lock().unwrap();
+        if *self.0.pause_after.lock().unwrap() == Some(echo_per_byte.len()) {
+            return core::task::Poll::Pending;
+        }
         let mut read_error_after = self.0.read_error_after.lock().unwrap();
         if *read_error_after == Some(echo_per_byte.len()) {
             *read_error_after = None;
@@ -1473,6 +1588,162 @@ async fn shell_with_login_terminal(
     input: &[u8],
 ) -> (Shell, &'static LoginTerminalState) {
     shell_with_scripted_terminal(path, LoginTerminalState::new(input)).await
+}
+
+/// Replace the seeded account manager with an empty manager for first-login tests.
+async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalState) {
+    let (mut shell, state) = shell_with_login_terminal("/devices/first_login", input).await;
+    let old_context = shell.context;
+    shell
+        .context
+        .task_manager
+        .set_user(shell.task, xila::users::UserIdentifier::ROOT)
+        .unwrap();
+    old_context
+        .virtual_file_system
+        .remove(shell.task, "/system/accounts/users/administrator")
+        .await
+        .unwrap();
+    let users = Box::leak(Box::new(xila::users::Manager::new()));
+    let context = Box::leak(Box::new(xila::executable::ExecutableContext::new(
+        old_context.task_manager,
+        users,
+        old_context.virtual_file_system,
+        old_context.time_manager,
+    )));
+    users
+        .add_group(
+            xila::users::names::SUDO_GROUP_IDENTIFIER,
+            xila::users::names::SUDO_GROUP_NAME,
+            &[],
+        )
+        .await
+        .unwrap();
+    shell.context = context;
+    (shell, state)
+}
+
+#[task::test]
+async fn login_creates_the_first_account_and_starts_its_session() {
+    let password = "first-password";
+    let input = format!("alice\n{password}\n{password}\n");
+    let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+    assert_eq!(
+        shell.authenticate().await.unwrap().as_deref(),
+        Some("alice")
+    );
+    let user = shell
+        .context
+        .users_manager
+        .get_user_identifier("alice")
+        .await
+        .unwrap();
+    assert_eq!(
+        shell.context.task_manager.get_user(shell.task).unwrap(),
+        user
+    );
+}
+
+#[task::test]
+async fn login_refuses_invalid_first_account_fields() {
+    for input in [
+        "\npassword\npassword\n",
+        "alice\n\n\n",
+        "alice\npassword\nother\n",
+        "1alice\npassword\npassword\n",
+    ] {
+        let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+        assert!(shell.authenticate().await.is_err(), "input: {input:?}");
+    }
+}
+
+#[task::test]
+async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_first_account() {
+    use embassy_futures::join::join;
+
+    let other_password = "other-password";
+    // The first form reads three lines. Another login creates its account
+    // while the Shell waits for the confirmation. The second call is the next
+    // iteration of the login loop: a normal login of the other account.
+    let first_form = "alice\nfirst-password\n";
+    let input = format!("{first_form}first-password\nbob\n{other_password}\n");
+    let (mut shell, state) = shell_without_account(input.as_bytes()).await;
+    state.pause_after(first_form.len());
+    let context = shell.context;
+    let task = shell.task;
+
+    let (first_result, other_user) = join(shell.authenticate(), async {
+        // Wait until the Shell has read the first two lines and is at the
+        // confirmation prompt.
+        core::future::poll_fn(|context| {
+            if state.read_count() == first_form.len() {
+                core::task::Poll::Ready(())
+            } else {
+                context.waker().wake_by_ref();
+                core::task::Poll::Pending
+            }
+        })
+        .await;
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let user = xila::authentication::user::create_first_user(
+            &authentication_context,
+            "bob",
+            other_password,
+        )
+        .await
+        .unwrap();
+        state.resume();
+        // Poll the Shell again.
+        let mut yielded = false;
+        core::future::poll_fn(|context| {
+            if yielded {
+                core::task::Poll::Ready(())
+            } else {
+                yielded = true;
+                context.waker().wake_by_ref();
+                core::task::Poll::Pending
+            }
+        })
+        .await;
+        user
+    })
+    .await;
+
+    // The Shell reports the error and starts no session.
+    assert!(matches!(
+        first_result,
+        Err(crate::Error::AuthenticationFailed(
+            xila::authentication::Error::AccountAlreadyExists
+        ))
+    ));
+    assert!(
+        context
+            .users_manager
+            .get_user_identifier("alice")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        context.task_manager.get_user(task).unwrap(),
+        xila::users::UserIdentifier::ROOT
+    );
+
+    // The next iteration of the login loop asks for the normal login.
+    assert_eq!(shell.authenticate().await.unwrap().as_deref(), Some("bob"));
+    assert_eq!(context.task_manager.get_user(task).unwrap(), other_user);
+    shell.standard.out().flush().await.unwrap();
+    let output = contents(&shell, "/shell-output").await;
+    let create_account = xila::internationalization::t!("authentication.prompts.create_account");
+    assert_eq!(
+        output.matches(create_account).count(),
+        1,
+        "the account creation form is shown once: {output:?}"
+    );
 }
 
 async fn shell_with_scripted_terminal(
@@ -1747,7 +2018,7 @@ async fn remove_administrator_password(shell: &Shell) {
         .get_user_identifier("administrator")
         .await
         .unwrap();
-    let group = users_manager.get_user_primary_group(user).await.unwrap();
+    let group = users_manager.get_user_primary_group(user).unwrap();
     let record = format!(
         r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
         user.as_u16(),
@@ -1790,12 +2061,12 @@ async fn login_of_an_account_without_a_password_sets_one_first() {
         .get_user_identifier("administrator")
         .await
         .unwrap();
-    assert_eq!(manager.get_user(shell.task).await.unwrap(), administrator);
+    assert_eq!(manager.get_user(shell.task).unwrap(), administrator);
     shell.standard.out().flush().await.unwrap();
     let output = contents(&shell, "/shell-output").await;
     assert!(output.contains(&xila::authentication::Error::PasswordNotSet.to_string()));
     // Account records are readable by root only.
-    become_root(&shell).await;
+    become_root(&shell);
     let authentication_context = xila::authentication::Context {
         virtual_file_system: shell.context.virtual_file_system,
         task_manager: manager,
@@ -1820,11 +2091,11 @@ async fn assert_first_password_refused(input: &[u8], expected: crate::Error<'sta
     let (mut shell, _) = shell_with_login_terminal("/devices/refused_first_password", input).await;
     remove_administrator_password(&shell).await;
     let manager = shell.context.task_manager;
-    let user = manager.get_user(shell.task).await.unwrap();
+    let user = manager.get_user(shell.task).unwrap();
 
     let error = shell.authenticate().await.unwrap_err();
     assert_eq!(error.to_string(), expected.to_string());
-    assert_eq!(manager.get_user(shell.task).await.unwrap(), user);
+    assert_eq!(manager.get_user(shell.task).unwrap(), user);
     let authentication_context = xila::authentication::Context {
         virtual_file_system: shell.context.virtual_file_system,
         task_manager: manager,
@@ -1903,11 +2174,10 @@ impl ExecutableTrait for Identify {
             let task = manager.get_current_task_identifier().await;
             let run = IdentifyRun {
                 marker: arguments.first().cloned().unwrap_or_default(),
-                user: manager.get_user(task).await.unwrap(),
-                group: manager.get_group(task).await.unwrap(),
+                user: manager.get_user(task).unwrap(),
+                group: manager.get_group(task).unwrap(),
                 environment: manager
                     .get_environment_variables(task)
-                    .await
                     .unwrap()
                     .iter()
                     .map(|variable| {
@@ -1949,7 +2219,7 @@ async fn sudo_shell(
 /// As in seeded images, account records are readable by root only.
 /// `identify` is installed in the secure path and `elsewhere` (the same
 /// program) in `/sudo_paths`, which is also the Shell's working directory and
-/// in its `Paths`. The caller's environment also holds a forged `Host` and a
+/// in its `PATH`. The caller's environment also holds a forged `Host` and a
 /// `Sudo_test_secret`, which commands run by `sudo` must not see.
 async fn sudo_shell_with(
     name: &str,
@@ -1961,8 +2231,10 @@ async fn sudo_shell_with(
     xila::users::UserIdentifier,
     xila::users::GroupIdentifier,
 ) {
-    use xila::{file_system::Permissions, users::names::ADMINISTRATOR_GROUP_NAME};
+    use xila::{file_system::Permissions, users::names::SUDO_GROUP_NAME};
 
+    // The task harness serializes tests and reuses user identifiers.
+    crate::sudo::reset_test_rate_limiter();
     let (mut shell, state) = shell_with_scripted_terminal(&format!("/devices/{name}"), state).await;
     let context = shell.context;
     let task = shell.task;
@@ -1973,30 +2245,29 @@ async fn sudo_shell_with(
         users_manager: context.users_manager,
         task,
     };
-    let group = if administrator {
+    let sudo_group = if administrator {
+        Some(
+            context
+                .users_manager
+                .get_group_identifier(SUDO_GROUP_NAME)
+                .await
+                .unwrap(),
+        )
+    } else {
+        None
+    };
+    let user =
+        xila::authentication::user::create_user(&authentication_context, name, SUDO_PASSWORD, None)
+            .await
+            .unwrap();
+    if let Some(group) = sudo_group {
         context
             .users_manager
-            .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
+            .add_to_group(user, group)
             .await
-            .unwrap()
-    } else {
-        xila::authentication::group::create_group(
-            &authentication_context,
-            &format!("{name}_group"),
-            None,
-        )
-        .await
-        .unwrap()
-    };
-    let user = xila::authentication::user::create_user(
-        &authentication_context,
-        name,
-        SUDO_PASSWORD,
-        group,
-        None,
-    )
-    .await
-    .unwrap();
+            .unwrap();
+    }
+    let group = context.users_manager.get_user_primary_group(user).unwrap();
 
     xila::virtual_file_system::Directory::create(virtual_file_system, task, "/sudo_paths")
         .await
@@ -2027,56 +2298,204 @@ async fn sudo_shell_with(
 
     let manager = context.task_manager;
     for (variable, value) in [
-        ("Paths", "/sudo_paths:/applications/executables"),
+        ("PATH", "/sudo_paths:/applications/executables"),
         ("Host", "forged"),
         ("Sudo_test_secret", "inherited"),
     ] {
         manager
             .set_environment_variable(task, variable, value)
-            .await
             .unwrap();
     }
     shell.current_directory = Path::from_str("/sudo_paths").to_owned();
-    manager.set_user(task, user).await.unwrap();
-    manager.set_group(task, group).await.unwrap();
+    manager.set_user(task, user).unwrap();
+    manager.set_group(task, group).unwrap();
     (shell, state, user, group)
 }
 
 /// The Shell task's identity.
-async fn shell_identity(
-    shell: &Shell,
-) -> (xila::users::UserIdentifier, xila::users::GroupIdentifier) {
+fn shell_identity(shell: &Shell) -> (xila::users::UserIdentifier, xila::users::GroupIdentifier) {
     let manager = shell.context.task_manager;
     (
-        manager.get_user(shell.task).await.unwrap(),
-        manager.get_group(shell.task).await.unwrap(),
+        manager.get_user(shell.task).unwrap(),
+        manager.get_group(shell.task).unwrap(),
     )
 }
 
 /// Switch the Shell task to root, to set up files or read results back.
-async fn become_root(shell: &Shell) {
+fn become_root(shell: &Shell) {
     let manager = shell.context.task_manager;
     manager
         .set_user(shell.task, xila::users::UserIdentifier::ROOT)
-        .await
         .unwrap();
     manager
         .set_group(shell.task, xila::users::GroupIdentifier::ROOT)
-        .await
         .unwrap();
 }
 
 /// Standard error written so far, read back as root.
 async fn sudo_errors(shell: &mut Shell) -> String {
-    become_root(shell).await;
+    become_root(shell);
     errors_written(shell).await
 }
 
 /// Standard output written so far, read back as root.
 async fn sudo_output(shell: &mut Shell) -> String {
-    become_root(shell).await;
+    become_root(shell);
     shell.standard.out().flush().await.unwrap();
     contents(shell, "/shell-output").await
+}
+
+#[task::test]
+async fn package_recovery_requires_root() {
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_package", true, b"secret\n").await;
+    become_root(&shell);
+    let context = shell.context;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        shell.task,
+        &[(
+            &"/applications/executables/package",
+            package::PackageExecutable
+        )]
+    )
+    .await
+    .unwrap();
+    assert_eq!(shell.execute_line("package recover").await.unwrap(), 0);
+
+    let tasks = context.task_manager;
+    tasks.set_user(shell.task, user).unwrap();
+    tasks.set_group(shell.task, group).unwrap();
+    assert_eq!(shell.execute_line("package recover").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    assert_eq!(shell.execute_line("sudo package recover").await.unwrap(), 0);
+    assert_eq!(shell_identity(&shell), (user, group));
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert!(sudo_errors(&mut shell).await.contains("sudo package"));
+}
+
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn changing_the_system_time_zone_requires_root() {
+    use xila::local_time;
+
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_time_zone", true, b"secret\n").await;
+    assert_eq!(shell.execute_line("time_zone").await.unwrap(), 0);
+    assert_eq!(shell.execute_line("time_zone JST-9").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    let errors = sudo_errors(&mut shell).await;
+    assert!(errors.contains("sudo time_zone"));
+    assert_eq!(shell.execute_line("time_zone UTC0").await.unwrap(), 0);
+    assert_eq!(local_time::stored().time_zone_string(), "UTC0");
+
+    // Core writes the setting with the root task. Keep that task as root
+    // while a separate task runs the authenticated Shell.
+    let context = shell.context;
+    let tasks = context.task_manager;
+    let (handle, _) = tasks
+        .spawn(
+            shell.task,
+            "time zone test shell",
+            None,
+            move |task| async move {
+                shell.task = task;
+                tasks.set_user(task, user).unwrap();
+                tasks.set_group(task, group).unwrap();
+                assert_eq!(shell.execute_line("sudo time_zone JST-9").await.unwrap(), 0);
+                assert_eq!(shell_identity(&shell), (user, group));
+            },
+        )
+        .await
+        .unwrap();
+    handle.join().await;
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert_eq!(local_time::stored().time_zone_string(), "JST-9");
+    let stored = local_time::read(
+        context.virtual_file_system,
+        tasks.get_current_task_identifier().await,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored.time_zone_string(), "JST-9");
+}
+
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn sudo_refuses_time_zone_changes_from_a_nonmember_before_prompting() {
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_time_zone_outsider", false, b"secret\n").await;
+    assert_eq!(shell.execute_line("sudo time_zone JST-9").await.unwrap(), 1);
+    assert!(terminal.echo_per_byte().is_empty());
+    assert_eq!(shell_identity(&shell), (user, group));
+    assert_eq!(
+        sudo_errors(&mut shell).await,
+        format!("{}\n", crate::Error::SudoNotAllowed)
+    );
+}
+
+#[cfg(feature = "time-zone-command")]
+#[task::test]
+async fn sudo_time_zone_checks_the_target_and_the_arguments_before_prompting() {
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_time_zone_target", true, b"secret\n").await;
+
+    // The target user is not root: the setting would be refused after the
+    // password, so it is refused before.
+    assert_eq!(
+        shell
+            .execute_line("sudo -u sudo_time_zone_target time_zone JST-9")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    let errors = sudo_errors(&mut shell).await;
+    assert_eq!(errors, format!("{}\n", crate::Error::TimeZoneTargetNotRoot));
+    assert!(!errors.contains("sudo time_zone"));
+    // Reading the errors made the Shell root.
+    let tasks = shell.context.task_manager;
+    tasks.set_user(shell.task, user).unwrap();
+    tasks.set_group(shell.task, group).unwrap();
+
+    // Arguments that cannot parse fail without a password prompt.
+    assert_eq!(
+        shell.execute_line("sudo time_zone --bogus").await.unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    let after_bogus = sudo_errors(&mut shell).await;
+    let bogus = after_bogus.strip_prefix(errors.as_str()).unwrap();
+    assert!(bogus.contains("bogus"), "{bogus}");
+    tasks.set_user(shell.task, user).unwrap();
+    tasks.set_group(shell.task, group).unwrap();
+
+    // A time zone that does not exist fails without a password prompt.
+    assert_eq!(
+        shell
+            .execute_line("sudo time_zone Not/AZone")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(terminal.echo_per_byte().is_empty());
+    let after_invalid = sudo_errors(&mut shell).await;
+    assert_eq!(
+        after_invalid.strip_prefix(after_bogus.as_str()).unwrap(),
+        format!("{}\n", crate::Error::InvalidTimeZoneSetting)
+    );
+    tasks.set_user(shell.task, user).unwrap();
+    tasks.set_group(shell.task, group).unwrap();
+
+    // A target that is not root may still list and show the time zone.
+    assert_eq!(
+        shell
+            .execute_line("sudo -u sudo_time_zone_target time_zone")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(terminal.echo_per_byte(), vec![false; b"secret\n".len()]);
+    assert_eq!(shell_identity(&shell), (user, group));
 }
 
 #[task::test]
@@ -2103,7 +2522,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
         xila::file_system::character_device::TerminalAttributes::INTERACTIVE
     );
     // The Shell's task keeps the caller's identity.
-    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(shell_identity(&shell), (user, group));
     // Only the fixed, minimal environment reaches the command: nothing of
     // the caller's but the marker naming the caller.
     let mut names: Vec<&str> = run
@@ -2118,7 +2537,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
             "Current_directory",
             "HOME",
             "Host",
-            "Paths",
+            "PATH",
             "Sudo_user",
             "User"
         ]
@@ -2131,7 +2550,7 @@ async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity
         run.variable("Current_directory"),
         Some(xila::users::ROOT_HOME)
     );
-    assert_eq!(run.variable("Paths"), Some(crate::sudo::SECURE_PATH));
+    assert_eq!(run.variable("PATH"), Some(crate::sudo::SECURE_PATH));
     assert_eq!(
         run.variable(crate::SUDO_USER_VARIABLE),
         Some("sudo_success")
@@ -2144,37 +2563,34 @@ async fn sudo_runs_the_command_as_another_user_in_its_home() {
     let (mut shell, _, user, group) = sudo_shell("sudo_other", true, b"secret\n").await;
     let manager = shell.context.task_manager;
     // Accounts are created as root.
-    become_root(&shell).await;
+    become_root(&shell);
     let authentication_context = xila::authentication::Context {
         virtual_file_system: shell.context.virtual_file_system,
         task_manager: manager,
         users_manager: shell.context.users_manager,
         task: shell.task,
     };
-    let target_group = xila::authentication::group::create_group(
-        &authentication_context,
-        "sudo_target_group",
-        None,
-    )
-    .await
-    .unwrap();
     let target = xila::authentication::user::create_user(
         &authentication_context,
         "sudo_target",
         "other",
-        target_group,
         None,
     )
     .await
     .unwrap();
+    let target_group = shell
+        .context
+        .users_manager
+        .get_user_primary_group(target)
+        .unwrap();
     shell
         .context
         .virtual_file_system
         .ensure_user_home(shell.task, target)
         .await
         .unwrap();
-    manager.set_user(shell.task, user).await.unwrap();
-    manager.set_group(shell.task, group).await.unwrap();
+    manager.set_user(shell.task, user).unwrap();
+    manager.set_group(shell.task, group).unwrap();
 
     assert_eq!(
         shell
@@ -2192,7 +2608,35 @@ async fn sudo_runs_the_command_as_another_user_in_its_home() {
         runs[0].variable("Current_directory"),
         Some("/users/sudo_target")
     );
-    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(shell_identity(&shell), (user, group));
+}
+
+#[task::test]
+async fn sudo_refuses_a_login_disabled_target_even_for_root() {
+    let (mut shell, terminal, user, group) = sudo_shell("sudo_disabled", true, b"secret\n").await;
+    let manager = shell.context.task_manager;
+    let users = shell.context.users_manager;
+    let target = users.get_new_user_identifier().await.unwrap();
+    users
+        .add_user_with_login_state(target, "clock", group, "/users/clock", true)
+        .await
+        .unwrap();
+
+    let command = "sudo -u clock identify sudo_disabled";
+    let root = xila::users::UserIdentifier::ROOT;
+    for caller in [user, root] {
+        manager.set_user(shell.task, caller).unwrap();
+        assert_eq!(shell.execute_line(command).await.unwrap(), 1);
+        assert_eq!(manager.get_user(shell.task).unwrap(), caller);
+    }
+
+    assert!(terminal.echo_per_byte().is_empty());
+    assert!(identify_runs("sudo_disabled").is_empty());
+    assert!(
+        sudo_errors(&mut shell)
+            .await
+            .contains(&xila::authentication::Error::LoginDisabled.to_string())
+    );
 }
 
 #[task::test]
@@ -2209,7 +2653,7 @@ async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
 
     assert!(identify_runs("sudo_wrong").is_empty());
     assert_eq!(state.echo_per_byte(), vec![false; b"wrong\n".len()]);
-    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(shell_identity(&shell), (user, group));
     let expected = format!(
         "{}\n",
         crate::Error::AuthenticationFailed(xila::authentication::Error::InvalidPassword)
@@ -2218,7 +2662,7 @@ async fn sudo_refuses_a_wrong_password_and_keeps_the_shell_identity() {
 }
 
 #[task::test]
-async fn sudo_refuses_a_caller_outside_the_administrator_group_without_prompting() {
+async fn sudo_refuses_a_caller_outside_the_sudo_group_without_prompting() {
     let (mut shell, state, user, group) = sudo_shell("sudo_outsider", false, b"secret\n").await;
 
     assert_eq!(
@@ -2232,7 +2676,7 @@ async fn sudo_refuses_a_caller_outside_the_administrator_group_without_prompting
     assert!(identify_runs("sudo_outsider").is_empty());
     // Nothing was read: the caller is refused before the prompt.
     assert!(state.echo_per_byte().is_empty());
-    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(shell_identity(&shell), (user, group));
     assert_eq!(
         sudo_errors(&mut shell).await,
         format!("{}\n", crate::Error::SudoNotAllowed)
@@ -2255,7 +2699,7 @@ async fn sudo_aborts_when_input_ends_during_the_prompt() {
         state.attributes(),
         xila::file_system::character_device::TerminalAttributes::INTERACTIVE
     );
-    assert_eq!(shell_identity(&shell).await, (user, group));
+    assert_eq!(shell_identity(&shell), (user, group));
     assert_eq!(
         sudo_errors(&mut shell).await,
         format!("{}\n", crate::Error::SudoAborted)
@@ -2305,7 +2749,7 @@ async fn sudo_admits_one_attempt_per_user_across_shells() {
     // A second Shell of the same user, on a terminal of its own.
     let second_state = LoginTerminalState::new(b"secret\n");
     let virtual_file_system = first.context.virtual_file_system;
-    become_root(&first).await;
+    become_root(&first);
     virtual_file_system
         .mount_character_device(
             first.task,
@@ -2334,13 +2778,38 @@ async fn sudo_admits_one_attempt_per_user_across_shells() {
         .context
         .task_manager
         .set_user(first.task, user)
-        .await
         .unwrap();
 
     // The first attempt waits at its prompt while the second one starts.
     first_state.set_blocked(true);
     let (first_status, second_status) =
         join(first.execute_line("sudo identify sudo_concurrent"), async {
+            // The lookups before the prompt can yield. The first attempt
+            // changes the terminal attributes only after it took the
+            // per-user attempt, so wait for that before starting the second.
+            // Bounded, so that a first attempt that fails before its
+            // prompt makes the test fail instead of hang.
+            for _ in 0..10_000 {
+                if first_state.set_attempts() != 0 {
+                    break;
+                }
+                let mut yielded = false;
+                core::future::poll_fn(|context| {
+                    if yielded {
+                        core::task::Poll::Ready(())
+                    } else {
+                        yielded = true;
+                        context.waker().wake_by_ref();
+                        core::task::Poll::Pending
+                    }
+                })
+                .await;
+            }
+            assert_ne!(
+                first_state.set_attempts(),
+                0,
+                "the first attempt never reached its prompt"
+            );
             let status = second
                 .execute_line("sudo identify sudo_concurrent")
                 .await
@@ -2364,7 +2833,7 @@ async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
     let (mut shell, state, _, _) = sudo_shell("sudo_paths", true, b"secret\n").await;
 
     assert_eq!(shell.execute_line("sudo cd /").await.unwrap(), 1);
-    // `elsewhere` is only in the caller's `Paths`, not in the secure path.
+    // `elsewhere` is only in the caller's `PATH`, not in the secure path.
     assert_eq!(
         shell
             .execute_line("sudo elsewhere sudo_paths")
@@ -2398,6 +2867,58 @@ async fn sudo_refuses_built_ins_and_commands_outside_the_secure_path() {
             ),
             crate::Error::SudoUsage
         )
+    );
+}
+
+#[task::test]
+async fn sudo_requires_the_caller_to_read_the_secure_directory() {
+    use xila::file_system::Permissions;
+
+    let (mut shell, terminal, user, group) =
+        sudo_shell("sudo_directory_read", true, b"secret\n").await;
+    let manager = shell.context.task_manager;
+    become_root(&shell);
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(
+            shell.task,
+            crate::sudo::SECURE_PATH,
+            Permissions::from_octal(0o711).unwrap(),
+        )
+        .await
+        .unwrap();
+    manager.set_user(shell.task, user).unwrap();
+    manager.set_group(shell.task, group).unwrap();
+
+    assert_eq!(shell.execute_line("which identify").await.unwrap(), 0);
+    for command in [
+        "sudo identify sudo_directory_read",
+        "sudo /applications/executables/identify sudo_directory_read",
+    ] {
+        assert_eq!(shell.execute_line(command).await.unwrap(), 127);
+    }
+    assert!(terminal.echo_per_byte().is_empty());
+    assert!(identify_runs("sudo_directory_read").is_empty());
+}
+
+#[task::test]
+async fn sudo_returns_126_when_the_loader_rejects_the_command() {
+    use xila::file_system::Permissions;
+
+    let mut shell = shell().await;
+    let path = "/applications/executables/invalid_format";
+    write_file(&shell, path, b"invalid executable").await;
+    shell
+        .context
+        .virtual_file_system
+        .set_permissions(shell.task, path, Permissions::EXECUTABLE)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        shell.execute_line("sudo invalid_format").await.unwrap(),
+        126
     );
 }
 
@@ -2489,7 +3010,7 @@ async fn sudo_refuses_input_whose_echo_stays_on() {
 #[task::test]
 async fn sudo_refuses_a_file_as_password_input() {
     let (mut shell, _, _, _) = sudo_shell("sudo_file_input", true, b"").await;
-    become_root(&shell).await;
+    become_root(&shell);
     write_file(&shell, "/sudo-password", b"secret\n").await;
     shell.standard.standard_in = File::open(
         shell.context.virtual_file_system,
@@ -2509,7 +3030,6 @@ async fn sudo_refuses_a_file_as_password_input() {
         .context
         .task_manager
         .set_user(shell.task, user)
-        .await
         .unwrap();
 
     assert_eq!(
@@ -2583,7 +3103,7 @@ async fn sudo_accepts_a_password_of_the_maximum_length() {
     let mut input = password.clone().into_bytes();
     input.push(b'\n');
     let (mut shell, _, user, group) = sudo_shell("sudo_maximum", true, &input).await;
-    become_root(&shell).await;
+    become_root(&shell);
     xila::authentication::user::change_user_password(
         &xila::authentication::Context {
             virtual_file_system: shell.context.virtual_file_system,
@@ -2597,8 +3117,8 @@ async fn sudo_accepts_a_password_of_the_maximum_length() {
     .await
     .unwrap();
     let manager = shell.context.task_manager;
-    manager.set_user(shell.task, user).await.unwrap();
-    manager.set_group(shell.task, group).await.unwrap();
+    manager.set_user(shell.task, user).unwrap();
+    manager.set_group(shell.task, group).unwrap();
 
     assert_eq!(
         shell
@@ -2673,12 +3193,7 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
         )
         .await
         .unwrap();
-    shell
-        .context
-        .task_manager
-        .set_user(task, user)
-        .await
-        .unwrap();
+    shell.context.task_manager.set_user(task, user).unwrap();
     assert_ne!(
         shell
             .execute_line("date --set 2027-01-15T08:00:00Z")
@@ -2695,7 +3210,6 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
         .context
         .task_manager
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -2748,7 +3262,6 @@ async fn date_shows_local_time_when_tz_is_set() {
         .context
         .task_manager
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     assert_eq!(
         shell
@@ -2762,7 +3275,6 @@ async fn date_shows_local_time_when_tz_is_set() {
         .context
         .task_manager
         .set_environment_variable(task, "TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
-        .await
         .unwrap();
     assert_eq!(shell.execute_line("date").await.unwrap(), 0);
     let output = contents(&shell, "/shell-output").await;
@@ -2780,7 +3292,6 @@ async fn date_shows_local_time_when_tz_is_set() {
         .context
         .task_manager
         .set_environment_variable(task, "TZ", "not a zone")
-        .await
         .unwrap();
     assert_eq!(shell.execute_line("date").await.unwrap(), 0);
     let output = contents(&shell, "/shell-output").await;
@@ -2807,7 +3318,6 @@ async fn date_set_rejects_times_before_the_build_date() {
         .context
         .task_manager
         .set_user(shell.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     // 2000 is earlier than any build date of this firmware.
     assert_ne!(
@@ -2888,12 +3398,7 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
         )
         .await
         .unwrap();
-    shell
-        .context
-        .task_manager
-        .set_user(task, user)
-        .await
-        .unwrap();
+    shell.context.task_manager.set_user(task, user).unwrap();
     assert_ne!(
         shell
             .execute_line("real_time_clock clock_to_system")
@@ -2918,7 +3423,6 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
         .context
         .task_manager
         .set_user(task, UserIdentifier::ROOT)
-        .await
         .unwrap();
     // system_to_clock stores the system UTC time in the clock.
     assert_eq!(
@@ -3002,7 +3506,6 @@ async fn real_time_clock_without_a_valid_time_reports_it() {
         .context
         .task_manager
         .set_user(shell.task, UserIdentifier::ROOT)
-        .await
         .unwrap();
 
     assert_eq!(shell.execute_line("real_time_clock show").await.unwrap(), 0);
@@ -3038,7 +3541,7 @@ async fn the_new_commands_are_listed_in_help() {
 }
 
 #[cfg(feature = "crash-command")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn crash_command_lists_shows_exports_and_clears_a_report() {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use xila::crash::{Architecture, BuildIdentifier, Header, Limits, RecordKind, Writer};
@@ -3111,7 +3614,7 @@ async fn crash_command_lists_shows_exports_and_clears_a_report() {
 }
 
 #[cfg(feature = "crash-command")]
-#[xila::task::test(task_path = xila::task)]
+#[task::test]
 async fn crash_command_skips_an_unreadable_report() {
     use xila::crash::{Architecture, Header, Limits, RecordKind, Writer};
 
@@ -3125,7 +3628,7 @@ async fn crash_command_skips_an_unreadable_report() {
     let original = Writer::new(&mut slot, &header, Limits::ESPRESSIF)
         .unwrap()
         .finish(format_args!("Test crash"), &[], |_| Some(0));
-    xila::crash::import(shell.context.virtual_file_system, original, 128 * 1024)
+    xila::crash::persistence::import(shell.context.virtual_file_system, original, 128 * 1024)
         .await
         .unwrap();
     write_file(&shell, "/system/crashes/2-kernel.xcr", b"not a report").await;
@@ -3139,4 +3642,50 @@ async fn crash_command_skips_an_unreadable_report() {
         errors.contains("crash: warning: skipping unreadable report 2-kernel.xcr"),
         "unexpected standard error: {errors}"
     );
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_requires_root_and_complete_confirmation() {
+    use xila::users::UserIdentifier;
+
+    let (mut shell, terminal) =
+        shell_with_login_terminal("/devices/reset_terminal", b"yes\n").await;
+    let manager = shell.context.task_manager;
+    manager
+        .set_user(shell.task, UserIdentifier::new(380))
+        .unwrap();
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(terminal.echo_per_byte().is_empty());
+
+    manager.set_user(shell.task, UserIdentifier::ROOT).unwrap();
+    assert!(contents(&shell, "/shell-output").await.is_empty());
+
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+    for answer in [&b""[..], b"yes", b"no\n", b"yes please\n"] {
+        terminal.input.lock().unwrap().0 = answer.iter().rev().copied().collect();
+        assert_eq!(shell.execute_line("reset --factory").await.unwrap(), 0);
+        assert_eq!(contents(&shell, personal_file).await, "keep");
+        assert!(shell.running);
+    }
+    let output = contents(&shell, "/shell-output").await;
+    assert_eq!(output.matches(t!("factory_reset.cancelled")).count(), 4);
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
+async fn factory_reset_keeps_data_if_restart_is_unavailable() {
+    let (mut shell, _) = shell_with_login_terminal("/devices/reset_terminal", b"yes\r\n").await;
+    let personal_file = "/data/shared/reset-test";
+    write_file(&shell, personal_file, b"keep").await;
+
+    assert_ne!(shell.execute_line("reset --factory").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-errors")
+            .await
+            .contains(t!("factory_reset.restart_unavailable"))
+    );
+    assert_eq!(contents(&shell, personal_file).await, "keep");
+    assert!(shell.running);
 }

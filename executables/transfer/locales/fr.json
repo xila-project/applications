@@ -1,0 +1,46 @@
+{
+  "errors": {
+    "absolute_path": "Utilisez un chemin absolu sur l’appareil, sans composant vide, point ni double point",
+    "close_file": "Impossible de fermer le fichier",
+    "commit_write": "Impossible de remplacer le fichier cible",
+    "console_read": "Impossible de lire la console ({error})",
+    "console_write": "Impossible d’écrire sur la console ({error})",
+    "create_temporary": "Impossible de créer le fichier temporaire",
+    "detail": "{operation} ({error})",
+    "digest_mismatch": "L’empreinte SHA-256 ne correspond pas",
+    "disabled": "Le transfert est désactivé. Exécutez sudo transfer enable pour l’autoriser.",
+    "duplicate_streams": "Impossible de dupliquer les flux standard",
+    "encode": "Impossible d’encoder la réponse ({error})",
+    "file_name": "Indiquez un chemin avec un nom de fichier",
+    "marker_parent": "Les répertoires du fichier témoin doivent appartenir à root et être modifiables uniquement par root ou le groupe root",
+    "marker_update": "Impossible de modifier {path} ({error})",
+    "no_write": "Aucune écriture en cours",
+    "open_directory": "Impossible d’ouvrir le répertoire",
+    "open_file": "Impossible d’ouvrir le fichier",
+    "privilege": "Cette opération nécessite le compte root ou l’appartenance au groupe sudo",
+    "read_directory": "Impossible de lire le répertoire",
+    "read_file": "Impossible de lire le fichier",
+    "regular_file_required": "Seuls les fichiers ordinaires peuvent être lus",
+    "remove": "Impossible de supprimer l’entrée",
+    "reserved_suffix": "Le suffixe .transfer est réservé aux fichiers temporaires",
+    "root_required": "Exécutez cette commande en tant que root",
+    "run_path": "Indiquez un chemin absolu sur l’appareil ou un nom d’exécutable",
+    "size_mismatch": "{written} octets reçus sur {expected}",
+    "start": "Impossible de lancer {path} ({error})",
+    "statistics": "Impossible de lire les statistiques du fichier",
+    "temporary_exists": "Si l’entrée temporaire provient d’une écriture interrompue, exécutez {command} dans le terminal de l’appareil, puis réessayez.",
+    "temporary_exists_console": "L’entrée temporaire existe déjà. Consultez la commande de suppression dans la sortie du terminal.",
+    "temporary_metadata": "Impossible de définir les métadonnées du fichier temporaire",
+    "terminal_attributes": "Impossible de configurer le terminal ({error})",
+    "too_many_bytes": "Plus d’octets reçus que prévu",
+    "unexpected_message": "Message inattendu",
+    "write_file": "Impossible d’écrire dans le fichier"
+  },
+  "help": {
+    "usage": "Utilisation : transfer serve | enable | disable | status\nserve    Démarrer une session de transfert sur cette console.\nenable   Autoriser les sessions de transfert (root uniquement).\ndisable  Bloquer les nouvelles sessions de transfert (root uniquement).\nstatus   Afficher si les sessions de transfert sont autorisées."
+  },
+  "status": {
+    "disabled": "désactivé",
+    "enabled": "activé"
+  }
+}

@@ -1,7 +1,7 @@
 //! The time zone section of the General tab.
 //!
-//! The section shows the stored time zone, a preview of the local time, and one
-//! editor at a time, chosen in a dropdown:
+//! The section shows the stored time zone and a preview of the local time.
+//! Root can choose one editor at a time from a dropdown:
 //!
 //! - with a `time-zone-names-*` feature, the zone selector of
 //!   [`super::time_zone_names`] (the default);
@@ -45,7 +45,6 @@ pub(crate) async fn save(
     let task = context.task_manager.get_current_task_identifier().await;
     local_time::set(
         context.task_manager,
-        context.users_manager,
         context.virtual_file_system,
         task,
         &setting,
@@ -201,26 +200,11 @@ impl TimeZoneSection {
     ///
     /// # Safety
     /// `parent` must be live and the caller must hold the graphics lock.
-    pub async unsafe fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<()> {
+    pub unsafe fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t, can_edit: bool) -> Result<()> {
         // The setting in use, kept in RAM by Core: no file read here.
         let setting = local_time::stored();
         self.preview = setting.time_zone();
         self.stored_name = setting.name().map(String::from);
-
-        let mut editors = String::new();
-        for (index, editor) in EDITORS.iter().enumerate() {
-            if index != 0 {
-                editors.push('\n');
-            }
-            editors.push_str(match editor {
-                #[cfg(feature = "time-zone-names")]
-                Editor::Zone => t!("general.time_zone.editors.zone"),
-                #[cfg(feature = "time-zone-offset-form")]
-                Editor::Offset => t!("general.time_zone.editors.offset"),
-                Editor::String => t!("general.time_zone.editors.string"),
-            });
-        }
-        editors.push('\0');
 
         unsafe {
             let card = super::card(parent)?;
@@ -241,6 +225,35 @@ impl TimeZoneSection {
             self.preview_label = super::check(lvgl::lv_label_create(card))?;
             lvgl::lv_obj_set_width(self.preview_label, lvgl::lv_pct(100));
 
+            if can_edit {
+                self.create_editors(card)?;
+            } else {
+                super::caption(card, t!(c"general.time_zone.root_required"))?;
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// # Safety
+    /// `card` must be live and the caller must hold the graphics lock.
+    unsafe fn create_editors(&mut self, card: *mut lvgl::lv_obj_t) -> Result<()> {
+        let mut editors = String::new();
+        for (index, editor) in EDITORS.iter().enumerate() {
+            if index != 0 {
+                editors.push('\n');
+            }
+            editors.push_str(match editor {
+                #[cfg(feature = "time-zone-names")]
+                Editor::Zone => t!("general.time_zone.editors.zone"),
+                #[cfg(feature = "time-zone-offset-form")]
+                Editor::Offset => t!("general.time_zone.editors.offset"),
+                Editor::String => t!("general.time_zone.editors.string"),
+            });
+        }
+        editors.push('\0');
+
+        unsafe {
             super::caption(card, t!(c"general.time_zone.editor"))?;
             self.editor = super::check(lvgl::lv_dropdown_create(card))?;
             lvgl::lv_obj_set_width(self.editor, lvgl::lv_pct(100));
@@ -261,7 +274,6 @@ impl TimeZoneSection {
             );
             self.build_editor(EDITORS[0])?;
         }
-        self.refresh();
         Ok(())
     }
 
@@ -325,9 +337,6 @@ impl TimeZoneSection {
                 t!(c"general.time_zone.errors.too_long")
             }
             SaveError::Invalid(_) => t!(c"general.time_zone.errors.invalid"),
-            SaveError::Storage(Kind::PermissionDenied) => {
-                t!(c"general.time_zone.errors.permission_denied")
-            }
             SaveError::Storage(_) => t!(c"general.time_zone.errors.save_failed"),
         };
         self.show_status(message, true);
@@ -379,7 +388,10 @@ impl TimeZoneSection {
 
     /// Handle an event of the section. The caller holds the graphics lock.
     pub fn handle_event(&mut self, event: &Event) -> bool {
-        if event.code == EventKind::ValueChanged && event.is_target(self.editor) {
+        if !self.editor.is_null()
+            && event.code == EventKind::ValueChanged
+            && event.is_target(self.editor)
+        {
             // SAFETY: the dropdown is live and the caller holds the lock.
             let index = unsafe { lvgl::lv_dropdown_get_selected(self.editor) } as usize;
             let editor = EDITORS.get(index).copied().unwrap_or(EDITORS[0]);
@@ -478,10 +490,43 @@ pub(crate) mod tests {
         graphics: &'static xila::graphics::Manager,
     ) {
         let task = context.task_manager.get_current_task_identifier().await;
+        use xila::users::{UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
+
+        let tasks = context.task_manager;
+        let user = context
+            .users_manager
+            .get_user_identifier("administrator")
+            .await
+            .unwrap();
+        assert!(
+            context
+                .users_manager
+                .is_in_group(user, SUDO_GROUP_IDENTIFIER)
+        );
+        tasks.set_user(task, user).unwrap();
+        let mut read_only = TimeZoneSection::new(context);
+        graphics::lock!(graphics, {
+            let screen = unsafe { lvgl::lv_screen_active() };
+            unsafe { read_only.create_ui(screen, false).unwrap() };
+            assert!(!read_only.current_label.is_null());
+            assert!(!read_only.preview_label.is_null());
+            assert!(read_only.editor.is_null());
+            let message = unsafe {
+                let card = lvgl::lv_obj_get_parent(read_only.preview_label);
+                let label = lvgl::lv_obj_get_child(card, -1);
+                core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
+            };
+            assert_eq!(message, t!(c"general.time_zone.root_required"));
+            assert!(read_only.active.is_none());
+            assert!(!read_only.has_pending_save());
+            unsafe { lvgl::lv_obj_clean(screen) };
+        });
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
+
         let mut section = TimeZoneSection::new(context);
         let screen = graphics::lock!(graphics, {
             let screen = unsafe { lvgl::lv_screen_active() };
-            unsafe { section.create_ui(screen).await.unwrap() };
+            unsafe { section.create_ui(screen, true).unwrap() };
             unsafe { section.build_editor(Editor::String).unwrap() };
             screen
         });
@@ -515,7 +560,6 @@ pub(crate) mod tests {
             context
                 .task_manager
                 .get_environment_variable(task, local_time::ENVIRONMENT_VARIABLE)
-                .await
                 .unwrap()
                 .get_value(),
             "JST-9"

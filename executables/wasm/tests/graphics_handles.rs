@@ -1,4 +1,4 @@
-#![cfg(all(feature = "host", feature = "graphics"))]
+#![cfg(all(feature = "engine_wasmi", feature = "graphics"))]
 testing_support::instantiate_global_allocator!();
 #[path = "support/graphics.rs"]
 mod support;
@@ -23,7 +23,7 @@ fn call(
         GraphicsCall {
             function: function.id(),
             arguments,
-            count: args.len() as i32,
+            count: args.len() as u32,
             result: 4,
         },
     )?;

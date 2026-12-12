@@ -1,33 +1,22 @@
 {
   "app": {
     "title": "Atividade do sistema",
-    "sources": "Relógio, registro de tarefas e alocador do Xila"
+    "sources": "Relógio, registro de tarefas, dispositivos e alocador do Xila"
   },
   "metrics": {
-    "uptime": "Tempo de atividade: {arg0} s",
-    "tasks": "Tarefas registradas: {arg0}",
-    "memory_used": "Memória usada pelo alocador: {arg0} bytes",
-    "memory_capacity": "Capacidade do alocador: {arg0} bytes",
     "capacity_unavailable": "Capacidade do alocador: indisponível",
-    "unsupported": "Uso de CPU / dispositivos registrados: indisponível"
-  },
-  "actions": {
-    "interval": "Atualização: {arg0} ms (alterar)",
-    "start": "Iniciar demonstração (4 KiB / 10 s)",
-    "stop": "Parar demonstração"
-  },
-  "workload": {
-    "idle": "Demonstração: parada",
-    "running": "Demonstração: em execução (512 bytes / 25 ms)",
-    "failed": "Demonstração: indisponível (falha de alocação)"
+    "unsupported": "Indisponível"
   },
   "cards": {
     "uptime": "Tempo ativo",
+    "processor_load": "Carga da CPU",
+    "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tarefas",
+    "busiest_tasks": "Tarefas mais ativas",
+    "tasks_idle": "Nenhuma tarefa está usando o processador",
+    "devices": "Dispositivos: {arg0}",
     "memory": "Memória",
     "memory_share": "{arg0} % de {arg1}",
-    "history": "Histórico de memória",
-    "demo": "Carga de demonstração",
-    "demo_detail": "Mantém 4 KiB por 10 s"
+    "history": "Histórico de memória"
   }
 }

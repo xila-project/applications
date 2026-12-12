@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "パスワードを設定",
-      "submit": "ログイン"
+      "submit": "ログイン",
+      "create_account": "アカウントを作成"
     },
     "fields": {
       "confirm_password": "新しいパスワードの確認",
@@ -33,7 +34,7 @@
     }
   },
   "overview": {
-    "desk": "デスク",
+    "title": "開いているアプリケーション",
     "application": "アプリケーション"
   }
 }

@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -7,12 +7,15 @@
 #[path = "support/applications.rs"]
 mod applications;
 testing_support::instantiate_global_allocator!();
+#[path = "support/file_browser.rs"]
+mod file_browser;
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]
 mod support;
 
 use core::time::Duration;
+use file_browser::{Selection, select};
 use xila::task;
 use xila::{
     file_system::{AccessFlags, CreateFlags, Flags},
@@ -99,41 +102,6 @@ async fn action(manager: &Manager, key: &str) {
     }
 }
 
-async fn confirm_picker(manager: &Manager) {
-    for _ in 0..400 {
-        let root = manager
-            .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-            .await
-            .unwrap() as *mut lvgl::lv_obj_t;
-        {
-            let _lock = manager.synchronous_lock();
-            unsafe {
-                let picker = find(
-                    root,
-                    xila::graphics::file_picker::get_file_picker_class(),
-                    None,
-                );
-                if !picker.is_null()
-                    && lvgl::lv_obj_get_class(picker)
-                        == xila::graphics::file_picker::get_file_picker_class()
-                    && !lvgl::lv_obj_has_flag(picker, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
-                {
-                    let path = find(picker, &lvgl::lv_textarea_class, None);
-                    // READY is the same completion used by physical Enter.
-                    lvgl::lv_obj_send_event(
-                        path,
-                        lvgl::lv_event_code_t_LV_EVENT_READY,
-                        core::ptr::null_mut(),
-                    );
-                    return;
-                }
-            }
-        }
-        xila::task::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("Text Editor did not open the system picker");
-}
-
 #[task::test]
 async fn guest_opens_pages_edits_and_saves_large_file() {
     let mut standard = testing::initialize(false, false).await;
@@ -171,14 +139,10 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     testing::load_file(vfs, binary, "/applications/executables/text_editor")
         .await
         .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        vfs,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let handle = xila::executable::execute(
         context,
         "/applications/executables/wasm",
@@ -196,20 +160,11 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
         &localization::text("text_editor", "file_path.picker_instructions"),
     )
     .await;
-    let path_text = std::ffi::CString::new(path).unwrap();
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap() as *mut lvgl::lv_obj_t;
-    {
-        let _lock = manager.synchronous_lock();
-        unsafe {
-            let path_input = find(root, &lvgl::lv_textarea_class, None);
-            lvgl::lv_textarea_set_text(path_input, path_text.as_ptr());
-        }
-    }
+    let directory = "/users/root/applications/text_editor/data";
+    let initial = "/users/root/applications/text_editor/data/untitled.txt";
     action(manager, "controls.open_file").await;
-    confirm_picker(manager).await;
+    select(manager, initial, Selection::Reject("/missing.txt")).await;
+    select(manager, "/missing.txt", Selection::Confirm(path)).await;
     wait_label(manager, &localization::text("text_editor", "status.opened")).await;
     wait_label(manager, "4096 / 9000").await;
     xila::task::sleep(Duration::from_millis(30)).await;
@@ -223,13 +178,12 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     {
         let _lock = manager.synchronous_lock();
         unsafe {
-            let path_input = find(root, &lvgl::lv_textarea_class, None);
-            // The document is the other textarea (the path stays in details).
+            // The read-only path label is in details. The document is the
+            // only textarea that is a direct child of the window.
             let mut text = core::ptr::null_mut();
             for index in 0..lvgl::lv_obj_get_child_count(root) {
                 let child = lvgl::lv_obj_get_child(root, index as i32);
-                if lvgl::lv_obj_get_class(child) == &lvgl::lv_textarea_class && child != path_input
-                {
+                if lvgl::lv_obj_get_class(child) == &lvgl::lv_textarea_class {
                     text = child;
                 }
             }
@@ -243,12 +197,16 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
         &localization::text("text_editor", "warnings.unsaved_new_or_open_again"),
     )
     .await;
+    let destination = "/users/root/applications/text_editor/data/edited.txt";
     action(manager, "controls.save_as").await;
-    confirm_picker(manager).await;
+    select(manager, path, Selection::Cancel(destination)).await;
+    xila::task::sleep(Duration::from_millis(30)).await;
+    action(manager, "controls.save_as").await;
+    select(manager, path, Selection::Confirm(destination)).await;
     wait_label(manager, &localization::text("text_editor", "status.saved")).await;
     xila::task::sleep(Duration::from_millis(30)).await;
     let mut saved = Vec::new();
-    File::read_from_path(vfs, task, path, &mut saved)
+    File::read_from_path(vfs, task, destination, &mut saved)
         .await
         .unwrap();
     assert_eq!(
@@ -256,7 +214,7 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
         format!("{}edited{}", "a".repeat(4096), "a".repeat(9000 - 8192)).as_bytes()
     );
     action(manager, "controls.choose_folder").await;
-    confirm_picker(manager).await;
+    select(manager, directory, Selection::Confirm(directory)).await;
     wait_label(
         manager,
         &localization::text("text_editor", "status.folder_selected"),

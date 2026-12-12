@@ -39,7 +39,18 @@
       "brightness": "Brilho",
       "dark_mode": "Modo escuro",
       "primary_color": "Cor primária",
+      "screen_dim": "Reduzir o brilho da tela após",
+      "screen_off": "Desligar a tela após",
       "secondary_color": "Cor secundária"
+    },
+    "idle": {
+      "minutes_1": "1 minuto",
+      "minutes_10": "10 minutos",
+      "minutes_2": "2 minutos",
+      "minutes_30": "30 minutos",
+      "minutes_5": "5 minutos",
+      "never": "Nunca",
+      "seconds_30": "30 segundos"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Data da compilação:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Descrição:",
       "developer": "Desenvolvido por:",
@@ -104,10 +117,10 @@
       "other_region": "Outros",
       "saved": "Fuso horário salvo. Os aplicativos abertos a partir de agora o usam.",
       "unsynchronized": "O relógio não está ajustado.",
+      "root_required": "Somente root pode alterar o fuso horário do sistema. Use sudo time_zone no shell.",
       "errors": {
         "invalid": "Esta não é uma string TZ POSIX válida.",
         "too_long": "Esta string TZ é longa demais.",
-        "permission_denied": "Somente um administrador pode alterar o fuso horário.",
         "save_failed": "Não foi possível salvar o fuso horário."
       },
       "editor": "Escolher por",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "Nenhum"
+    "none": "Nenhum",
+    "unknown": "desconhecido"
   },
   "app": {
     "title": "Configurações"
@@ -160,5 +174,15 @@
     "not_found": "Rede não encontrada",
     "timeout": "Tempo de conexão esgotado",
     "connection_failed": "Falha na conexão"
+  },
+  "factory_reset": {
+    "title": "Redefinição de fábrica",
+    "cancel": "Cancelar",
+    "confirm": "Apagar e reiniciar",
+    "warning": "As contas, os dados pessoais, os relatórios de falhas salvos e as configurações de Wi-Fi serão apagados. Os sistemas de arquivos montados e os aplicativos instalados serão mantidos. O dispositivo será reiniciado.",
+    "progress": "Apagando dados…",
+    "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
+    "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
+    "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
   }
 }

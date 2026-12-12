@@ -1,6 +1,6 @@
 # 0014. Shrink release guests with a size profile and wasm-opt
 
-- Status: Accepted
+- Status: Accepted. Rejection of `-Z build-std` superseded by [0036](0036-standard-library-for-size-and-immediate-abort.md).
 - Date: 2026-11-24
 - Source: Recorded (https://github.com/xila-project/applications/pull/190, https://github.com/xila-project/applications/issues/14)
 - Crates: all
@@ -18,7 +18,7 @@ The `release-wasm` Cargo profile keeps `opt-level = "s"`, fat LTO and `strip = t
 
 - RAM: no change.
 - Flash memory: measured across the seven guests of that date. The total `.wasm` size drops from 845,999 B to 689,548 B (18.5 percent). The uncompressed `.xpk` total is 727,040 B.
-- CPU time: `opt-level = "s"` keeps runtime speed. Guests run under Wasmi, so instruction count still affects fuel use. No speed regression was measured.
+- CPU time: `opt-level = "s"` keeps runtime speed. Guests run under Wasmi, so instruction count still affects fuel use. No speed regression was measured. Issue #14 keeps the execution-time, fuel and frame-time comparison of the same guest workloads open.
 - Security and stability: `wasm-opt` runs with exactly the enabled proposals. Every output is validated with `wasm-tools validate`.
 - Maintainability: one profile and one optimizer invocation in one mise task.
 
@@ -26,6 +26,7 @@ The `release-wasm` Cargo profile keeps `opt-level = "s"`, fat LTO and `strip = t
 
 - `opt-level = "z"`: larger than `"s"` for five of seven guests before `wasm-opt`, and slower at runtime.
 - `opt-level = 3`: 813,461 B total after `wasm-opt`, larger than the chosen profile.
+- `-C target-feature=+tail-call,+extended-const` in guests: rejected. It grew the total by 471 B after `wasm-opt` (pull request #190).
 - `wasm-opt --converge`: only 740 B more across all guests for extra build time.
 - A custom `#[global_allocator]`: `wasi-libc` still links `dlmalloc` for startup preopens and standard I/O. So it saved only 2,933 B and would duplicate heap management.
 - Nightly `panic_immediate_abort` or `-Z build-std`: not allowed under the pinned Rust 1.97.0 toolchain.

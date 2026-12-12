@@ -1,28 +1,25 @@
 use crate::storage;
 use embedded_i18n::t;
 use pixel_painter::drawing::{Drawing, HEIGHT, PALETTE, Viewport, WIDTH};
-use std::{
-    ffi::{CStr, CString},
-    ptr::null_mut,
-    thread::sleep,
-    time::Duration,
-};
+use std::ffi::{CStr, CString};
 use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
 struct Interface {
-    window: *mut Object,
-    canvas: *mut Object,
-    swatches: Vec<*mut Object>,
-    controls: Vec<(*mut Object, u32)>,
+    window: ObjectHandle,
+    canvas: ObjectHandle,
+    swatches: Vec<ObjectHandle>,
+    controls: Vec<(ObjectHandle, u32)>,
     // Compact views are created once; hiding them preserves widget handles.
-    pages: [*mut Object; 3],
-    navigation: Vec<*mut Object>,
-    slider: *mut Object,
-    brush_label: *mut Object,
-    path: *mut Object,
-    status: *mut Object,
+    pages: [ObjectHandle; 3],
+    navigation: Vec<ObjectHandle>,
+    slider: ObjectHandle,
+    brush_label: ObjectHandle,
+    path: String,
+    picker: Option<ObjectHandle>,
+    picker_mode: Option<FilePickerMode>,
+    status: ObjectHandle,
     drawing: Drawing,
     color: u8,
     brush: u8,
@@ -34,37 +31,39 @@ struct Interface {
 pub fn run() -> wasm::Result<()> {
     let mut ui = unsafe { Interface::new()? };
     loop {
-        let mut repaint = false;
+        let mut repaint = ui.poll_picker()?;
+        let mut queue_empty = false;
         for _ in 0..32 {
-            let mut code = 0u32;
-            let mut target: *mut Object = null_mut();
-            let (mut x, mut y, mut width, mut height) = (0, 0, 0, 0);
-            unsafe {
-                window_pop_pointer_event(
-                    ui.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                    &mut x,
-                    &mut y,
-                    &mut width,
-                    &mut height,
-                )?;
-            }
-            if code == EventCode::All as u32 {
+            let Some(EventRecord {
+                kind: code,
+                target,
+                flags,
+                x,
+                y,
+                width,
+                height,
+                ..
+            }) = next_window_event(ui.window)?
+            else {
+                queue_empty = true;
                 break;
-            }
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 if !ui.drawing.is_dirty() || ui.confirm_close == Some(ui.revision) {
                     unsafe {
-                        object_delete(u32::try_from(ui.window as usize).map_err(|_| -1)?)?;
+                        object_delete(ui.window)?;
                     }
                     return Ok(());
                 }
                 ui.status(t!("warnings.unsaved_close_again"))?;
                 ui.confirm_close = Some(ui.revision);
+            } else if ui.picker_mode.is_some() {
+                continue;
             } else if target == ui.canvas {
                 if code == EventCode::Pressed as u32 || code == EventCode::Pressing as u32 {
-                    if let Some((x, y)) = Viewport::new(0, 0, width, height).map(x, y) {
+                    if flags & EVENT_HAS_POINTER != 0
+                        && let Some((x, y)) = Viewport::new(0, 0, width, height).map(x, y)
+                    {
                         if code == EventCode::Pressed as u32 {
                             ui.drawing.begin_stroke(x, y, ui.color, ui.brush);
                         } else {
@@ -106,7 +105,8 @@ pub fn run() -> wasm::Result<()> {
                             ui.revision = ui.revision.wrapping_add(1);
                             repaint = true;
                         }
-                        2 | 3 => repaint |= ui.file_action(action == 3)?,
+                        2 => ui.choose_path(FilePickerMode::SaveFile)?,
+                        3 => ui.choose_path(FilePickerMode::OpenFile)?,
                         10..=12 => unsafe { ui.show_page((action - 10) as usize)? },
                         _ => (),
                     }
@@ -116,16 +116,24 @@ pub fn run() -> wasm::Result<()> {
         if repaint {
             ui.upload()?;
         }
-        sleep(Duration::from_millis(16));
+        if queue_empty {
+            let timeout = if ui.picker_mode.is_some() {
+                16
+            } else {
+                WAIT_WITHOUT_TIME_LIMIT
+            };
+            wait_window_event(ui.window, timeout)?;
+        }
     }
 }
 
 impl Interface {
     unsafe fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_update_layout(window)?;
             let compact = object_get_width(window)? < 560 || object_get_height(window)? < 360;
             object_set_flex_flow(window, FlexFlow::Column)?;
@@ -262,24 +270,17 @@ impl Interface {
                 object_add_flag(files, ObjectFlag::Hidden)?;
             }
             Self::label(files, t!(c"controls.file"))?;
-            let path = textarea_create(files)?;
-            textarea_set_one_line(path, true)?;
-            textarea_set_max_length(path, 240)?;
-            let initial = std::env::args()
+            let path = std::env::args()
                 .nth(1)
+                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024)
                 .or_else(storage::default_path)
-                .unwrap_or_default();
-            let initial = CString::new(initial).map_err(|_| -1)?;
-            textarea_set_text(path, initial.as_ptr())?;
-            object_set_width(path, percentage(100)?)?;
-            object_set_height(path, 36)?;
-            let file_actions = Self::container(files, FlexFlow::Row, 4)?;
-            object_set_height(file_actions, 40)?;
-            for (text, action, variant) in
-                [(t!(c"controls.open"), 3, 2), (t!(c"controls.save"), 2, 0)]
-            {
-                let button = Self::button(file_actions, text, variant)?;
-                object_set_flex_grow(button, 1)?;
+                .unwrap_or_else(|| "/drawing.xpnt".into());
+            for (text, action, variant) in [
+                (t!(c"controls.open"), 3, 2),
+                (t!(c"controls.save_as"), 2, 0),
+            ] {
+                let button = Self::button(files, text, variant)?;
+                object_set_width(button, percentage(100)?)?;
                 controls.push((button, action));
             }
             let canvas = indexed_canvas_create(body, WIDTH as u16, HEIGHT as u16)?;
@@ -301,12 +302,14 @@ impl Interface {
                 pages: if compact {
                     [canvas, panel, files]
                 } else {
-                    [null_mut(); 3]
+                    [0; 3]
                 },
                 navigation,
                 slider,
                 brush_label,
                 path,
+                picker: None,
+                picker_mode: None,
                 status,
                 drawing: Drawing::new(),
                 color: 1,
@@ -328,10 +331,10 @@ impl Interface {
     }
 
     unsafe fn container(
-        parent: *mut Object,
+        parent: ObjectHandle,
         flow: FlexFlow,
         padding: i32,
-    ) -> wasm::Result<*mut Object> {
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let object = object_create(parent)?;
             object_set_background(object, 0, 0, 0)?;
@@ -344,7 +347,7 @@ impl Interface {
         }
     }
 
-    unsafe fn label(parent: *mut Object, text: &CStr) -> wasm::Result<*mut Object> {
+    unsafe fn label(parent: ObjectHandle, text: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let label = label_create(parent)?;
             label_set_text(label, text.as_ptr())?;
@@ -352,7 +355,11 @@ impl Interface {
         }
     }
 
-    unsafe fn button(parent: *mut Object, text: &CStr, variant: u32) -> wasm::Result<*mut Object> {
+    unsafe fn button(
+        parent: ObjectHandle,
+        text: &CStr,
+        variant: u32,
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let button = button_create(parent)?;
             object_set_theme_variant(button, variant)?;
@@ -397,39 +404,66 @@ impl Interface {
     }
 
     fn upload(&self) -> wasm::Result<()> {
+        let pixel_count = u32::try_from(self.drawing.pixels().len()).map_err(|_| -1)?;
+        let palette_count = u32::try_from(PALETTE.len()).map_err(|_| -1)?;
         unsafe {
             indexed_canvas_set_pixels(
                 self.canvas,
                 self.drawing.pixels().as_ptr(),
-                self.drawing.pixels().len(),
+                pixel_count,
                 PALETTE.as_ptr(),
-                PALETTE.len(),
+                palette_count,
             )
         }
     }
 
-    fn file_action(&mut self, opening: bool) -> wasm::Result<bool> {
-        if opening && self.drawing.is_dirty() && self.confirm_open != Some(self.revision) {
+    fn choose_path(&mut self, mode: FilePickerMode) -> wasm::Result<()> {
+        if mode == FilePickerMode::OpenFile
+            && self.drawing.is_dirty()
+            && self.confirm_open != Some(self.revision)
+        {
             self.confirm_open = Some(self.revision);
-            self.status(t!("warnings.unsaved_open_again"))?;
-            return Ok(false);
+            return self.status(t!("warnings.unsaved_open_again"));
         }
         self.confirm_open = None;
-        // LVGL limits characters, not UTF-8 bytes: allow four bytes per character.
-        let mut bytes = [0i8; 240 * 4 + 1];
+        let initial = CString::new(self.path.as_str()).map_err(|_| -1)?;
         unsafe {
-            textarea_get_text(self.path, bytes.as_mut_ptr(), bytes.len())?;
+            if let Some(picker) = self.picker {
+                file_picker_reset(picker, mode as u32, initial.as_ptr())?;
+            } else {
+                self.picker = Some(file_picker_create(
+                    self.window,
+                    mode as u32,
+                    initial.as_ptr(),
+                )?);
+            }
         }
-        let path = unsafe { CStr::from_ptr(bytes.as_ptr()) }
-            .to_str()
-            .unwrap_or("");
-        if !path.starts_with('/') || path.ends_with('/') {
-            self.status(t!("file_path.placeholder"))?;
+        self.picker_mode = Some(mode);
+        Ok(())
+    }
+
+    fn poll_picker(&mut self) -> wasm::Result<bool> {
+        let (Some(picker), Some(mode)) = (self.picker, self.picker_mode) else {
+            return Ok(false);
+        };
+        let status = unsafe { file_picker_get_status(picker)? };
+        if status == FilePickerStatus::Pending as u32 {
             return Ok(false);
         }
-        if opening {
+        self.picker_mode = None;
+        if status != FilePickerStatus::Selected as u32 {
+            return Ok(false);
+        }
+        let mut buffer = Vec::new();
+        let path = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            file_picker_get_path(picker, output, capacity, required)
+        })?
+        .to_str()
+        .map_err(|_| -1)?;
+        if mode == FilePickerMode::OpenFile {
             match storage::read(path) {
                 Ok(bytes) if self.drawing.replace_from_bytes(&bytes).is_ok() => {
+                    self.path = path.into();
                     self.revision = self.revision.wrapping_add(1);
                     self.status(t!("status.opened"))?;
                     return Ok(true);
@@ -438,6 +472,7 @@ impl Interface {
                 Err(_) => self.status(t!("errors.open_failed"))?,
             }
         } else if storage::write(path, &self.drawing.encode()).is_ok() {
+            self.path = path.into();
             self.drawing.mark_saved();
             self.status(t!("status.saved"))?;
         } else {

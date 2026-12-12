@@ -8,7 +8,7 @@
 
 ## Context
 
-Eager translation compiles every guest function at load. So the launch peak includes all translated code even for functions the guest never calls. Wasmi 2.0 charges lazy translation to the running guest's fuel. Running out of fuel while translating a callee is a plain error, not a resumable pause (upstream wasmi#2055). That made lazy translation unsafe to enable by default.
+Eager translation compiles every guest function at load. So the launch peak includes all translated code even for functions the guest never calls. Wasmi 2.0 charges lazy translation to the running guest's fuel. Running out of fuel while translating a callee is a plain error, not a resumable pause (upstream wasmi#2055, open; wasmi#2032 was closed in its favor). That made lazy translation unsafe to enable by default.
 
 ## Decision
 
@@ -18,7 +18,7 @@ The runner gains a `--translation eager|lazy` option. `eager` stays the default.
 
 - RAM: measured on the real bundled guests. The code-heavy scenario drops 49 percent peak and 56 percent resident heap with lazy translation. Calculator peak drops 52 percent and resident 67 percent. Load time on the host debug build drops from 147 ms to 14 ms for calculator.
 - Flash memory: no change. The translated code is identical once resident.
-- CPU time: the cost moves to a one-time pause on each first call. It is about one tenth of the eager load time spread over the functions that run. Not measured on device.
+- CPU time: the cost moves to a one-time pause on each first call. It is about one tenth of the eager load time spread over the functions that run. Pull request #173 records two gaps in the measurements: performance on the Nano and per-function first-call latency.
 - Security and stability: validation stays eager. The zero translation fuel cost removes the unrecoverable out-of-fuel translation error. A test restores Wasmi's default costs and shows the failure, so the workaround is guarded.
 - Maintainability: one option and one feature. The default stays eager until a target measures the gain on hardware.
 
@@ -29,7 +29,7 @@ The runner gains a `--translation eager|lazy` option. `eager` stays the default.
 
 ## Consequences
 
-Targets with tight launch memory, such as the Nano, can opt into the `lazy_translation` feature after measuring on hardware. The steady-state execution is identical to eager translation.
+The Platforms follow-up is to enable `lazy_translation` for the Nano after measuring on that board ([applications#173](https://github.com/xila-project/applications/pull/173)). The steady-state execution is identical to eager translation.
 
 ## References
 

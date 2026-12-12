@@ -1,0 +1,582 @@
+//! Tests of the `wifi` command on the deterministic mock Wi-Fi interface.
+use super::*;
+use crate::execution::write_all;
+use core::time::Duration;
+use device::wifi::{
+    CONNECT_WIFI_CLIENT, SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint,
+    WifiAuthentication, WifiClientConfiguration, WifiConnectionErrorKind, WifiPassword,
+    WifiRadioState, WifiScanConfiguration, WifiSsid,
+};
+use drivers_core::wifi::{MockWifiAccessPoint, MockWifiConfiguration, MockWifiController};
+use xila::{
+    file_system::{CreateFlags, Flags},
+    task,
+    users::UserIdentifier,
+};
+
+/// A shell on the mock interface `wlan0`. `input` is the content of standard input.
+async fn shell(input: &[u8]) -> Shell {
+    shell_with_fixture(input, MockWifiConfiguration::demo()).await
+}
+
+async fn shell_with_fixture(input: &[u8], mut fixture: MockWifiConfiguration) -> Shell {
+    fixture.scan_latency = Duration::from_millis(10);
+    fixture.connect_latency = Duration::from_millis(10);
+    shell_with_fixture_timings(input, fixture).await
+}
+
+/// The same shell, with the latencies of the fixture as given, so a test can
+/// hold the radio busy for a known time.
+async fn shell_with_fixture_timings(input: &[u8], fixture: MockWifiConfiguration) -> Shell {
+    let mut standard = testing::initialize(false, true).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let (controller, runner) = MockWifiController::new(fixture).unwrap();
+    let (packets, _) = xila::network::create_loopback_device();
+    context
+        .network_manager
+        .unwrap()
+        .mount_interface(task, "wlan0", packets, controller, None)
+        .await
+        .unwrap();
+    context
+        .task_manager
+        .spawn(task, "Wi-Fi test", None, move |_| async move {
+            runner.run().await
+        })
+        .await
+        .unwrap();
+    let mut file = File::open(
+        context.virtual_file_system,
+        task,
+        "/wifi-input",
+        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
+    )
+    .await
+    .unwrap();
+    write_all(&mut file, input).await.unwrap();
+    file.close(context.virtual_file_system).await.unwrap();
+    standard.standard_in = File::open(
+        context.virtual_file_system,
+        task,
+        "/wifi-input",
+        AccessFlags::Read.into(),
+    )
+    .await
+    .unwrap();
+    for (field, path) in [
+        (&mut standard.standard_out, "/shell-output"),
+        (&mut standard.standard_error, "/shell-errors"),
+    ] {
+        *field = File::open(
+            context.virtual_file_system,
+            task,
+            path,
+            Flags::new(
+                AccessFlags::READ_WRITE,
+                Some(CreateFlags::CREATE_TRUNCATE),
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+    }
+    Shell::new(standard).await
+}
+
+async fn contents(shell: &Shell, path: &str) -> String {
+    let mut output = Vec::new();
+    File::read_from_path(
+        shell.context.virtual_file_system,
+        shell.task,
+        path,
+        &mut output,
+    )
+    .await
+    .unwrap();
+    String::from_utf8(output).unwrap()
+}
+
+async fn write_profile(shell: &Shell, bytes: &[u8]) {
+    let virtual_file_system = shell.context.virtual_file_system;
+    let _ = virtual_file_system
+        .create_directory(shell.task, &"/configuration/system")
+        .await;
+    let mut file = File::open(
+        virtual_file_system,
+        shell.task,
+        PROFILE_PATH,
+        Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None),
+    )
+    .await
+    .unwrap();
+    write_all(&mut file, bytes).await.unwrap();
+    file.close(virtual_file_system).await.unwrap();
+}
+
+/// The saved profile path, as the driver writes it.
+const PROFILE_PATH: &str = "/configuration/system/wifi";
+
+/// Open the test interface directly, to put the mock radio into a state
+/// that a shell command did not create.
+async fn open_interface(shell: &Shell) -> File<'static> {
+    File::open(
+        shell.context.virtual_file_system,
+        shell.task,
+        "/devices/network/wlan0",
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await
+    .unwrap()
+}
+
+#[task::test]
+async fn scan_lists_the_networks_in_range() {
+    let mut shell = shell(b"").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("Xila demo"), "{output}");
+    assert!(output.contains("WPA2"), "{output}");
+    assert!(output.contains("Xila open"), "{output}");
+    assert!(output.contains("-42 dBm"), "{output}");
+}
+
+#[task::test]
+async fn connect_reads_the_password_from_standard_input() {
+    let mut shell = shell(b"xila-demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("Connected to Xila demo."), "{output}");
+    assert!(output.contains("-42 dBm, channel 6, WPA2"), "{output}");
+    // The password goes to the controller only.
+    assert!(!output.contains("xila-demo\n"), "{output}");
+    assert!(
+        !contents(&shell, "/shell-errors")
+            .await
+            .contains("xila-demo")
+    );
+}
+
+#[task::test]
+async fn connect_fails_with_a_wrong_password() {
+    let mut shell = shell(b"wrong-key\n").await;
+    assert_ne!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    let errors = contents(&shell, "/shell-errors").await;
+    assert!(errors.contains("Cannot connect to Xila demo"), "{errors}");
+    assert!(!errors.contains("wrong-key"), "{errors}");
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("Not connected."), "{output}");
+    assert!(output.contains("Last error"), "{output}");
+}
+
+#[task::test]
+async fn connect_to_an_open_network_asks_for_no_password() {
+    let mut shell = shell(b"").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila open'")
+            .await
+            .unwrap(),
+        0
+    );
+    let output = contents(&shell, "/shell-output").await;
+    assert!(!output.contains("Password for"), "{output}");
+    assert!(output.contains("Connected to Xila open."), "{output}");
+}
+
+#[task::test]
+async fn connect_joins_another_network_while_connected() {
+    let mut shell = shell(b"xila-demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila open'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("Connected to Xila demo.\n")
+    );
+}
+
+#[task::test]
+async fn forget_removes_the_saved_network_only() {
+    let mut shell = shell(b"").await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    assert_ne!(shell.execute_line("wifi forget Other").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-errors")
+            .await
+            .contains("Other is not the saved network.")
+    );
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains("Removed the saved network Xila demo.")
+    );
+    assert_ne!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+}
+
+#[task::test]
+async fn forget_with_the_radio_off_removes_the_saved_network() {
+    // With the radio off, a disconnect request fails. The forget command
+    // must not send one, and must still remove the profile.
+    let mut shell = shell(b"").await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    let mut interface = open_interface(&shell).await;
+    interface
+        .control(SET_WIFI_RADIO_STATE, &WifiRadioState::OFF)
+        .await
+        .unwrap();
+    interface
+        .close(shell.context.virtual_file_system)
+        .await
+        .unwrap();
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains("Removed the saved network Xila demo.")
+    );
+}
+
+#[task::test]
+async fn forget_disconnects_the_network_that_it_removes() {
+    let mut shell = shell(b"xila-demo\n").await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("Not connected.\n")
+    );
+}
+
+#[task::test]
+async fn status_works_with_read_only_device_access() {
+    let mut shell = shell(b"xila-demo\n").await;
+    for (path, mode) in [
+        ("/devices", 0o755),
+        ("/devices/network", 0o755),
+        ("/devices/network/wlan0", 0o644),
+    ] {
+        shell
+            .context
+            .virtual_file_system
+            .set_permissions(
+                shell.task,
+                &path,
+                xila::file_system::Permissions::from_octal(mode).unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+    let user = UserIdentifier::new(1000);
+    shell
+        .context
+        .users_manager
+        .add_user(
+            user,
+            "wifi_reader",
+            xila::users::GroupIdentifier::ROOT,
+            "/users/wifi_reader",
+        )
+        .await
+        .unwrap();
+    let task_manager = shell.context.task_manager;
+    task_manager.set_user(shell.task, user).unwrap();
+    let mut statuses = Vec::new();
+    for line in [
+        "wifi scan",
+        "wifi status",
+        "wifi connect 'Xila demo'",
+        "wifi forget 'Xila demo'",
+    ] {
+        statuses.push(shell.execute_line(line).await.unwrap());
+    }
+    // The output files belong to root: read them as root again.
+    task_manager
+        .set_user(shell.task, UserIdentifier::ROOT)
+        .unwrap();
+    let errors = contents(&shell, "/shell-errors").await;
+    assert_ne!(statuses[0], 0);
+    assert_eq!(statuses[1], 0, "{errors}");
+    assert_ne!(statuses[2], 0);
+    assert_ne!(statuses[3], 0);
+    assert_eq!(
+        errors
+            .matches("sudo /applications/executables/command_line_shell")
+            .count(),
+        2
+    );
+}
+
+#[task::test]
+async fn wrong_arguments_print_the_usage() {
+    let mut shell = shell(b"").await;
+    for line in ["wifi", "wifi scan extra", "wifi connect", "wifi dance"] {
+        assert_ne!(shell.execute_line(line).await.unwrap(), 0, "{line}");
+    }
+    let errors = contents(&shell, "/shell-errors").await;
+    assert!(errors.matches("Usage: wifi scan").count() >= 2, "{errors}");
+    // A password never comes from an argument.
+    assert_ne!(shell.execute_line("wifi connect x y").await.unwrap(), 0);
+}
+
+#[task::test]
+async fn password_end_of_input_aborts_an_unscanned_connection() {
+    for input in [b"".as_slice(), b"\x04".as_slice()] {
+        let mut shell = shell(input).await;
+        assert_ne!(
+            shell
+                .execute_line("wifi -- connect -fixture")
+                .await
+                .unwrap(),
+            0
+        );
+        let output = contents(&shell, "/shell-output").await;
+        assert!(output.contains("Password for -fixture"));
+        assert!(!output.contains("Connecting to"));
+    }
+}
+
+#[task::test]
+async fn password_end_of_transmission_in_a_line_is_ignored() {
+    // Control+D in the middle of a line must not abort: the rest of the line
+    // would then reach the shell with echo on. The byte is dropped.
+    let mut shell = shell(b"xila-\x04demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("Connected to Xila demo."), "{output}");
+}
+
+#[task::test]
+async fn scan_does_not_prefer_a_stronger_open_twin() {
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.access_points[1].access_point.ssid = fixture.access_points[0].access_point.ssid;
+    fixture.access_points[1].access_point.rssi = -15;
+    let mut input = fixture.access_points[0]
+        .credential
+        .as_bytes()
+        .unwrap()
+        .to_vec();
+    input.push(b'\n');
+    let mut shell = shell_with_fixture(&input, fixture).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("-42 dBm, channel 6, WPA2\n")
+    );
+}
+
+#[task::test]
+async fn a_failed_replacement_keeps_the_saved_network() {
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.access_points.push(MockWifiAccessPoint {
+        access_point: WifiAccessPoint {
+            ssid: WifiSsid::new(b"Xila spare").unwrap(),
+            bssid: [2, 0, 0, 0, 0, 3],
+            channel: 1,
+            rssi: -55,
+            authentication: WifiAuthentication::WPA2_PERSONAL,
+        },
+        credential: WifiPassword::new(b"spare-key").unwrap(),
+        outcome: WifiConnectionErrorKind::NONE,
+    });
+    let mut shell = shell_with_fixture(b"xila-demo\nwrong-key\n", fixture).await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_eq!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    // Replacing the saved network with a wrong password fails.
+    assert_ne!(
+        shell
+            .execute_line("wifi connect 'Xila spare'")
+            .await
+            .unwrap(),
+        0
+    );
+    let errors = contents(&shell, "/shell-errors").await;
+    assert!(errors.contains("Cannot connect to Xila spare"), "{errors}");
+    assert!(!errors.contains("wrong-key"), "{errors}");
+    // The failed replacement does not change the saved network.
+    assert_eq!(
+        contents(&shell, PROFILE_PATH).await,
+        "Xila demo\nxila-demo\n"
+    );
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    // The mock does not retry: a driver that retries restores the saved
+    // network by itself (xila-project/platforms#354).
+    assert!(output.contains("Not connected."), "{output}");
+    assert!(output.contains("Last error"), "{output}");
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+}
+
+#[task::test]
+async fn forget_ends_a_pending_connection() {
+    // While the driver retries a failed connection, the attempt keeps the
+    // radio busy and the state is `CONNECTING`. The forget command must wait
+    // for the busy radio, end the attempt and remove the profile.
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.connect_latency = Duration::from_millis(500);
+    let mut shell = shell_with_fixture_timings(b"", fixture).await;
+    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    let mut interface = open_interface(&shell).await;
+    interface
+        .control(
+            CONNECT_WIFI_CLIENT,
+            &WifiClientConfiguration::new(
+                b"Xila demo",
+                WifiAuthentication::WPA2_PERSONAL,
+                b"xila-demo",
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    interface
+        .close(shell.context.virtual_file_system)
+        .await
+        .unwrap();
+    assert_eq!(
+        shell.execute_line("wifi forget 'Xila demo'").await.unwrap(),
+        0
+    );
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains("Removed the saved network Xila demo.")
+    );
+    let mut leftover = Vec::new();
+    assert!(
+        File::read_from_path(
+            shell.context.virtual_file_system,
+            shell.task,
+            PROFILE_PATH,
+            &mut leftover
+        )
+        .await
+        .is_err()
+    );
+    // The forgotten network does not come back.
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("Not connected.\n")
+    );
+}
+
+#[task::test]
+async fn a_busy_radio_rejects_new_requests_cleanly() {
+    // A scan left behind by a command that timed out keeps the radio busy.
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.scan_latency = Duration::from_millis(500);
+    let mut shell = shell_with_fixture_timings(b"", fixture).await;
+    let mut interface = open_interface(&shell).await;
+    interface
+        .control(START_WIFI_SCAN, &WifiScanConfiguration::default())
+        .await
+        .unwrap();
+    interface
+        .close(shell.context.virtual_file_system)
+        .await
+        .unwrap();
+    // Reading the state still works while the radio is busy.
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .ends_with("Not connected.\n")
+    );
+    // A new scan reports the busy radio instead of hanging or failing
+    // without a message.
+    assert_ne!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-errors")
+            .await
+            .contains("Operation already in progress")
+    );
+    // The radio answers again once the scan is done.
+    task::sleep(Duration::from_millis(600)).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains("Xila demo")
+    );
+}

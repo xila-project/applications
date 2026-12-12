@@ -5,7 +5,7 @@
   "controls": {
     "undo": "Deshacer",
     "clear": "Borrar",
-    "save": "Guardar",
+    "save_as": "Guardar como",
     "open": "Abrir",
     "paint": "Pintar",
     "tools": "Herramientas",
@@ -20,9 +20,6 @@
   "warnings": {
     "unsaved_close_again": "Dibujo sin guardar: vuelve a cerrar para descartarlo",
     "unsaved_open_again": "Dibujo sin guardar: vuelve a pulsar Abrir para descartarlo"
-  },
-  "file_path": {
-    "placeholder": "Introduce una ruta de archivo absoluta"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Archivo de Pixel Painter no válido: se conserva el dibujo",

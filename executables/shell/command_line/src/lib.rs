@@ -32,6 +32,8 @@ mod resolver;
 mod screen;
 mod sudo;
 mod tokenizer;
+#[cfg(all(test, feature = "wifi-command"))]
+mod wifi_tests;
 use commands::CommandContext;
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;
@@ -40,6 +42,30 @@ const SCRIPT_DEPTH_VARIABLE: &str = "XILA_SHELL_DEPTH";
 const MAX_SHELL_DEPTH: usize = 4;
 /// Bound on how long a blocked read delays noticing a termination request.
 const SIGNAL_POLL_INTERVAL: core::time::Duration = core::time::Duration::from_millis(100);
+
+/// Read one input byte while checking for a task termination request.
+async fn read_input_byte(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    byte: &mut [u8; 1],
+) -> core::result::Result<Option<usize>, xila::io_error::Kind> {
+    use embassy_futures::select::{Either, select};
+    let manager = standard.context.task_manager;
+    loop {
+        if xila::lifecycle::tasks::termination_requested(manager, task).await {
+            return Ok(None);
+        }
+        match select(
+            standard.input().read(byte),
+            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
+        )
+        .await
+        {
+            Either::First(result) => return result.map(Some),
+            Either::Second(()) => {}
+        }
+    }
+}
 
 pub struct Shell {
     context: &'static executable::ExecutableContext,
@@ -123,7 +149,7 @@ impl CommandContext for ShellCommandContext<'_> {
 }
 impl ExecutableTrait for ShellExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async move { main(standard, arguments).await })
+        Box::pin(main(standard, arguments))
     }
 }
 pub async fn main(
@@ -139,7 +165,6 @@ impl Shell {
         let current_directory = context
             .task_manager
             .get_environment_variable(task, "Current_directory")
-            .await
             .ok()
             .and_then(|value| PathOwned::new(value.get_value().to_string()))
             .filter(|path| path.is_absolute())
@@ -167,22 +192,9 @@ impl Shell {
     /// bounded sleep and the signal is checked between attempts. Dropping a
     /// pending device read is cancellation safe under the VFS I/O contract.
     async fn read_input_byte(&mut self, byte: &mut [u8; 1]) -> Result<Option<usize>> {
-        use embassy_futures::select::{Either, select};
-        let manager = self.context.task_manager;
-        loop {
-            if xila::lifecycle::tasks::termination_requested(manager, self.task).await {
-                return Ok(None);
-            }
-            match select(
-                self.standard.input().read(byte),
-                xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL),
-            )
+        read_input_byte(&mut self.standard, self.task, byte)
             .await
-            {
-                Either::First(result) => return result.map(Some).map_err(Error::FailedToReadFile),
-                Either::Second(()) => {}
-            }
-        }
+            .map_err(Error::FailedToReadFile)
     }
 
     async fn main_stream(&mut self) -> Result<()> {
@@ -228,7 +240,8 @@ impl Shell {
             }
             match core::str::from_utf8(&input) {
                 Ok(source) => {
-                    if let Err(error) = self.execute_line(source).await {
+                    // The idle future reserves space for its largest await (applications#398).
+                    if let Err(error) = Box::pin(self.execute_line(source)).await {
                         self.last_status = 2;
                         self.diagnostic(error).await;
                     }
@@ -247,7 +260,7 @@ impl Shell {
     }
     pub async fn main(&mut self, arguments: Vec<String>) -> core::result::Result<(), NonZeroUsize> {
         let manager = self.context.task_manager;
-        self.user = match manager.get_environment_variable(self.task, "User").await {
+        self.user = match manager.get_environment_variable(self.task, "User") {
             Ok(user) => user.get_value().to_string(),
             Err(_) if !arguments.is_empty() => self
                 .context
@@ -255,7 +268,6 @@ impl Shell {
                 .get_user_name(
                     manager
                         .get_user(self.task)
-                        .await
                         .map_err(Error::FailedToSetTaskUser)?,
                 )
                 .await
@@ -279,7 +291,6 @@ impl Shell {
         };
         self.host = manager
             .get_environment_variable(self.task, "Host")
-            .await
             .map_err(|_| Error::FailedToGetPath)?
             .get_value()
             .to_string();
@@ -289,7 +300,6 @@ impl Shell {
         } else {
             manager
                 .get_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE)
-                .await
                 .ok()
         };
         if !arguments.is_empty() {
@@ -312,7 +322,6 @@ impl Shell {
                     SCRIPT_DEPTH_VARIABLE,
                     &(depth + 1).to_string(),
                 )
-                .await
                 .is_err()
             {
                 self.last_status = 1;
@@ -325,29 +334,36 @@ impl Shell {
                 }
             } else {
                 depth_changed = true;
-                if arguments[0] == "-s" {
-                    if arguments.len() != 2 {
-                        self.diagnostic(xila::internationalization::t!("help.run_script_usage"))
+                // Keep argument execution out of the idle future (applications#398).
+                Box::pin(async {
+                    if arguments[0] == "-s" {
+                        if arguments.len() != 2 {
+                            self.diagnostic(xila::internationalization::t!(
+                                "help.run_script_usage"
+                            ))
                             .await;
-                        self.last_status = 2;
+                            self.last_status = 2;
+                        } else {
+                            self.last_status = self.run_script(&arguments[1]).await;
+                        }
+                    } else if arguments[0] == "-c" {
+                        if arguments.len() != 2 {
+                            self.diagnostic(xila::internationalization::t!(
+                                "help.execute_command_usage"
+                            ))
+                            .await;
+                            self.last_status = 2;
+                        } else if let Err(error) = self.execute_line(&arguments[1]).await {
+                            self.last_status = 2;
+                            self.diagnostic(error).await;
+                        }
                     } else {
-                        self.last_status = self.run_script(&arguments[1]).await;
+                        // Already separated arguments remain literal; do not parse
+                        // caller-provided data as shell syntax.
+                        self.last_status = self.run_arguments(&arguments).await;
                     }
-                } else if arguments[0] == "-c" {
-                    if arguments.len() != 2 {
-                        self.diagnostic(xila::internationalization::t!(
-                            "help.execute_command_usage"
-                        ))
-                        .await;
-                        self.last_status = 2;
-                    } else if let Err(error) = self.execute_line(&arguments[1]).await {
-                        self.last_status = 2;
-                        self.diagnostic(error).await;
-                    }
-                } else {
-                    // Already separated arguments remain literal; do not parse caller-provided data as shell syntax.
-                    self.last_status = self.run_arguments(&arguments).await;
-                }
+                })
+                .await;
             }
         } else {
             #[cfg(feature = "line-editing")]
@@ -366,20 +382,12 @@ impl Shell {
         }
         if depth_changed {
             let result = match previous_depth {
-                Some(value) => {
-                    manager
-                        .set_environment_variable(
-                            self.task,
-                            SCRIPT_DEPTH_VARIABLE,
-                            value.get_value(),
-                        )
-                        .await
-                }
-                None => {
-                    manager
-                        .remove_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE)
-                        .await
-                }
+                Some(value) => manager.set_environment_variable(
+                    self.task,
+                    SCRIPT_DEPTH_VARIABLE,
+                    value.get_value(),
+                ),
+                None => manager.remove_environment_variable(self.task, SCRIPT_DEPTH_VARIABLE),
             };
             if result.is_err() {
                 self.last_status = 1;

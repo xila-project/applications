@@ -8,7 +8,7 @@
 
 ## Context
 
-The LICENSE file of this repository is Apache-2.0. The Clock and Dashboard crates declared GPL-2.0-only, a value copied from the bootstrap commit and never chosen. The package catalog also needed one machine-readable place to read the licence from.
+The LICENSE file of this repository is Apache-2.0. The Clock and Dashboard crates declared GPL-2.0-only, a value copied from the bootstrap commit `841d681` into the Clock crate and from there into Dashboard in pull request #200, and never chosen. The decision of 2026-11-24 in issue applications#203 records that the project maintainer is the only author of both applications, so the licence change needs no other consent. The package catalog also needed one machine-readable place to read the licence from.
 
 ## Decision
 

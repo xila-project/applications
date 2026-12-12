@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.weather",
-  "version": "0.2.2",
+  "format_version": 3,
+  "name": "dev.xila.weather",
+  "version": "0.6.0",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/weather.wasm",
-    "display_name": "Weather",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Shows the current weather and the forecast for a chosen place.",
     "license": "Apache-2.0",

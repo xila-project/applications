@@ -9,7 +9,29 @@ use xila::virtual_file_system::File;
 
 use crate::error::{Error, Result};
 
+const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
+
 pub const SHORTCUT_PATH: &Path = Path::from_str("/configuration/shared/applications/shortcuts");
+
+pub fn is_bundle_shortcut(filename: &str) -> bool {
+    filename.strip_suffix(".json").is_some_and(|stem| {
+        filename.len() <= 89
+            && stem
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && stem
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    })
+}
+
+pub fn bundle_root(path: &Path) -> Result<&Path> {
+    path.go_parent()
+        .filter(|parent| parent.get_file_name() == Some("shortcuts"))
+        .and_then(Path::go_parent)
+        .ok_or(Error::FailedToGetShortcutFilePath)
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Shortcut {
@@ -36,17 +58,25 @@ impl Shortcut {
                 .await
                 .map_err(Error::FailedToReadShortcutFile)?;
 
-        buffer.clear();
-
-        shortcut_file
-            .read_to_end(buffer, 2048)
-            .await
-            .map_err(Error::FailedToReadShortcutFile)?;
-
-        shortcut_file
-            .close(virtual_file_system)
-            .await
-            .map_err(Error::FailedToReadShortcutFile)?;
+        buffer.resize(MAXIMUM_SHORTCUT_BYTES, 0);
+        let read = async {
+            let mut length = 0;
+            while length < buffer.len() {
+                let count = shortcut_file.read(&mut buffer[length..]).await?;
+                if count == 0 {
+                    return Ok(length);
+                }
+                length += count;
+            }
+            if shortcut_file.read(&mut [0]).await? != 0 {
+                return Err(xila::io_error::Kind::FileTooLarge);
+            }
+            Ok(length)
+        }
+        .await;
+        let closed = shortcut_file.close(virtual_file_system).await;
+        buffer.truncate(read.map_err(Error::FailedToReadShortcutFile)?);
+        closed.map_err(Error::FailedToReadShortcutFile)?;
 
         let string = core::str::from_utf8(buffer).map_err(Error::InvalidUtf8)?;
 
@@ -74,7 +104,7 @@ impl Shortcut {
     }
 
     /// Resolve bundle-relative executable/asset arguments against the
-    /// directory containing this shortcut. Never interpret a manifest here.
+    /// bundle root.
     pub fn resolve_bundle_paths(&mut self, bundle: &Path) -> Result<()> {
         fn resolve(value: &str, bundle: &Path) -> Result<String> {
             let Some(relative) = value.strip_prefix("@bundle/") else {
@@ -124,15 +154,34 @@ mod shortcut_tests {
     }"#;
 
     #[test]
+    fn named_bundle_shortcuts_share_a_root() {
+        for filename in ["main.json", "alternate.json"] {
+            assert!(is_bundle_shortcut(filename));
+            let path =
+                alloc::format!("/applications/bundles/dev.xila.calculator/shortcuts/{filename}");
+            let root = bundle_root(Path::from_str(&path)).unwrap();
+            assert_eq!(root.as_str(), "/applications/bundles/dev.xila.calculator");
+        }
+        for invalid in [
+            ".hidden.json",
+            "../escape.json",
+            "nested/main.json",
+            "main.txt",
+        ] {
+            assert!(!is_bundle_shortcut(invalid));
+        }
+    }
+
+    #[test]
     fn resolves_bundle_relative_executable_without_manifest() {
         let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
         shortcut
-            .resolve_bundle_paths(Path::from_str("/applications/bundles/xila.calculator"))
+            .resolve_bundle_paths(Path::from_str("/applications/bundles/dev.xila.calculator"))
             .unwrap();
         assert_eq!(shortcut.command, "/applications/executables/wasm");
         assert_eq!(
             shortcut.arguments[0],
-            "/applications/bundles/xila.calculator/executables/calculator.wasm"
+            "/applications/bundles/dev.xila.calculator/executables/calculator.wasm"
         );
         assert_eq!(shortcut.arguments[1], "--");
         assert_eq!(shortcut.arguments[2], "hello");
@@ -142,49 +191,64 @@ mod shortcut_tests {
     fn packaged_application_shortcuts_are_readable_and_bundle_relative() {
         for (identifier, executable, source) in [
             (
-                "xila.calculator",
+                "dev.xila.calculator",
                 "calculator",
-                include_str!("../../../calculator/shortcut.json"),
+                include_str!("../../../calculator/shortcuts/main.json"),
             ),
             (
-                "xila.clock",
+                "dev.xila.clock",
                 "clock",
-                include_str!("../../../clock/shortcut.json"),
+                include_str!("../../../clock/shortcuts/main.json"),
             ),
             (
-                "xila.weather",
+                "dev.xila.weather",
                 "weather",
-                include_str!("../../../weather/shortcut.json"),
+                include_str!("../../../weather/shortcuts/main.json"),
             ),
             (
-                "xila.pixel-painter",
+                "dev.xila.pixel-painter",
                 "pixel_painter",
-                include_str!("../../../pixel_painter/shortcut.json"),
+                include_str!("../../../pixel_painter/shortcuts/main.json"),
             ),
             (
-                "xila.text-editor",
+                "dev.xila.tile-merge",
+                "tile_merge",
+                include_str!("../../../tile_merge/shortcuts/main.json"),
+            ),
+            (
+                "dev.xila.serpent",
+                "serpent",
+                include_str!("../../../serpent/shortcuts/main.json"),
+            ),
+            (
+                "dev.xila.text-editor",
                 "text_editor",
-                include_str!("../../../text_editor/shortcut.json"),
+                include_str!("../../../text_editor/shortcuts/main.json"),
             ),
             (
-                "xila.synth",
+                "dev.xila.synth",
                 "synth",
-                include_str!("../../../synth/shortcut.json"),
+                include_str!("../../../synth/shortcuts/main.json"),
             ),
             (
-                "xila.dashboard",
+                "dev.xila.digits",
+                "digits",
+                include_str!("../../../digits/shortcuts/main.json"),
+            ),
+            (
+                "dev.xila.dashboard",
                 "dashboard",
-                include_str!("../../../dashboard/shortcut.json"),
+                include_str!("../../../dashboard/shortcuts/main.json"),
             ),
             (
-                "xila.home-assistant",
+                "dev.xila.home-assistant",
                 "home_assistant",
-                include_str!("../../../home_assistant/shortcut.json"),
+                include_str!("../../../home_assistant/shortcuts/main.json"),
             ),
             (
-                "xila.shortcuts",
+                "dev.xila.shortcuts",
                 "shortcuts",
-                include_str!("../../../shortcuts/shortcut.json"),
+                include_str!("../../../shortcuts/shortcuts/main.json"),
             ),
         ] {
             let mut shortcut = Shortcut::from_str(source).unwrap();

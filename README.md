@@ -11,9 +11,9 @@
 
 [![vulnerabilities](https://vulnerabilities.xila.dev/badges/ec9da1ebba70393a71cca07212ab2d8e.svg)](https://vulnerabilities.xila.dev/public/f0ccd3bd9ad5911664c0bed8fd1c3af4)
 
-Official Xila applications live in this workspace. The guest binaries are calculator, clock, pixel painter, text editor, synth, weather, digits, dashboard and home assistant; the other crates are native applications linked into a platform runtime. `xila-wasm` provides the host runtime and guest API in this workspace; Platforms selects its host feature when assembling runtimes. Core and the Platforms test harness are pinned to Git revisions in `Cargo.toml`.
+Official Xila applications live in this workspace. The guest binaries are calculator, clock, pixel painter, serpent, text editor, synth, weather, digits, dashboard, home assistant and Tile Merge; the other crates are native applications linked into a platform runtime. `xila-wasm` provides the host runtime and guest API in this workspace; Platforms selects its host feature when assembling runtimes. Core and the Platforms test harness are pinned to Git revisions in `Cargo.toml`.
 
-Development and CI use Rust 1.97.0. The minimum supported Rust version is 1.97. Install [mise](https://mise.jdx.dev/) and the native development packages listed in the Core development instructions. `mise run build:applications` produces the Wasm guests in `target/wasm32-wasip1/release-wasm` and shrinks them with `wasm-opt`, restricted to the WebAssembly proposals the host engine enables; build the release bundles through this task. Every guest is linked with 1-byte linear memory pages and a 32 KiB stack (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-linear-memory)). `mise run check:guest` checks the guest target. `mise run test:workspace` runs host tests; install Node.js 24 and run `npm ci` first for Core's graphics font converter. The Platforms seed generator accepts the built binaries through its `--applications-dir` option.
+Development and CI use Rust 1.100.0. The minimum supported Rust version is 1.100. Install [mise](https://mise.jdx.dev/) and the native development packages listed in the Core development instructions. `mise run build:applications` produces the Wasm guests in `target/wasm32-wasip1/release-wasm` and shrinks them with `wasm-opt`, restricted to the WebAssembly proposals the host engine enables; build the release bundles through this task. The task rebuilds the standard library for size and the released guests trap on panic without a message (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-builds)). Every guest is linked with 1-byte linear memory pages and a 32 KiB stack (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-linear-memory)). `mise run check:guest` checks the guest target. `mise run test:workspace` runs host tests; install Node.js 24 and run `npm ci` first for Core's graphics font converter. The Platforms seed generator accepts the built binaries through its `--applications-dir` option.
 
 This branch is part of a coordinated migration. The package publication workflow, local multi-repository overrides, and full integration and deployment checks are being completed before the migration can be considered ready.
 
@@ -27,13 +27,22 @@ cargo test --config /tmp/xila-local.toml -p xila-command-line-shell --test integ
 
 Cargo records patched paths in `Cargo.lock`; regenerate the lockfile without the local config before committing. Use the same Core checkout for all patches, including transitive platform dependencies.
 
-Editable version 2 developer package manifests live in `packaging/`. These contain application identity, entrypoint and minimum Xila version (`xila_version`) but **no generated hashes**. The reusable package-manager CI workflow stages each compiled WASI binary, builds and verifies a canonical `.app` bundle, and archives it as `.xpk` with a SHA-256 sidecar. Pull requests test the new bundle format without publishing them. A version tag matching all application versions can publish release assets. These archives are unsigned development packages: their checksums establish content integrity, not publisher identity. `xila_version` follows Xila's release compatibility rule (`0.x` requires an exact minor match; `1.0` and later require the same major and at least the declared minor version).
+Editable format 3 package manifests live in `packaging/`. They record the
+package identity and minimum Xila version (`xila_version`). The package
+workflow stages the WASI executable and its shortcuts, then builds and
+verifies a signed `.xpk` archive and its SHA-256 digest. Pull requests use a
+test signing key. Release jobs publish the signed archive and digest.
+Before Xila 1.0, the package requires the same Xila minor version. From
+Xila 1.0 onward, the package requires the same major version and at least
+its declared minor version. See the
+[format 3 publication order](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-the-format-3-cutover)
+and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-to-format-3).
 
 Each `packaging/<app>.json` also holds the catalog `metadata` of its application: `summary` (one line), `license` (SPDX expression, equal to the `license` of the application crate) and `source` (the HTTPS URL of the application's directory in this repository). `homepage` is optional. The signed manifest carries these values, and `xila-package registry entry` copies them into the registry entry of a release. Registry entries that exist already keep `"metadata": null`; the next release of each application carries the metadata. `tools/validate_manifests.py` fails if an application has no metadata or if its catalog `license` differs from the crate license, and `tools/ci/verify_package.sh` fails if the registry entry of a built package does not carry it.
 
 CI uses separate mr-boxington target caches for host and WASI builds. On the first host Clippy run, mr-boxington reported 0 hits, 953 compilations without usable prior inputs or predictions, 26 bypasses and 0 seconds of estimated compiler work saved. This was a cold run; it does not establish warm-build reuse. Check subsequent job diagnostics and Cargo's build output before drawing cache conclusions.
 
-`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs. Tolgee keeps the existing `libraries/application_metadata` namespace for the moved shortcuts catalog; use `mise run translate:pull` to place that namespace in `libraries/application_shortcuts/locales` after a pull. No translation synchronization is performed automatically by CI.
+`mise run localization:lint` checks application catalogs, placeholders, plural forms and semantic IDs, then runs Prettier on every JSON catalog. A plural message must contain exactly the required CLDR categories from `embedded-i18n-macros` 0.2.0 for its locale. The `{count}` placeholder must match the English `other` form. A translation may omit `{count}` when its grammar supplies the number, but it cannot rename the placeholder. The moved shortcuts catalog keeps the `libraries/application_metadata` namespace. Edit catalog files directly in pull requests. CI performs no synchronization step.
 
 Japanese (`ja`) catalogs are experimental and require native-speaker and
 on-device layout review. Use `EMBEDDED_I18N_LOCALE=ja` for the guest build; strict translation checking
@@ -45,23 +54,21 @@ provide arbitrary Japanese input or IME support.
 
 ## Application-owned shortcuts
 
-Each WASI application owns its graphical Shell shortcut alongside its Rust
-sources at `executables/<app>/shortcut.json`. The source manifest in
-`packaging/<app>.json` only defines package identity, minimum Xila version requirements,
-capabilities and executable metadata; **the shortcut itself never lives in
-`packaging/`**.
+Each WASI application can supply launcher shortcuts under
+`executables/<app>/shortcuts/`. The developer manifest in
+`packaging/<app>.json` records the package identity, minimum Xila version,
+capabilities and catalog metadata.
 
-The shared package builder stages that JSON as `shortcut.json` at the bundle
-root, alongside `bin/<app>.wasm`. The generated runtime manifest authenticates
-**both files** with SHA-256. Once the native `package install` command publishes
-the bundle to `/applications/bundles/<package-id>/`, the graphical Shell
-discovers its `shortcut.json` automatically when it next opens the desk, without
-a duplicate shortcut in `/configuration/shared/applications/shortcuts`.
+The package builder stages the descriptors under `shortcuts/` and the binary
+under `executables/`. The signed inventory covers all of these files. The
+graphical Shell discovers the descriptors in the installed bundle when it
+opens the desk.
 
-Shortcuts invoke `/applications/executables/wasm` with an argument such as
-`@bundle/bin/clock.wasm`; the Shell resolves `@bundle/` against the installed
-bundle directory. The source descriptor is validated both before packaging and
-by graphical Shell tests. No signature is checked again at launch.
+A descriptor invokes `/applications/executables/wasm` with an argument such as
+`@bundle/executables/clock.wasm`. The Shell resolves `@bundle/` against the
+installed bundle root. The `main.json` descriptor also supplies the built-in
+guest's window title and icon.
+
 
 ## Native package manager
 

@@ -38,6 +38,20 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## Screen idle
+
+The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**
+on screens with brightness control. Each timeout starts after the last input.
+Both default to **Never**. If the screen turns off before the dim timeout,
+it skips dimming. Input restores the selected brightness. The input that
+wakes a dark screen is withheld from the application.
+
+## Network settings
+
+The `network-settings` feature enables the Network tab. It is on by default.
+Boards without network interfaces can build Settings with
+`default-features = false` and select their time zone features separately.
+
 Wi-Fi interfaces advertising station capabilities have a Wi-Fi tab in their
 Network configuration panel. It supports radio control, bounded scan results,
 security/signal/channel/BSSID metadata, ephemeral password entry, connect,
@@ -49,10 +63,9 @@ connection. See the native example's `--mock-wifi` mode for hardware-free testin
 
 ## Time zone
 
-The General tab shows the time zone in use, the local time it gives (updated
-once per second while the tab is shown), and one editor at a time. Only the
-selected editor exists: choosing another one deletes the objects of the
-previous editor and builds the next one.
+The General tab shows the current time zone and updates the local time once
+per second while the tab is visible. Root can choose one editor at a time.
+When root chooses another editor, Settings replaces the previous one.
 
 - **Zone name**, only in builds with a `time-zone-names-*` feature: a region,
   then a zone of that region from the IANA tables that the build links.
@@ -76,11 +89,13 @@ previous editor and builds the next one.
   two hours) and abbreviations (CET, CEST) that the offset form does not
   offer.
 
-The setting is stored by `xila::local_time::set` in
-`/configuration/system/time_zone.json`: only root and members of the
-administrator group can change it, and Settings says so otherwise. An editor
-only records the request; Settings writes the file after it releases the
-graphics lock, then shows the result. Settings reads the setting in use from
+Core stores the setting in `/configuration/system/time_zone.json`. Settings
+has no [graphical elevation prompt](https://github.com/xila-project/applications/issues/302).
+Members of the `sudo` group can change the time zone in the Shell with
+`sudo time_zone VALUE`, on boards that enable the `time-zone-command` feature
+of the Shell.
+Settings writes the file after it releases the graphics lock, then shows the
+result. Settings reads the setting in use from
 Core (`local_time::stored`), not from the file. Programs started after the
 change use it at once through the `TZ` environment variable; the graphical
 shell clock follows it at its next update; running WebAssembly applications
@@ -99,9 +114,26 @@ selector keeps the regions as 2-byte name indexes (12 groups with all
 regions) and LVGL holds the zone list of the selected region (at most 1,581
 bytes, for the 144 names of America).
 
+## Factory reset
+
+The optional `factory-reset` Cargo feature enables Core's `recovery` feature
+and adds a Factory reset entry to the General tab when Settings runs as
+root. Where Settings is installed in the sudo command directory, run
+`sudo settings`. Open the entry and select **Erase and restart** to erase local
+accounts, personal data, saved crash reports and Wi-Fi settings. The reset
+keeps mounted file systems and installed applications. If the restart
+request fails after the reset, restart the device manually.
+
+Enable this feature only in firmware that never mounts a file system after
+boot and supports restart. Use firmware recovery at boot on other boards.
+
 ## Design decisions
 
 - [0005. Release each Wasm application separately with release-plz and a signed bundle](../../documentation/decisions/0005-per-application-releases.md)
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0021. Make the Settings Network tab optional](../../documentation/decisions/0021-optional-settings-network-tab.md)
+- [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
+- [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
+- [0034. Release the graphics lock before an await that can suspend](../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)

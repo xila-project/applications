@@ -415,87 +415,95 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        let mut lock = graphics.lock().await;
-        let mut window = core::mem::ManuallyDrop::new(
-            lock.with_lvgl(|lvgl| graphics.create_window(lvgl))
-                .unwrap()
-                .unwrap(),
-        );
-        let tabview = unsafe { lvgl::lv_tabview_create(window.as_object()) };
-        let mut network = super::super::NetworkTab::new(context);
-        network.create_ui(tabview).await.unwrap();
         let file = super::super::open_interface(context.virtual_file_system, "wlan0")
             .await
             .unwrap();
-        let capabilities = WifiCapabilities {
-            station: 1,
-            access_point: 0,
-            authentication_mask: 15,
-            maximum_scan_results: 16,
+        let (mut window, mut panel) = {
+            let mut lock = graphics.lock().await;
+            let window = core::mem::ManuallyDrop::new(
+                lock.with_lvgl(|lvgl| graphics.create_window(lvgl))
+                    .unwrap()
+                    .unwrap(),
+            );
+            let tabview = unsafe { lvgl::lv_tabview_create(window.as_object()) };
+            let mut network = super::super::NetworkTab::new(context);
+            network.create_ui(tabview).unwrap();
+            let capabilities = WifiCapabilities {
+                station: 1,
+                access_point: 0,
+                authentication_mask: 15,
+                maximum_scan_results: 16,
+            };
+            let mut panel = WifiPanel::new(tabview, file, capabilities).unwrap();
+            panel.handle_event(&Event::new(EventKind::Clicked, panel.scan, None));
+            assert_eq!(
+                panel.control(GET_WIFI_SCAN_STATE, &()).unwrap().phase,
+                WifiScanPhase::SCANNING
+            );
+            (window, panel)
         };
-        let mut panel = WifiPanel::new(tabview, file, capabilities).unwrap();
-        panel.handle_event(&Event::new(EventKind::Clicked, panel.scan, None));
-        assert_eq!(
-            panel.control(GET_WIFI_SCAN_STATE, &()).unwrap().phase,
-            WifiScanPhase::SCANNING
-        );
-        drop(lock);
         xila::task::sleep(Duration::from_millis(60)).await;
-        let lock = graphics.lock().await;
-        panel.refresh();
-        assert_eq!(panel.count, 2);
-        panel
-            .control(START_WIFI_SCAN, &WifiScanConfiguration::default())
-            .unwrap();
-        // Another client can start work between a rendered button and its click.
-        unsafe {
-            lvgl::lv_textarea_set_text(panel.password, c"xila-demo".as_ptr());
+        {
+            let _guard = graphics.lock().await;
+            panel.refresh();
+            assert_eq!(panel.count, 2);
+            panel
+                .control(START_WIFI_SCAN, &WifiScanConfiguration::default())
+                .unwrap();
+            // Another client can start work between a rendered button and its click.
+            unsafe {
+                lvgl::lv_textarea_set_text(panel.password, c"xila-demo".as_ptr());
+            }
+            panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
+            assert_eq!(
+                unsafe { CStr::from_ptr(lvgl::lv_label_get_text(panel.status)) },
+                t!(c"wifi.busy")
+            );
+            panel.refresh();
+            assert_eq!(
+                unsafe { CStr::from_ptr(lvgl::lv_label_get_text(panel.status)) },
+                t!(c"wifi.scanning")
+            );
         }
-        panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
-        assert_eq!(
-            unsafe { CStr::from_ptr(lvgl::lv_label_get_text(panel.status)) },
-            t!(c"wifi.busy")
-        );
-        panel.refresh();
-        assert_eq!(
-            unsafe { CStr::from_ptr(lvgl::lv_label_get_text(panel.status)) },
-            t!(c"wifi.scanning")
-        );
-        drop(lock);
         xila::task::sleep(Duration::from_millis(60)).await;
-        let lock = graphics.lock().await;
-        panel.refresh();
+        {
+            let _guard = graphics.lock().await;
+            panel.refresh();
 
-        unsafe {
-            lvgl::lv_textarea_set_text(panel.password, c"wrong-key".as_ptr());
+            unsafe {
+                lvgl::lv_textarea_set_text(panel.password, c"wrong-key".as_ptr());
+            }
+            panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
+            assert!(
+                unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(panel.password)) }.is_empty()
+            );
         }
-        panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
-        assert!(unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(panel.password)) }.is_empty());
-        drop(lock);
         xila::task::sleep(Duration::from_millis(60)).await;
-        let lock = graphics.lock().await;
-        panel.refresh();
-        assert_eq!(
-            panel.control(GET_WIFI_LAST_CONNECTION_ERROR, &()).unwrap(),
-            WifiConnectionErrorKind::AUTHENTICATION
-        );
-        unsafe {
-            lvgl::lv_textarea_set_text(panel.password, c"xila-demo".as_ptr());
+        {
+            let _guard = graphics.lock().await;
+            panel.refresh();
+            assert_eq!(
+                panel.control(GET_WIFI_LAST_CONNECTION_ERROR, &()).unwrap(),
+                WifiConnectionErrorKind::AUTHENTICATION
+            );
+            unsafe {
+                lvgl::lv_textarea_set_text(panel.password, c"xila-demo".as_ptr());
+            }
+            panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
         }
-        panel.handle_event(&Event::new(EventKind::Clicked, panel.connect, None));
-        drop(lock);
         xila::task::sleep(Duration::from_millis(60)).await;
-        let lock = graphics.lock().await;
-        panel.refresh();
-        assert_eq!(
-            panel.control(GET_WIFI_CONNECTION_STATE, &()).unwrap(),
-            WifiConnectionState::CONNECTED
-        );
-        // Drop clears the widget before its parent tree is destroyed.
-        let password = panel.password;
-        drop(panel);
-        assert!(unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(password)) }.is_empty());
-        drop(lock);
+        {
+            let _guard = graphics.lock().await;
+            panel.refresh();
+            assert_eq!(
+                panel.control(GET_WIFI_CONNECTION_STATE, &()).unwrap(),
+                WifiConnectionState::CONNECTED
+            );
+            // Drop clears the widget before its parent tree is destroyed.
+            let password = panel.password;
+            drop(panel);
+            assert!(unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(password)) }.is_empty());
+        }
         unsafe {
             core::mem::ManuallyDrop::drop(&mut window);
         }

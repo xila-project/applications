@@ -7,21 +7,34 @@
 //!   It re-exports `fd_control` for custom VFS descriptor control commands
 //!   over `wasi_snapshot_preview1` and, when the `graphics` feature is enabled,
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
-//!   functions backed by the `host::xila_graphics_call` import, along with
+//!   functions backed by the `host.xila_graphics_call_retry` import, along with
 //!   `EventCode` and `EVENT_CLOSE_REQUESTED`.
-//! - **Host runtime (`host` feature)**:
-//!   The `wasmi`-based WebAssembly virtual machine executable (`WasmDevice`),
-//!   WASI Preview 1 host imports (`WasiContext`, `add_wasi_to_linker`), linear
-//!   memory pointer translation (`translation`), and host-side LVGL graphics
-//!   call dispatch (`graphics`).
+//! - **Host runtime (`engine_wasmi` and `engine_wamr` features)**:
+//!   The WebAssembly runner (`WasmExecutable`), WASI Preview 1 host imports,
+//!   guest memory translation, and host-side graphics call dispatch.
 
 #![no_std]
 
 extern crate alloc;
 
+// Only the guest API and the `wasmi` host read the task metrics records. The
+// dependency cannot be optional: the build dependency has the same name, so a
+// `dep:` feature would enable both.
+#[cfg(not(any(feature = "guest", feature = "engine_wasmi")))]
+use xila_task_metrics as _;
+
+#[cfg(all(
+    test,
+    any(
+        feature = "engine_wasmi",
+        all(feature = "engine_wamr", not(target_arch = "wasm32"))
+    ),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+testing_support::instantiate_global_allocator!();
+
 // Core owns the event contract; the build script copies its source here.
-/// Xila's guest event contract, independent of LVGL's native discriminants.
-/// Keep the event order stable; the host translates at its boundary.
+/// The frozen graphics event values shared with Core.
 #[cfg(feature = "graphics")]
 mod graphics_event {
     include!(concat!(env!("OUT_DIR"), "/event_code.rs"));
@@ -30,10 +43,16 @@ mod graphics_event {
 #[cfg(feature = "graphics")]
 pub use graphics_event::{EVENT_CLOSE_REQUESTED, EventCode};
 
-#[cfg(feature = "host")]
+#[cfg(any(
+    feature = "engine_wasmi",
+    all(feature = "engine_wamr", not(target_arch = "wasm32"))
+))]
 mod host;
 
-#[cfg(feature = "host")]
+#[cfg(any(
+    feature = "engine_wasmi",
+    all(feature = "engine_wamr", not(target_arch = "wasm32"))
+))]
 pub use host::*;
 
 #[cfg(feature = "guest")]
@@ -41,3 +60,13 @@ mod guest;
 
 #[cfg(feature = "guest")]
 pub use guest::*;
+
+// The retry ABI uses a negative status outside the Core graphics error range.
+#[cfg(all(
+    feature = "graphics",
+    any(
+        feature = "guest",
+        all(feature = "engine_wamr", not(target_arch = "wasm32"))
+    )
+))]
+const GRAPHICS_RETRY: i32 = -1;

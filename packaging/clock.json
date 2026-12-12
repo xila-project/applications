@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.clock",
-  "version": "0.2.2",
+  "format_version": 3,
+  "name": "dev.xila.clock",
+  "version": "0.5.1",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/clock.wasm",
-    "display_name": "Clock",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Shows the time and provides alarms, a stopwatch and a countdown timer.",
     "license": "Apache-2.0",

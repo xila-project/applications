@@ -41,7 +41,7 @@
 //! - it translates one function body, in a single pass roughly linear in the
 //!   size of that body;
 //! - a body is never larger than the module, which is read whole into memory
-//!   before loading, so the available heap caps it (Wasmi 2.0 has no limit
+//!   before loading, so the source limit caps it (Wasmi 2.0 has no limit
 //!   on the size of one body);
 //! - each function is translated at most once, so a guest cannot repeat it.
 //!
@@ -50,6 +50,7 @@
 //! cannot hold the executor any longer than loading it eagerly already does.
 
 use getargs_derive::ValueEnum;
+#[cfg(feature = "engine_wasmi")]
 use wasmi::{CompilationMode, Config, CustomFuelCosts};
 
 /// When function bodies are translated to Wasmi's internal code.
@@ -71,6 +72,7 @@ impl Translation {
         Self::Eager
     };
 
+    #[cfg(feature = "engine_wasmi")]
     fn compilation_mode(self) -> CompilationMode {
         match self {
             Self::Eager => CompilationMode::Eager,
@@ -82,9 +84,11 @@ impl Translation {
 }
 
 /// Wasmi's default for copying bytes (`memory.copy`, `table.grow`, ...).
+#[cfg(feature = "engine_wasmi")]
 const BYTES_COPIED_PER_FUEL: u32 = 64;
 
 /// Engine configuration shared by every guest instance.
+#[cfg(feature = "engine_wasmi")]
 pub fn configuration(translation: Translation) -> Config {
     let mut configuration = Config::default();
     configuration.consume_fuel(true);
@@ -122,7 +126,7 @@ pub fn configuration(translation: Translation) -> Config {
     configuration
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 mod tests {
     extern crate std;
     use super::{Translation, configuration};

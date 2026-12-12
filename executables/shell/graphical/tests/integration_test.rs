@@ -18,14 +18,14 @@ use xila::{
 
 type Object = *mut lvgl::lv_obj_t;
 
-static METER_OPENED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static METER_LAUNCHES: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::new(Vec::new());
 
 struct Meter;
 
 impl ExecutableTrait for Meter {
-    fn main(_: Standard<'static>, _: Vec<String>) -> executable::MainFuture {
+    fn main(_: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
         Box::pin(async {
-            *METER_OPENED.lock().unwrap() = true;
+            METER_LAUNCHES.lock().unwrap().push(arguments);
             Ok(())
         })
     }
@@ -45,6 +45,37 @@ async fn swipe(manager: &graphics::Manager, from: Point, to: Point) {
 
 async fn settle() {
     task::sleep(Duration::from_millis(100)).await;
+}
+
+/// Wait for a panel slide and the next desk update.
+async fn settle_motion() {
+    task::sleep(Duration::from_millis(300)).await;
+}
+
+/// Swipe up from the bottom edge and hold still until the overview starts.
+async fn swipe_and_hold(manager: &graphics::Manager, from: Point, to: Point) {
+    manager.inject_pointer_move(from).await.unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager.inject_pointer_move(to).await.unwrap();
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    settle_motion().await;
+}
+
+/// The first scrollable child: the page carousel of the desk panel or the
+/// card carousel of the overview panel.
+unsafe fn carousel(panel: Object) -> Object {
+    // SAFETY: the caller passes a live panel under the graphics lock.
+    unsafe {
+        (0..lvgl::lv_obj_get_child_count(panel) as i32)
+            .map(|index| lvgl::lv_obj_get_child(panel, index))
+            .find(|&child| lvgl::lv_obj_has_flag(child, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLL_ONE))
+            .unwrap()
+    }
 }
 
 unsafe fn visible(object: Object) -> bool {
@@ -104,7 +135,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             Err(error) => panic!("Could not create shortcut directory: {error:?}"),
         }
     }
-    for index in 0..20 {
+    for index in 0..40 {
         let path = format!("/configuration/shared/applications/shortcuts/meter{index}.json");
         let shortcut = format!(
             r#"{{"name":"Meter {index}","command":"/applications/executables/meter","arguments":[],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
@@ -117,6 +148,49 @@ async fn desktop_pages_open_windows_and_close_requests() {
         )
         .await
         .unwrap();
+    }
+
+    for directory in [
+        "/applications/bundles",
+        "/applications/bundles/example.tools.first",
+        "/applications/bundles/example.tools.first/shortcuts",
+        "/applications/bundles/example.tools.second",
+        "/applications/bundles/example.tools.second/shortcuts",
+        "/applications/bundles/example.tools.empty",
+    ] {
+        match file_system.create_directory(current_task, &directory).await {
+            Ok(()) | Err(xila::io_error::Kind::AlreadyExists) => {}
+            Err(error) => panic!("Could not create {directory}: {error:?}"),
+        }
+    }
+
+    for (path, name, argument, length) in [
+        ("first/shortcuts/main.json", "A meter", "main", Some(2048)),
+        ("second/shortcuts/main.json", "A meter", "main", None),
+        (
+            "first/shortcuts/alternate.json",
+            "Alternate meter",
+            "alternate",
+            None,
+        ),
+        (
+            "first/shortcuts/oversized.json",
+            "A bad meter",
+            "oversized",
+            Some(2049),
+        ),
+        ("empty/shortcut.json", "A legacy meter", "legacy", None),
+    ] {
+        let path = format!("/applications/bundles/example.tools.{path}");
+        let mut bytes = format!(
+            r#"{{"name":"{name}","command":"/applications/executables/meter","arguments":["@bundle/{argument}"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
+        ).into_bytes();
+        if let Some(length) = length {
+            bytes.resize(length, b' ');
+        }
+        File::write_to_path(file_system, current_task, path.as_str(), &bytes)
+            .await
+            .unwrap();
     }
 
     let manager = graphics::ffi_manager();
@@ -189,14 +263,57 @@ async fn desktop_pages_open_windows_and_close_requests() {
                     graphics::Window::from_raw(desk).is_none(),
                     "login window remains visible"
                 );
-                let pages = lvgl::lv_obj_get_child(desk, 0);
-                assert!(!pages.is_null(), "the desk has no carousel");
+                let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
                 assert!(visible(pages));
-                assert_eq!(lvgl::lv_obj_get_child_count(pages), 2);
+                let page_count = lvgl::lv_obj_get_child_count(pages);
+                assert!(page_count >= 2);
+                assert_eq!(
+                    (0..page_count)
+                        .map(|index| lvgl::lv_obj_get_child_count(lvgl::lv_obj_get_child(
+                            pages,
+                            index as i32
+                        )))
+                        .sum::<u32>(),
+                    32,
+                );
+                assert!(
+                    !visible(lvgl::lv_obj_get_child(desk, 1)),
+                    "the overview is visible"
+                );
                 Ok(desk)
             }
         })
         .unwrap();
+
+    for (index, argument) in [
+        "/applications/bundles/example.tools.first/main",
+        "/applications/bundles/example.tools.second/main",
+        "/applications/bundles/example.tools.first/alternate",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let point = manager
+            .lock_function_sync(|| {
+                // SAFETY: the desktop owns the page and its buttons.
+                unsafe {
+                    let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
+                    let page = lvgl::lv_obj_get_child(pages, 0);
+                    let button = lvgl::lv_obj_get_child(page, index as i32);
+                    let mut area = lvgl::lv_area_t::default();
+                    lvgl::lv_obj_get_coords(button, &mut area);
+                    Ok(Point::new(
+                        ((area.x1 + area.x2) / 2) as i16,
+                        ((area.y1 + area.y2) / 2) as i16,
+                    ))
+                }
+            })
+            .unwrap();
+        manager.inject_pointer_click(point).await.unwrap();
+        settle().await;
+        assert_eq!(METER_LAUNCHES.lock().unwrap().last().unwrap(), &[argument]);
+    }
+    METER_LAUNCHES.lock().unwrap().clear();
 
     swipe(manager, Point::new(290, 100), Point::new(36, 100)).await;
     task::sleep(Duration::from_millis(350)).await;
@@ -204,11 +321,10 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .lock_function_sync(|| {
             // SAFETY: these widgets still belong to the desktop.
             unsafe {
-                let pages = lvgl::lv_obj_get_child(desk, 0);
-                assert_eq!(
-                    lvgl::lv_obj_get_scroll_x(pages),
-                    lvgl::lv_obj_get_width(pages)
-                );
+                let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
+                let scroll = lvgl::lv_obj_get_scroll_x(pages);
+                let width = lvgl::lv_obj_get_width(pages);
+                assert!(scroll >= width && scroll % width == 0);
             }
             Ok(())
         })
@@ -218,7 +334,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
     settle().await;
     manager.inject_key_press(Key::Enter).await.unwrap();
     settle().await;
-    assert!(*METER_OPENED.lock().unwrap());
+    assert!(!METER_LAUNCHES.lock().unwrap().is_empty());
 
     let mut first = manager
         .with_lvgl(|lvgl| manager.create_window(lvgl))
@@ -245,6 +361,9 @@ async fn desktop_pages_open_windows_and_close_requests() {
                             object == window,
                             "{phase}: window {object:p}, expected {window:p}"
                         );
+                        // A window that the desk hid while it slid in
+                        // must not stay above the screen.
+                        assert_eq!(lvgl::lv_obj_get_y(object), 0, "{phase}: window {object:p}");
                         assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
                         assert_eq!(
                             lvgl::lv_obj_get_height(object),
@@ -257,6 +376,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     };
 
+    settle_motion().await;
     active(third.as_object(), "initial window");
     let input = manager
         .lock_function_sync(|| {
@@ -296,8 +416,38 @@ async fn desktop_pages_open_windows_and_close_requests() {
     active(first.as_object(), "newer window");
 
     manager.inject_key_press(Key::Home).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(null_mut(), "home to desk");
+
+    // A vertical drag on the desk pulls the overview up, and a drag down
+    // on the overview returns to the desk.
+    let overview = |shown: bool, phase| {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the desk owns the overview panel and its cards.
+                unsafe {
+                    let panel = lvgl::lv_obj_get_child(desk, 1);
+                    assert_eq!(visible(panel), shown, "{phase}");
+                    if shown {
+                        assert_eq!(lvgl::lv_obj_get_y(panel), 0, "{phase}");
+                        assert_eq!(lvgl::lv_obj_get_child_count(carousel(panel)), 3, "{phase}");
+                    }
+                }
+                Ok(())
+            })
+            .unwrap()
+    };
+    swipe(manager, Point::new(160, 150), Point::new(160, 60)).await;
+    settle_motion().await;
+    overview(true, "pull the overview up");
+    swipe(manager, Point::new(160, 60), Point::new(160, 180)).await;
+    settle_motion().await;
+    overview(false, "pull the overview down");
+    swipe(manager, Point::new(160, 150), Point::new(160, 130)).await;
+    settle_motion().await;
+    overview(false, "short pull returns");
+    active(null_mut(), "desk after the pulls");
+
     manager.inject_key_press(Key::Delete).await.unwrap();
     settle().await;
     assert!(
@@ -314,19 +464,31 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
     manager.inject_key_press(Key::Next).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "resume from desk");
 
     swipe(manager, Point::new(150, 237), Point::new(150, 130)).await;
+    settle_motion().await;
+    active(null_mut(), "lift to the desk");
+    overview(false, "lift to the desk");
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    settle_motion().await;
+    active(first.as_object(), "escape from the desk");
+    swipe(manager, Point::new(150, 237), Point::new(150, 225)).await;
+    settle_motion().await;
+    active(first.as_object(), "short lift returns");
+
+    swipe_and_hold(manager, Point::new(150, 237), Point::new(150, 170)).await;
     active(null_mut(), "overview");
+    overview(true, "hold opens the overview");
     let card_position = |index: i32, window_identifier: usize| {
         manager
             .lock_function_sync(|| {
                 // SAFETY: the overview owns the carousel and its card objects.
                 unsafe {
-                    let cards = lvgl::lv_obj_get_child(desk, 1);
+                    let cards = carousel(lvgl::lv_obj_get_child(desk, 1));
                     assert!(visible(cards));
-                    assert_eq!(lvgl::lv_obj_get_child_count(cards), 4);
+                    assert_eq!(lvgl::lv_obj_get_child_count(cards), 3);
                     let card = lvgl::lv_obj_get_child(cards, index);
                     assert_eq!(lvgl::lv_obj_get_user_data(card) as usize, window_identifier);
                     let mut area = lvgl::lv_area_t::default();
@@ -339,11 +501,11 @@ async fn desktop_pages_open_windows_and_close_requests() {
             })
             .unwrap()
     };
-    let third_card = card_position(2, third.get_identifier());
+    let third_card = card_position(1, third.get_identifier());
     swipe(
         manager,
         third_card,
-        Point::new(third_card.get_x(), third_card.get_y() - 60),
+        Point::new(third_card.get_x(), third_card.get_y() - 90),
     )
     .await;
     assert!(
@@ -360,13 +522,31 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
 
-    let selected = card_position(1, first.get_identifier());
+    // The third window refuses to close: its card slides back.
+    task::sleep(Duration::from_millis(1300)).await;
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the overview owns the carousel and its card objects.
+            unsafe {
+                let cards = carousel(lvgl::lv_obj_get_child(desk, 1));
+                let card = lvgl::lv_obj_get_child(cards, 1);
+                assert_eq!(
+                    lvgl::lv_obj_get_style_translate_y(card, lvgl::LV_PART_MAIN),
+                    0
+                );
+                assert_eq!(lvgl::lv_obj_get_style_opa(card, lvgl::LV_PART_MAIN), 255);
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let selected = card_position(0, first.get_identifier());
     manager.inject_pointer_click(selected).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "open overview card");
 
     manager.inject_key_press(Key::End).await.unwrap();
-    settle().await;
+    settle_motion().await;
     manager.inject_key_press(Key::Backspace).await.unwrap();
     settle().await;
     assert!(
@@ -383,7 +563,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .unwrap()
     );
     manager.inject_key_press(Key::Escape).await.unwrap();
-    settle().await;
+    settle_motion().await;
     active(first.as_object(), "escape overview");
 
     let fourth = manager
@@ -415,4 +595,116 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .unwrap();
     task::sleep(Duration::from_millis(280)).await;
     active(first.as_object(), "gesture started during slide");
+
+    // The lifted window closes while the finger is down: the gesture ends,
+    // so a hold does not open the overview and the next window returns.
+    let fifth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    settle_motion().await;
+    manager
+        .inject_pointer_move(Point::new(150, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager
+        .inject_pointer_move(Point::new(150, 170))
+        .await
+        .unwrap();
+    settle().await;
+    drop(fifth);
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_move(Point::new(150, 235))
+        .await
+        .unwrap();
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    settle_motion().await;
+    overview(false, "window closed during a lift");
+    active(first.as_object(), "window closed during a lift");
+
+    // The front window closes during the slide that follows a hold: the
+    // overview still finishes its slide.
+    let sixth = manager
+        .with_lvgl(|lvgl| manager.create_window(lvgl))
+        .await
+        .unwrap();
+    settle_motion().await;
+    manager
+        .inject_pointer_move(Point::new(150, 237))
+        .await
+        .unwrap();
+    manager.inject_pointer_button(State::Pressed).await.unwrap();
+    settle().await;
+    manager
+        .inject_pointer_move(Point::new(150, 120))
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(450)).await;
+    manager
+        .inject_pointer_button(State::Released)
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(120)).await;
+    drop(sixth);
+    settle_motion().await;
+    settle_motion().await;
+    overview(true, "window closed after a hold");
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    settle_motion().await;
+
+    // A display too small for the strip: the strip has no icon, and the
+    // keys reach only visible shortcuts.
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager owns the display and the lock covers resize.
+            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 160, 120) };
+            Ok(())
+        })
+        .unwrap();
+    manager.inject_key_press(Key::Home).await.unwrap();
+    settle_motion().await;
+    settle_motion().await;
+    let strip_and_focus = || {
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the desk owns its panel, the strip and the keyboard group.
+                unsafe {
+                    let panel = lvgl::lv_obj_get_child(desk, 0);
+                    let pages = carousel(panel);
+                    let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
+                    assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
+                    let mut device = lvgl::lv_indev_get_next(null_mut());
+                    while !device.is_null() {
+                        let group = lvgl::lv_indev_get_group(device);
+                        if !group.is_null() {
+                            let focused = lvgl::lv_group_get_focused(group);
+                            assert!(
+                                focused.is_null() || lvgl::lv_obj_get_parent(focused) != strip,
+                                "the focus is on a hidden strip icon"
+                            );
+                        }
+                        device = lvgl::lv_indev_get_next(device);
+                    }
+                    Ok(lvgl::lv_obj_get_child_count(strip))
+                }
+            })
+            .unwrap()
+    };
+    assert_eq!(strip_and_focus(), 0);
+    // Visit every shortcut, then activate the focus: no window opens.
+    for _ in 0..24 {
+        manager.inject_key_press(Key::Right).await.unwrap();
+        settle().await;
+        strip_and_focus();
+    }
+    manager.inject_key_press(Key::Enter).await.unwrap();
+    settle_motion().await;
+    strip_and_focus();
+    active(null_mut(), "enter at 160 by 120 pixels");
 }

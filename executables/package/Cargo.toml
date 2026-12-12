@@ -6,7 +6,18 @@ rust-version.workspace = true
 license.workspace = true
 description = "Native, CLI-only Xila package installer (verified once at installation)"
 
+[lints]
+workspace = true
+
+[features]
+slh-dsa-sha2-128s = [
+  "xila-package-manager/slh-dsa-sha2-128s",
+  "xila-package-reader/slh-dsa-sha2-128s",
+]
+
 [dependencies]
+miniserde = { workspace = true }
+embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true }
 xila_http = { workspace = true }
 xila_version = { workspace = true }
@@ -26,8 +37,17 @@ tar-no-std = { version = "0.6.0", default-features = false }
 name = "package"
 path = "src/lib.rs"
 
+[dev-dependencies]
+ed25519-dalek = { version = "3.0", default-features = false }
+
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 testing = { workspace = true }
 testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
 task = { workspace = true, features = ["test_harness"] }
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

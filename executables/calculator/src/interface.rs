@@ -4,7 +4,7 @@ use crate::keypad::{
     WIDE_SCIENTIFIC, cells, columns, variant,
 };
 use embedded_i18n::t;
-use std::{ffi::CString, ptr::null_mut, thread::sleep};
+use std::ffi::CString;
 use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
@@ -48,14 +48,14 @@ enum Arrangement {
 }
 
 pub struct Interface {
-    window: *mut Object,
-    history_label: *mut Object,
-    display_label: *mut Object,
-    mode: *mut Object,
-    keypad: *mut Object,
+    window: ObjectHandle,
+    history_label: ObjectHandle,
+    display_label: ObjectHandle,
+    mode: ObjectHandle,
+    keypad: ObjectHandle,
     /// Indexed like [`PAGES`].
-    pages: [Option<*mut Object>; 4],
-    keys: Vec<(*mut Object, Key)>,
+    pages: [Option<ObjectHandle>; 4],
+    keys: Vec<(ObjectHandle, Key)>,
     arrangement: Option<Arrangement>,
     current_expression: String,
     show_result: bool,
@@ -63,7 +63,7 @@ pub struct Interface {
 }
 
 /// Makes a plain layout object invisible so only its children are drawn.
-unsafe fn make_transparent(object: *mut Object) -> wasm::Result<()> {
+unsafe fn make_transparent(object: ObjectHandle) -> wasm::Result<()> {
     unsafe {
         object_set_background(object, 0, 0, 0)?;
         object_set_border(object, 0, 0, 0, 0)?;
@@ -75,9 +75,10 @@ unsafe fn make_transparent(object: *mut Object) -> wasm::Result<()> {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_set_padding(window, 8)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
@@ -157,7 +158,7 @@ impl Interface {
         }
     }
 
-    unsafe fn create_page(&mut self, layout: Layout, panel: bool) -> wasm::Result<*mut Object> {
+    unsafe fn create_page(&mut self, layout: Layout, panel: bool) -> wasm::Result<ObjectHandle> {
         unsafe {
             let page = object_create(self.keypad)?;
             if panel {
@@ -424,15 +425,12 @@ impl Interface {
     pub unsafe fn run(&mut self) -> wasm::Result<()> {
         self.update_display()?;
         loop {
-            let mut code = EventCode::All as u32;
-            let mut target: *mut Object = null_mut();
-            unsafe {
-                window_pop_event(
-                    self.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                )?;
-            }
+            let Some(EventRecord {
+                kind: code, target, ..
+            }) = wait_for_window_event(self.window, WAIT_WITHOUT_TIME_LIMIT)?
+            else {
+                continue;
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 return Ok(());
             }
@@ -441,12 +439,10 @@ impl Interface {
             } else if code == EventCode::ValueChanged as u32 && target == self.mode {
                 let state = unsafe { object_get_state(self.mode)? };
                 self.is_radian_mode = state & STATE_CHECKED == 0;
-            } else if code == EventCode::Clicked as u32 {
-                if let Some(&(_, key)) = self.keys.iter().find(|(button, _)| *button == target) {
-                    self.handle_key(key)?;
-                }
-            } else if code == EventCode::All as u32 {
-                sleep(std::time::Duration::from_millis(10));
+            } else if code == EventCode::Clicked as u32
+                && let Some(&(_, key)) = self.keys.iter().find(|(button, _)| *button == target)
+            {
+                self.handle_key(key)?;
             }
         }
     }

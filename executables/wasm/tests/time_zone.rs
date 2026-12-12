@@ -1,14 +1,15 @@
 //! A WebAssembly guest receives the system time zone as `TZ` through WASI
 //! `environ_get`, and a guest started after a change receives the new value.
+//! The fixture uses the Rust `wasm32-wasip1` target.
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
+    not(feature = "memory_64"),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 
 extern crate alloc;
 
-use wasm::WasmExecutable;
-use xila::executable::{self, Standard, build_crate, mount_executables};
+use xila::executable::{self, Standard, build_crate};
 use xila::file_system::Path;
 use xila::task;
 use xila::virtual_file_system::File;
@@ -59,14 +60,10 @@ async fn guests_receive_the_system_time_zone() {
     testing::load_file(virtual_file_system, binary_path, "/test_wasm.wasm")
         .await
         .unwrap();
-    mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
 
     // Start-up publishes the stored setting; here there is none, so UTC.
     xila::local_time::initialize(context.task_manager, virtual_file_system, task).await;
@@ -76,14 +73,8 @@ async fn guests_receive_the_system_time_zone() {
     // A change applies to the next guest.
     let paris =
         xila::local_time::Setting::new(Some("Europe/Paris"), "CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
-    xila::local_time::set(
-        context.task_manager,
-        context.users_manager,
-        virtual_file_system,
-        task,
-        &paris,
-    )
-    .await
-    .unwrap();
+    xila::local_time::set(context.task_manager, virtual_file_system, task, &paris)
+        .await
+        .unwrap();
     assert_eq!(run_guest(second).await, b"CET-1CEST,M3.5.0,M10.5.0/3");
 }

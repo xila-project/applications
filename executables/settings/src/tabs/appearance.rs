@@ -1,12 +1,17 @@
 use crate::error::{Error, Result};
 use alloc::ffi::CString;
 use core::{ffi::CStr, ptr::null_mut};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use xila::graphics::appearance::{Appearance, MINIMUM_BRIGHTNESS};
 use xila::{
     executable::ExecutableContext,
     graphics::{self, Event, EventKind, lvgl},
     internationalization::t,
 };
+
+/// `Appearance::save` writes one temporary file per user, so saves must not
+/// overlap. The graphics lock cannot serialize them: a save can suspend.
+static SAVE: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
 pub struct AppearanceTab {
     context: &'static ExecutableContext,
@@ -22,6 +27,43 @@ pub struct AppearanceTab {
     /// Whether the brightness on screen is the saved one.
     brightness_saved: bool,
     status: *mut lvgl::lv_obj_t,
+    pending: Option<Change>,
+    /// Present only when the screen has brightness control.
+    #[cfg(feature = "screen_idle")]
+    idle: IdleControls,
+}
+
+/// A change that an event asked for. It is applied and saved after the
+/// graphics lock is released.
+enum Change {
+    Theme(Appearance),
+    Brightness {
+        level: u8,
+        settled: bool,
+    },
+    #[cfg(feature = "screen_idle")]
+    Idle,
+}
+
+/// The controls for the screen idle timeouts.
+#[cfg(feature = "screen_idle")]
+struct IdleControls {
+    dim: *mut lvgl::lv_obj_t,
+    off: *mut lvgl::lv_obj_t,
+}
+
+/// The timeouts that the dropdowns offer, in seconds. Zero is never.
+#[cfg(feature = "screen_idle")]
+const IDLE_CHOICES: [u16; 7] = [0, 30, 60, 120, 300, 600, 1800];
+
+/// The dropdown position of the choice nearest to a saved timeout.
+#[cfg(feature = "screen_idle")]
+fn idle_position(seconds: u16) -> u32 {
+    IDLE_CHOICES
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, choice)| choice.abs_diff(seconds))
+        .map_or(0, |(position, _)| position as u32)
 }
 
 /// Lowest slider position, in percent: the slider can dim the screen but
@@ -43,12 +85,11 @@ const fn brightness_to_percent(level: u8) -> u8 {
 impl AppearanceTab {
     pub async fn new(context: &'static ExecutableContext) -> Self {
         let task = context.task_manager.get_current_task_identifier().await;
-        let loaded = Appearance::load(context.virtual_file_system, task).await;
+        let loaded =
+            Appearance::load(graphics::ffi_manager(), context.virtual_file_system, task).await;
         if let Err(error) = &loaded {
             xila::log::warning!("Could not read appearance preferences: {}", error);
         }
-        // Brightness only talks to the screen device, so this works while
-        // Settings holds the LVGL lock.
         let has_brightness = graphics::ffi_manager().get_brightness().await.is_ok();
         Self {
             context,
@@ -62,10 +103,17 @@ impl AppearanceTab {
             has_brightness,
             brightness_saved: true,
             status: null_mut(),
+            pending: None,
+            #[cfg(feature = "screen_idle")]
+            idle: IdleControls {
+                dim: null_mut(),
+                off: null_mut(),
+            },
         }
     }
 
-    pub async fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
         unsafe {
             let tab = check(lvgl::lv_tabview_add_tab(
                 parent,
@@ -114,6 +162,28 @@ impl AppearanceTab {
                     0,
                 );
             }
+            #[cfg(feature = "screen_idle")]
+            if self.has_brightness {
+                // LVGL copies this options string.
+                let options = CString::new(alloc::format!(
+                    "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                    t!("appearance.idle.never"),
+                    t!("appearance.idle.seconds_30"),
+                    t!("appearance.idle.minutes_1"),
+                    t!("appearance.idle.minutes_2"),
+                    t!("appearance.idle.minutes_5"),
+                    t!("appearance.idle.minutes_10"),
+                    t!("appearance.idle.minutes_30")
+                ))?;
+                let row = super::setting_row(tab, t!(c"appearance.fields.screen_dim"))?;
+                self.idle.dim = check(lvgl::lv_dropdown_create(row))?;
+                lvgl::lv_dropdown_set_options(self.idle.dim, options.as_ptr());
+                lvgl::lv_obj_set_width(self.idle.dim, width);
+                let row = super::setting_row(tab, t!(c"appearance.fields.screen_off"))?;
+                self.idle.off = check(lvgl::lv_dropdown_create(row))?;
+                lvgl::lv_dropdown_set_options(self.idle.off, options.as_ptr());
+                lvgl::lv_obj_set_width(self.idle.off, width);
+            }
             self.sync_controls();
             self.status = create_label(tab, c"")?;
             lvgl::lv_obj_set_width(self.status, lvgl::lv_pct(100));
@@ -131,13 +201,9 @@ impl AppearanceTab {
         }
     }
 
-    /// Settings dispatches events while holding the LVGL lock; the guard is
-    /// the session source for the theme change.
-    pub async fn handle_event(
-        &mut self,
-        event: &Event,
-        guard: &mut graphics::GraphicsGuard<'_>,
-    ) -> bool {
+    /// Read the new value of a control. The caller holds the graphics lock.
+    /// [`Self::run_pending`] applies and saves it after the lock is released.
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         if !self.brightness.is_null() && event.is_target(self.brightness) {
             // A press that is lost, for example to a scroll of the tab, ends
             // like a release: the level on screen must not stay unsaved.
@@ -145,10 +211,28 @@ impl AppearanceTab {
                 event.code,
                 EventKind::ValueChanged | EventKind::Released | EventKind::PressLost
             ) {
-                self.change_brightness().await;
+                // SAFETY: the slider is live and the caller holds the lock.
+                unsafe {
+                    let percent = lvgl::lv_slider_get_value(self.brightness)
+                        .clamp(i32::from(MINIMUM_BRIGHTNESS_PERCENT), 100)
+                        as u8;
+                    self.show_brightness(percent);
+                    self.pending = Some(Change::Brightness {
+                        level: percent_to_brightness(percent),
+                        settled: !lvgl::lv_obj_has_state(self.brightness, lvgl::LV_STATE_PRESSED),
+                    });
+                }
                 return true;
             }
             return false;
+        }
+        #[cfg(feature = "screen_idle")]
+        if event.code == EventKind::ValueChanged
+            && !self.idle.dim.is_null()
+            && (event.is_target(self.idle.dim) || event.is_target(self.idle.off))
+        {
+            self.change_idle(event.is_target(self.idle.dim));
+            return true;
         }
         if event.code != EventKind::ValueChanged
             || ![self.dark_mode, self.primary, self.secondary]
@@ -157,6 +241,7 @@ impl AppearanceTab {
         {
             return false;
         }
+        // SAFETY: the controls are live and the caller holds the lock.
         let appearance = unsafe {
             Appearance {
                 is_dark: lvgl::lv_obj_has_state(self.dark_mode, lvgl::LV_STATE_CHECKED),
@@ -165,73 +250,126 @@ impl AppearanceTab {
                 ..self.appearance
             }
         };
-        if let Err(error) = appearance.apply(graphics::ffi_manager(), guard).await {
-            xila::log::warning!("Could not apply appearance: {}", error);
-            unsafe {
-                self.sync_controls();
-                self.set_status(t!(c"errors.could_not_apply_appearance"), true);
-            }
-            return true;
-        }
-        self.appearance = appearance;
-        self.save().await;
+        self.pending = Some(Change::Theme(appearance));
         true
     }
 
-    /// Applies the slider's brightness at once, while it moves, and saves it
-    /// when it settles: after a drag, or after each keypad step.
-    async fn change_brightness(&mut self) {
-        let (level, settled) = unsafe {
-            let percent = lvgl::lv_slider_get_value(self.brightness)
-                .clamp(i32::from(MINIMUM_BRIGHTNESS_PERCENT), 100) as u8;
-            self.show_brightness(percent);
-            (
-                percent_to_brightness(percent),
-                !lvgl::lv_obj_has_state(self.brightness, lvgl::LV_STATE_PRESSED),
-            )
+    #[cfg(feature = "screen_idle")]
+    fn change_idle(&mut self, dim_changed: bool) {
+        let control = if dim_changed {
+            self.idle.dim
+        } else {
+            self.idle.off
         };
-        if level != self.appearance.brightness {
-            let appearance = Appearance {
-                brightness: level,
-                ..self.appearance
-            };
-            if let Err(error) = appearance.apply_brightness(graphics::ffi_manager()).await {
-                xila::log::warning!("Could not apply brightness: {}", error);
-                unsafe {
-                    self.sync_controls();
-                    self.set_status(t!(c"errors.could_not_apply_appearance"), true);
+        // SAFETY: the caller holds the graphics lock and the control is live.
+        let position = unsafe { lvgl::lv_dropdown_get_selected(control) } as usize;
+        let Some(&seconds) = IDLE_CHOICES.get(position) else {
+            return;
+        };
+        let idle = &mut self.appearance.screen_idle;
+        if dim_changed {
+            idle.dim_seconds = seconds;
+        } else {
+            idle.off_seconds = seconds;
+        }
+        self.pending = Some(Change::Idle);
+    }
+
+    /// Apply the recorded change and save it. The caller must not hold the
+    /// graphics lock.
+    pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
+        let Some(change) = self.pending.take() else {
+            return;
+        };
+        match change {
+            // The brightness is applied at once, while the slider moves, and
+            // saved when it settles: after a drag, or after each keypad step.
+            Change::Brightness { level, settled } => {
+                if level != self.appearance.brightness {
+                    let appearance = Appearance {
+                        brightness: level,
+                        ..self.appearance
+                    };
+                    let result = appearance.apply_brightness(graphics_manager).await;
+                    if !self.accept(graphics_manager, appearance, result).await {
+                        return;
+                    }
+                    self.brightness_saved = false;
                 }
-                return;
+                if !settled || self.brightness_saved {
+                    return;
+                }
+                self.brightness_saved = true;
             }
+            // Not `Appearance::apply`: it holds the graphics lock across the
+            // awaits of the brightness change.
+            Change::Theme(appearance) => {
+                let (primary, secondary) = appearance.colors();
+                let mut result = graphics_manager
+                    .update_theme(primary, secondary, appearance.is_dark)
+                    .await;
+                if result.is_ok() {
+                    result = appearance.apply_brightness(graphics_manager).await;
+                }
+                if !self.accept(graphics_manager, appearance, result).await {
+                    return;
+                }
+            }
+            #[cfg(feature = "screen_idle")]
+            Change::Idle => {
+                let mut guard = graphics_manager.lock().await;
+                graphics_manager.set_screen_idle(&mut guard, self.appearance.screen_idle);
+            }
+        }
+        self.save(graphics_manager).await;
+    }
+
+    /// Keep an applied appearance, or restore the controls and report the
+    /// failure.
+    async fn accept(
+        &mut self,
+        graphics_manager: &'static graphics::Manager,
+        appearance: Appearance,
+        result: graphics::Result<()>,
+    ) -> bool {
+        let Err(error) = result else {
             self.appearance = appearance;
-            self.brightness_saved = false;
+            return true;
+        };
+        xila::log::warning!("Could not apply appearance: {}", error);
+        let _guard = graphics_manager.lock().await;
+        // SAFETY: the guard holds the lock and the controls belong to the
+        // Settings window.
+        unsafe {
+            self.sync_controls();
+            self.set_status(t!(c"errors.could_not_apply_appearance"), true);
         }
-        if settled && !self.brightness_saved {
-            self.brightness_saved = true;
-            self.save().await;
-        }
+        false
     }
 
     /// Saves the current appearance and reports the outcome.
-    async fn save(&self) {
+    async fn save(&self, graphics_manager: &'static graphics::Manager) {
         let task = self
             .context
             .task_manager
             .get_current_task_identifier()
             .await;
-        match self
-            .appearance
-            .save(self.context.virtual_file_system, task)
-            .await
-        {
-            Ok(()) => unsafe {
-                self.set_status(t!(c"appearance.status.saved"), false);
-            },
-            Err(error) => {
-                xila::log::warning!("Could not save appearance preferences: {}", error);
-                unsafe {
-                    self.set_status(t!(c"appearance.status.applied_not_saved"), true);
-                }
+        let result = {
+            let _save = SAVE.lock().await;
+            self.appearance
+                .save(self.context.virtual_file_system, task)
+                .await
+        };
+        if let Err(error) = &result {
+            xila::log::warning!("Could not save appearance preferences: {}", error);
+        }
+        let _guard = graphics_manager.lock().await;
+        // SAFETY: the guard holds the lock and the label belongs to the
+        // Settings window.
+        unsafe {
+            match result {
+                Ok(()) => self.set_status(t!(c"appearance.status.saved"), false),
+                Err(_) => self.set_status(t!(c"appearance.status.applied_not_saved"), true),
             }
         }
     }
@@ -259,6 +397,12 @@ impl AppearanceTab {
                     .max(MINIMUM_BRIGHTNESS_PERCENT);
                 lvgl::lv_slider_set_value(self.brightness, i32::from(percent), false);
                 self.show_brightness(percent);
+            }
+            #[cfg(feature = "screen_idle")]
+            if !self.idle.dim.is_null() {
+                let idle = self.appearance.screen_idle;
+                lvgl::lv_dropdown_set_selected(self.idle.dim, idle_position(idle.dim_seconds));
+                lvgl::lv_dropdown_set_selected(self.idle.off, idle_position(idle.off_seconds));
             }
         }
     }
@@ -294,11 +438,26 @@ pub(crate) mod tests {
     use xila::graphics::appearance::Appearance;
     use xila::graphics::color::Color;
 
+    /// Handle an event under the lock and run its change without it, like
+    /// `Settings::handle_events`.
+    async fn handle(
+        event: Event,
+        tab: &mut AppearanceTab,
+        graphics: &'static xila::graphics::Manager,
+        guard: &mut Option<xila::graphics::GraphicsGuard<'static>>,
+    ) -> bool {
+        let handled = tab.handle_event(&event);
+        *guard = None;
+        tab.run_pending(graphics).await;
+        *guard = Some(graphics.lock().await);
+        handled
+    }
+
     pub async fn exercise_ui(
         context: &'static xila::executable::ExecutableContext,
         graphics: &'static xila::graphics::Manager,
     ) {
-        let mut guard = graphics.lock().await;
+        let mut guard = Some(graphics.lock().await);
         unsafe {
             let display = lvgl::lv_display_get_default();
             let saved = *lvgl::lv_theme_shadcn_get_palette(display);
@@ -317,12 +476,16 @@ pub(crate) mod tests {
             // holds the LVGL lock. Successful runs clean up after unlocking.
             let mut window = core::mem::ManuallyDrop::new(
                 guard
+                    .as_mut()
+                    .unwrap()
                     .with_lvgl(|lvgl| graphics.create_window(lvgl))
                     .unwrap()
                     .unwrap(),
             );
             let mut other = core::mem::ManuallyDrop::new(
                 guard
+                    .as_mut()
+                    .unwrap()
                     .with_lvgl(|lvgl| graphics.create_window(lvgl))
                     .unwrap()
                     .unwrap(),
@@ -330,11 +493,13 @@ pub(crate) mod tests {
             let button = lvgl::lv_button_create(other.as_object());
             let tabview = lvgl::lv_tabview_create(window.as_object());
             let mut tab = AppearanceTab::new(context).await;
-            let container = tab.create_ui(tabview).await.unwrap();
+            let container = tab.create_ui(tabview).unwrap();
             assert!(!container.is_null());
             assert_eq!(lvgl::lv_tabview_get_tab_count(tabview), 1);
 
             while guard
+                .as_mut()
+                .unwrap()
                 .with_lvgl(|lvgl| window.pop_event(lvgl))
                 .unwrap()
                 .is_some()
@@ -345,6 +510,8 @@ pub(crate) mod tests {
                 core::ptr::null_mut(),
             );
             let bubbled = guard
+                .as_mut()
+                .unwrap()
                 .with_lvgl(|lvgl| window.pop_event(lvgl))
                 .unwrap()
                 .unwrap();
@@ -358,8 +525,10 @@ pub(crate) mod tests {
                 lvgl::LV_STATE_CHECKED
             ));
             assert!(
-                !tab.handle_event(
-                    &Event::new(EventKind::Clicked, tab.dark_mode, None),
+                !handle(
+                    Event::new(EventKind::Clicked, tab.dark_mode, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -367,8 +536,10 @@ pub(crate) mod tests {
 
             lvgl::lv_obj_add_state(tab.dark_mode, lvgl::LV_STATE_CHECKED);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::ValueChanged, tab.dark_mode, None),
+                handle(
+                    Event::new(EventKind::ValueChanged, tab.dark_mode, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -381,8 +552,10 @@ pub(crate) mod tests {
             for (control, selected) in [(tab.primary, 1), (tab.secondary, 3)] {
                 lvgl::lv_dropdown_set_selected(control, selected);
                 assert!(
-                    tab.handle_event(
-                        &Event::new(EventKind::ValueChanged, control, None),
+                    handle(
+                        Event::new(EventKind::ValueChanged, control, None),
+                        &mut tab,
+                        graphics,
                         &mut guard
                     )
                     .await
@@ -409,7 +582,7 @@ pub(crate) mod tests {
             );
             let task = context.task_manager.get_current_task_identifier().await;
             assert_eq!(
-                Appearance::load(context.virtual_file_system, task)
+                Appearance::load(graphics, context.virtual_file_system, task)
                     .await
                     .unwrap(),
                 expected
@@ -418,7 +591,7 @@ pub(crate) mod tests {
             // The slider applies brightness while it is dragged, and saves
             // it once released.
             let load = || async {
-                Appearance::load(context.virtual_file_system, task)
+                Appearance::load(graphics, context.virtual_file_system, task)
                     .await
                     .unwrap()
             };
@@ -428,8 +601,10 @@ pub(crate) mod tests {
             lvgl::lv_obj_add_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             lvgl::lv_slider_set_value(tab.brightness, 40, false);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::ValueChanged, tab.brightness, None),
+                handle(
+                    Event::new(EventKind::ValueChanged, tab.brightness, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -438,8 +613,10 @@ pub(crate) mod tests {
             assert_eq!(load().await.brightness, device::screen::BRIGHTNESS_FULL);
             lvgl::lv_obj_remove_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::Released, tab.brightness, None),
+                handle(
+                    Event::new(EventKind::Released, tab.brightness, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -449,8 +626,10 @@ pub(crate) mod tests {
             lvgl::lv_obj_add_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             lvgl::lv_slider_set_value(tab.brightness, 60, false);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::ValueChanged, tab.brightness, None),
+                handle(
+                    Event::new(EventKind::ValueChanged, tab.brightness, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -458,8 +637,10 @@ pub(crate) mod tests {
             assert_eq!(load().await.brightness, percent_to_brightness(40));
             lvgl::lv_obj_remove_state(tab.brightness, lvgl::LV_STATE_PRESSED);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::PressLost, tab.brightness, None),
+                handle(
+                    Event::new(EventKind::PressLost, tab.brightness, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -472,8 +653,10 @@ pub(crate) mod tests {
                 i32::from(MINIMUM_BRIGHTNESS_PERCENT)
             );
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::ValueChanged, tab.brightness, None),
+                handle(
+                    Event::new(EventKind::ValueChanged, tab.brightness, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -484,8 +667,10 @@ pub(crate) mod tests {
             // Other controls keep the saved brightness.
             lvgl::lv_dropdown_set_selected(tab.primary, 1);
             assert!(
-                tab.handle_event(
-                    &Event::new(EventKind::ValueChanged, tab.primary, None),
+                handle(
+                    Event::new(EventKind::ValueChanged, tab.primary, None),
+                    &mut tab,
+                    graphics,
                     &mut guard
                 )
                 .await
@@ -498,8 +683,30 @@ pub(crate) mod tests {
                 }
             );
 
+            #[cfg(feature = "screen_idle")]
+            {
+                assert_eq!(lvgl::lv_dropdown_get_selected(tab.idle.dim), 0);
+                assert_eq!(lvgl::lv_dropdown_get_selected(tab.idle.off), 0);
+                for (control, selected) in [(tab.idle.dim, 2), (tab.idle.off, 1)] {
+                    lvgl::lv_dropdown_set_selected(control, selected);
+                    assert!(
+                        handle(
+                            Event::new(EventKind::ValueChanged, control, None),
+                            &mut tab,
+                            graphics,
+                            &mut guard
+                        )
+                        .await
+                    );
+                }
+                let saved = load().await;
+                assert_eq!(saved.screen_idle.dim_seconds, 60);
+                assert_eq!(saved.screen_idle.off_seconds, 30);
+                assert_eq!(saved.brightness, minimum);
+            }
+
             let mut reopened = AppearanceTab::new(context).await;
-            reopened.create_ui(tabview).await.unwrap();
+            reopened.create_ui(tabview).unwrap();
             assert_eq!(
                 lvgl::lv_slider_get_value(reopened.brightness),
                 i32::from(MINIMUM_BRIGHTNESS_PERCENT)
@@ -510,6 +717,11 @@ pub(crate) mod tests {
                 reopened.dark_mode,
                 lvgl::LV_STATE_CHECKED
             ));
+            #[cfg(feature = "screen_idle")]
+            {
+                assert_eq!(lvgl::lv_dropdown_get_selected(reopened.idle.dim), 2);
+                assert_eq!(lvgl::lv_dropdown_get_selected(reopened.idle.off), 1);
+            }
             // OwnedWindow::drop acquires the graphics lock itself.
             drop(guard);
             core::mem::ManuallyDrop::drop(&mut other);

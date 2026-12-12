@@ -1,10 +1,13 @@
 [package]
 name = "xila-home-assistant"
-version = "0.1.0"
+version = "0.4.1"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 description = "Shows and controls Home Assistant entities on a Xila device."
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }

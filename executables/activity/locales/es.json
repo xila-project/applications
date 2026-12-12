@@ -1,33 +1,22 @@
 {
   "app": {
     "title": "Actividad del sistema",
-    "sources": "Reloj, registro de tareas y asignador de Xila"
+    "sources": "Reloj, registro de tareas, dispositivos y asignador de Xila"
   },
   "metrics": {
-    "uptime": "Tiempo de actividad: {arg0} s",
-    "tasks": "Tareas registradas: {arg0}",
-    "memory_used": "Memoria usada por el asignador: {arg0} bytes",
-    "memory_capacity": "Capacidad del asignador: {arg0} bytes",
     "capacity_unavailable": "Capacidad del asignador: no disponible",
-    "unsupported": "Uso de CPU / dispositivos registrados: no disponible"
-  },
-  "actions": {
-    "interval": "Actualización: {arg0} ms (cambiar)",
-    "start": "Iniciar demo (4 KiB / 10 s)",
-    "stop": "Detener demo"
-  },
-  "workload": {
-    "idle": "Demo: detenida",
-    "running": "Demo: en ejecución (512 bytes / 25 ms)",
-    "failed": "Demo: no disponible (fallo de asignación)"
+    "unsupported": "No disponible"
   },
   "cards": {
     "uptime": "Tiempo activo",
+    "processor_load": "Carga de CPU",
+    "processor_executor": "Ejecutor {arg0}: {arg1}",
     "tasks": "Tareas",
+    "busiest_tasks": "Tareas más activas",
+    "tasks_idle": "Ninguna tarea usa el procesador",
+    "devices": "Dispositivos: {arg0}",
     "memory": "Memoria",
     "memory_share": "{arg0} % de {arg1}",
-    "history": "Historial de memoria",
-    "demo": "Carga de demostración",
-    "demo_detail": "Retiene 4 KiB durante 10 s"
+    "history": "Historial de memoria"
   }
 }

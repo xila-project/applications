@@ -1,26 +1,36 @@
 [vars]
-rust_version = "1.97.0"
+rust_version = "1.100.0"
 node_version = "24.22.0"
 taplo_version = "0.10.0"
 nextest_version = "0.9.148"
 actionlint_version = "1.7.7"
 shellcheck_version = "0.11.0"
 binaryen_version = "133"
+wasmtime_version = "48.0.11"
 
 [tasks."check:guest"]
 description = "Check all WASI guest applications"
-run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts"
+run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts"
 
 [tasks."build:applications"]
-description = "Build and size-optimize the ten WASI application artifacts"
+description = "Build and size-optimize the WASI application artifacts"
 tools."aqua:WebAssembly/binaryen" = "{{ vars.binaryen_version }}"
 run = """
 set -eu
-cargo build --locked --target wasm32-wasip1 --profile release-wasm -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
+# Released guests carry a standard library built for size and trap on panic without
+# a message (documentation/decisions/0036). The options are unstable, so only this
+# command sets RUSTC_BOOTSTRAP for the pinned compiler. It needs the rust-src
+# component. RUSTFLAGS replaces any inherited flags, so that every machine builds
+# the same modules. For a guest with panic messages, run Cargo without them.
+RUSTC_BOOTSTRAP=1 \\
+RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort" \\
+cargo build --locked --target wasm32-wasip1 --profile release-wasm \\
+  -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size \\
+  -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-dashboard -p xila-home-assistant -p xila-shortcuts
 # The enabled proposals are exactly those the host accepts: keep them in sync with
 # executables/wasm/src/host/engine.rs, so the optimizer can neither reject a guest nor
 # emit an instruction the engine refuses. Everything else stays off.
-for application in calculator clock weather pixel_painter text_editor synth digits dashboard home_assistant shortcuts; do
+for application in calculator clock weather pixel_painter tile_merge serpent text_editor synth digits dashboard home_assistant shortcuts; do
   module="target/wasm32-wasip1/release-wasm/$application.wasm"
   wasm-opt -Oz \
     --strip-debug \
@@ -45,14 +55,14 @@ description = "Test application crates on the host"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_transfer,xila-settings/screen_idle
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
 """
 
 [tasks."localization:lint"]
 description = "Validate application translation keys and catalogs"
-run = "node tools/localization/check.mjs && node --test tolgee.extractor.test.mjs tools/localization/catalog.test.mjs"
+run = "node tools/localization/check.mjs && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs && npm exec prettier -- --check \"**/*.json\""
 
 [tasks."docs:guest"]
 description = "Build WebAssembly guest API documentation"

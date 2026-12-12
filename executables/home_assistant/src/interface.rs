@@ -4,7 +4,6 @@
 //! screen opens over it, automatically when the configuration or the token
 //! is missing.
 
-use core::ptr::null_mut;
 use std::{
     thread::sleep,
     time::{Duration, Instant},
@@ -35,22 +34,22 @@ const MUTED_COLOR: u32 = 0x71717A;
 
 /// A card button and the control it calls.
 struct CardButton {
-    object: *mut Object,
-    caption: *mut Object,
+    object: ObjectHandle,
+    caption: ObjectHandle,
     control: Control,
 }
 
 /// One entity card.
 struct Card {
-    name: *mut Object,
-    media: *mut Object,
-    value: *mut Object,
-    error: *mut Object,
+    name: ObjectHandle,
+    media: ObjectHandle,
+    value: ObjectHandle,
+    error: ObjectHandle,
     buttons: Vec<CardButton>,
 }
 
 pub struct Interface {
-    window: *mut Object,
+    window: ObjectHandle,
     columns: i32,
     storage: Option<Storage>,
     configuration: Option<Configuration>,
@@ -59,13 +58,13 @@ pub struct Interface {
     setup_draft: Option<Configuration>,
     /// The long-lived access token of the token file.
     token: Option<String>,
-    header: *mut Object,
-    title: *mut Object,
-    status: *mut Object,
-    refresh_button: *mut Object,
-    settings_button: *mut Object,
-    notice: *mut Object,
-    grid: *mut Object,
+    header: ObjectHandle,
+    title: ObjectHandle,
+    status: ObjectHandle,
+    refresh_button: ObjectHandle,
+    settings_button: ObjectHandle,
+    notice: ObjectHandle,
+    grid: ObjectHandle,
     cards: Vec<Card>,
     entities: Vec<String>,
     states: Vec<Option<EntityState>>,
@@ -91,9 +90,10 @@ pub struct Interface {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS | FEATURE_FILE_BROWSER)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             object_update_layout(window)?;
@@ -151,7 +151,7 @@ impl Interface {
         }
     }
 
-    unsafe fn create_grid(window: *mut Object) -> wasm::Result<*mut Object> {
+    unsafe fn create_grid(window: ObjectHandle) -> wasm::Result<ObjectHandle> {
         unsafe {
             let grid = container(window)?;
             object_set_width(grid, percentage(100)?)?;
@@ -352,9 +352,11 @@ impl Interface {
         }
     }
 
-    /// Reads every entity state and updates the cards, then discards the
-    /// events queued while the guest waited on the network, so a tap made
-    /// during the refresh does not start another one right away.
+    /// Reads every entity state and updates the cards. The events queued
+    /// while the guest waited on the network are discarded at the end of
+    /// the request, before the cards change, so a tap made during the
+    /// refresh does not start another one right away and a click on an
+    /// updated card is kept.
     fn refresh(&mut self) -> wasm::Result<()> {
         self.refresh_inner(false)
     }
@@ -367,7 +369,6 @@ impl Interface {
 
     fn refresh_inner(&mut self, keep_action_error: bool) -> wasm::Result<()> {
         let result = self.fetch_and_update();
-        self.drain_events()?;
         if !keep_action_error && self.error.is_none() {
             // A successful periodic or manual refresh brings the
             // "updated" line back.
@@ -376,25 +377,18 @@ impl Interface {
         result
     }
 
-    /// Discards the window events queued while the guest was blocked. The
-    /// close request is the exception: the host sends it only once, so it is
-    /// kept as a flag for the run loop.
+    /// Discards the window events queued while the guest was blocked. Called
+    /// at the end of a blocking request, before its result changes the
+    /// screen, so input for the updated controls is kept. The close request
+    /// is the exception: the host sends it only once, so it is kept as a
+    /// flag for the run loop.
     fn drain_events(&mut self) -> wasm::Result<()> {
         loop {
-            let mut code = EventCode::All as u32;
-            let mut target: *mut Object = null_mut();
-            unsafe {
-                window_pop_event(
-                    self.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                )?;
-            }
+            let Some(EventRecord { kind: code, .. }) = next_window_event(self.window)? else {
+                return Ok(());
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 self.close_requested = true;
-                return Ok(());
-            }
-            if code == EventCode::All as u32 {
                 return Ok(());
             }
         }
@@ -423,6 +417,10 @@ impl Interface {
             }
             None => return Ok(()),
         };
+        // The blocking request is over: discard the events queued while the
+        // guest waited on the network, before the cards change, so a click
+        // on an updated card is kept while Loading is still shown.
+        self.drain_events()?;
         let results = match results {
             Ok(results) => results,
             Err(error) => {
@@ -576,7 +574,7 @@ impl Interface {
         Ok(())
     }
 
-    fn handle(&mut self, code: u32, target: *mut Object) -> wasm::Result<()> {
+    fn handle(&mut self, code: u32, target: ObjectHandle) -> wasm::Result<()> {
         // The close request must reach the run loop even while the settings
         // are open: the host sends it only once.
         if code == EVENT_CLOSE_REQUESTED {
@@ -628,21 +626,12 @@ impl Interface {
                 unsafe { delete(self.window)? };
                 return Ok(());
             }
-            loop {
-                let mut code = EventCode::All as u32;
-                let mut target: *mut Object = null_mut();
-                unsafe {
-                    window_pop_event(
-                        self.window,
-                        &mut code,
-                        (&mut target as *mut *mut Object).cast(),
-                    )?;
-                }
+            while let Some(EventRecord {
+                kind: code, target, ..
+            }) = next_window_event(self.window)?
+            {
                 if code == EVENT_CLOSE_REQUESTED {
                     self.close_requested = true;
-                    break;
-                }
-                if code == EventCode::All as u32 {
                     break;
                 }
                 self.handle(code, target)?;
@@ -651,6 +640,15 @@ impl Interface {
                 if self.close_requested {
                     break;
                 }
+            }
+            if !self.close_requested
+                && let Some(settings) = &mut self.settings
+            {
+                let mut context = Context {
+                    storage: self.storage.as_ref(),
+                    close_requested: &mut self.close_requested,
+                };
+                unsafe { settings.poll_import(&mut context)? };
             }
             // Do not start a refresh, which can block until the network
             // timeout, once the window must close.
@@ -665,7 +663,46 @@ impl Interface {
             if self.settings.is_none() {
                 self.update_status()?;
             }
-            sleep(Duration::from_millis(50));
+            let timeout = if self
+                .settings
+                .as_ref()
+                .is_some_and(|settings| settings.is_importing())
+            {
+                50
+            } else if self.settings.is_some() {
+                WAIT_WITHOUT_TIME_LIMIT
+            } else {
+                let now = Instant::now();
+                let mut deadline = self.next_refresh;
+                if self.action_error.is_none()
+                    && self.error.is_none()
+                    && let Some(last) = self.last_refresh
+                {
+                    let elapsed = now.saturating_duration_since(last).as_secs();
+                    let next_step = if elapsed < 60 {
+                        elapsed + 1
+                    } else if elapsed < 3_600 {
+                        (elapsed / 60 + 1) * 60
+                    } else {
+                        (elapsed / 3_600 + 1) * 3_600
+                    };
+                    let age_deadline = last + Duration::from_secs(next_step);
+                    deadline = Some(match deadline {
+                        Some(existing) => existing.min(age_deadline),
+                        None => age_deadline,
+                    });
+                }
+                match deadline {
+                    Some(deadline) => deadline
+                        .saturating_duration_since(now)
+                        .as_millis()
+                        .min(u128::from(u32::MAX)) as u32,
+                    None => WAIT_WITHOUT_TIME_LIMIT,
+                }
+            };
+            if timeout != 0 {
+                wait_window_event(self.window, timeout)?;
+            }
         }
     }
 }

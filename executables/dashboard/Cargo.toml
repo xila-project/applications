@@ -1,10 +1,13 @@
 [package]
 name = "xila-dashboard"
-version = "0.1.1"
+version = "0.4.1"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 description = "Shows Grafana panel values and charts on a Xila device."
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }

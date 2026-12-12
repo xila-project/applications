@@ -4,7 +4,8 @@
       "confirm_password": "Conferma la nuova password: ",
       "new_password": "Nuova password: ",
       "password": "Password: ",
-      "username": "Nome utente: "
+      "username": "Nome utente: ",
+      "create_account": "Nessun account esistente. Crea un account."
     }
   },
   "completion": {
@@ -82,9 +83,11 @@
     "missing_file_name_after_redirect_out": "Nome file mancante dopo il reindirizzamento di output",
     "missing_positional_argument": "Argomento posizionale mancante: {arg0}",
     "network_unavailable": "La rete non è disponibile su questo dispositivo",
+    "not_executable": "Non è un eseguibile",
     "not_root": "Questo comando è riservato all’utente root.",
     "option_does_not_require_a_value": "L'opzione non richiede un valore",
     "option_requires_a_value": "L'opzione richiede un valore",
+    "permission_denied": "Permesso negato",
     "passwords_do_not_match": "Le password non corrispondono",
     "real_time_clock_not_valid": "L’orologio in tempo reale non contiene un orario valido.",
     "syntax_error_at_byte": "Errore di sintassi al byte {arg0}: {arg1}",
@@ -146,13 +149,13 @@
   "sudo": {
     "errors": {
       "aborted": "Autenticazione interrotta",
-      "built_in": "sudo esegue solo comandi esterni, e {arg0} è un comando integrato",
+      "built_in": "sudo non può eseguire il comando integrato {arg0}",
       "busy": "È in corso un altro tentativo sudo per questo utente",
       "command_not_allowed": "Con sudo si possono eseguire solo comandi di /applications/executables, indicati per nome o percorso assoluto: {arg0}",
       "echo_not_suppressed": "Impossibile chiedere la password: l'input standard non può disattivare l'eco ({arg0})",
       "failed_to_execute": "Impossibile eseguire il comando: {arg0}",
       "locked_out": "Troppi tentativi non riusciti: riprova tra {arg0} secondi",
-      "not_allowed": "Non consentito: solo i membri del gruppo administrator possono usare sudo",
+      "not_allowed": "Non consentito: solo i membri del gruppo sudo possono usare sudo",
       "password_too_long": "La password è troppo lunga",
       "unknown_user": "Utente sconosciuto: {arg0}",
       "usage": "Uso: sudo [-u UTENTE] COMANDO [ARGOMENTO]..."
@@ -171,7 +174,67 @@
     "saved": "Fuso orario salvato. I programmi avviati da ora in poi lo usano.",
     "errors": {
       "invalid": "Fuso orario non valido: indica una stringa TZ POSIX, ad esempio CET-1CEST,M3.5.0,M10.5.0/3, o un nome di fuso elencato da time_zone -l.",
+      "root_required": "Solo root può modificare il fuso orario di sistema. Usa sudo time_zone.",
+      "target_not_root": "L’utente di destinazione non è root, e solo root può modificare il fuso orario di sistema. Usa sudo -u root time_zone VALORE.",
       "failed_to_set": "Impossibile salvare il fuso orario: {arg0}"
+    }
+  },
+  "which": {
+    "built_in": "{arg0}: comando interno della shell"
+  },
+  "factory_reset": {
+    "usage": "Uso: reset --factory",
+    "confirm": "Digita yes e premi Invio per confermare: ",
+    "cancelled": "Ripristino annullato.",
+    "warning": "Verranno cancellati gli account, i dati personali, i rapporti di arresto anomalo salvati e le impostazioni Wi-Fi. I file system montati e le applicazioni installate verranno conservati. Il dispositivo si riavvierà.",
+    "terminal_required": "Per confermare il ripristino di fabbrica è necessario un terminale.",
+    "restart_unavailable": "Riavvio non disponibile. Il ripristino non è iniziato.",
+    "failed": "Il ripristino si è interrotto. Avvialo di nuovo per completarlo.",
+    "restart_manually": "Dati cancellati. Riavvia il dispositivo manualmente."
+  },
+  "wifi": {
+    "channel": "canale",
+    "connected": "Connesso a {arg0}.",
+    "connecting_to": "Connessione a {arg0}...",
+    "forgotten": "Rete salvata {arg0} rimossa.",
+    "no_networks": "Nessuna rete trovata.",
+    "errors": {
+      "connection_failed": "Impossibile connettersi a {arg0}: {arg1}.",
+      "control": "Controllo Wi-Fi non riuscito: {arg0}",
+      "echo_not_suppressed": "Impossibile nascondere la password: {arg0}",
+      "invalid_name": "Il nome della rete deve avere da 1 a 32 byte.",
+      "invalid_password": "La password non è adatta a questa rete. Usa da 8 a 63 caratteri ASCII stampabili, oppure 64 cifre esadecimali.",
+      "no_interface": "Nessuna interfaccia Wi-Fi disponibile.",
+      "not_root": "Solo root può cambiare la rete Wi-Fi. Apri una shell di root con sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} non è la rete salvata.",
+      "password_too_long": "La password ha più di 64 byte.",
+      "scan_failed": "La ricerca non è riuscita.",
+      "timeout": "Il controller Wi-Fi non ha risposto in tempo.",
+      "unsupported_security": "Questa radio non supporta la sicurezza della rete.",
+      "usage": "Uso: wifi scan, wifi status, wifi connect NOME oppure wifi forget NOME."
+    },
+    "prompts": {
+      "password": "Password per {arg0}: "
+    },
+    "reasons": {
+      "association": "il punto di accesso ha rifiutato la connessione",
+      "authentication": "la password è errata o la sicurezza non corrisponde",
+      "driver": "il driver è andato in errore",
+      "not_found": "la rete non è nel raggio",
+      "radio": "la radio è andata in errore",
+      "timeout": "il punto di accesso non ha risposto",
+      "unsupported": "la configurazione non è supportata"
+    },
+    "security": {
+      "open": "aperta",
+      "unsupported": "non supportata"
+    },
+    "status": {
+      "connecting": "Connessione in corso.",
+      "disconnected": "Non connesso.",
+      "disconnecting": "Disconnessione in corso.",
+      "last_error": "Ultimo errore: {arg0}.",
+      "radio_off": "Il Wi-Fi è spento."
     }
   }
 }

@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "Pause",
+    "restart": "Restart",
+    "resume": "Resume"
+  },
+  "status": {
+    "game_over": "Game over - press Restart",
+    "paused": "Paused",
+    "ready": "Steer with the arrows or swipe to start",
+    "score": "Score {score}   Best {best}"
+  }
+}

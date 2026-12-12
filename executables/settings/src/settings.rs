@@ -7,14 +7,19 @@ use xila::graphics::{
     lvgl,
 };
 use xila::task;
+use xila::users::UserIdentifier;
 
 use crate::error::Result;
-use crate::tabs::{AboutTab, AppearanceTab, GeneralTab, NetworkTab, PasswordTab, Tab};
+#[cfg(feature = "network-settings")]
+use crate::tabs::NetworkTab;
+use crate::tabs::{AboutTab, AppearanceTab, GeneralTab, PasswordTab, Tab};
+
+const TAB_COUNT: usize = 4 + cfg!(feature = "network-settings") as usize;
 
 pub struct Settings {
     graphics_manager: &'static graphics::Manager,
     window: OwnedWindow,
-    tabs: [Tab; 5],
+    tabs: [Tab; TAB_COUNT],
 }
 
 #[derive(Clone)]
@@ -27,6 +32,22 @@ pub struct FileItem {
 impl Settings {
     pub async fn new(context: &'static xila::executable::ExecutableContext) -> Result<Self> {
         let graphics_manager = graphics::ffi_manager();
+
+        // Read everything before the lock: no await runs under it.
+        let tasks = context.task_manager;
+        let task = tasks.get_current_task_identifier().await;
+        let is_root = tasks.get_user(task) == Ok(UserIdentifier::ROOT);
+        let appearance = AppearanceTab::new(context).await;
+        let (about, cpu_summary) = AboutTab::new(context).await?;
+        let mut tabs = [
+            Tab::General(GeneralTab::new(context)),
+            Tab::Appearance(appearance),
+            Tab::Password(PasswordTab::new(context)),
+            #[cfg(feature = "network-settings")]
+            Tab::Network(NetworkTab::new(context)),
+            Tab::About(about),
+        ];
+
         // The guard queues the window deletion when the lock is busy, so a
         // construction error can drop OwnedWindow while the guard is held.
         let mut guard = graphics_manager.lock().await;
@@ -56,20 +77,14 @@ impl Settings {
             lvgl::lv_obj_set_size(tabview, lvgl::lv_pct(100), lvgl::lv_pct(100));
             lvgl::lv_obj_set_flex_grow(tabview, 1);
 
+            crate::tabs::disable_tab_swipe(tabview);
+
             tabview
         };
 
         // Create tabs
-        let mut tabs = [
-            Tab::General(GeneralTab::new(context)),
-            Tab::Appearance(AppearanceTab::new(context).await),
-            Tab::Password(PasswordTab::new(context)),
-            Tab::Network(NetworkTab::new(context)),
-            Tab::About(AboutTab::new(context)),
-        ];
-
         for tab in &mut tabs {
-            tab.create_ui(tabview).await?;
+            tab.create_ui(tabview, is_root, &cpu_summary)?;
         }
 
         let manager = Self {
@@ -82,49 +97,58 @@ impl Settings {
     }
 
     pub async fn handle_events(&mut self) -> bool {
-        let mut needs_refresh = false;
-        let mut needs_preview = false;
-        let mut guard = self.graphics_manager.lock().await;
-        // Take each event in a short session; the guard is passed to the tabs
-        // and stays held across the awaited handlers below.
-        while let Some(event) = guard
-            .with_lvgl(|lvgl| self.window.pop_event(lvgl))
-            .ok()
-            .flatten()
-        {
-            // Logique de filtrage spécifique à Settings
-            if (event.code == EventKind::Delete || event.code == EventKind::CloseRequested)
-                && event.is_target(self.window.as_object())
+        // Handlers record the work that can suspend, such as a file write.
+        // It runs after the graphics lock is released, before the next event.
+        // The window and its widgets belong to `self`, so they stay live.
+        loop {
             {
-                return false;
-            }
-
-            for tab in &mut self.tabs {
-                if tab.handle_event(&event, &mut guard).await {
+                let mut guard = self.graphics_manager.lock().await;
+                let Some(event) = guard
+                    .with_lvgl(|lvgl| self.window.pop_event(lvgl))
+                    .ok()
+                    .flatten()
+                else {
                     break;
+                };
+                // Logique de filtrage spécifique à Settings
+                if (event.code == EventKind::Delete || event.code == EventKind::CloseRequested)
+                    && event.is_target(self.window.as_object())
+                {
+                    return false;
+                }
+
+                for tab in &mut self.tabs {
+                    if tab.handle_event(&event) {
+                        break;
+                    }
+                }
+            }
+            for tab in &mut self.tabs {
+                if tab.run_pending(self.graphics_manager).await {
+                    return false;
                 }
             }
         }
+
+        let mut refresh_interval = None;
         for tab in &mut self.tabs {
             match tab {
+                #[cfg(feature = "network-settings")]
                 Tab::Network(network) => {
-                    network.refresh().await;
-                    needs_refresh |= network.needs_refresh();
+                    network.refresh(self.graphics_manager).await;
+                    if network.needs_refresh() {
+                        refresh_interval = Some(core::time::Duration::from_millis(250));
+                    }
                 }
                 // The local time preview changes every second.
-                Tab::General(general) if general.is_active() => {
-                    general.refresh();
-                    needs_preview = true;
+                Tab::General(general) => {
+                    let _guard = self.graphics_manager.lock().await;
+                    if general.is_active() {
+                        general.refresh();
+                        refresh_interval.get_or_insert(core::time::Duration::from_secs(1));
+                    }
                 }
                 _ => {}
-            }
-        }
-        drop(guard);
-
-        // A time zone change is written after the graphics lock is released.
-        for tab in &mut self.tabs {
-            if let Tab::General(general) = tab {
-                general.save_pending(self.graphics_manager).await;
             }
         }
 
@@ -144,13 +168,8 @@ impl Settings {
                 }
             }
         });
-        if needs_refresh || needs_preview {
-            let delay = if needs_refresh { 250 } else { 1000 };
-            embassy_futures::select::select(
-                events,
-                task::sleep(core::time::Duration::from_millis(delay)),
-            )
-            .await;
+        if let Some(interval) = refresh_interval {
+            embassy_futures::select::select(events, task::sleep(interval)).await;
         } else {
             events.await;
         }
@@ -161,6 +180,7 @@ impl Settings {
 
 // Interface panels own widgets and ephemeral password inputs. Release them
 // under the graphics lock before OwnedWindow deletes their parent tree.
+#[cfg(feature = "network-settings")]
 impl Drop for Settings {
     fn drop(&mut self) {
         let _lock = task::block_on(self.graphics_manager.lock());
@@ -173,6 +193,91 @@ impl Drop for Settings {
 }
 
 const WINDOW_ICON_COLOR: graphics::color::Color = palette::get(Hue::Grey, palette::Tone::MAIN);
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod tests {
+    use super::*;
+    use core::{
+        future::Future,
+        task::{Context, Poll},
+    };
+    use xila::{
+        file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations},
+        io_error,
+    };
+
+    /// A device that never answers, to suspend the task that uses it.
+    struct StalledDevice;
+    impl MountOperations for StalledDevice {
+        fn unmount(&self) -> io_error::Result<()> {
+            Ok(())
+        }
+    }
+    impl DirectCharacterDevice for StalledDevice {}
+    impl DirectBaseOperations for StalledDevice {
+        fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: u64) -> Poll<io_error::Result<usize>> {
+            Poll::Pending
+        }
+        fn write(&self, _: &mut Context<'_>, _: &[u8], _: u64) -> Poll<io_error::Result<usize>> {
+            Poll::Pending
+        }
+    }
+
+    /// Destructors take the graphics lock with `block_on`. On the same
+    /// executor, that wait never ends if a suspended task holds the lock.
+    pub(crate) async fn exercise_suspended_password_change(
+        context: &'static xila::executable::ExecutableContext,
+        graphics: &'static graphics::Manager,
+    ) {
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        let file_system = context.virtual_file_system;
+        // The password change reads the account record of the user.
+        let record = "/system/accounts/users/root";
+        let backup = "/system/accounts/root-test-backup";
+        let mut settings = Settings::new(context).await.unwrap();
+        // The built-in root user can exist without a file.
+        let has_record = match file_system.rename(task, &record, &backup).await {
+            Ok(()) => true,
+            Err(io_error::Kind::NotFound) => false,
+            Err(error) => panic!("Failed to save the root account record: {error:?}"),
+        };
+        file_system
+            .mount_character_device(task, record, StalledDevice)
+            .await
+            .unwrap();
+        {
+            let _guard = graphics.lock().await;
+            for tab in &settings.tabs {
+                if let Tab::Password(password) = tab {
+                    password.submit(c"current", c"replacement");
+                }
+            }
+        }
+
+        {
+            let mut events = core::pin::pin!(settings.handle_events());
+            for _ in 0..32 {
+                let poll =
+                    core::future::poll_fn(|context| Poll::Ready(events.as_mut().poll(context)))
+                        .await;
+                assert!(poll.is_pending(), "the change must wait for the device");
+                assert!(
+                    graphics.try_lock().is_some(),
+                    "a suspended password change must not hold the graphics lock"
+                );
+            }
+        }
+        drop(settings);
+        file_system.unmount(record, false).await.unwrap();
+        if has_record {
+            file_system.rename(task, &backup, &record).await.unwrap();
+        }
+    }
+}
 
 #[cfg(test)]
 #[test]

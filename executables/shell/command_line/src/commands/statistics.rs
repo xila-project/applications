@@ -5,7 +5,7 @@ use getargs_derive::GetArgs;
 use xila::{
     file_system::Path,
     internationalization::t,
-    shared::unit::{BYTES_SUFFIX, Unit},
+    shared::unit::{BYTES_SUFFIX, IntegerUnit},
 };
 
 use super::{CommandContext, UserCommand};
@@ -17,7 +17,7 @@ impl UserCommand for StatisticsCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -84,7 +84,7 @@ fn format_statistics(
     user: &str,
     group: &str,
 ) -> String {
-    let size = Unit::new(statistics.size as f32, BYTES_SUFFIX.name);
+    let size = IntegerUnit::new(statistics.size, BYTES_SUFFIX.name);
 
     format!(
         r#"{}: {} - {} : {}

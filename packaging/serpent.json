@@ -1,0 +1,14 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.serpent",
+  "version": "0.1.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Steers a growing line to collect food. A snake-style game.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/serpent"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

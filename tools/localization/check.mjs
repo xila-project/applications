@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
  * Static localization consistency checks. No runtime dependencies and no
- * remote Tolgee access. Optionally compare against a pre-migration Git ref:
+ * remote repository localization access. Optionally compare against a pre-migration Git ref:
  *   node tools/localization/check.mjs --baseline <commit>
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { CATEGORY, localeCategories, pluralPlaceholdersMatch, pluralRoot, placeholders } from "./plural.mjs";
 import { flattenCatalog, frenchTypographyIssues } from "./catalog.mjs";
 import { execFileSync } from "node:child_process";
-import extract from "../../tolgee.extractor.mjs";
+import extract from "../../translation.extractor.mjs";
 
 const ROOT = process.cwd();
 const APPLICATIONS_ROOT = process.env.XILA_APPLICATIONS_ROOT || ROOT;
@@ -19,8 +20,8 @@ const baseline = baselineIndex >= 0 ? args[baselineIndex + 1] : null;
 if (baselineIndex >= 0 && !baseline)
   throw Error("--baseline requires a Git ref");
 const failures = [];
-const CATEGORY = /\.(zero|one|two|few|many|other)$/;
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
 
 function visit(dir, suffix, output = []) {
   if (!existsSync(dir)) return output;
@@ -135,32 +136,74 @@ for (const file of readdirSync(mappingRoot)
   const english =
     [...values.entries()].find(([file]) => file.endsWith("/en.json"))?.[1] ||
     {};
+  const pluralCounts = new Map();
+  for (const key of Object.keys(english)) {
+    const root = pluralRoot(key);
+    if (root) pluralCounts.set(root, (pluralCounts.get(root) || 0) + 1);
+  }
+  const pluralRoots = new Set([...pluralCounts].filter(([, count]) => count > 1).map(([root]) => root));
+  const pluralForms = (data, root) => Object.keys(data)
+    .filter(key => key.startsWith(root + "."))
+    .map(key => key.slice(root.length + 1))
+    .filter(category => CATEGORY.test("." + category));
+  const englishPluralCategories = new Map([...pluralRoots].map(root => [root, new Set(pluralForms(english, root))]));
   for (const [file, data] of values) {
-    for (const key of Object.keys(english)) {
-      // CLDR plural coverage is locale-specific; compile-time strict checks
-      // validate the exact categories required by each locale.
-      if (!CATEGORY.test(key) && !Object.hasOwn(data, key)) {
-        failures.push(file + ": missing nonplural English key " + key);
+    const locale = path.basename(file, ".json");
+    const expected = new Set(Object.keys(english).filter(key => {
+      const root = pluralRoot(key);
+      return !root || !pluralRoots.has(root);
+    }));
+    for (const key of expected) {
+      if (!Object.hasOwn(data, key)) failures.push(file + ": missing key " + key);
+    }
+    for (const key of Object.keys(data)) {
+      const root = pluralRoot(key);
+      if ((!root || !pluralRoots.has(root)) && !expected.has(key)) {
+        failures.push(file + ": extra key " + key);
       }
     }
-    if (!baseline) continue;
+    for (const key of expected) {
+      if (Object.hasOwn(english, key) && Object.hasOwn(data, key) && JSON.stringify(placeholders(data[key])) !== JSON.stringify(placeholders(english[key]))) {
+        failures.push(file + ": placeholder mismatch for " + key);
+      }
+    }
+    for (const root of pluralRoots) {
+      const actual = new Set(pluralForms(data, root));
+      const expectedCategories = new Set(localeCategories(locale));
+      if (locale === "en" && JSON.stringify([...actual].sort()) !== JSON.stringify([...englishPluralCategories.get(root)].sort())) {
+        failures.push(file + ": plural categories for " + root + " do not match the source locale");
+      } else if (locale !== "en" && (!expectedCategories.size || [...expectedCategories].some(category => !actual.has(category)) || [...actual].some(category => !expectedCategories.has(category)))) {
+        failures.push(file + ": plural categories for " + root + " must be " + [...expectedCategories].join(", "));
+      }
+      const sourceOther = english[root + ".other"];
+      if (sourceOther !== undefined) {
+        for (const category of actual) {
+          if (!pluralPlaceholdersMatch(sourceOther, data[root + "." + category])) {
+            failures.push(file + ": placeholder mismatch for " + root + "." + category);
+          }
+        }
+      }
+    }
+    if (!baseline || destinations.length === 0) continue;
     const before = baselineCatalog(file);
     for (const [oldKey, oldValue] of Object.entries(before)) {
-      const plural = oldKey.match(CATEGORY);
-      const root = plural ? oldKey.slice(0, -plural[0].length) : oldKey;
-      const newKey = oldToNew[root] + (plural ? plural[0] : "");
+      const candidateRoot = pluralRoot(oldKey);
+      const plural = candidateRoot && pluralRoots.has(candidateRoot) ? oldKey.slice(candidateRoot.length) : "";
+      const root = plural ? candidateRoot : oldKey;
+      const newKey = oldToNew[root] + plural;
       if (!oldToNew[root] || data[newKey] !== oldValue) {
         failures.push(file + ": translation changed or missing: " + oldKey);
       }
       for (const extra of mapping.split_review?.[root] || []) {
-        const destination = extra + (plural ? plural[0] : "");
+        const destination = extra + plural;
         if (data[destination] !== oldValue) {
           failures.push(file + ": split translation mismatch: " + destination);
         }
       }
     }
   }
-  const unused = [...allKeys].filter((k) => !used.has(k));
+  const allowUnused = new Set(mapping.allow_unused || []);
+  const unused = Object.keys(english).filter((key) => !used.has(key) && !allowUnused.has(key));
   console.log(
     namespace +
       ": " +
@@ -173,7 +216,7 @@ for (const file of readdirSync(mappingRoot)
       unused.length +
       " unused catalog keys",
   );
-  if (unused.length) console.log("  Review unused: " + unused.join(", "));
+  for (const key of unused) failures.push(namespace + ": unused catalog key " + key);
 }
 
 // Guest UI tests read JSON catalogs through a helper instead of translate! macros.
@@ -198,6 +241,16 @@ const guestUiTests = [
   {
     application: "pixel_painter",
     file: "executables/wasm/tests/pixel_painter.rs",
+    calls: /\bstatus\(\s*manager\s*,\s*"([^"]+)"/g,
+  },
+  {
+    application: "tile_merge",
+    file: "executables/wasm/tests/tile_merge.rs",
+    calls: /\btext\(\s*"([^"]+)"\s*\)/g,
+  },
+  {
+    application: "serpent",
+    file: "executables/wasm/tests/serpent.rs",
     calls: /\bstatus\(\s*manager\s*,\s*"([^"]+)"/g,
   },
   {

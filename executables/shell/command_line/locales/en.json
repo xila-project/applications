@@ -4,7 +4,8 @@
       "confirm_password": "Confirm the new password: ",
       "new_password": "New password: ",
       "password": "Password: ",
-      "username": "User name: "
+      "username": "User name: ",
+      "create_account": "No account exists. Create an account."
     }
   },
   "completion": {
@@ -82,9 +83,11 @@
     "missing_file_name_after_redirect_out": "Missing file name after redirect out",
     "missing_positional_argument": "Missing positional argument: {arg0}",
     "network_unavailable": "Networking is not available on this device",
+    "not_executable": "Not an executable",
     "not_root": "This command is reserved to the root user.",
     "option_does_not_require_a_value": "Option does not require a value",
     "option_requires_a_value": "Option requires a value",
+    "permission_denied": "Permission denied",
     "passwords_do_not_match": "The passwords do not match",
     "real_time_clock_not_valid": "The real-time clock holds no valid time.",
     "syntax_error_at_byte": "Syntax error at byte {arg0}: {arg1}",
@@ -99,7 +102,7 @@
     }
   },
   "help": {
-    "available_executables_title": "Executables in Paths:",
+    "available_executables_title": "Executables in PATH:",
     "built_in_commands_title": "Built-in commands:",
     "execute_command_usage": "Usage: shell -c COMMAND",
     "external_executable_description": "external executable; usage is provided by the executable.",
@@ -146,13 +149,13 @@
   "sudo": {
     "errors": {
       "aborted": "Authentication aborted",
-      "built_in": "sudo runs external commands only, and {arg0} is a built-in command",
+      "built_in": "sudo cannot run the {arg0} built-in command",
       "busy": "Another sudo attempt is in progress for this user",
       "command_not_allowed": "Only commands in /applications/executables can be run with sudo, given by name or absolute path: {arg0}",
       "echo_not_suppressed": "Cannot ask for the password: standard input cannot turn echo off ({arg0})",
       "failed_to_execute": "Failed to run the command: {arg0}",
       "locked_out": "Too many failed attempts: try again in {arg0} seconds",
-      "not_allowed": "Not allowed: only members of the administrator group can use sudo",
+      "not_allowed": "Not allowed: only members of the sudo group can use sudo",
       "password_too_long": "Password is too long",
       "unknown_user": "Unknown user: {arg0}",
       "usage": "Usage: sudo [-u USER] COMMAND [ARGUMENT]..."
@@ -171,7 +174,67 @@
     "saved": "Time zone saved. Programs started from now on use it.",
     "errors": {
       "invalid": "Invalid time zone: give a POSIX TZ string, for example CET-1CEST,M3.5.0,M10.5.0/3, or a zone name listed by time_zone -l.",
+      "root_required": "Changing the system time zone requires root. Use sudo time_zone.",
+      "target_not_root": "The target user is not root, and only root can change the system time zone. Use sudo -u root time_zone VALUE.",
       "failed_to_set": "Cannot save the time zone: {arg0}"
+    }
+  },
+  "which": {
+    "built_in": "{arg0}: shell built-in"
+  },
+  "factory_reset": {
+    "usage": "Usage: reset --factory",
+    "confirm": "Type yes and press Enter to confirm: ",
+    "cancelled": "Reset cancelled.",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
+    "terminal_required": "Factory reset requires a terminal for confirmation.",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "failed": "Reset stopped. Run it again to finish.",
+    "restart_manually": "Data erased. Restart the device manually."
+  },
+  "wifi": {
+    "channel": "channel",
+    "connected": "Connected to {arg0}.",
+    "connecting_to": "Connecting to {arg0}...",
+    "forgotten": "Removed the saved network {arg0}.",
+    "no_networks": "No network found.",
+    "errors": {
+      "connection_failed": "Cannot connect to {arg0}: {arg1}.",
+      "control": "The Wi-Fi control failed: {arg0}",
+      "echo_not_suppressed": "Cannot hide the password: {arg0}",
+      "invalid_name": "The network name must have 1 to 32 bytes.",
+      "invalid_password": "The password does not fit this network. Use 8 to 63 printable ASCII characters, or 64 hexadecimal digits.",
+      "no_interface": "No Wi-Fi interface is available.",
+      "not_root": "Only root can change the Wi-Fi network. Open a root shell with sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} is not the saved network.",
+      "password_too_long": "The password has more than 64 bytes.",
+      "scan_failed": "The scan failed.",
+      "timeout": "The Wi-Fi controller did not answer in time.",
+      "unsupported_security": "This radio does not support the security of the network.",
+      "usage": "Usage: wifi scan, wifi status, wifi connect NAME or wifi forget NAME."
+    },
+    "prompts": {
+      "password": "Password for {arg0}: "
+    },
+    "reasons": {
+      "association": "the access point refused the connection",
+      "authentication": "the password is wrong or the security does not match",
+      "driver": "the driver failed",
+      "not_found": "the network is not in range",
+      "radio": "the radio failed",
+      "timeout": "the access point did not answer",
+      "unsupported": "the configuration is not supported"
+    },
+    "security": {
+      "open": "open",
+      "unsupported": "unsupported"
+    },
+    "status": {
+      "connecting": "Connecting.",
+      "disconnected": "Not connected.",
+      "disconnecting": "Disconnecting.",
+      "last_error": "Last error: {arg0}.",
+      "radio_off": "Wi-Fi is off."
     }
   }
 }

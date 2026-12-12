@@ -1,16 +1,10 @@
 {
-  "format_version": 2,
-  "name": "xila.text-editor",
-  "version": "0.2.2",
+  "format_version": 3,
+  "name": "dev.xila.text-editor",
+  "version": "0.5.1",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
   "capabilities": [],
-  "application": {
-    "entrypoint": "executables/text_editor.wasm",
-    "display_name": "Text Editor",
-    "icon": "",
-    "show_in_launcher": true
-  },
   "metadata": {
     "summary": "Opens, edits and saves UTF-8 text files one page at a time.",
     "license": "Apache-2.0",

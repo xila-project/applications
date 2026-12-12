@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -9,6 +9,8 @@
 #[path = "support/applications.rs"]
 mod applications;
 testing_support::instantiate_global_allocator!();
+#[path = "support/file_browser.rs"]
+mod file_browser;
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]
@@ -51,9 +53,6 @@ const MISSING: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\
 const AREAS_ANSWER: &str = "living_room|Living room\nkitchen|Kitchen\n";
 const LIVING_ROOM_ANSWER: &str = "light.living_room|Living room\nswitch.pump|Pump\n";
 const NO_AREA_ANSWER: &str = "sensor.stray|Stray sensor\n";
-/// What the token field shows while the token is hidden.
-const SECRET_MASK: &str = "********";
-
 /// The device can hold the next response until the test releases it.
 #[derive(Default)]
 struct ScriptedHomeAssistant {
@@ -588,14 +587,10 @@ impl Fixture {
         testing::load_file(virtual_file_system, binary, EXECUTABLE_PATH)
             .await
             .unwrap();
-        xila::executable::mount_executables!(
-            context,
-            virtual_file_system,
-            task,
-            &[("/applications/executables/wasm", wasm::WasmExecutable)]
-        )
-        .await
-        .unwrap();
+        wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .mount(context, task, "/applications/executables/wasm")
+            .await
+            .unwrap();
 
         let server = Box::leak(Box::new(ScriptedHomeAssistant::default()));
         virtual_file_system
@@ -627,11 +622,7 @@ impl Fixture {
             .ensure_user_home(task, administrator)
             .await
             .unwrap();
-        context
-            .task_manager
-            .set_user(task, administrator)
-            .await
-            .unwrap();
+        context.task_manager.set_user(task, administrator).unwrap();
 
         Self {
             standard,
@@ -756,7 +747,6 @@ async fn cancelling_settings_without_token_shows_configured_cards() {
 
 #[task::test]
 async fn imports_token_and_displays_configured_entities() {
-    // Use short paths to keep text entry within the window event queue limit.
     let fixture = Fixture::with_files(&[
         ("/b.txt", b"two words\n"),
         ("/e.txt", b"\n"),
@@ -769,19 +759,29 @@ async fn imports_token_and_displays_configured_entities() {
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
 
-    let import_path = text("settings.import_path");
+    use file_browser::{Selection, select};
+
+    let import_path = "/";
     let import = text("settings.import");
+    tap(manager, &import).await;
+    select(manager, import_path, Selection::Reject("/x.txt")).await;
+    select(manager, "/x.txt", Selection::Cancel("/t.txt")).await;
+    xila::task::sleep(Duration::from_millis(60)).await;
+    wait_field_text(manager, &text("settings.token"), "").await;
     for (path, message) in [
         ("/b.txt", "errors.import_invalid"),
         ("/e.txt", "errors.import_empty"),
-        ("/x.txt", "errors.import_missing"),
         ("/t.txt", "settings.imported"),
     ] {
-        type_into(manager, &import_path, path).await;
         tap(manager, &import).await;
+        select(manager, import_path, Selection::Confirm(path)).await;
         wait_label(manager, &text(message)).await;
     }
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
+    wait_field_text(manager, &text("settings.token"), "imported-token").await;
+    tap(manager, &import).await;
+    select(manager, import_path, Selection::Cancel("/b.txt")).await;
+    xila::task::sleep(Duration::from_millis(60)).await;
+    wait_field_text(manager, &text("settings.token"), "imported-token").await;
     assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
 
     tap(manager, &text("settings.save")).await;
@@ -853,7 +853,7 @@ async fn failed_service_shows_error_after_refresh() {
     fixture.server.hold_next_response();
     tap(manager, &text("controls.toggle")).await;
     fixture.finish_refresh(SERVICE_REQUEST).await;
-    wait_label(manager, "Home Assistant error 500").await;
+    wait_label(manager, &text("errors.http").replace("{status}", "500")).await;
     close_and_join(manager, guest).await;
     fixture.server.requests(9);
 }
@@ -920,7 +920,7 @@ async fn closes_during_refresh() {
 }
 
 #[task::test]
-async fn masks_edits_and_saves_token() {
+async fn edits_hidden_token_and_saves_token() {
     let fixture = Fixture::new().await;
     let manager = fixture.manager;
     let guest = fixture.launch_configured(b"test-token\n").await;
@@ -930,17 +930,13 @@ async fn masks_edits_and_saves_token() {
 
     fixture.open_settings().await;
     let token = text("settings.token");
-    wait_field_text(manager, &token, SECRET_MASK).await;
-    type_into(manager, &token, "hacked").await;
-    wait_field_text(manager, &token, SECRET_MASK).await;
-    tap(manager, &text("settings.show")).await;
     wait_field_text(manager, &token, "test-token").await;
+    type_into(manager, &token, "hacked").await;
+    wait_field_text(manager, &token, "hacked").await;
     assert_eq!(field_max_length(manager, &token).await, 512);
 
     type_into(manager, &token, "a*b").await;
     wait_field_text(manager, &token, "a*b").await;
-    tap(manager, &text("settings.hide")).await;
-    wait_field_text(manager, &token, SECRET_MASK).await;
     assert_eq!(field_max_length(manager, &token).await, 512);
 
     fixture.server.hold_next_response();
@@ -961,6 +957,8 @@ async fn cancelling_token_edit_keeps_saved_token() {
     fixture.open_settings().await;
     let token = text("settings.token");
     tap(manager, &text("settings.show")).await;
+    // The field holds the token while hidden, so wait for the guest to handle Show.
+    wait_label(manager, &text("settings.hide")).await;
     wait_field_text(manager, &token, "a*b").await;
     type_into(manager, &token, "zzz").await;
     wait_field_text(manager, &token, "zzz").await;

@@ -12,7 +12,7 @@ impl UserCommand for RealpathCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -71,15 +71,7 @@ fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {
         base.to_owned().join(path).ok_or(Error::FailedToJoinPath)?
     };
 
-    let is_absolute = path.is_absolute();
-    let path = path.canonicalize();
-    if is_absolute && !path.is_absolute() {
-        return PathOwned::root()
-            .join(Path::from_str(path.as_str()))
-            .ok_or(Error::FailedToJoinPath);
-    }
-
-    Ok(path)
+    Ok(path.canonicalize())
 }
 
 #[cfg(test)]
@@ -96,6 +88,7 @@ mod tests {
             "/home/docs/readme"
         );
         assert_eq!(resolve_path(base, "/tmp/../var").unwrap().as_str(), "/var");
+        assert_eq!(resolve_path(base, "/../b").unwrap().as_str(), "/b");
         assert_eq!(resolve_path(base, "/../../tmp").unwrap().as_str(), "/tmp");
         assert_eq!(
             resolve_path(Path::from_str("/"), "../../tmp")

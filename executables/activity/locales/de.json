@@ -1,33 +1,22 @@
 {
   "app": {
     "title": "Systemaktivität",
-    "sources": "Xila-Uhr, Task-Register und Speicherallokator"
+    "sources": "Xila-Uhr, Task-Register, Geräte und Speicherallokator"
   },
   "metrics": {
-    "uptime": "Laufzeit: {arg0} s",
-    "tasks": "Registrierte Tasks: {arg0}",
-    "memory_used": "Belegter Allokatorspeicher: {arg0} Bytes",
-    "memory_capacity": "Allokatorkapazität: {arg0} Bytes",
     "capacity_unavailable": "Allokatorkapazität: nicht verfügbar",
-    "unsupported": "CPU-Auslastung / registrierte Geräte: nicht verfügbar"
-  },
-  "actions": {
-    "interval": "Aktualisierung: {arg0} ms (ändern)",
-    "start": "Demo starten (4 KiB / 10 s)",
-    "stop": "Demo stoppen"
-  },
-  "workload": {
-    "idle": "Demo: gestoppt",
-    "running": "Demo: läuft (512 Bytes / 25 ms)",
-    "failed": "Demo: nicht verfügbar (Speicherzuweisung fehlgeschlagen)"
+    "unsupported": "Nicht verfügbar"
   },
   "cards": {
     "uptime": "Betriebszeit",
+    "processor_load": "CPU-Last",
+    "processor_executor": "Executor {arg0}: {arg1}",
     "tasks": "Tasks",
+    "busiest_tasks": "Aktivste Tasks",
+    "tasks_idle": "Kein Task nutzt den Prozessor",
+    "devices": "Geräte: {arg0}",
     "memory": "Speicher",
     "memory_share": "{arg0} % von {arg1}",
-    "history": "Speicherverlauf",
-    "demo": "Demo-Last",
-    "demo_detail": "Hält 4 KiB für 10 s"
+    "history": "Speicherverlauf"
   }
 }

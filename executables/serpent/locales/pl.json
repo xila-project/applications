@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "Pauza",
+    "restart": "Restart",
+    "resume": "Wznów"
+  },
+  "status": {
+    "game_over": "Koniec gry - naciśnij Restart",
+    "paused": "Wstrzymano",
+    "ready": "Steruj strzałkami lub przesuń palcem, aby zacząć",
+    "score": "Wynik {score}   Rekord {best}"
+  }
+}

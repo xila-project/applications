@@ -38,3 +38,40 @@ The registry generates one entry per released bundle from the signed archive (pa
 - `release-plz.toml`
 - `packaging/`
 - `tools/validate_manifests.py`
+
+## Update for package format 3
+
+Official manifests use the `dev.xila.<name>` namespace. Archive filenames
+include this identifier. Release tags keep the `xila.<name>-v<version>`
+pattern so release-plz can find prior releases.
+
+Each package uses its own signing seed from the Actions secret
+`XILA_PACKAGE_SIGNING_SEED_<APPLICATION>_B64`, where `<APPLICATION>` is the
+uppercase matrix name, with underscores retained. On pushes to `main`, CI
+passes only that secret to the reusable packaging workflow. Before signing,
+the workflow derives its Ed25519 public key and compares it with the key for
+the package identifier in [`packaging/public-keys.json`](../../packaging/public-keys.json).
+A missing seed, unset public key or mismatch stops the job. Other runs use a
+throwaway key.
+
+Before the format 3 release, configure the ten signing secrets. In the same
+release preparation, replace each `null` in `packaging/public-keys.json` with
+the base64 encoding of the corresponding raw 32-byte Ed25519 public key.
+For an existing raw public key file, use `base64 --wrap 0 <public-key-file>`.
+Commit only the public keys. Format 4 registration uses each package's
+public key at generation 1 and proof of namespace ownership. The release
+workflow attaches the archives, digests and public keys. Registry
+registration is a separate maintainer step.
+
+## Update for suite-tagged signatures
+
+The workflow checks out the same package manager revision as the installer.
+It gives the builder the tagged seed file decoded from the application signing
+secret. Before building a release, it compares the derived public key with
+the suite-tagged pin in `packaging/public-keys.json`. Pull request runs generate
+a disposable tagged key. The workflow attaches a suite-tagged `.pub` file to
+each signed archive.
+
+Before merging this update, provision the Base64-encoded tagged seed files
+in the ten signing secrets. The existing public keys keep the same Ed25519
+payload. Publish the new bundle format under fresh application versions.

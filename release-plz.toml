@@ -48,6 +48,13 @@ git_tag_name = "xila.pixel-painter-v{{ version }}"
 git_release_name = "xila.pixel-painter v{{ version }}"
 
 [[package]]
+name = "xila-serpent"
+release = true
+git_release_enable = true
+git_tag_name = "xila.serpent-v{{ version }}"
+git_release_name = "xila.serpent v{{ version }}"
+
+[[package]]
 name = "xila-text-editor"
 release = true
 git_release_enable = true
@@ -88,3 +95,10 @@ release = true
 git_release_enable = true
 git_tag_name = "xila.shortcuts-v{{ version }}"
 git_release_name = "xila.shortcuts v{{ version }}"
+
+[[package]]
+name = "xila-tile-merge"
+release = true
+git_release_enable = true
+git_tag_name = "xila.tile-merge-v{{ version }}"
+git_release_name = "xila.tile-merge v{{ version }}"

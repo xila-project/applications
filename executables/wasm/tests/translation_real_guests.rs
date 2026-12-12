@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only measurement")]
 //! Measures what loading the shipped applications costs under each translation
 //! mode: the heap peak while the module is built from its source, what stays
@@ -16,11 +16,13 @@ use std::time::Instant;
 use wasm::{Translation, engine_configuration};
 use wasmi::{Engine, Module};
 
-const GUESTS: [&str; 5] = [
+const GUESTS: [&str; 7] = [
     "xila-calculator",
     "xila-clock",
     "xila-text-editor",
     "xila-pixel-painter",
+    "xila-tile-merge",
+    "xila-serpent",
     "xila-synth",
 ];
 

@@ -42,3 +42,26 @@ async fn main() {
 
     assert!(result == 0);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn opens_the_root_directory_in_browse_mode() {
+    let standard = testing::initialize(true, false).await;
+    let manager = file_manager::FileManager::new(standard.context, "/")
+        .await
+        .expect("file manager setup");
+    let graphics_manager = manager
+        .context()
+        .graphics_manager
+        .expect("graphics manager");
+    let mut guard = graphics_manager.lock().await;
+    guard
+        .with_lvgl(|_lvgl| {
+            // SAFETY: the graphics lock is held for the whole session, and the
+            // borrowed directory is consumed before the session ends.
+            let browser = unsafe { manager.browser().as_ref() };
+            assert_eq!(unsafe { browser.directory() }, Some("/"));
+            assert!(browser.row_count() > 0);
+        })
+        .expect("LVGL session");
+}

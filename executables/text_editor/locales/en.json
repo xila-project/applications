@@ -15,7 +15,6 @@
   },
   "file_path": {
     "instructions": "Choose a path, then create or open a text file",
-    "placeholder": "Enter an absolute file path",
     "new_file_default_name": "New text file",
     "picker_instructions": "Choose Open, Save, or Folder to browse files"
   },

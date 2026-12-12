@@ -4,7 +4,8 @@
       "confirm_password": "Potwierdź nowe hasło: ",
       "new_password": "Nowe hasło: ",
       "password": "Hasło: ",
-      "username": "Nazwa użytkownika: "
+      "username": "Nazwa użytkownika: ",
+      "create_account": "Brak konta. Utwórz konto."
     }
   },
   "completion": {
@@ -84,9 +85,11 @@
     "missing_file_name_after_redirect_out": "Brak nazwy pliku po przekierowaniu wyjścia",
     "missing_positional_argument": "Brak argumentu pozycyjnego: {arg0}",
     "network_unavailable": "Sieć jest niedostępna na tym urządzeniu",
+    "not_executable": "To nie jest plik wykonywalny",
     "not_root": "To polecenie jest zarezerwowane dla użytkownika root.",
     "option_does_not_require_a_value": "Opcja nie wymaga wartości",
     "option_requires_a_value": "Opcja wymaga wartości",
+    "permission_denied": "Odmowa dostępu",
     "passwords_do_not_match": "Hasła nie są zgodne",
     "real_time_clock_not_valid": "Zegar czasu rzeczywistego nie zawiera prawidłowego czasu.",
     "syntax_error_at_byte": "Błąd składni przy bajcie {arg0}: {arg1}",
@@ -152,13 +155,13 @@
   "sudo": {
     "errors": {
       "aborted": "Uwierzytelnianie przerwane",
-      "built_in": "sudo uruchamia tylko polecenia zewnętrzne, a {arg0} jest poleceniem wbudowanym",
+      "built_in": "sudo nie może uruchomić polecenia wbudowanego {arg0}",
       "busy": "Trwa już inna próba sudo dla tego użytkownika",
       "command_not_allowed": "Za pomocą sudo można uruchamiać tylko polecenia z /applications/executables, podane nazwą lub ścieżką bezwzględną: {arg0}",
       "echo_not_suppressed": "Nie można zapytać o hasło: wejście standardowe nie może wyłączyć echa ({arg0})",
       "failed_to_execute": "Nie udało się uruchomić polecenia: {arg0}",
       "locked_out": "Zbyt wiele nieudanych prób: spróbuj ponownie za {arg0} s",
-      "not_allowed": "Brak uprawnień: tylko członkowie grupy administrator mogą używać sudo",
+      "not_allowed": "Brak uprawnień: tylko członkowie grupy sudo mogą używać sudo",
       "password_too_long": "Hasło jest za długie",
       "unknown_user": "Nieznany użytkownik: {arg0}",
       "usage": "Użycie: sudo [-u UŻYTKOWNIK] POLECENIE [ARGUMENT]..."
@@ -177,7 +180,67 @@
     "saved": "Zapisano strefę czasową. Programy uruchamiane od teraz będą jej używać.",
     "errors": {
       "invalid": "Nieprawidłowa strefa czasowa: podaj ciąg TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3, lub nazwę strefy z time_zone -l.",
+      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone.",
+      "target_not_root": "Użytkownik docelowy nie jest rootem, a tylko root może zmienić strefę czasową systemu. Użyj sudo -u root time_zone WARTOŚĆ.",
       "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}"
+    }
+  },
+  "which": {
+    "built_in": "{arg0}: polecenie wbudowane powłoki"
+  },
+  "factory_reset": {
+    "usage": "Użycie: reset --factory",
+    "confirm": "Wpisz yes i naciśnij Enter, aby potwierdzić: ",
+    "cancelled": "Anulowano reset.",
+    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie.",
+    "terminal_required": "Do potwierdzenia przywrócenia ustawień fabrycznych potrzebny jest terminal.",
+    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
+    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
+    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
+  },
+  "wifi": {
+    "channel": "kanał",
+    "connected": "Połączono z siecią {arg0}.",
+    "connecting_to": "Łączenie z siecią {arg0}...",
+    "forgotten": "Usunięto zapisaną sieć {arg0}.",
+    "no_networks": "Nie znaleziono sieci.",
+    "errors": {
+      "connection_failed": "Nie można połączyć z siecią {arg0}: {arg1}.",
+      "control": "Sterowanie Wi-Fi nie powiodło się: {arg0}",
+      "echo_not_suppressed": "Nie można ukryć hasła: {arg0}",
+      "invalid_name": "Nazwa sieci musi mieć od 1 do 32 bajtów.",
+      "invalid_password": "Hasło nie pasuje do tej sieci. Użyj od 8 do 63 drukowalnych znaków ASCII lub 64 cyfr szesnastkowych.",
+      "no_interface": "Brak dostępnego interfejsu Wi-Fi.",
+      "not_root": "Tylko root może zmienić sieć Wi-Fi. Otwórz powłokę roota za pomocą sudo /applications/executables/command_line_shell.",
+      "not_saved": "{arg0} nie jest zapisaną siecią.",
+      "password_too_long": "Hasło ma więcej niż 64 bajty.",
+      "scan_failed": "Wyszukiwanie nie powiodło się.",
+      "timeout": "Kontroler Wi-Fi nie odpowiedział na czas.",
+      "unsupported_security": "To radio nie obsługuje zabezpieczeń tej sieci.",
+      "usage": "Użycie: wifi scan, wifi status, wifi connect NAZWA lub wifi forget NAZWA."
+    },
+    "prompts": {
+      "password": "Hasło do sieci {arg0}: "
+    },
+    "reasons": {
+      "association": "punkt dostępu odrzucił połączenie",
+      "authentication": "hasło jest błędne lub zabezpieczenia się nie zgadzają",
+      "driver": "sterownik zgłosił błąd",
+      "not_found": "sieć jest poza zasięgiem",
+      "radio": "radio zgłosiło błąd",
+      "timeout": "punkt dostępu nie odpowiedział",
+      "unsupported": "konfiguracja nie jest obsługiwana"
+    },
+    "security": {
+      "open": "otwarta",
+      "unsupported": "nieobsługiwana"
+    },
+    "status": {
+      "connecting": "Łączenie.",
+      "disconnected": "Brak połączenia.",
+      "disconnecting": "Rozłączanie.",
+      "last_error": "Ostatni błąd: {arg0}.",
+      "radio_off": "Wi-Fi jest wyłączone."
     }
   }
 }

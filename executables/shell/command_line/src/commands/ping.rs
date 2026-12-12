@@ -1,6 +1,5 @@
 use getargs_derive::GetArgs;
 use xila::{
-    file_system::Path,
     internationalization::t,
     io_error::ResolveError,
     network::{self, DnsQueryKind, Duration, IcmpEndpoint},
@@ -17,7 +16,7 @@ impl UserCommand for PingCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> crate::Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

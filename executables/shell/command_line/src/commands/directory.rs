@@ -18,7 +18,7 @@ impl UserCommand for CreateDirectoryCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -33,7 +33,7 @@ impl UserCommand for RemoveFileCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -48,7 +48,7 @@ impl UserCommand for RemoveDirectoryCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

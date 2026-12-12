@@ -58,7 +58,7 @@ at `/applications/executables/clock`, then run these commands in **Xila's shell*
 wasm /applications/executables/clock
 ```
 
-The launcher discovers Clock from its installed bundle's `shortcut.json` (see
+The launcher discovers Clock from its installed bundle's `shortcuts/main.json` (see
 [Shell shortcuts](../../documentation/shell-shortcuts.md)); running the guest never
 installs or creates a shortcut. The launcher provisions a writable
 `<home>/applications/clock/configuration` directory in each user's home
@@ -151,3 +151,4 @@ completion, saving/reloading alarms as a normal user, and window cleanup.
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)

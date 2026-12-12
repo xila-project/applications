@@ -1,10 +1,13 @@
 [package]
 name = "xila-digits"
-version = "0.2.2"
+version = "0.5.1"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 description = "Handwritten digit recognition through the Xila NN device."
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }

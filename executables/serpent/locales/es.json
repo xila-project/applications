@@ -1,0 +1,13 @@
+{
+  "controls": {
+    "pause": "Pausa",
+    "restart": "Reiniciar",
+    "resume": "Seguir"
+  },
+  "status": {
+    "game_over": "Fin del juego - pulsa Reiniciar",
+    "paused": "En pausa",
+    "ready": "Usa las flechas o desliza para empezar",
+    "score": "Puntos {score}   Mejor {best}"
+  }
+}

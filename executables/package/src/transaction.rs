@@ -128,17 +128,27 @@ impl Storage for VirtualStorage {
     }
 }
 
-/// Exclusive right to change the installed packages, after recovery of any
-/// interrupted operation. Released on drop.
-pub struct Session {
-    pub storage: VirtualStorage,
-    pub recovery: Recovery,
-}
+pub struct PackageLock;
 
-impl Drop for Session {
+impl Drop for PackageLock {
     fn drop(&mut self) {
         BUSY.store(false, Ordering::Release);
     }
+}
+
+pub fn lock() -> Result<PackageLock, String> {
+    if BUSY.swap(true, Ordering::Acquire) {
+        return Err("another package operation is running".to_string());
+    }
+    Ok(PackageLock)
+}
+
+/// Exclusive right to change the installed packages, after recovery of any
+/// interrupted operation. Released on drop.
+pub struct Session {
+    _lock: PackageLock,
+    pub storage: VirtualStorage,
+    pub recovery: Recovery,
 }
 
 /// Take the package lock, create the package directories and recover.
@@ -147,10 +157,8 @@ pub async fn begin(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Session, String> {
-    if BUSY.swap(true, Ordering::Acquire) {
-        return Err("another package operation is running".to_string());
-    }
     let mut session = Session {
+        _lock: lock()?,
         storage: VirtualStorage::new(vfs, task),
         recovery: Recovery::default(),
     };
@@ -183,26 +191,29 @@ pub fn describe(recovery: &Recovery) -> Option<String> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::privilege;
     use xila::task;
     use xila::{file_system::Permissions, users::UserIdentifier};
     use xila_package_manager::installation::{Activated, Mode, Outcome};
     use xila_package_manifest::{
-        ORIGIN_SCHEMA_URL, Operation, Origin, REPOSITORY_FORMAT_VERSION,
+        ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Operation, Origin, PackageKey,
         TRANSACTION_FORMAT_VERSION, TRANSACTION_SCHEMA_URL, Transaction, encode_transaction,
     };
 
-    const NAME: &str = "xila.clock";
-    const DATA: &str = "/configuration/applications/xila.clock.json";
+    const NAME: &str = "dev.xila.clock";
+    const DATA: &str = "/configuration/applications/dev.xila.clock.json";
 
     fn origin(version: &str) -> Origin {
         Origin {
             schema: Some(ORIGIN_SCHEMA_URL.into()),
-            format_version: REPOSITORY_FORMAT_VERSION,
+            format_version: ORIGIN_FORMAT_VERSION,
             repository: Some("xila".into()),
             name: NAME.into(),
             version: version.into(),
             archive_sha256: "a".repeat(64),
+            package_key: Some(PackageKey {
+                generation: 1,
+                public_key: "ed25519:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
+            }),
         }
     }
 
@@ -258,39 +269,43 @@ mod tests {
 
     #[task::test]
     async fn package_operations_on_the_virtual_file_system() {
-        let standard = testing::initialize(false, false).await;
+        let mut standard = testing::initialize(false, false).await;
         let context = standard.context;
         let vfs = context.virtual_file_system;
         let tasks = context.task_manager;
         let task = tasks.get_current_task_identifier().await;
 
-        // Administrators become root for the operation only; others are refused.
-        let administrator = context
+        // The account created by the test harness is a member of sudo.
+        let user = context
             .users_manager
             .get_user_identifier("administrator")
             .await
             .unwrap();
-        tasks.set_user(task, administrator).await.unwrap();
-        let elevation = privilege::elevate(&standard).await.unwrap();
-        assert_eq!(tasks.get_user(task).await.unwrap(), UserIdentifier::ROOT);
-        elevation.restore(&standard).await;
-        assert_eq!(tasks.get_user(task).await.unwrap(), administrator);
-        let guest = UserIdentifier::new(42);
-        let guest_group = xila::users::GroupIdentifier::new(42);
-        context
-            .users_manager
-            .add_group(guest_group, "guest", &[])
-            .await
-            .unwrap();
-        context
-            .users_manager
-            .add_user(guest, "guest", guest_group, "/users/guest")
-            .await
-            .unwrap();
-        tasks.set_user(task, guest).await.unwrap();
-        assert!(privilege::elevate(&standard).await.is_err());
-        assert_eq!(tasks.get_user(task).await.unwrap(), guest);
-        tasks.set_user(task, UserIdentifier::ROOT).await.unwrap();
+        assert!(
+            context
+                .users_manager
+                .is_in_group(user, xila::users::names::SUDO_GROUP_IDENTIFIER)
+        );
+        tasks.set_user(task, user).unwrap();
+        for command in [
+            &["install", "dev.xila.clock"][..],
+            &["upgrade", "dev.xila.clock"],
+            &["remove", "dev.xila.clock"],
+            &["recover"],
+            &["repository", "add", "community", "https://example.com"],
+            &["repository", "remove", "community"],
+        ] {
+            let arguments = command
+                .iter()
+                .map(|word| String::from(*word))
+                .collect::<Vec<_>>();
+            let error = crate::run(&mut standard, &arguments).await.unwrap_err();
+            assert!(error.contains("sudo package"), "{command:?}: {error}");
+            assert_eq!(tasks.get_user(task).unwrap(), user);
+        }
+        let arguments = ["repository", "list"].map(String::from);
+        crate::run(&mut standard, &arguments).await.unwrap();
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
 
         File::write_to_path(vfs, task, Path::from_str(DATA), b"{\"alarm\":7}")
             .await
@@ -306,7 +321,8 @@ mod tests {
                 &LAYOUT,
                 ".incoming-a",
                 origin("0.1.0"),
-                Mode::Install
+                Mode::Install,
+                &[],
             )
             .await,
             Ok(Activated::Installed)
@@ -350,7 +366,7 @@ mod tests {
         let mut session = begin(vfs, task).await.unwrap();
         assert_eq!(
             describe(&session.recovery).as_deref(),
-            Some("Recovered the interrupted upgrade of xila.clock: completed.")
+            Some("Recovered the interrupted upgrade of dev.xila.clock: completed.")
         );
         assert_eq!(
             session.recovery.transaction.as_ref().unwrap().1,
@@ -386,10 +402,10 @@ mod tests {
         assert_eq!(origin.version, "0.2.0");
 
         // Removal deletes the sealed bundle and its origin, never user data.
-        let removed = installation::remove(&mut session.storage, &LAYOUT, NAME)
-            .await
-            .unwrap();
-        assert_eq!(removed.unwrap().version, "0.2.0");
+        drop(session);
+        let arguments = ["remove", NAME].map(String::from);
+        crate::run(&mut standard, &arguments).await.unwrap();
+        let mut session = begin(vfs, task).await.unwrap();
         assert!(!session.storage.exists(&LAYOUT.bundle(NAME)).await.unwrap());
         assert!(
             installation::origin(&mut session.storage, &LAYOUT, NAME)

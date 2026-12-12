@@ -39,7 +39,18 @@
       "brightness": "Brightness",
       "dark_mode": "Dark mode",
       "primary_color": "Primary color",
+      "screen_dim": "Dim screen after",
+      "screen_off": "Turn screen off after",
       "secondary_color": "Secondary color"
+    },
+    "idle": {
+      "minutes_1": "1 minute",
+      "minutes_10": "10 minutes",
+      "minutes_2": "2 minutes",
+      "minutes_30": "30 minutes",
+      "minutes_5": "5 minutes",
+      "never": "Never",
+      "seconds_30": "30 seconds"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Build date:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Description:",
       "developer": "Developed by:",
@@ -104,10 +117,10 @@
       "other_region": "Other",
       "saved": "Time zone saved. Applications started from now on use it.",
       "unsynchronized": "The clock is not set.",
+      "root_required": "Only root can change the system time zone. Use sudo time_zone in the Shell.",
       "errors": {
         "invalid": "This is not a valid POSIX TZ string.",
         "too_long": "This TZ string is too long.",
-        "permission_denied": "Only an administrator can change the time zone.",
         "save_failed": "The time zone could not be saved."
       },
       "editor": "Choose by",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "None"
+    "none": "None",
+    "unknown": "unknown"
   },
   "app": {
     "title": "Settings"
@@ -160,5 +174,15 @@
     "not_found": "Network not found",
     "timeout": "Connection timed out",
     "connection_failed": "Connection failed"
+  },
+  "factory_reset": {
+    "title": "Factory reset",
+    "cancel": "Cancel",
+    "confirm": "Erase and restart",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
+    "progress": "Erasing data…",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "failed": "Reset stopped. Run it again to finish.",
+    "restart_manually": "Data erased. Restart the device manually."
   }
 }

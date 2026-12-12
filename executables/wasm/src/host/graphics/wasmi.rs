@@ -1,5 +1,6 @@
-use super::{GraphicsCall, GraphicsError, dispatch};
+use super::{Function, GraphicsCall, GraphicsError, dispatch};
 use crate::host::{
+    execution::{PendingCall, Suspend},
     store::GlobalStore,
     translation::{GuestMemory, WasmUsize, get_memory},
 };
@@ -8,7 +9,7 @@ use wasmi::{Caller, Linker};
 #[allow(clippy::too_many_arguments)]
 fn call(
     mut caller: Caller<'_, GlobalStore>,
-    function: i32,
+    function: u32,
     a: WasmUsize,
     b: WasmUsize,
     c: WasmUsize,
@@ -16,36 +17,61 @@ fn call(
     e: WasmUsize,
     f: WasmUsize,
     g: WasmUsize,
-    count: i32,
+    count: u32,
     result: WasmUsize,
-) -> i32 {
+) -> Result<i32, wasmi::Error> {
     let Some(memory) = get_memory(&caller) else {
-        return GraphicsError::InvalidMemory as i32;
+        return Ok(GraphicsError::InvalidMemory as i32);
     };
-    let context_manager = caller.data().context.graphics_manager;
-    let state_manager = caller.data().graphics.manager();
-    if !matches!((context_manager, state_manager), (Some(context), Some(state)) if core::ptr::eq(context, state))
-    {
-        return GraphicsError::Unavailable as i32;
+    let call = GraphicsCall {
+        function,
+        arguments: [a, b, c, d, e, f, g],
+        count,
+        result,
+    };
+    // Core handles discovery before display lookup and without the graphics lock.
+    if function == Function::AbiInformation.id() {
+        let (bytes, data) = memory.data_and_store_mut(&mut caller);
+        let mut memory = GuestMemory::new(bytes);
+        return Ok(dispatch(&mut data.graphics, &mut memory, call)
+            .map_or_else(|error| error as i32, |()| 0));
     }
-    let (bytes, store) = memory.data_and_store_mut(&mut caller);
-    store
-        .graphics
-        .set_file_system(store.context.virtual_file_system, store.wasi.task);
-    dispatch(
-        &mut store.graphics,
-        &mut GuestMemory::new(bytes),
-        GraphicsCall {
-            function,
-            arguments: [a, b, c, d, e, f, g],
-            count,
-            result,
-        },
-    )
-    .map_or_else(|error| error as i32, |()| 0)
+    let context_manager = caller.data().context.graphics_manager;
+    let Some(manager) = caller.data().graphics.manager() else {
+        return Ok(GraphicsError::Unavailable as i32);
+    };
+    if !context_manager.is_some_and(|context| core::ptr::eq(context, manager)) {
+        return Ok(GraphicsError::Unavailable as i32);
+    }
+    if function == Function::WindowWaitEvent.id() {
+        let bytes = memory.data_mut(&mut caller);
+        let mut guest_memory = GuestMemory::new(bytes);
+        let mut linear =
+            xila::graphics::call::LinearMemory::new(guest_memory.as_mut_slice(), WasmUsize::BITS);
+        if let Err(error) = xila::graphics::call::prepare(&mut linear, &super::native_call(call)) {
+            return Ok(error as i32);
+        }
+        if call.arguments[1] != 0 {
+            if let Some(mut guard) = manager.try_lock() {
+                let result = super::complete_call(&mut guard, &mut caller, memory, call);
+                if result != GraphicsError::End as i32 {
+                    return Ok(result);
+                }
+            }
+            debug_assert!(caller.data().pending.is_none());
+            caller.data_mut().pending = Some(PendingCall::WindowWaitEvent { call });
+            return Err(wasmi::Error::host(Suspend));
+        }
+    }
+    if let Some(mut guard) = manager.try_lock() {
+        return Ok(super::complete_call(&mut guard, &mut caller, memory, call));
+    }
+    debug_assert!(caller.data().pending.is_none());
+    caller.data_mut().pending = Some(PendingCall::Graphics { call, memory });
+    Err(wasmi::Error::host(Suspend))
 }
 
 pub fn add_to_linker(linker: &mut Linker<GlobalStore>) -> crate::host::error::Result<()> {
-    linker.func_wrap("host", "xila_graphics_call", call)?;
+    linker.func_wrap("host", "xila_graphics_call_retry", call)?;
     Ok(())
 }

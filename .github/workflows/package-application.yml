@@ -1,0 +1,82 @@
+name: Package application
+
+on:
+  workflow_call:
+    inputs:
+      application:
+        required: true
+        type: string
+    secrets:
+      signing_seed:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  MISE_ENV: ci
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    name: "Build and verify"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SIGN_WITH_SECRET: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - name: "Setup | Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: "Setup | Activate mise"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          cache-enabled: "false"
+      - name: "Setup | Download WASI applications"
+        uses: actions/download-artifact@v8
+        with:
+          name: wasi-applications
+          path: ${{ runner.temp }}/wasi-applications
+      - name: "Validate | Manifest and shortcut, then stage package source"
+        env:
+          CI_APPLICATION: ${{ inputs.application }}
+          CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
+          CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
+        run: mise run ci:stage-package
+      - name: "Setup | Locked package builder commit"
+        id: package_manager
+        run: mise run ci:package-manager-revision
+      - name: "Setup | Checkout package builder"
+        uses: actions/checkout@v7
+        with:
+          repository: xila-project/package_manager
+          ref: ${{ steps.package_manager.outputs.revision }}
+          persist-credentials: false
+          path: package-manager
+      - name: "Setup | Install linker packages"
+        run: mise run ci:packages-linker
+      - name: "Build | Package builder"
+        run: mise run ci:build-package-builder
+      - name: "Package | Build and sign"
+        env:
+          CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
+          CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
+          PACKAGE_SIGNING_KEY: ${{ env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed || '' }}
+          XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
+        run: mise run ci:build-signed-package
+      - name: "Verify | Package signature and digest"
+        env:
+          CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
+          CI_PACKAGE_MANIFEST: packaging/${{ inputs.application }}.json
+          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, package signing key' || 'verified, throwaway key (not published)' }}
+          XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
+        run: mise run ci:verify-package
+      - name: "Report | Upload application package"
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ inputs.application }}
+          path: ${{ runner.temp }}/package-output/*
+          if-no-files-found: error
+          retention-days: 14

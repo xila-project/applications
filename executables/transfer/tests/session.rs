@@ -1,0 +1,944 @@
+//! A transfer session through file-backed standard streams: the input holds
+//! the requests of a host, the output receives the responses.
+
+#![cfg(all(
+    feature = "development_transfer",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+
+extern crate alloc;
+
+use std::{
+    collections::VecDeque,
+    sync::Mutex,
+    task::{Context, Poll},
+};
+
+use drivers_shared::devices::TerminalInputDevice;
+use executable::{
+    ExecutableContext, ExecutableTrait, MainFuture, Standard, execute, mount_executables,
+};
+use file_system::{
+    AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations,
+    Path, Permissions, Position, Size, Special,
+    character_device::{GET_TERMINAL_ATTRIBUTES, TerminalAttributes},
+};
+use sha2::{Digest, Sha256};
+use task::TaskIdentifier;
+use transfer_protocol::{
+    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH,
+    MAXIMUM_TEXT, Message, encode_frame,
+};
+use users::{GroupIdentifier, UserIdentifier};
+use virtual_file_system::File;
+
+testing_support::instantiate_global_allocator!();
+
+/// Owned copy of a response, so that the test can keep several of them.
+#[derive(Debug, PartialEq, Eq)]
+enum Response {
+    Welcome { privileged: bool },
+    Done,
+    Failure(FailureCode, String),
+    FileStatistics(EntryKind, u64),
+    Entry(String),
+    Data(Vec<u8>),
+    DataEnd([u8; 32]),
+    Exited(i32),
+}
+
+fn frames(messages: &[Message<'_>]) -> Vec<u8> {
+    let mut bytes = b"log line that is not a frame\r\n".to_vec();
+    for message in messages {
+        let mut line = [0; MAXIMUM_LINE];
+        let length = encode_frame(message, &mut line).unwrap();
+        bytes.extend_from_slice(&line[..length]);
+    }
+    bytes
+}
+
+fn responses(output: &[u8]) -> Vec<Response> {
+    let mut decoder = LineDecoder::new();
+    let mut responses = Vec::new();
+    for &byte in output {
+        if let Some(Event::Line {
+            frame: Some(Ok(message)),
+            ..
+        }) = decoder.push(byte)
+        {
+            responses.push(match message {
+                Message::Welcome { privileged, .. } => Response::Welcome { privileged },
+                Message::Done => Response::Done,
+                Message::Failure { code, text } => Response::Failure(code, text.into()),
+                Message::FileStatistics { kind, size } => Response::FileStatistics(kind, size),
+                Message::Entry { name, .. } => Response::Entry(name.into()),
+                Message::Data { data } => Response::Data(data.to_vec()),
+                Message::DataEnd { digest } => Response::DataEnd(digest),
+                Message::Exited { status } => Response::Exited(status),
+                other => panic!("unexpected request in the output: {other:?}"),
+            });
+        }
+    }
+    responses
+}
+
+/// Run `transfer` with `arguments` and `input` as standard input. Returns the
+/// exit status and the standard output.
+async fn transfer(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    arguments: &[&str],
+    input: &[u8],
+) -> (isize, Vec<u8>) {
+    transfer_as(context, task, UserIdentifier::ROOT, arguments, input).await
+}
+
+async fn transfer_as(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    user: UserIdentifier,
+    arguments: &[&str],
+    input: &[u8],
+) -> (isize, Vec<u8>) {
+    let file_system = context.virtual_file_system;
+    let flags = Flags::new(
+        AccessFlags::READ_WRITE,
+        Some(CreateFlags::CREATE_TRUNCATE),
+        None,
+    );
+    let mut input_file = File::open(file_system, task, "/input", flags)
+        .await
+        .unwrap();
+    input_file.write(input).await.unwrap();
+    input_file.flush().await.unwrap();
+    input_file.set_position(&Position::Start(0)).await.unwrap();
+    let output = File::open(file_system, task, "/output", flags)
+        .await
+        .unwrap();
+    let errors = File::open(file_system, task, "/errors", flags)
+        .await
+        .unwrap();
+    let standard = Standard::new(context, input_file, output, errors);
+    context.task_manager.set_user(task, user).unwrap();
+    let status = execute(
+        context,
+        "/applications/executables/transfer",
+        arguments
+            .iter()
+            .map(|argument| argument.to_string())
+            .collect(),
+        standard,
+        None,
+    )
+    .await
+    .unwrap()
+    .join()
+    .await;
+    context
+        .task_manager
+        .set_user(task, UserIdentifier::ROOT)
+        .unwrap();
+    let mut output = File::open(file_system, task, "/output", AccessFlags::Read.into())
+        .await
+        .unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes, 256).await.unwrap();
+    output.close(file_system).await.unwrap();
+    (status, bytes)
+}
+
+async fn initialize() -> (&'static ExecutableContext, TaskIdentifier) {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let file_system = context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    for directory in ["/configuration", "/configuration/system", "/transfer-test"] {
+        let _ = file_system.create_directory(task, &directory).await;
+    }
+    mount_executables!(
+        context,
+        file_system,
+        task,
+        &[(
+            &"/applications/executables/transfer",
+            transfer_application::TransferExecutable
+        )]
+    )
+    .await
+    .unwrap();
+
+    (context, task)
+}
+
+#[task::test]
+async fn a_session_writes_lists_reads_and_removes_a_file() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+
+    // Off by default: no marker, no session.
+    let hello = frames(&[Message::Hello { version: 1 }]);
+    let (status, output) = transfer(context, task, &["serve"], &hello).await;
+    assert_ne!(status, 0);
+    assert!(responses(&output).is_empty());
+
+    file_system
+        .create_symlink(
+            task,
+            Path::from_str("/transfer-test/marker-target"),
+            Path::from_str(transfer_application::MARKER_PATH),
+        )
+        .await
+        .unwrap();
+    let (status, _) = transfer(context, task, &["enable"], b"").await;
+    assert_ne!(status, 0);
+    assert!(matches!(
+        file_system
+            .get_statistics_for_task(task, &"/transfer-test/marker-target")
+            .await,
+        Err(io_error::Kind::NotFound)
+    ));
+    let (status, _) = transfer(context, task, &["disable"], b"").await;
+    assert_eq!(status, 0);
+    let (status, _) = transfer(context, task, &["enable"], b"").await;
+    assert_eq!(status, 0);
+    let (status, _) = transfer(context, task, &["enable"], b"").await;
+    assert_eq!(status, 0);
+
+    let guest = UserIdentifier::new(263);
+    let guest_group = GroupIdentifier::new(263);
+    context
+        .users_manager
+        .add_group(guest_group, "transfer_guest", &[guest])
+        .await
+        .unwrap();
+    context
+        .users_manager
+        .add_user(
+            guest,
+            "transfer_guest",
+            guest_group,
+            "/users/transfer_guest",
+        )
+        .await
+        .unwrap();
+    let input = frames(&[
+        Message::WriteBegin {
+            path: "/transfer-test/guest",
+            size: 0,
+        },
+        Message::Remove {
+            path: "/transfer-test",
+        },
+        Message::Run {
+            path: "transfer",
+            arguments: "disable",
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer_as(context, task, guest, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    assert_eq!(
+        responses(&output)
+            .iter()
+            .filter_map(|response| match response {
+                Response::Failure(code, _) => Some(*code),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        [FailureCode::PermissionDenied; 3],
+    );
+    assert_eq!(
+        responses(&output).first(),
+        Some(&Response::Welcome { privileged: false })
+    );
+    assert!(matches!(
+        file_system
+            .get_link_statistics_for_task(task, &"/transfer-test/guest.transfer")
+            .await,
+        Err(io_error::Kind::NotFound)
+    ));
+
+    let staged = Path::from_str("/transfer-test/file.bin.transfer");
+    let target = Path::from_str("/transfer-test/file.bin");
+    let begin = Message::WriteBegin {
+        path: target.as_str(),
+        size: 0,
+    };
+    let flags = Flags::new(
+        AccessFlags::Write,
+        Some(CreateFlags::CREATE_EXCLUSIVE),
+        None,
+    );
+    let mut existing = File::open(file_system, task, target, flags).await.unwrap();
+    existing.write(b"original").await.unwrap();
+    existing.close(file_system).await.unwrap();
+
+    let mut staged_file = File::open(file_system, task, staged, flags).await.unwrap();
+    staged_file.write(b"interrupted").await.unwrap();
+    staged_file.close(file_system).await.unwrap();
+    for kind in [EntryKind::File, EntryKind::SymbolicLink] {
+        if kind == EntryKind::SymbolicLink {
+            file_system
+                .create_symlink(task, target, staged)
+                .await
+                .unwrap();
+        }
+        let input = frames(&[
+            begin,
+            Message::Statistics {
+                path: staged.as_str(),
+            },
+            Message::Read {
+                path: target.as_str(),
+            },
+            Message::End,
+        ]);
+        let (status, output) = transfer(context, task, &["serve"], &input).await;
+        assert_eq!(status, 0);
+        let answers = responses(&output);
+        assert!(
+            matches!(&answers[1], Response::Failure(FailureCode::Failed, text) if text.contains("rm /transfer-test/file.bin.transfer"))
+        );
+        assert!(matches!(answers[2], Response::FileStatistics(found, _) if found == kind));
+        assert_eq!(answers[3], Response::Data(b"original".to_vec()));
+        file_system.remove(task, staged).await.unwrap();
+    }
+
+    let content: Vec<u8> = (0..1300u32).map(|value| value as u8).collect();
+    let digest: [u8; 32] = Sha256::digest(&content).into();
+    let input = frames(&[
+        Message::Hello { version: 1 },
+        Message::WriteBegin {
+            path: "/transfer-test/file.bin",
+            size: content.len() as u64,
+        },
+        Message::WriteData {
+            data: &content[..512],
+        },
+        Message::WriteData {
+            data: &content[512..1024],
+        },
+        Message::WriteData {
+            data: &content[1024..],
+        },
+        Message::WriteEnd { digest },
+        Message::Statistics {
+            path: "/transfer-test/file.bin",
+        },
+        Message::List {
+            path: "/transfer-test",
+        },
+        Message::Read {
+            path: "/transfer-test/file.bin",
+        },
+        // A wrong digest leaves the existing file unchanged.
+        Message::WriteBegin {
+            path: "/transfer-test/file.bin",
+            size: 1,
+        },
+        Message::WriteData { data: b"x" },
+        Message::WriteEnd { digest: [0; 32] },
+        Message::Statistics {
+            path: "/transfer-test/file.bin",
+        },
+        Message::Statistics { path: "relative" },
+        Message::WriteBegin {
+            path: "/transfer-test/../escaped",
+            size: 0,
+        },
+        Message::Run {
+            path: "..",
+            arguments: "",
+        },
+        Message::Run {
+            path: "transfer",
+            arguments: "status",
+        },
+        Message::Remove {
+            path: "/transfer-test/file.bin",
+        },
+        Message::Statistics {
+            path: "/transfer-test/file.bin",
+        },
+        Message::End,
+        // After the end, the responder reads nothing more.
+        Message::Remove {
+            path: "/transfer-test",
+        },
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+
+    let mut data = Vec::new();
+    let mut expected = vec![
+        Response::Welcome { privileged: true },
+        Response::Welcome { privileged: true },
+        Response::Done,
+        Response::Done,
+        Response::Done,
+        Response::Done,
+        Response::Done,
+        Response::FileStatistics(EntryKind::File, 1300),
+        Response::Entry("file.bin".into()),
+        Response::Done,
+    ];
+    let mut responses = responses(&output).into_iter();
+    for response in expected.drain(..) {
+        assert_eq!(responses.next(), Some(response));
+    }
+    for response in responses.by_ref() {
+        match response {
+            Response::Data(bytes) => data.extend_from_slice(&bytes),
+            Response::DataEnd(end) => {
+                assert_eq!(end, digest);
+                break;
+            }
+            other => panic!("unexpected response while reading: {other:?}"),
+        }
+    }
+    assert_eq!(data, content);
+    assert_eq!(
+        responses
+            .map(|response| match response {
+                Response::Failure(code, _) => Response::Failure(code, String::new()),
+                response => response,
+            })
+            .collect::<Vec<_>>(),
+        vec![
+            Response::Done,
+            Response::Done,
+            Response::Failure(FailureCode::DigestMismatch, String::new()),
+            Response::FileStatistics(EntryKind::File, 1300),
+            Response::Failure(FailureCode::InvalidRequest, String::new()),
+            Response::Failure(FailureCode::InvalidRequest, String::new()),
+            Response::Failure(FailureCode::InvalidRequest, String::new()),
+            Response::Done,
+            Response::Exited(0),
+            Response::Done,
+            Response::Failure(FailureCode::NotFound, String::new()),
+            Response::Done,
+        ]
+    );
+    assert!(
+        file_system
+            .get_statistics_for_task(task, &"/transfer-test/file.bin.transfer")
+            .await
+            .is_err(),
+        "a failed write leaves no temporary file"
+    );
+    assert!(
+        file_system
+            .get_statistics_for_task(task, &"/transfer-test")
+            .await
+            .is_ok(),
+        "requests after the end are not answered"
+    );
+
+    let input = frames(&[
+        Message::WriteBegin {
+            path: target.as_str(),
+            size: 2,
+        },
+        Message::WriteData { data: b"x" },
+    ]);
+    let (status, _) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    for path in [target, staged] {
+        assert!(matches!(
+            file_system.get_link_statistics_for_task(task, &path).await,
+            Err(io_error::Kind::NotFound)
+        ));
+    }
+
+    let (status, _) = transfer(context, task, &["disable"], b"").await;
+    assert_eq!(status, 0);
+    let (status, _) = transfer(context, task, &["serve"], &hello).await;
+    assert_ne!(status, 0);
+}
+
+#[task::test]
+async fn the_switch_rejects_an_untrusted_owner_or_mode() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    let marker = transfer_application::MARKER_PATH;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    file_system
+        .set_ownership(task, marker, Some(UserIdentifier::new(263)), None)
+        .await
+        .unwrap();
+    let input = frames(&[Message::End]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_ne!(status, 0);
+    assert!(responses(&output).is_empty());
+
+    file_system
+        .set_ownership(task, marker, Some(UserIdentifier::ROOT), None)
+        .await
+        .unwrap();
+    for mode in [0o664, 0o646] {
+        file_system
+            .set_permissions(task, marker, Permissions::from_octal(mode).unwrap())
+            .await
+            .unwrap();
+        let (status, output) = transfer(context, task, &["serve"], &input).await;
+        assert_ne!(status, 0);
+        assert!(responses(&output).is_empty());
+    }
+}
+
+#[task::test]
+async fn replacement_preserves_permissions_and_ownership() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let owner = UserIdentifier::new(263);
+    let group = GroupIdentifier::new(264);
+    let data = b"replacement";
+    let digest = Sha256::digest(data).into();
+    for (name, old_mode, new_mode) in [
+        ("private", Some(0o600), 0o600),
+        ("program", Some(0o755), 0o755),
+        ("special", Some(0o7755), 0o755),
+        ("new", None, 0o644),
+    ] {
+        let path = format!("/transfer-test/{name}");
+        if let Some(mode) = old_mode {
+            let flags = Flags::new(
+                AccessFlags::Write,
+                Some(CreateFlags::CREATE_EXCLUSIVE),
+                None,
+            );
+            let mut permissions = Permissions::from_octal(mode & 0o777).unwrap();
+            if mode & 0o7000 != 0 {
+                permissions = permissions.set_special(Special::all());
+            }
+            let file = file_system
+                .open_with_permissions(&path.as_str(), flags, task, permissions)
+                .await
+                .unwrap();
+            file.close(file_system).await.unwrap();
+            file_system
+                .set_ownership(task, path.as_str(), Some(owner), Some(group))
+                .await
+                .unwrap();
+        }
+        let input = frames(&[
+            Message::WriteBegin {
+                path: &path,
+                size: data.len() as u64,
+            },
+            Message::WriteData { data },
+            Message::WriteEnd { digest },
+            Message::End,
+        ]);
+        let (status, output) = transfer(context, task, &["serve"], &input).await;
+        assert_eq!(status, 0);
+        assert_eq!(
+            responses(&output),
+            [
+                Response::Welcome { privileged: true },
+                Response::Done,
+                Response::Done,
+                Response::Done,
+                Response::Done
+            ]
+        );
+        let statistics = file_system
+            .get_link_statistics_for_task(task, &path.as_str())
+            .await
+            .unwrap();
+        let ownership = if old_mode.is_some() {
+            (owner, group)
+        } else {
+            (UserIdentifier::ROOT, GroupIdentifier::ROOT)
+        };
+        assert_eq!((statistics.user, statistics.group), ownership);
+        assert_eq!(statistics.permissions.as_u16(), new_mode);
+    }
+}
+
+#[task::test]
+async fn root_keeps_the_target_when_the_staging_path_cannot_be_chowned_safely() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    file_system
+        .set_permissions(
+            task,
+            "/transfer-test",
+            Permissions::from_octal(0o777).unwrap(),
+        )
+        .await
+        .unwrap();
+    let target = "/transfer-test/owned";
+    let owner = UserIdentifier::new(263);
+    let flags = Flags::new(
+        AccessFlags::Write,
+        Some(CreateFlags::CREATE_EXCLUSIVE),
+        None,
+    );
+    let mut existing = File::open(file_system, task, target, flags).await.unwrap();
+    existing.write(b"original").await.unwrap();
+    existing.close(file_system).await.unwrap();
+    file_system
+        .set_ownership(task, target, Some(owner), None)
+        .await
+        .unwrap();
+
+    let input = frames(&[
+        Message::WriteBegin {
+            path: target,
+            size: 0,
+        },
+        Message::WriteEnd {
+            digest: Sha256::digest([]).into(),
+        },
+        Message::Read { path: target },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    assert!(matches!(
+        answers[2],
+        Response::Failure(FailureCode::PermissionDenied, _)
+    ));
+    assert_eq!(answers[3], Response::Data(b"original".to_vec()));
+    assert!(matches!(
+        file_system
+            .get_link_statistics_for_task(task, &"/transfer-test/owned.transfer")
+            .await,
+        Err(io_error::Kind::NotFound)
+    ));
+}
+
+#[task::test]
+async fn read_rejects_devices_pipes_and_directories() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let pipe = "/transfer-test/pipe";
+    file_system
+        .create_named_pipe(&pipe, 32, task)
+        .await
+        .unwrap();
+    let character_device = "/transfer-test/character-device";
+    file_system
+        .mount_character_device(task, character_device, TerminalBytes::default())
+        .await
+        .unwrap();
+    let input = frames(&[
+        Message::Read { path: pipe },
+        Message::Read {
+            path: character_device,
+        },
+        Message::Read {
+            path: "/transfer-test",
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    assert_eq!(answers.len(), 5);
+    for answer in &answers[1..4] {
+        assert_eq!(
+            *answer,
+            Response::Failure(
+                FailureCode::InvalidRequest,
+                "Only regular files can be read".into()
+            )
+        );
+    }
+    assert_eq!(answers[4], Response::Done);
+}
+
+#[task::test]
+async fn list_marks_long_names_and_continues() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    file_system
+        .mount_file_system(
+            memory_file_system::FileSystem::new(),
+            Path::from_str("/transfer-test"),
+            task,
+        )
+        .await
+        .unwrap();
+    let long = format!("{}é-tail", "a".repeat(MAXIMUM_TEXT - 4));
+    for name in [&long, "other"] {
+        let path = format!("/transfer-test/{name}");
+        file_system
+            .create_directory(task, &path.as_str())
+            .await
+            .unwrap();
+    }
+    let input = frames(&[
+        Message::List {
+            path: "/transfer-test",
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    assert_eq!(
+        responses(&output),
+        [
+            Response::Welcome { privileged: true },
+            Response::Entry(format!("{}...", "a".repeat(MAXIMUM_TEXT - 4))),
+            Response::Entry("other".into()),
+            Response::Done,
+            Response::Done,
+        ]
+    );
+}
+
+#[task::test]
+async fn long_staging_recovery_commands_fit_in_console_output() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let prefix = "/transfer-test/";
+    let path = format!(
+        "{prefix}{}'$name",
+        "a".repeat(MAXIMUM_PATH - prefix.len() - 6)
+    );
+    let staged = format!("{path}.transfer");
+    let flags = Flags::new(
+        AccessFlags::Write,
+        Some(CreateFlags::CREATE_EXCLUSIVE),
+        None,
+    );
+    let file = File::open(file_system, task, staged.as_str(), flags)
+        .await
+        .unwrap();
+    file.close(file_system).await.unwrap();
+    let input = frames(&[
+        Message::WriteBegin {
+            path: &path,
+            size: 0,
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    let command = format!(
+        "rm {prefix}{}\\'\\$name.transfer",
+        "a".repeat(MAXIMUM_PATH - prefix.len() - 6)
+    );
+    assert!(String::from_utf8_lossy(&output).contains(&command));
+    let answers = responses(&output);
+    assert!(matches!(
+        answers[1],
+        Response::Failure(FailureCode::Failed, _)
+    ));
+    assert_eq!(answers[2], Response::Done);
+}
+
+#[derive(Default)]
+struct TerminalBytes {
+    input: Mutex<VecDeque<u8>>,
+    echo: Option<&'static Mutex<Vec<u8>>>,
+}
+
+impl DirectBaseOperations for TerminalBytes {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut input = self.input.lock().unwrap();
+        let count = input.len().min(buffer.len());
+        for (byte, value) in buffer.iter_mut().zip(input.drain(..count)) {
+            *byte = value;
+        }
+        Poll::Ready(Ok(count))
+    }
+
+    fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        if let Some(echo) = self.echo {
+            echo.lock().unwrap().extend_from_slice(buffer);
+        }
+        Poll::Ready(Ok(buffer.len()))
+    }
+}
+
+impl MountOperations for TerminalBytes {}
+impl DirectCharacterDevice for TerminalBytes {}
+
+struct TerminalProbe;
+
+impl ExecutableTrait for TerminalProbe {
+    fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            assert_eq!(
+                standard
+                    .input()
+                    .control(GET_TERMINAL_ATTRIBUTES, &())
+                    .await
+                    .unwrap(),
+                TerminalAttributes::INTERACTIVE
+            );
+            Ok(())
+        })
+    }
+}
+
+#[task::test]
+async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    mount_executables!(
+        context,
+        file_system,
+        task,
+        &[(&"/applications/executables/terminal-probe", TerminalProbe)]
+    )
+    .await
+    .unwrap();
+    let data = [0x03; MAXIMUM_DATA];
+    let path = "/transfer-test/complete";
+    let interrupted = "/transfer-test/interrupted";
+    let mut input = frames(&[
+        Message::WriteBegin {
+            path,
+            size: data.len() as u64,
+        },
+        Message::WriteData { data: &data },
+        Message::WriteEnd {
+            digest: Sha256::digest(data).into(),
+        },
+        Message::Run {
+            path: "missing-program",
+            arguments: "",
+        },
+        Message::Run {
+            path: "terminal-probe",
+            arguments: "",
+        },
+        Message::WriteBegin {
+            path: interrupted,
+            size: 1,
+        },
+    ]);
+    input.push(3);
+    input.extend(frames(&[Message::End]));
+    let echo: &'static Mutex<Vec<u8>> = Box::leak(Box::new(Mutex::new(Vec::new())));
+    let raw_output = TerminalBytes {
+        echo: Some(echo),
+        ..TerminalBytes::default()
+    };
+    let terminal = TerminalInputDevice::new(
+        TerminalBytes {
+            input: Mutex::new(input.into()),
+            ..TerminalBytes::default()
+        },
+        raw_output,
+    );
+    let terminal_path = "/transfer-test/terminal";
+    file_system
+        .mount_character_device(task, terminal_path, terminal)
+        .await
+        .unwrap();
+    let mut terminal = File::open(
+        file_system,
+        task,
+        terminal_path,
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await
+    .unwrap();
+    let flags = Flags::new(
+        AccessFlags::READ_WRITE,
+        Some(CreateFlags::CREATE_TRUNCATE),
+        None,
+    );
+    let mut output = File::open(file_system, task, "/transfer-test/output", flags)
+        .await
+        .unwrap();
+    let errors = File::open(file_system, task, "/transfer-test/errors", flags)
+        .await
+        .unwrap();
+    for failure in [true, false] {
+        let stream = if failure {
+            File::open(
+                file_system,
+                task,
+                "/transfer-test/output",
+                AccessFlags::Read.into(),
+            )
+            .await
+            .unwrap()
+        } else {
+            output.duplicate().await.unwrap()
+        };
+        let standard = Standard::new(
+            context,
+            terminal.duplicate().await.unwrap(),
+            stream,
+            errors.duplicate().await.unwrap(),
+        );
+        let status = execute(
+            context,
+            "/applications/executables/transfer",
+            vec!["serve".into()],
+            standard,
+            None,
+        )
+        .await
+        .unwrap()
+        .join()
+        .await;
+        assert_eq!(status == 0, !failure);
+        assert_eq!(
+            terminal
+                .control(GET_TERMINAL_ATTRIBUTES, &())
+                .await
+                .unwrap(),
+            TerminalAttributes::INTERACTIVE
+        );
+    }
+    assert!(echo.lock().unwrap().is_empty());
+    output.set_position(&Position::Start(0)).await.unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes, 256).await.unwrap();
+    let mut answers = responses(&bytes);
+    assert!(matches!(
+        answers.remove(4),
+        Response::Failure(FailureCode::Failed, _)
+    ));
+    assert_eq!(
+        answers,
+        [
+            Response::Welcome { privileged: true },
+            Response::Done,
+            Response::Done,
+            Response::Done,
+            Response::Done,
+            Response::Exited(0),
+            Response::Done,
+        ]
+    );
+    let mut completed = File::open(file_system, task, path, AccessFlags::Read.into())
+        .await
+        .unwrap();
+    let mut uploaded = Vec::new();
+    completed
+        .read_to_end(&mut uploaded, MAXIMUM_DATA)
+        .await
+        .unwrap();
+    assert_eq!(uploaded, data);
+    assert!(matches!(
+        file_system
+            .get_link_statistics_for_task(task, &format!("{interrupted}.transfer").as_str())
+            .await,
+        Err(io_error::Kind::NotFound)
+    ));
+    completed.close(file_system).await.unwrap();
+    errors.close(file_system).await.unwrap();
+    output.close(file_system).await.unwrap();
+    terminal.close(file_system).await.unwrap();
+}

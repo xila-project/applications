@@ -39,7 +39,18 @@
       "brightness": "Brillo",
       "dark_mode": "Modo oscuro",
       "primary_color": "Color principal",
+      "screen_dim": "Atenuar la pantalla después de",
+      "screen_off": "Apagar la pantalla después de",
       "secondary_color": "Color secundario"
+    },
+    "idle": {
+      "minutes_1": "1 minuto",
+      "minutes_10": "10 minutos",
+      "minutes_2": "2 minutos",
+      "minutes_30": "30 minutos",
+      "minutes_5": "5 minutos",
+      "never": "Nunca",
+      "seconds_30": "30 segundos"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Fecha de compilación:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Descripción:",
       "developer": "Desarrollado por:",
@@ -104,10 +117,10 @@
       "other_region": "Otras",
       "saved": "Zona horaria guardada. Las aplicaciones que se abran a partir de ahora la usan.",
       "unsynchronized": "El reloj no está ajustado.",
+      "root_required": "Solo root puede cambiar la zona horaria del sistema. Use sudo time_zone en la consola.",
       "errors": {
         "invalid": "No es una cadena TZ POSIX válida.",
         "too_long": "Esta cadena TZ es demasiado larga.",
-        "permission_denied": "Solo un administrador puede cambiar la zona horaria.",
         "save_failed": "No se pudo guardar la zona horaria."
       },
       "editor": "Elegir por",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "Ninguno"
+    "none": "Ninguno",
+    "unknown": "desconocido"
   },
   "app": {
     "title": "Configuración"
@@ -160,5 +174,15 @@
     "not_found": "Red no encontrada",
     "timeout": "Tiempo de conexión agotado",
     "connection_failed": "Error de conexión"
+  },
+  "factory_reset": {
+    "title": "Restablecimiento de fábrica",
+    "cancel": "Cancelar",
+    "confirm": "Borrar y reiniciar",
+    "warning": "Se borrarán las cuentas, los datos personales, los informes de fallos guardados y los ajustes de Wi-Fi. Se conservarán los sistemas de archivos montados y las aplicaciones instaladas. El dispositivo se reiniciará.",
+    "progress": "Borrando datos…",
+    "restart_unavailable": "No se puede reiniciar el dispositivo. El restablecimiento no ha comenzado.",
+    "failed": "El restablecimiento se ha interrumpido. Vuelva a iniciarlo para terminar.",
+    "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
   }
 }

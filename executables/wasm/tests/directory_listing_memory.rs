@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only integration test")]
 
 //! Heap use of the guest directory listing call (`fd_readdir`) for a large
@@ -95,25 +95,30 @@ const DIRECTORY_LENGTH: usize = ENTRY_COUNT + 2;
 /// count back as the exit status. `cookie` equal to `u64::MAX` is the control:
 /// it returns before touching the directory.
 fn directory_guest(cookie: u64) -> Vec<u8> {
+    let (word, memory) = if cfg!(feature = "memory_64") {
+        ("i64", "i64")
+    } else {
+        ("i32", "")
+    };
     wat::parse_str(format!(
         r#"(module
             (import "wasi_snapshot_preview1" "path_open"
-                (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
+                (func $open (param i32 i32 {word} {word} i32 i64 i64 i32 {word}) (result i32)))
             (import "wasi_snapshot_preview1" "fd_readdir"
-                (func $readdir (param i32 i32 i32 i64 i32) (result i32)))
+                (func $readdir (param i32 {word} {word} i64 {word}) (result i32)))
             (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-            (memory (export "memory") 1)
-            (data (i32.const 16) "bulk")
+            (memory (export "memory") {memory} 1)
+            (data ({word}.const 16) "bulk")
             (func (export "_start")
-                ;; path_open(root, dirflags, "bulk", O_DIRECTORY, all rights, 0, 0, &fd)
-                (if (call $open (i32.const 3) (i32.const 0) (i32.const 16) (i32.const 4)
+                ;; path_open(root, dirflags, "bulk", O_DIRECTORY, all rights, all rights, 0, &fd)
+                (if (call $open (i32.const 3) (i32.const 0) ({word}.const 16) ({word}.const 4)
                         (i32.const 2) (i64.const -1) (i64.const -1) (i32.const 0)
-                        (i32.const 32))
+                        ({word}.const 32))
                     (then (call $exit (i32.const 200))))
-                (if (call $readdir (i32.load (i32.const 32)) (i32.const 1024)
-                        (i32.const {BUFFER_LENGTH}) (i64.const {cookie}) (i32.const 40))
+                (if (call $readdir (i32.load ({word}.const 32)) ({word}.const 1024)
+                        ({word}.const {BUFFER_LENGTH}) (i64.const {cookie}) ({word}.const 40))
                     (then (call $exit (i32.const 201))))
-                (call $exit (i32.load (i32.const 40)))))"#
+                (call $exit (i32.load ({word}.const 40)))))"#
     ))
     .unwrap()
 }
@@ -163,12 +168,13 @@ async fn directory_listing_uses_space_bounded_by_the_guest_buffer() {
         .unwrap();
 
         let baseline = TRACKING_MEMORY_MANAGER.reset_peak_to_current();
-        let result = wasm::execute_with_control(
-            standard.duplicate().await.unwrap(),
-            vec!["--developer-mode".to_string(), path.to_string()],
-            Arc::new(wasm::ExecutionControl::new()),
-        )
-        .await;
+        let result = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+            .execute(
+                standard.duplicate().await.unwrap(),
+                vec!["--developer-mode".to_string(), path.to_string()],
+                Arc::new(wasm::ExecutionControl::new()),
+            )
+            .await;
         let peak = TRACKING_MEMORY_MANAGER
             .peak_bytes()
             .saturating_sub(baseline);

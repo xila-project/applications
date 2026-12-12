@@ -1,6 +1,6 @@
 //! Small helpers over the guest graphics calls.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use wasm::*;
 
 /// shadcn button variants, numbered as `lv_theme_shadcn_variant_t`.
@@ -18,7 +18,7 @@ pub const SYMBOL_SETTINGS: &str = "\u{F013}";
 pub const SYMBOL_REFRESH: &str = "\u{F021}";
 
 /// Plain container without the card styling `object_create` gets from the theme.
-pub unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
+pub unsafe fn container(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
@@ -30,7 +30,7 @@ pub unsafe fn container(parent: *mut Object) -> wasm::Result<*mut Object> {
 }
 
 /// Full-width container laying its children out in a row or a column.
-pub unsafe fn flex(parent: *mut Object, flow: FlexFlow) -> wasm::Result<*mut Object> {
+pub unsafe fn flex(parent: ObjectHandle, flow: FlexFlow) -> wasm::Result<ObjectHandle> {
     unsafe {
         let object = container(parent)?;
         object_set_size(object, percentage(100)?, size_content())?;
@@ -45,7 +45,7 @@ pub unsafe fn flex(parent: *mut Object, flow: FlexFlow) -> wasm::Result<*mut Obj
     }
 }
 
-pub unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn label(parent: ObjectHandle, text: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label_create(parent)?;
         object_set_font(label, font, 0)?;
@@ -55,7 +55,7 @@ pub unsafe fn label(parent: *mut Object, text: &str, font: u32) -> wasm::Result<
 }
 
 /// A label that takes the whole width and wraps.
-pub unsafe fn paragraph(parent: *mut Object, text: &str, font: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn paragraph(parent: ObjectHandle, text: &str, font: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let label = label(parent, text, font)?;
         object_set_width(label, percentage(100)?)?;
@@ -70,12 +70,12 @@ fn c_string(text: &str) -> wasm::Result<CString> {
     CString::new(text.replace('\0', "")).map_err(|_| -1)
 }
 
-pub unsafe fn set_text(label: *mut Object, text: &str) -> wasm::Result<()> {
+pub unsafe fn set_text(label: ObjectHandle, text: &str) -> wasm::Result<()> {
     let text = c_string(text)?;
     unsafe { label_set_text(label, text.as_ptr()) }
 }
 
-pub unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
+pub unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
     unsafe {
         if hidden {
             object_add_flag(object, ObjectFlag::Hidden)
@@ -85,16 +85,16 @@ pub unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> 
     }
 }
 
-pub unsafe fn button(parent: *mut Object, text: &str, variant: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn button(parent: ObjectHandle, text: &str, variant: u32) -> wasm::Result<ObjectHandle> {
     unsafe { labelled_button(parent, text, variant).map(|(button, _)| button) }
 }
 
 /// A button and its caption label.
 pub unsafe fn labelled_button(
-    parent: *mut Object,
+    parent: ObjectHandle,
     text: &str,
     variant: u32,
-) -> wasm::Result<(*mut Object, *mut Object)> {
+) -> wasm::Result<(ObjectHandle, ObjectHandle)> {
     unsafe {
         let button = button_create(parent)?;
         object_set_theme_variant(button, variant)?;
@@ -108,7 +108,7 @@ pub unsafe fn labelled_button(
 /// One-line text field with an initial value. The text is set before the
 /// maximum length: setting the limit first makes LVGL send one insert event
 /// per character, which fills the host event queue.
-pub unsafe fn field(parent: *mut Object, value: &str, maximum: u32) -> wasm::Result<*mut Object> {
+pub unsafe fn field(parent: ObjectHandle, value: &str, maximum: u32) -> wasm::Result<ObjectHandle> {
     unsafe {
         let area = textarea_create(parent)?;
         textarea_set_one_line(area, true)?;
@@ -119,19 +119,15 @@ pub unsafe fn field(parent: *mut Object, value: &str, maximum: u32) -> wasm::Res
     }
 }
 
-pub unsafe fn set_field(area: *mut Object, value: &str) -> wasm::Result<()> {
+pub unsafe fn set_field(area: ObjectHandle, value: &str) -> wasm::Result<()> {
     let value = c_string(value)?;
     unsafe { textarea_set_text(area, value.as_ptr()) }
 }
 
-/// What a hidden secret field shows instead of the secret. The length is
-/// fixed: it must not leak how long the secret is.
-pub const SECRET_MASK: &str = "********";
-
 /// Sets the text of a field that already has its maximum length, without the
 /// one insert event per character that a set limit makes LVGL send: the
 /// limit is lifted while the text is set, then restored.
-pub unsafe fn set_field_bounded(area: *mut Object, value: &str, maximum: u32) -> wasm::Result<()> {
+pub unsafe fn set_field_bounded(area: ObjectHandle, value: &str, maximum: u32) -> wasm::Result<()> {
     unsafe {
         textarea_set_max_length(area, 0)?;
         set_field(area, value)?;
@@ -139,22 +135,19 @@ pub unsafe fn set_field_bounded(area: *mut Object, value: &str, maximum: u32) ->
     }
 }
 
-pub unsafe fn field_text(area: *mut Object) -> wasm::Result<String> {
-    unsafe {
-        let length = textarea_get_text_length(area)?.max(0) as usize;
-        let mut buffer = vec![0i8; length + 1];
-        textarea_get_text(area, buffer.as_mut_ptr(), buffer.len())?;
-        Ok(CStr::from_ptr(buffer.as_ptr())
-            .to_string_lossy()
-            .into_owned())
-    }
+pub unsafe fn field_text(area: ObjectHandle) -> wasm::Result<String> {
+    let mut buffer = Vec::new();
+    let text = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+        textarea_get_text(area, output, capacity, required)
+    })?;
+    Ok(text.to_string_lossy().into_owned())
 }
 
 pub unsafe fn dropdown(
-    parent: *mut Object,
+    parent: ObjectHandle,
     options: &[&str],
     selected: usize,
-) -> wasm::Result<*mut Object> {
+) -> wasm::Result<ObjectHandle> {
     unsafe {
         let dropdown = dropdown_create(parent)?;
         let options = CString::new(options.join("\n")).map_err(|_| -1)?;
@@ -165,11 +158,11 @@ pub unsafe fn dropdown(
     }
 }
 
-pub unsafe fn is_checked(object: *mut Object) -> wasm::Result<bool> {
+pub unsafe fn is_checked(object: ObjectHandle) -> wasm::Result<bool> {
     unsafe { Ok(object_get_state(object)? & STATE_CHECKED != 0) }
 }
 
-pub unsafe fn set_checked(object: *mut Object, checked: bool) -> wasm::Result<()> {
+pub unsafe fn set_checked(object: ObjectHandle, checked: bool) -> wasm::Result<()> {
     unsafe {
         if checked {
             object_add_state(object, STATE_CHECKED)
@@ -179,6 +172,6 @@ pub unsafe fn set_checked(object: *mut Object, checked: bool) -> wasm::Result<()
     }
 }
 
-pub unsafe fn delete(object: *mut Object) -> wasm::Result<()> {
-    unsafe { object_delete(u32::try_from(object as usize).map_err(|_| -1)?) }
+pub unsafe fn delete(object: ObjectHandle) -> wasm::Result<()> {
+    unsafe { object_delete(object) }
 }

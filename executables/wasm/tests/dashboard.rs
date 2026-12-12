@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     feature = "graphics",
     feature = "memory_32",
     not(feature = "memory_64")
@@ -8,10 +8,9 @@
 //! a configuration and a token it queries Grafana through a scripted HTTPS
 //! device and shows the formatted value. In the settings, the token field
 //! starts visible and empty after Replace: Show then edit then Save writes
-//! the edit to the token file and the next query carries it, a typed asterisk
-//! is kept while the field is shown, an edit made while it is hidden is
-//! discarded, the maximum length of the field is restored after the text is
-//! set by code, and Cancel leaves the saved token in place.
+//! the edit to the token file and the next query carries it, including edits
+//! made while the field is hidden. The maximum length of the field is restored
+//! after the text is set by code, and Cancel leaves the saved token in place.
 
 #[path = "support/applications.rs"]
 mod applications;
@@ -43,9 +42,6 @@ struct ScriptedGrafana {
     requests: Mutex<Vec<Vec<u8>>>,
     pending: Mutex<Vec<u8>>,
 }
-
-/// What the token field shows while the token is hidden.
-const SECRET_MASK: &str = "********";
 
 const RESPONSE: &str = concat!(
     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
@@ -395,14 +391,10 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     )
     .await
     .unwrap();
-    xila::executable::mount_executables!(
-        context,
-        virtual_file_system,
-        task,
-        &[("/applications/executables/wasm", wasm::WasmExecutable)]
-    )
-    .await
-    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .mount(context, task, "/applications/executables/wasm")
+        .await
+        .unwrap();
     let grafana: &'static ScriptedGrafana = Box::leak(Box::new(ScriptedGrafana {
         requests: Mutex::new(Vec::new()),
         pending: Mutex::new(Vec::new()),
@@ -429,11 +421,7 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
         .ensure_user_home(task, administrator)
         .await
         .unwrap();
-    context
-        .task_manager
-        .set_user(task, administrator)
-        .await
-        .unwrap();
+    context.task_manager.set_user(task, administrator).unwrap();
     let launch = |standard| {
         xila::executable::execute(
             context,
@@ -478,9 +466,7 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     wait_label(manager, "25%").await;
     close_and_join(manager, second).await;
 
-    // In the settings, Replace opens an empty, visible token field: an edit
-    // made while it is shown is saved, one made while it is hidden is
-    // discarded, and the asterisk typed while it is shown is kept.
+    // In the settings, Replace opens an empty, visible token field.
     let third = launch(standard.duplicate().await.unwrap()).await.unwrap();
     wait_label(manager, "CPU").await;
     wait_label(manager, "25%").await;
@@ -502,15 +488,14 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
         field_max_length(manager, &text("settings.token")).await,
         512
     );
-    // Hidden, the field shows the mask and the hint, and an edit is lost.
+    // Hidden, the field keeps its value behind the LVGL password mode.
     tap(manager, &text("settings.hide")).await;
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
+    wait_field_text(manager, &text("settings.token"), "a*b").await;
     wait_label(manager, &text("settings.token_hint")).await;
     type_into(manager, &text("settings.token"), "hacked").await;
-    wait_field_text(manager, &text("settings.token"), SECRET_MASK).await;
-    // Shown again, the typed text is back, asterisk included.
-    tap(manager, &text("settings.show")).await;
-    wait_field_text(manager, &text("settings.token"), "a*b").await;
+    wait_field_text(manager, &text("settings.token"), "hacked").await;
+    // The hidden field remains editable.
+    type_into(manager, &text("settings.token"), "a*b").await;
     tap(manager, &text("settings.save")).await;
     wait_request_containing(grafana, "Bearer a*b").await;
     wait_idle(manager).await;

@@ -1,6 +1,8 @@
 {
   "about": {
     "fields": {
+      "build_date": "构建日期：",
+      "commit": "提交：",
       "cpu": "CPU：",
       "description": "描述：",
       "developer": "开发者：",
@@ -30,15 +32,27 @@
       "brightness": "亮度",
       "dark_mode": "深色模式",
       "primary_color": "主色",
+      "screen_dim": "调暗屏幕前的等待时间",
+      "screen_off": "关闭屏幕前的等待时间",
       "secondary_color": "辅助色"
     },
     "status": {
       "applied_not_saved": "外观已应用，但无法保存。",
       "saved": "外观已保存。"
+    },
+    "idle": {
+      "minutes_1": "1 分钟",
+      "minutes_10": "10 分钟",
+      "minutes_2": "2 分钟",
+      "minutes_30": "30 分钟",
+      "minutes_5": "5 分钟",
+      "never": "从不",
+      "seconds_30": "30 秒"
     }
   },
   "common": {
-    "none": "无"
+    "none": "无",
+    "unknown": "未知"
   },
   "errors": {
     "authentication_failed": "身份验证失败：{arg0}",
@@ -76,10 +90,10 @@
       "other_region": "其他",
       "saved": "时区已保存。此后启动的应用将使用它。",
       "unsynchronized": "时钟尚未设置。",
+      "root_required": "只有 root 可以更改系统时区。请在 Shell 中使用 sudo time_zone。",
       "errors": {
         "invalid": "这不是有效的 POSIX TZ 字符串。",
         "too_long": "此 TZ 字符串过长。",
-        "permission_denied": "只有管理员可以更改时区。",
         "save_failed": "无法保存时区。"
       },
       "editor": "选择方式",
@@ -160,5 +174,15 @@
     "not_found": "未找到网络",
     "timeout": "连接超时",
     "connection_failed": "连接失败"
+  },
+  "factory_reset": {
+    "title": "恢复出厂设置",
+    "cancel": "取消",
+    "confirm": "清除并重新启动",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
+    "progress": "正在清除数据…",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "restart_manually": "数据已清除。请手动重启设备。"
   }
 }

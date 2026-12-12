@@ -1,4 +1,5 @@
 //! Bounded UTF-8 input and history for one interactive shell session.
+use crate::screen;
 #[cfg(feature = "history")]
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -15,7 +16,9 @@ pub const MAXIMUM_HISTORY_CAPACITY: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     None,
-    Redraw,
+    Append(usize),
+    RedrawFrom(usize),
+    MoveCursor,
     Submit,
     Cancel,
     EndOfInput,
@@ -85,12 +88,26 @@ impl LineEditor {
         if self.line.len() - range.len() + text.len() > MAXIMUM_LINE_BYTES {
             return Action::Bell;
         }
+        let changed = common_prefix(&self.line[range.clone()], text);
+        let start = range.start + changed;
+        let action = if self.line[range.clone()] == *text {
+            Action::MoveCursor
+        } else {
+            Action::RedrawFrom(screen::redraw_start(
+                &self.line,
+                start,
+                text[changed..]
+                    .chars()
+                    .next()
+                    .or_else(|| self.line[range.end..].chars().next()),
+            ))
+        };
         self.cursor = range.start + text.len();
         self.line.replace_range(range, text);
         // Editing the line clears a rejection and a pending UTF-8 sequence.
         self.rejected = None;
         self.character_length = 0;
-        Action::Redraw
+        action
     }
 
     pub fn finish(&mut self) -> Result<String, Rejection> {
@@ -144,9 +161,19 @@ impl LineEditor {
             }
             _ => return Action::None,
         };
+        let action = if self.line == *line {
+            Action::MoveCursor
+        } else {
+            let start = common_prefix(&self.line, line);
+            Action::RedrawFrom(screen::redraw_start(
+                &self.line,
+                start,
+                line[start..].chars().next(),
+            ))
+        };
         self.line.clone_from(line);
         self.cursor = self.line.len();
-        Action::Redraw
+        action
     }
 
     fn previous_character(&self) -> usize {
@@ -169,19 +196,20 @@ impl LineEditor {
             return Action::None;
         }
         self.cursor = position;
-        Action::Redraw
+        Action::MoveCursor
     }
 
     fn remove(&mut self, start: usize, end: usize) -> Action {
         if start == end {
             return Action::None;
         }
+        let redraw_start = screen::redraw_start(&self.line, start, self.line[end..].chars().next());
         self.line.replace_range(start..end, "");
         self.cursor = start;
         // Editing the line clears a rejection: the refused bytes were never
         // inserted, so the line itself is valid.
         self.rejected = None;
-        Action::Redraw
+        Action::RedrawFrom(redraw_start)
     }
 
     fn escape_key(&mut self, byte: u8, number: Option<u8>) -> Action {
@@ -309,10 +337,18 @@ impl LineEditor {
         self.character_length += 1;
         match core::str::from_utf8(&self.character[..self.character_length]) {
             Ok(character) if self.line.len() + character.len() <= MAXIMUM_LINE_BYTES => {
+                let start = self.cursor;
+                let first = character.chars().next();
+                let redraw_start = screen::redraw_start(&self.line, start, first);
+                let action = if start == self.line.len() && redraw_start == start {
+                    Action::Append(start)
+                } else {
+                    Action::RedrawFrom(redraw_start)
+                };
                 self.line.insert_str(self.cursor, character);
                 self.cursor += character.len();
                 self.character_length = 0;
-                Action::Redraw
+                action
             }
             Err(error) if error.error_len().is_none() => Action::None,
             Err(_) => {
@@ -327,6 +363,16 @@ impl LineEditor {
             }
         }
     }
+}
+
+#[cfg(any(feature = "completion", feature = "history"))]
+fn common_prefix(previous: &str, next: &str) -> usize {
+    previous
+        .chars()
+        .zip(next.chars())
+        .take_while(|(previous, next)| previous == next)
+        .map(|(character, _)| character.len_utf8())
+        .sum()
 }
 
 #[cfg(test)]
@@ -408,8 +454,8 @@ mod tests {
     #[test]
     fn input_is_bounded() {
         let mut editor = LineEditor::default();
-        for _ in 0..MAXIMUM_LINE_BYTES {
-            assert_eq!(editor.feed(b'x'), Action::Redraw);
+        for start in 0..MAXIMUM_LINE_BYTES {
+            assert_eq!(editor.feed(b'x'), Action::Append(start));
         }
         assert_eq!(editor.feed(b'x'), Action::Bell);
         assert_eq!(editor.line().len(), MAXIMUM_LINE_BYTES);
@@ -445,7 +491,7 @@ mod tests {
         assert_eq!(editor.feed(b'x'), Action::None);
         assert_eq!(editor.line(), "ok");
         // Backspace still works and clears the rejection.
-        assert_eq!(editor.feed(8), Action::Redraw);
+        assert_eq!(editor.feed(8), Action::RedrawFrom(1));
         assert_eq!(editor.line(), "o");
         assert_eq!(editor.feed(b'\r'), Action::Submit);
         assert_eq!(editor.finish().ok().as_deref(), Some("o"));
@@ -475,14 +521,14 @@ mod tests {
         assert_eq!(editor.feed(0xFF), Action::Bell);
         assert_eq!(editor.feed(b'a'), Action::None);
         assert_eq!(editor.feed(8), Action::None);
-        assert_eq!(editor.feed(b'a'), Action::Redraw);
+        assert_eq!(editor.feed(b'a'), Action::Append(0));
         assert_eq!(editor.line(), "a");
 
         // An incomplete lead byte must not combine with the next character.
         let mut editor = LineEditor::default();
         assert_eq!(editor.feed(0xC3), Action::None);
         type_keys(&mut editor, "\x1b[D");
-        assert_eq!(editor.feed(b'a'), Action::Redraw);
+        assert_eq!(editor.feed(b'a'), Action::Append(0));
         assert_eq!(editor.line(), "a");
         assert_eq!(editor.feed(b'\r'), Action::Submit);
         assert_eq!(editor.finish().ok().as_deref(), Some("a"));
@@ -494,7 +540,7 @@ mod tests {
         let mut editor = LineEditor::default();
         type_keys(&mut editor, "ec");
         assert_eq!(editor.feed(0xFF), Action::Bell);
-        assert_eq!(editor.replace(0..2, "ls"), Action::Redraw);
+        assert_eq!(editor.replace(0..2, "ls"), Action::RedrawFrom(0));
         assert_eq!(editor.line(), "ls");
         assert_eq!(editor.feed(b'\r'), Action::Submit);
         assert_eq!(editor.finish().ok().as_deref(), Some("ls"));

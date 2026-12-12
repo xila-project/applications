@@ -1,0 +1,283 @@
+mod admission;
+#[cfg(feature = "graphics")]
+mod graphics;
+mod wasi;
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
+use core::num::NonZeroU32;
+
+use portable_atomic_util::Arc;
+use wamr_rust_sdk::interpreter::{
+    Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
+    Module as RuntimeModule, Parameter, Runtime,
+};
+use xila::{
+    executable::ExecutableContext,
+    task::{self, TaskIdentifier},
+    virtual_file_system::SynchronousFile,
+};
+
+use super::{
+    CallStatus, Engine, EngineSettings, ExecutionControl, GuestLaunch, LaunchOptions, Translation,
+    error::{Error, Result},
+    operations::Stop,
+};
+
+static IMPORTS: &[HostModule<State>] = &[
+    HostModule {
+        name: c"host",
+        functions: &[
+            #[cfg(feature = "graphics")]
+            HostFunction::new(
+                c"xila_graphics_call_retry",
+                &[Parameter::I32; 10],
+                true,
+                graphics::call,
+            ),
+            HostFunction::new(c"hello", &[Parameter::I32], false, hello),
+        ],
+    },
+    HostModule {
+        name: c"wasi_snapshot_preview1",
+        functions: wasi::FUNCTIONS,
+    },
+];
+
+pub struct State {
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    control: Arc<ExecutionControl>,
+    output: SynchronousFile<'static>,
+    error: SynchronousFile<'static>,
+    exit: Option<i32>,
+    #[cfg(feature = "graphics")]
+    graphics: graphics::State,
+}
+
+impl State {
+    fn stop(&self) -> Stop<'_> {
+        Stop {
+            control: &self.control,
+            manager: self.context.task_manager,
+            task: self.task,
+        }
+    }
+}
+
+fn hello(_caller: Caller<'_, State>, arguments: Arguments<'_>) -> i32 {
+    xila::log::information!("Hello from WebAssembly! Got {}", arguments.i32(0).unwrap());
+    0
+}
+
+/// Returns the boundary of the native stack that runs guests on an ESP32 or
+/// ESP32-S3 board.
+///
+/// The thread-mode executor polls every task on the CPU 0 main stack. It
+/// grows down from `_stack_start` to `_stack_end`. The SDK default is
+/// `_stack_end` plus 1 KiB, and esp-hal puts its stack guard word at
+/// `_stack_end` plus 60 bytes. That leaves less than the 5.3 KiB that the
+/// deepest graphics import needs after the check (frame sizes in the 9
+/// December 2026 firmware for the classic WT32-SC01; 4.2 KiB measured on
+/// Linux). Interrupt frames add about 2.2 KiB: three nested levels of 256
+/// bytes of context plus the handlers. The margin is 12 KiB. It covers these
+/// sums, the interpreter frames and calls through function pointers.
+///
+/// The margin uses no RAM. It moves the point where a guest traps. The board
+/// linker scripts require a main stack of at least 40 KiB, and the executor
+/// polls a guest a few frames below the top of the stack, so the margin does
+/// not trap a normal guest. No board measurement of the stack after a guest
+/// call exists yet (#424).
+/// Half of the stack is the upper limit of the margin for a smaller stack.
+///
+/// This function assumes that the guest runs on core 0. A guest on the other
+/// core needs the boundary of the stack of that core.
+#[cfg(all(target_os = "none", target_arch = "xtensa"))]
+fn native_stack_boundary() -> *const u8 {
+    unsafe extern "C" {
+        static _stack_start: u8;
+        static _stack_end: u8;
+    }
+
+    let end = &raw const _stack_end;
+    let start = &raw const _stack_start;
+    end.with_addr(native_stack_boundary_address(start.addr(), end.addr()))
+}
+
+#[cfg(any(
+    all(test, target_os = "linux"),
+    all(target_os = "none", target_arch = "xtensa")
+))]
+fn native_stack_boundary_address(start: usize, end: usize) -> usize {
+    const MARGIN: usize = 12 * 1024;
+    // A start below the end is not a valid stack: use the end, with no margin.
+    end + MARGIN.min(start.saturating_sub(end) / 2)
+}
+
+/// Settings for the WAMR classic interpreter.
+#[derive(Clone, Copy)]
+pub struct WamrEngine {
+    pub stack_size: usize,
+    pub instruction_limit: NonZeroU32,
+}
+
+impl WamrEngine {
+    pub const DEFAULT: Self = Self {
+        stack_size: 12 * 1024,
+        instruction_limit: NonZeroU32::new(100_000).unwrap(),
+    };
+}
+
+pub struct Source {
+    bytes: alloc::vec::Vec<u8>,
+    maximum_pages: u32,
+}
+
+pub struct Module<'runtime> {
+    module: RuntimeModule<'runtime, State>,
+    maximum_pages: u32,
+}
+
+pub struct Instance<'module, 'runtime> {
+    instance: RuntimeInstance<'module, 'runtime, State>,
+    instruction_limit: NonZeroU32,
+}
+
+impl Engine for WamrEngine {
+    type Runtime = Runtime<State>;
+    type Source = Source;
+    type Module<'runtime> = Module<'runtime>;
+    type Instance<'module, 'runtime: 'module> = Instance<'module, 'runtime>;
+    type Continuation = ();
+
+    const SOURCE_HEADROOM: usize = 0;
+    const DEBUG_ERRORS: bool = false;
+
+    fn settings(&self) -> EngineSettings {
+        EngineSettings {
+            stack_size: self.stack_size,
+            instruction_limit: self.instruction_limit,
+            translation: Translation::DEFAULT,
+        }
+    }
+
+    fn prepare(
+        &self,
+        bytes: alloc::vec::Vec<u8>,
+        options: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        let maximum_pages = admission::maximum_pages(&bytes, options)?;
+        Ok((
+            Runtime::new(IMPORTS)?,
+            Source {
+                bytes,
+                maximum_pages,
+            },
+        ))
+    }
+
+    async fn load<'runtime>(
+        &self,
+        runtime: &'runtime Self::Runtime,
+        source: Self::Source,
+        _: LaunchOptions,
+    ) -> Result<Module<'runtime>> {
+        let module = runtime.load(source.bytes)?;
+        Ok(Module {
+            module,
+            maximum_pages: source.maximum_pages,
+        })
+    }
+
+    async fn instantiate<'module, 'runtime: 'module>(
+        &self,
+        module: &'module mut Self::Module<'runtime>,
+        launch: GuestLaunch<'_>,
+    ) -> Result<Instance<'module, 'runtime>> {
+        let GuestLaunch {
+            standard,
+            task,
+            control,
+            settings,
+            ..
+        } = launch;
+        let stack_size = u32::try_from(settings.stack_size)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(Error::UnsupportedModule("invalid interpreter stack size"))?;
+        let context = standard.context;
+        let (_input, output, error) = standard.split();
+        let state = State {
+            context,
+            task,
+            control,
+            output: output.into_synchronous_file(),
+            error: error.into_synchronous_file(),
+            exit: None,
+            #[cfg(feature = "graphics")]
+            graphics: graphics::State::new(context.graphics_manager),
+        };
+        state.stop().check()?;
+        #[allow(unused_mut, reason = "The native stack boundary is set on Xtensa")]
+        let mut instance = module
+            .module
+            .instantiate(state, stack_size, module.maximum_pages)?;
+        // Linux keeps the default of the SDK. See #424.
+        #[cfg(all(target_os = "none", target_arch = "xtensa"))]
+        // SAFETY: Every call and resume of this guest runs on the executor stack
+        // that `native_stack_boundary` describes. Moving the executor to core 1
+        // requires its stack bounds instead (xila-project/platforms#246).
+        unsafe {
+            instance.set_native_stack_boundary(native_stack_boundary());
+        }
+
+        Ok(Instance {
+            instance,
+            instruction_limit: settings.instruction_limit,
+        })
+    }
+
+    async fn call<'module, 'runtime: 'module>(
+        &self,
+        guest: &mut Self::Instance<'module, 'runtime>,
+    ) -> Result<CallStatus<()>> {
+        let call = guest.instance.call(c"_start", guest.instruction_limit);
+        classify_call(guest.instance.data(), call)
+    }
+
+    async fn resume<'module, 'runtime: 'module>(
+        &self,
+        guest: &mut Self::Instance<'module, 'runtime>,
+        (): (),
+    ) -> Result<CallStatus<()>> {
+        let instance = &mut guest.instance;
+        #[cfg(feature = "graphics")]
+        if let Some(pending) = instance.data_mut().graphics.pending.take() {
+            graphics::complete_pending(instance, pending).await?;
+        } else {
+            task::yield_now().await;
+        }
+        #[cfg(not(feature = "graphics"))]
+        task::yield_now().await;
+
+        instance.data().stop().check()?;
+        let call = instance.resume(guest.instruction_limit);
+        classify_call(instance.data(), call)
+    }
+}
+
+fn classify_call(
+    state: &State,
+    call: core::result::Result<Call, wamr_rust_sdk::interpreter::Error>,
+) -> Result<CallStatus<()>> {
+    state.stop().check()?;
+    if let Some(code) = state.exit {
+        return Err(Error::Runtime(code));
+    }
+    Ok(match call? {
+        Call::Complete => CallStatus::Complete(()),
+        Call::Suspended => CallStatus::Suspended(()),
+    })
+}

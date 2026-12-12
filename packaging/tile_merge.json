@@ -1,0 +1,14 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.tile-merge",
+  "version": "0.1.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Slide and merge matching tiles to set a high score.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/tile_merge"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

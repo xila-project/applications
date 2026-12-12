@@ -7,12 +7,14 @@ use crate::{
     define_wasi_module,
     host::{
         store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasiVector, WasmUsize, borrow_memory, get_memory},
+        translation::{GuestPointer, WasiVector, WasmUsize, borrow_memory, get_memory},
         wasi::{
             Error,
             context::{FileSystemItem, WasiContext},
             error::{CombinedError, WasiResult, kind_error, status, wrap_function},
+            limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
             rights::right,
+            vector_snapshot::snapshot_vectors,
         },
     },
 };
@@ -24,7 +26,9 @@ fn positioned(
     fd: i32,
 ) -> Result<&mut xila::virtual_file_system::SynchronousFile<'static>, Error> {
     if matches!(
-        wasi.files.get(&(fd as u32)),
+        wasi.files
+            .get(&(fd as u32))
+            .map(|descriptor| &descriptor.item),
         Some(
             FileSystemItem::StandardInput(_)
                 | FileSystemItem::StandardOutput(_)
@@ -38,11 +42,15 @@ fn positioned(
 
 /// Shared body of `fd_pread` and `fd_pwrite`.
 ///
-/// Every iovec and the output pointer are validated before any byte moves, so
-/// a bad guest pointer never leaves half an operation behind. Data goes
-/// straight between guest memory and the file: nothing is allocated, and the
-/// descriptor's own cursor is never read or moved. As in POSIX, an error after
-/// some bytes were transferred reports the partial count instead.
+/// Every iovec and the output pointer are validated and copied before any byte
+/// moves (see `snapshot_vectors`), so a bad guest pointer never leaves half an
+/// operation behind. At most
+/// `MAXIMUM_IOVECS` vectors and `MAXIMUM_IO_BYTES` bytes are processed per
+/// call; the rest is left to later calls through the short count WASI allows.
+/// Data goes straight between guest memory and the file: nothing is
+/// allocated, and the descriptor's own cursor is never read or moved. As in
+/// POSIX, an error after some bytes were transferred reports the partial count
+/// instead.
 fn transfer(
     caller: Caller<'_, GlobalStore>,
     fd: i32,
@@ -60,33 +68,22 @@ fn transfer(
     caller.data().wasi.require_rights(fd, needed)?;
     let mut caller = caller;
     let memory = get_memory(&caller).ok_or(Error::Fault)?;
-    let table = GuestSlice::<WasiVector>::new(iovs, count);
-    {
-        let guest = borrow_memory(&memory, &mut caller);
-        guest
-            .validate_pointer(GuestPointer::<WasmUsize>::new(output))
-            .ok_or(Error::Fault)?;
-        for vector in guest.values(table).ok_or(Error::Fault)? {
-            guest
-                .validate_slice(GuestSlice::<u8>::new(vector.buffer, vector.length))
-                .ok_or(Error::Fault)?;
-        }
-    }
+    let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
+    let vectors = snapshot_vectors(memory.data(&caller), iovs, count, output, &mut snapshot)?;
     positioned(&mut caller.data_mut().wasi, fd)?;
 
     let mut total = 0u64;
-    for index in 0..count {
-        let vector = {
-            let guest = borrow_memory(&memory, &mut caller);
-            guest.read(table.pointer_at(index).ok_or(Error::Fault)?)
+    for &vector in vectors {
+        if total >= MAXIMUM_IO_BYTES as u64 {
+            break;
         }
-        .ok_or(Error::Fault)?;
         let position = offset.checked_add(total).ok_or(Error::Overflow)?;
         let (bytes, state) = memory.data_and_store_mut(&mut caller);
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
-        let end = start
-            .checked_add(usize::try_from(vector.length).map_err(|_| Error::Fault)?)
-            .ok_or(Error::Fault)?;
+        let length = usize::try_from(vector.length)
+            .map_err(|_| Error::Fault)?
+            .min(MAXIMUM_IO_BYTES - total as usize);
+        let end = start.checked_add(length).ok_or(Error::Fault)?;
         let file = state.wasi.file(fd)?;
         let moved = if write {
             file.write_at(bytes.get(start..end).ok_or(Error::Fault)?, position)

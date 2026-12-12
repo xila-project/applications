@@ -1,9 +1,12 @@
 [package]
 name = "xila-synth"
-version = "0.2.2"
+version = "0.5.1"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }
@@ -23,10 +26,6 @@ wasm = { workspace = true, default-features = false, features = [
   "graphics",
   "memory_32",
 ] }
-
-[[test]]
-name = "build_test"
-path = "tests/build_test.rs"
 
 [[bin]]
 name = "synth"

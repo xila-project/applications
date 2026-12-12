@@ -1,6 +1,8 @@
 //! Wasmi-specific cooperative execution. No guest borrow crosses an await.
 use super::{
     error::{Error, Result},
+    operations::{self, Stop, wait_for_operation},
+    shutdown_poll_deadline,
     store::GlobalStore,
     translation::GuestMemory,
     wasi::poll_memory::{ClockPoll, PollError},
@@ -13,6 +15,21 @@ pub enum PendingCall {
     Yield,
     ClockPoll {
         poll: ClockPoll,
+        memory: wasmi::Memory,
+    },
+    #[cfg(feature = "graphics")]
+    Graphics {
+        call: super::graphics::GraphicsCall,
+        memory: wasmi::Memory,
+    },
+    #[cfg(feature = "graphics")]
+    WindowWaitEvent {
+        call: super::graphics::GraphicsCall,
+    },
+    Path(super::wasi::path::PendingPathCall),
+    #[cfg(feature = "task_metrics")]
+    TaskMetrics {
+        request: super::metrics_call::Request,
         memory: wasmi::Memory,
     },
 }
@@ -37,17 +54,11 @@ pub(crate) fn clock_value(
     manager: &xila::time::Manager<'_>,
     id: usize,
 ) -> core::result::Result<u64, PollError> {
-    match id {
-        0 => {
-            let realtime = manager.realtime_now().map_err(|error| match error {
-                xila::time::Error::Overflow => PollError::Overflow,
-                _ => PollError::Io,
-            })?;
-            u64::try_from(realtime.as_nanos()).map_err(|_| PollError::Overflow)
-        }
-        1 => monotonic_now(manager).map_err(|_| PollError::Overflow),
-        _ => Err(PollError::NotSupported),
-    }
+    operations::clock_value(manager, id).map_err(|error| match error {
+        super::wasi_error::Error::Overflow => PollError::Overflow,
+        super::wasi_error::Error::Notsup => PollError::NotSupported,
+        _ => PollError::Io,
+    })
 }
 
 fn clock_snapshot(
@@ -63,23 +74,10 @@ fn clock_snapshot(
     Ok(now)
 }
 
-pub(crate) fn monotonic_now(
-    manager: &xila::time::Manager<'_>,
-) -> core::result::Result<u64, wasmi::Error> {
-    // Keep the source's epoch: absolute WASI deadlines and clock_time_get must
-    // agree, even when a manager is created after the executor has started.
-    u64::try_from(manager.monotonic_now().as_nanos())
-        .map_err(|_| wasmi::Error::new("clock overflow"))
-}
-
-/// Longest sleep between two checks of a clock poll, which bounds timer and
-/// signal polling latency.
-const POLL_SLEEP_LIMIT: Duration = Duration::from_millis(50);
-
 /// How the run loop waits before checking a clock poll again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PollWait {
-    /// A deadline is ahead: sleep until it, at most [`POLL_SLEEP_LIMIT`].
+    /// A deadline is ahead: sleep until it.
     Sleep(Duration),
     /// A zero relative timeout, the guest busy-wait idiom: a throttled yield,
     /// so the guest cannot starve the other tasks.
@@ -90,7 +88,7 @@ enum PollWait {
 
 fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
     if !delay.is_zero() {
-        PollWait::Sleep(delay.min(POLL_SLEEP_LIMIT))
+        PollWait::Sleep(delay)
     } else if zero_relative_timeout {
         PollWait::Throttled
     } else {
@@ -98,15 +96,21 @@ fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
     }
 }
 
-/// Whether this execution must stop: its own control token, a termination or
-/// interrupt signal sent to its task, or the legacy native-runner broadcast.
-async fn stop_requested(store: &Store<GlobalStore>) -> bool {
-    if store.data().control.is_stopped() || super::shutdown_requested() {
-        return true;
+fn stop(store: &Store<GlobalStore>) -> Stop<'_> {
+    let state = store.data();
+    Stop {
+        control: &state.control,
+        manager: state.context.task_manager,
+        task: state.wasi.task,
     }
-    let manager = store.data().context.task_manager;
-    let task = manager.get_current_task_identifier().await;
-    xila::lifecycle::tasks::termination_requested(manager, task).await
+}
+
+#[cfg(all(test, feature = "memory_32"))]
+pub(crate) fn complete_test_path_call(store: &mut Store<GlobalStore>) -> i32 {
+    let Some(PendingCall::Path(operation)) = store.data_mut().pending.take() else {
+        panic!("expected a pending path call");
+    };
+    super::wasi::path::complete(store, xila::task::block_on(operation.0))
 }
 
 pub async fn run(
@@ -114,84 +118,179 @@ pub async fn run(
     start: TypedFunc<(), ()>,
     instruction_limit: NonZeroU32,
 ) -> Result<()> {
-    store.set_fuel(instruction_limit.get() as u64)?;
-    let mut call = start.call_resumable(&mut *store, ())?;
+    match run_with_arguments(store, start, (), instruction_limit).await {
+        Err(Error::Runtime(0)) => Ok(()),
+        result => result,
+    }
+}
+
+/// Run a typed guest function and complete its suspended imports.
+pub async fn run_with_arguments<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+    store: &mut Store<GlobalStore>,
+    start: TypedFunc<Parameters, Results>,
+    parameters: Parameters,
+    instruction_limit: NonZeroU32,
+) -> Result<Results> {
+    let mut call = start_call(store, start, parameters, instruction_limit)?;
     loop {
-        if stop_requested(store).await {
-            return Err(Error::Interrupted);
-        }
-        call = match call {
-            TypedResumableCall::Finished(()) => return Ok(()),
-            TypedResumableCall::OutOfFuel(call) => {
-                xila::task::yield_now().await;
-                if stop_requested(store).await {
-                    return Err(Error::Interrupted);
-                }
-                // A single bulk operation may require more than one normal quantum.
-                let fuel = u64::from(instruction_limit.get()).max(call.required_fuel());
-                store.set_fuel(fuel)?;
-                call.resume(&mut *store)?
+        match classify_call(store, call)? {
+            super::CallStatus::Complete(result) => return Ok(result),
+            super::CallStatus::Suspended(continuation) => {
+                call = resume_call(store, continuation, instruction_limit).await?;
             }
-            TypedResumableCall::HostTrap(call) => {
-                if call.host_error().downcast_ref::<Suspend>().is_some() {
-                    let pending = store
-                        .data_mut()
-                        .pending
-                        .take()
-                        .ok_or_else(|| wasmi::Error::new("missing pending call"))?;
-                    let context = store.data().context;
-                    let errno = match pending {
-                        PendingCall::Yield => {
-                            xila::task::yield_throttled().await;
-                            0
-                        }
-                        PendingCall::ClockPoll { poll, memory } => {
-                            let required = poll.required_clocks();
-                            loop {
-                                if stop_requested(store).await {
-                                    return Err(Error::Interrupted);
+        }
+    }
+}
+
+pub(super) fn start_call<Parameters: wasmi::WasmParams, Results: wasmi::WasmResults>(
+    store: &mut Store<GlobalStore>,
+    start: TypedFunc<Parameters, Results>,
+    parameters: Parameters,
+    instruction_limit: NonZeroU32,
+) -> Result<TypedResumableCall<Results>> {
+    stop(store).check()?;
+    store.set_fuel(instruction_limit.get() as u64)?;
+    start
+        .call_resumable(&mut *store, parameters)
+        .map_err(|error| {
+            store.data_mut().pending = None;
+            error.into()
+        })
+}
+
+pub(super) fn classify_call<Results>(
+    store: &Store<GlobalStore>,
+    call: TypedResumableCall<Results>,
+) -> Result<super::CallStatus<TypedResumableCall<Results>, Results>> {
+    stop(store).check()?;
+    Ok(match call {
+        TypedResumableCall::Finished(result) => super::CallStatus::Complete(result),
+        call => super::CallStatus::Suspended(call),
+    })
+}
+
+pub(super) async fn resume_call<Results: wasmi::WasmResults>(
+    store: &mut Store<GlobalStore>,
+    call: TypedResumableCall<Results>,
+    instruction_limit: NonZeroU32,
+) -> Result<TypedResumableCall<Results>> {
+    let pending = store.data_mut().pending.take();
+    Ok(match call {
+        TypedResumableCall::Finished(_) => unreachable!("a completed call cannot resume"),
+        TypedResumableCall::OutOfFuel(call) => {
+            xila::task::yield_now().await;
+            stop(store).check()?;
+            // A single bulk operation may require more than one normal quantum.
+            let fuel = u64::from(instruction_limit.get()).max(call.required_fuel());
+            store.set_fuel(fuel)?;
+            call.resume(&mut *store)?
+        }
+        TypedResumableCall::HostTrap(call) => {
+            if call.host_error().downcast_ref::<Suspend>().is_some() {
+                let pending = pending.ok_or_else(|| wasmi::Error::new("missing pending call"))?;
+                let context = store.data().context;
+                let errno = match pending {
+                    PendingCall::Yield => {
+                        xila::task::yield_throttled().await;
+                        0
+                    }
+                    #[cfg(feature = "task_metrics")]
+                    PendingCall::TaskMetrics { request, memory } => {
+                        // A sample costs more than the fuel of the call:
+                        // let other tasks run however often the guest asks.
+                        xila::task::yield_now().await;
+                        let (bytes, data) = memory.data_and_store_mut(&mut *store);
+                        request.complete(
+                            &mut data.task_metrics,
+                            context.task_manager,
+                            &mut GuestMemory::new(bytes),
+                        )
+                    }
+                    PendingCall::ClockPoll { poll, memory } => {
+                        let required = poll.required_clocks();
+                        loop {
+                            stop(store).check()?;
+                            let now = match clock_now(context, required) {
+                                Ok(now) => now,
+                                Err(error) => break i32::from(error),
+                            };
+                            match poll_wait(poll.delay(now), poll.has_zero_relative_timeout()) {
+                                PollWait::Sleep(delay) => {
+                                    let nanoseconds =
+                                        u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
+                                    let deadline = shutdown_poll_deadline(Some(
+                                        xila::task::deadline_after_nanoseconds(nanoseconds),
+                                    ));
+                                    let waker = core::future::poll_fn(|context| {
+                                        core::task::Poll::Ready(context.waker().clone())
+                                    })
+                                    .await;
+                                    let stop = stop(store);
+                                    stop.control.register_waker(&waker);
+                                    stop.check()?;
+                                    xila::task::wait_for_wake(deadline).await;
                                 }
-                                let now = match clock_now(context, required) {
-                                    Ok(now) => now,
-                                    Err(error) => break i32::from(error),
-                                };
-                                match poll_wait(poll.delay(now), poll.has_zero_relative_timeout()) {
-                                    PollWait::Sleep(delay) => {
-                                        xila::task::Manager::sleep(delay).await
-                                    }
-                                    PollWait::Throttled => xila::task::yield_throttled().await,
-                                    PollWait::Yield => xila::task::yield_now().await,
-                                }
-                                let now = match clock_now(context, required) {
-                                    Ok(now) => now,
-                                    Err(error) => break i32::from(error),
-                                };
-                                match poll.complete(
-                                    &mut GuestMemory::new(memory.data_mut(&mut *store)),
-                                    now,
-                                ) {
-                                    Ok(0) => continue,
-                                    Ok(_) => break 0,
-                                    Err(error) => break i32::from(error),
-                                }
+                                PollWait::Throttled => xila::task::yield_throttled().await,
+                                PollWait::Yield => xila::task::yield_now().await,
+                            }
+                            let now = match clock_now(context, required) {
+                                Ok(now) => now,
+                                Err(error) => break i32::from(error),
+                            };
+                            match poll
+                                .complete(&mut GuestMemory::new(memory.data_mut(&mut *store)), now)
+                            {
+                                Ok(0) => continue,
+                                Ok(_) => break 0,
+                                Err(error) => break i32::from(error),
                             }
                         }
-                    };
-                    call.resume(&mut *store, &[Val::I32(errno)])?
-                } else if let Some(code) = store.data().wasi.exit_code {
-                    return if code == 0 {
-                        Ok(())
-                    } else {
-                        Err(Error::Runtime(code))
-                    };
-                } else {
-                    return Err(Error::Wasm(wasmi::Error::new(
-                        call.host_error().to_string(),
-                    )));
-                }
+                    }
+                    #[cfg(feature = "graphics")]
+                    PendingCall::Graphics { call, memory } => {
+                        if let Some(manager) = store.data().graphics.manager() {
+                            let mut guard = wait_for_operation(stop(store), manager.lock()).await?;
+                            super::graphics::complete_call(&mut guard, &mut *store, memory, call)
+                        } else {
+                            super::graphics::GraphicsError::Unavailable as i32
+                        }
+                    }
+                    #[cfg(feature = "graphics")]
+                    PendingCall::WindowWaitEvent { call } => {
+                        if let Some(manager) = store.data().graphics.manager() {
+                            #[allow(
+                                clippy::unnecessary_cast,
+                                reason = "The guest word can have either width"
+                            )]
+                            let deadline = operations::window_deadline(call.arguments[1] as u32);
+                            operations::wait_for_window_event(
+                                stop(store),
+                                manager,
+                                &store.data().graphics,
+                                &super::graphics::native_call(call),
+                                deadline,
+                            )
+                            .await?
+                        } else {
+                            super::graphics::GraphicsError::Unavailable as i32
+                        }
+                    }
+                    PendingCall::Path(operation) => {
+                        let result = wait_for_operation(stop(store), operation.0).await?;
+                        super::wasi::path::complete(store, result)
+                    }
+                };
+                stop(store).check()?;
+                call.resume(&mut *store, &[Val::I32(errno)])?
+            } else if let Some(code) = store.data().wasi.exit_code {
+                return Err(Error::Runtime(code));
+            } else {
+                return Err(Error::Wasm(wasmi::Error::new(
+                    call.host_error().to_string(),
+                )));
             }
-        };
-    }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -231,14 +330,14 @@ mod clock_tests {
 
     #[test]
     fn poll_wait_sleeps_for_deadlines_and_throttles_busy_waits() {
-        // A deadline ahead sleeps until it, bounded for signal latency.
+        // A deadline ahead sleeps for the full remaining delay.
         assert_eq!(
             poll_wait(Duration::from_millis(5), false),
             PollWait::Sleep(Duration::from_millis(5))
         );
         assert_eq!(
             poll_wait(Duration::from_secs(10), true),
-            PollWait::Sleep(POLL_SLEEP_LIMIT)
+            PollWait::Sleep(Duration::from_secs(10))
         );
         // A zero relative timeout is a busy-wait: throttle it.
         assert_eq!(poll_wait(Duration::ZERO, true), PollWait::Throttled);

@@ -24,6 +24,21 @@ pub(crate) unsafe fn setup_page(tab: *mut lvgl::lv_obj_t) {
     }
 }
 
+/// Changes tabs with the tab bar only.
+///
+/// A horizontal drag on a slider or a text area also scrolled the tab view
+/// content to the next tab (#439). The tab bar still works: it moves the
+/// content with `lv_obj_scroll_to_x`, which ignores the scrollable flag.
+pub(crate) unsafe fn disable_tab_swipe(tabview: *mut lvgl::lv_obj_t) {
+    unsafe {
+        let content = lvgl::lv_tabview_get_content(tabview);
+
+        if !content.is_null() {
+            lvgl::lv_obj_remove_flag(content, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
+        }
+    }
+}
+
 pub(crate) fn check(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
     if object.is_null() {
         Err(Error::FailedToCreateUiElement)
@@ -88,39 +103,66 @@ pub enum Tab {
     Appearance(AppearanceTab),
     Password(PasswordTab),
     About(AboutTab),
+    #[cfg(feature = "network-settings")]
     Network(NetworkTab),
 }
 
 impl Tab {
-    pub async fn create_ui(&mut self, parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
+        &mut self,
+        parent: *mut lvgl::lv_obj_t,
+        is_root: bool,
+        cpu_summary: &CStr,
+    ) -> Result<*mut lvgl::lv_obj_t> {
         match self {
-            Tab::General(tab) => tab.create_ui(parent).await,
-            Tab::Appearance(tab) => tab.create_ui(parent).await,
-            Tab::Password(tab) => tab.create_ui(parent).await,
-            Tab::About(tab) => tab.create_ui(parent).await,
-            Tab::Network(tab) => tab.create_ui(parent).await,
+            Tab::General(tab) => tab.create_ui(parent, is_root),
+            Tab::Appearance(tab) => tab.create_ui(parent),
+            Tab::Password(tab) => tab.create_ui(parent),
+            Tab::About(tab) => tab.create_ui(parent, cpu_summary),
+            #[cfg(feature = "network-settings")]
+            Tab::Network(tab) => tab.create_ui(parent),
         }
     }
 
-    pub async fn handle_event(
+    /// Handle an event. The caller holds the graphics lock. Work that can
+    /// suspend is recorded for [`Self::run_pending`].
+    pub fn handle_event(&mut self, event: &Event) -> bool {
+        match self {
+            Tab::General(tab) => tab.handle_event(event),
+            Tab::Appearance(tab) => tab.handle_event(event),
+            Tab::Password(tab) => tab.handle_event(event),
+            Tab::About(_) => false,
+            #[cfg(feature = "network-settings")]
+            Tab::Network(tab) => tab.handle_event(event),
+        }
+    }
+
+    /// Run the work that an event recorded. The caller must not hold the
+    /// graphics lock. Return true when Settings must close.
+    pub async fn run_pending(
         &mut self,
-        event: &Event,
-        guard: &mut xila::graphics::GraphicsGuard<'_>,
+        graphics_manager: &'static xila::graphics::Manager,
     ) -> bool {
         match self {
-            Tab::General(tab) => tab.handle_event(event).await,
-            Tab::Appearance(tab) => tab.handle_event(event, guard).await,
-            Tab::Password(tab) => tab.handle_event(event).await,
-            Tab::About(tab) => tab.handle_event(event).await,
-            Tab::Network(tab) => tab.handle_event(event).await,
+            Tab::General(tab) => return tab.run_pending(graphics_manager).await,
+            Tab::Appearance(tab) => tab.run_pending(graphics_manager).await,
+            Tab::Password(tab) => tab.run_pending(graphics_manager).await,
+            Tab::About(_) => {}
+            #[cfg(feature = "network-settings")]
+            Tab::Network(tab) => tab.run_pending(graphics_manager).await,
         }
+        false
     }
 }
 
 // Re-export tab modules
 pub mod about;
 pub mod appearance;
+#[cfg(feature = "factory-reset")]
+mod factory_reset;
 pub mod general;
+#[cfg(feature = "network-settings")]
 pub mod network;
 pub mod password;
 pub mod time_zone;
@@ -132,5 +174,6 @@ pub mod time_zone_names;
 pub use about::AboutTab;
 pub use appearance::AppearanceTab;
 pub use general::GeneralTab;
+#[cfg(feature = "network-settings")]
 pub use network::NetworkTab;
 pub use password::PasswordTab;

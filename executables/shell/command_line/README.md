@@ -4,6 +4,23 @@ The shell runs built-in commands and native or WebAssembly executables through X
 
 Run a VFS script with `shell -s PATH`; relative paths use the shell's current directory. `shell -c COMMAND` continues to parse one explicit command string, and other already-separated executable arguments remain literal. Script lines use the same parser and commands as interactive input, including chaining, redirection, expansion, comments, quoting and escaping.
 
+## Factory reset
+
+The optional `factory-reset` Cargo feature adds `reset --factory` and
+enables Core's `recovery` feature. Run the command from a root shell, then
+type `yes` and press Enter. Standard input must be a terminal. Where
+the shell executable is installed in the sudo command directory, use
+`sudo command_line_shell -c 'reset --factory'`.
+
+Factory reset erases local accounts, personal data, saved crash reports and
+Wi-Fi settings. It keeps mounted file systems and installed applications.
+The device restarts to the first-account screen. If the reset stops early,
+run it again to finish. If it completes and the restart request fails,
+restart the device manually.
+
+Enable this feature only in firmware that never mounts a file system after
+boot and supports restart. Use firmware recovery at boot on other boards.
+
 ## Interactive editing
 
 The `line-editing`, `history` and `completion` Cargo features are enabled by
@@ -51,11 +68,61 @@ before launching the shell to select a capacity from 0 to 32. A capacity of 0
 disables history. The shell omits blank lines and consecutive duplicate
 commands from history.
 
+## Executable search
+
+Set the task's colon-separated search path with the shell's `export` command.
+
+```sh
+export PATH=/system/executables:/applications/executables
+printenv PATH
+```
+
+Espressif firmware starts with both directories in this order. The native
+and browser examples use `/applications/executables`. The Nano 33 BLE uses
+`/system/executables` and adds `/applications/executables` when it enables `native-dev` or
+`native-linked`.
+
+Rename the `Paths` environment variable to `PATH` in scripts and platform
+startup code. The shell reads `PATH` from its task environment.
+
+- A command name without a slash uses the directories in `PATH` in order.
+  Empty, invalid and relative entries are ignored. Duplicate directories
+  are checked in order. An unset or empty `PATH` searches no directories.
+  To search the current directory by name, put its absolute path in `PATH`.
+- A command that contains a slash uses that path directly. A relative path
+  such as `./tool` starts in the shell's current directory.
+- Built-in commands take precedence over executables with the same name.
+  `which` identifies built-ins and prints the resolved path of an external
+  command. `help COMMAND` uses the same lookup rules.
+- The shell checks each candidate's file kind and execute permission through
+  the virtual filesystem. A directory, missing entry or rejected candidate
+  does not stop the search. The first eligible executable wins. The loader
+  verifies the file format and applies launch permissions when it starts the
+  executable. A launch failure does not restart the search.
+- Status 127 means no command was found. Status 126 means execution permission
+  was denied, an explicit path named an unsupported file kind, or the loader
+  could not start the command. Other lookup errors include the filesystem
+  diagnostic and return 1. A successful lookup in a later directory takes
+  precedence over earlier errors. If lookup fails, the shell reports the
+  first permission or filesystem error it encountered, if any.
+- The shell reads `PATH` for each command. A foreground `export` or `unset`
+  takes effect on the next command. Executables, pipeline stages and
+  background lists inherit the task environment when they start.
+  A launched script uses the same lookup and retains its own changes.
+
+Lookup borrows the entries from the environment value and builds one
+candidate path at a time. It checks metadata directly. `help` without an
+argument and Tab completion list directory entries to discover names. Both
+omit commands in directories that allow traversal but deny listing. A known
+command name can still resolve in such a directory.
+
+See the [executable search design decision](../../../documentation/decisions/0022-look-up-executables-directly.md).
+
 ## Tab completion
 
 With `completion` enabled, press Tab to complete the command name or the
 current component of a path.
-The shell searches built-in commands and executable entries in `Paths` for a
+The shell searches built-in commands and executable entries in `PATH` for a
 command name. It searches the named directory or the current directory for a
 path. The graphical terminal's completion button beside Send sends a Tab
 when line editing is active. The editor ignores that Tab when `completion`
@@ -86,7 +153,7 @@ long-running-command > /temporary/result & echo foreground
 - `2> path` and `2>> path` redirect standard error.
 - `cat` and `wc` consume standard input when no file is given, or when a file argument is `-`. Other built-ins retain their existing input interfaces.
 
-A zero exit status means success. Built-in failures return 1, unknown commands return 127, and malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
+A zero exit status means success. Lookup and launch failures use the statuses under [Executable search](#executable-search). Other built-in failures return 1. Malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
 
 Foreground built-ins can change the shell's current directory and environment. A launched shell starts in the caller's inherited `Current_directory`, falling back to `/` when it is absent or invalid. A script keeps directory and environment changes across its lines in the launched shell task; the calling shell keeps its own state. Script source is read from its VFS file, while commands inherit the shell's standard input independently. Pipeline stages and background lists run in child tasks with inherited environments and isolated shell state. Background input is `/devices/standard_io/null`; output and error inherit the shell's streams unless redirected and may interleave with foreground output. Completed background tasks are reaped as new jobs start. Shell exit waits for outstanding jobs; job listing, cancellation and foreground/background switching are separate work.
 
@@ -120,8 +187,8 @@ Duplicated file streams share their position and LittleFS context. Position stor
 
 ## Command discovery and utilities
 
-Use `help` to list built-ins and executable entries in the task's `Paths` search
-locations, or `help COMMAND` for built-in usage. Help does not launch commands.
+Use `help` to list built-ins and executable entries in `PATH`, or
+`help COMMAND` for built-in usage. Help does not launch commands.
 External commands supply their own usage; names present in multiple search
 locations may appear more than once. Built-in names and help use one registry.
 
@@ -186,8 +253,8 @@ IANA table), and the UTC synchronization status and source: unsynchronized,
 build date, real-time clock, network, manual or host. `date --set TIME` sets UTC
 from an ISO 8601 UTC time such as `2026-11-26T12:34:56Z`; only root may set it,
 and a successful set is written back to the real-time clock by the firmware's
-write-back task. Setting the time needs a root login: `sudo` runs external
-commands only, so `sudo date --set ...` does not work.
+write-back task. Set the UTC time from a root login. `date` runs in the
+current Shell and `sudo` cannot run it.
 
 `uptime` prints the time since boot, read from the monotonic clock. Timers and
 deadlines never use the real-time clock.
@@ -198,14 +265,27 @@ clock holds, or that it holds no valid time. `system_to_clock` sets the clock
 from the system UTC time, and `clock_to_system` sets the system UTC time from
 the clock (recorded with the real-time clock source); both are root only.
 
+`time_zone` shows the time zone of the current Shell. `time_zone -l` lists the
+zone names available in the build. To set the system time zone as root, run
+`time_zone VALUE`. A member of the `sudo` group can run
+`sudo time_zone VALUE`, for example `sudo time_zone Europe/Paris` when that zone
+is available. A POSIX TZ string such as `JST-9` also works.
+`sudo` checks the `time_zone` arguments before it asks for the password. It
+also refuses to set the time zone with `-u USER` when `USER` is not root.
+
 ## Running a command as root
 
-`sudo [-u USER] COMMAND [ARGUMENT]...` runs one external command as root, or
-as `USER`, for example
-`sudo /applications/executables/package install xila.text-editor`.
+When the device has no account, login first prints an account setup prompt.
+Enter a user name, a password, and the password confirmation. The new account
+is added to the `sudo` group and the Shell starts its session after creation.
 
-- Only members of the `administrator` group may use it. Anyone else is refused
+`sudo [-u USER] COMMAND [ARGUMENT]...` runs a command as root or as
+`USER`. For example, run `sudo package install dev.xila.text-editor`.
+
+- Only members of the `sudo` group may use it. Anyone else is refused
   before any prompt. A root caller is not prompted.
+- A target account with login disabled is refused before any prompt. This
+  includes requests from root.
 - It asks for the caller's own password. Standard input must be a terminal
   whose echo can be turned off: sudo turns it off, reads the attributes back,
   and writes the prompt only once echo is known to be off. A pipe, a file or a
@@ -226,13 +306,20 @@ as `USER`, for example
   its password is read until it succeeds, so interrupting the check cannot hide
   a failure. After 3 failures in a row, the user is locked out for 30 seconds,
   doubled by each further failure up to 5 minutes.
-- The command is an entry of `/applications/executables`, given by name or by
+- An external command is an entry of `/applications/executables`, given by name or by
   absolute path (`/applications/executables/NAME`). Relative paths, other
-  directories, `..` components and built-ins are refused before the prompt. The
-  caller's `Paths` and working directory are not used.
+  directories and `..` components are refused before the prompt. The
+  caller must have permission to list `/applications/executables`. If the
+  directory cannot be opened by the caller, `sudo` returns 127 before prompting.
+  `sudo` uses its fixed directory regardless of the caller's environment or
+  working directory. If the loader cannot start the command, `sudo` returns
+  126.
+- `time_zone` is the only supported built-in. It runs in its own task with the
+  target identity and needs root to write the setting. The Shell refuses other
+  built-ins before the password prompt.
 - The command runs in its own task with the target user and its primary group.
   Its environment is fixed: `User` and `HOME` from the target's account, `Host`
-  set to `xila`, `Paths` set to `/applications/executables`, `Sudo_user` set to
+  set to `xila`, `PATH` set to `/applications/executables`, `Sudo_user` set to
   the caller's name, and `Current_directory` set to the target's home if it
   exists, `/` otherwise. The shell's own task keeps the caller's identity.
 - WebAssembly guests never run under `sudo`, even when the Wasm runner is the
@@ -244,6 +331,33 @@ as `USER`, for example
 - Every attempt is logged with the caller, the target user, the command and
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
+
+## Wi-Fi
+
+The `wifi-command` Cargo feature adds the `wifi` built-in. It is enabled
+by default. To omit it, disable default features and select the other
+features your board needs. The command needs a Wi-Fi device in
+`/devices/network`.
+
+Run connection changes and profile removal from a root shell. To start
+one from a user session, run `sudo /applications/executables/command_line_shell`.
+
+- `wifi scan` lists the networks in range. It can turn on the radio and
+  requires write access to the Wi-Fi device. Use a root shell if the
+  device denies access.
+- `wifi status` shows the radio and connection state. It requires read
+  access to the Wi-Fi device.
+- `wifi connect NAME` joins a network. Quote a name that contains
+  spaces. Scan first to identify the security of the network. When a name
+  appears on both open and secured access points, the command selects a
+  secured one. The shell
+  reads the password from standard input with terminal echo off. For a
+  network absent from the scan results, submit an empty line for an open
+  network or a password for WPA2 Personal. The Espressif driver saves a
+  successful connection.
+- `wifi forget NAME` removes the matching Espressif profile and
+  disconnects it if it is active. The driver can still retain the profile
+  in memory until the next firmware restart.
 
 ## Crash reports
 
@@ -257,3 +371,8 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../../documentation/decisions/0013-byte-pages-and-32kib-stack.md)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0026. Require root for package and time zone changes](../../../documentation/decisions/0026-require-root-for-system-changes.md)
+- [0030. Provide Wi-Fi commands in the command-line shell](../../../documentation/decisions/0030-wifi-shell-built-in.md)
+- [0032. Confirm factory reset in the shell and Settings](../../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
+- [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
+- [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)

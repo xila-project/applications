@@ -9,6 +9,7 @@ use xila::{
 use crate::{
     Shell,
     commands::BUILTINS,
+    resolver::{self, check_executable},
     tokenizer::{self, Kind as TokenKind, Segment, Segments},
 };
 
@@ -267,7 +268,7 @@ impl Shell {
         matches: &mut Matches,
     ) {
         let user = if command {
-            let Ok(user) = self.context.task_manager.get_user(self.task).await else {
+            let Ok(user) = self.context.task_manager.get_user(self.task) else {
                 return;
             };
             Some(user)
@@ -283,23 +284,19 @@ impl Shell {
             matches,
         };
         if command && parent.is_empty() {
+            // Command names complete in the same search-path entries, in the
+            // same order, as resolution searches them.
             if let Ok(paths) = self
                 .context
                 .task_manager
-                .get_environment_variable(self.task, "Paths")
-                .await
+                .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
             {
-                for (index, path) in paths
-                    .get_value()
-                    .split(':')
-                    .filter(|path| !path.is_empty())
-                    .enumerate()
-                {
+                for (index, path) in resolver::split_search_path(paths.get_value()).enumerate() {
                     if index == DIRECTORY_LIMIT || *search.remaining_entries == 0 {
                         search.matches.incomplete = true;
                         break;
                     }
-                    search.scan(Path::from_str(path), false).await;
+                    search.scan(path, false).await;
                 }
             }
         } else {
@@ -353,20 +350,12 @@ impl Search<'_> {
                 continue;
             }
             if let Some(user) = self.user {
-                if !matches!(
-                    entry.kind,
-                    Kind::File | Kind::SymbolicLink | Kind::CharacterDevice
-                ) {
-                    continue;
-                }
-                let Some(path) = entry.join_path(path) else {
+                let Some(candidate) = entry.join_path(path) else {
                     continue;
                 };
-                let Ok(statistics) = filesystem.get_statistics(&path).await else {
-                    continue;
-                };
-                if !xila::executable::is_execute_allowed(context.users_manager, &statistics, user)
+                if check_executable(context, self.task, user, &candidate)
                     .await
+                    .is_err()
                 {
                     continue;
                 }
@@ -488,13 +477,12 @@ mod tests {
         .await
         .unwrap();
         for (name, value) in [
-            ("Paths", "/missing:/completion:/completion"),
+            ("PATH", "/missing:/completion:/completion"),
             ("Current_directory", "/completion"),
         ] {
             context
                 .task_manager
                 .set_environment_variable(task, name, value)
-                .await
                 .unwrap();
         }
 

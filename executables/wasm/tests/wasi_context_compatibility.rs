@@ -1,5 +1,5 @@
 #![cfg(all(
-    feature = "host",
+    feature = "engine_wasmi",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 
@@ -9,7 +9,6 @@ use wasm::WasiContext;
 fn legacy_borrowed_accessors_remain_callable_through_the_public_context() {
     let mut context = WasiContext {
         files: Default::default(),
-        rights: Default::default(),
         next_fd: 3,
         arguments: Default::default(),
         environment: Default::default(),

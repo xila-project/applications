@@ -39,7 +39,18 @@
       "brightness": "Jasność",
       "dark_mode": "Tryb ciemny",
       "primary_color": "Kolor podstawowy",
+      "screen_dim": "Przyciemnij ekran po",
+      "screen_off": "Wyłącz ekran po",
       "secondary_color": "Kolor dodatkowy"
+    },
+    "idle": {
+      "minutes_1": "1 minucie",
+      "minutes_10": "10 minutach",
+      "minutes_2": "2 minutach",
+      "minutes_30": "30 minutach",
+      "minutes_5": "5 minutach",
+      "never": "Nigdy",
+      "seconds_30": "30 sekundach"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Data kompilacji:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Opis:",
       "developer": "Opracowane przez:",
@@ -104,10 +117,10 @@
       "other_region": "Inne",
       "saved": "Zapisano strefę czasową. Aplikacje uruchamiane od teraz będą jej używać.",
       "unsynchronized": "Zegar nie jest ustawiony.",
+      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone w powłoce.",
       "errors": {
         "invalid": "To nie jest prawidłowy ciąg TZ POSIX.",
         "too_long": "Ten ciąg TZ jest za długi.",
-        "permission_denied": "Tylko administrator może zmienić strefę czasową.",
         "save_failed": "Nie można zapisać strefy czasowej."
       },
       "editor": "Wybierz według",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "Brak"
+    "none": "Brak",
+    "unknown": "nieznany"
   },
   "app": {
     "title": "Ustawienia"
@@ -160,5 +174,15 @@
     "not_found": "Nie znaleziono sieci",
     "timeout": "Przekroczono czas połączenia",
     "connection_failed": "Połączenie nie powiodło się"
+  },
+  "factory_reset": {
+    "title": "Reset do ustawień fabrycznych",
+    "cancel": "Anuluj",
+    "confirm": "Usuń dane i uruchom ponownie",
+    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie.",
+    "progress": "Trwa usuwanie danych…",
+    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
+    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
+    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
   }
 }

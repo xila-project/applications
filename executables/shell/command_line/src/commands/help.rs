@@ -1,12 +1,12 @@
 use getargs_derive::GetArgs;
 use xila::internationalization::t;
-use xila::{
-    file_system::{Kind, Path},
-    virtual_file_system::Directory,
-};
+use xila::virtual_file_system::Directory;
 
 use super::{BUILTINS, CommandContext, UserCommand};
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    resolver::{check_executable, resolve_for_task, split_search_path},
+};
 
 pub struct HelpCommand;
 
@@ -22,28 +22,37 @@ impl UserCommand for HelpCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        paths: &[&Path],
+        paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
         let HelpArguments { command } = HelpArguments::parse(options)?;
+        #[cfg(feature = "factory-reset")]
+        if command == "reset" {
+            return super::reset::write_help(context).await;
+        }
         if let Some((_, _, help)) = BUILTINS.iter().find(|entry| entry.0 == command) {
             return context.write_out_fmt(format_args!("{help}\n")).await;
         }
 
         if !command.is_empty() {
-            if visit_executables(context, paths, Some(command)).await? {
-                return context
-                    .write_out_fmt(format_args!(
-                        "{}: {}\n",
-                        command,
-                        t!("help.external_executable_description")
-                    ))
-                    .await;
-            }
-            return Err(Error::CommandNotFound);
+            resolve_for_task(
+                context.executable_context(),
+                context.task_id(),
+                context.current_directory(),
+                command,
+                paths,
+            )
+            .await?;
+            return context
+                .write_out_fmt(format_args!(
+                    "{}: {}\n",
+                    command,
+                    t!("help.external_executable_description")
+                ))
+                .await;
         }
 
         context
@@ -55,68 +64,44 @@ impl UserCommand for HelpCommand {
         context
             .write_out_fmt(format_args!("{}\n", t!("help.available_executables_title")))
             .await?;
-        visit_executables(context, paths, None).await?;
-        Ok(())
+        list_executables(context, paths).await
     }
 }
 
-/// Stream search-path entries without starting or opening executable devices.
-/// Missing/inaccessible directories are skipped as in command resolution; read
-/// and metadata failures are reported. Names in multiple paths can appear more
-/// than once, keeping memory bounded to one directory entry and joined path.
-/// With a query, stop at the first matching executable instead of printing.
-async fn visit_executables<C: CommandContext>(
-    context: &mut C,
-    paths: &[&Path],
-    query: Option<&str>,
-) -> Result<bool> {
-    for path in paths {
-        let executable_context = context.executable_context();
-        let vfs = &executable_context.virtual_file_system;
-        let task = context.task_id();
-        let Ok(mut directory) = Directory::open(vfs, task, path).await else {
+/// Stream names with one open directory and one candidate path at a time.
+async fn list_executables<C: CommandContext>(context: &mut C, paths: &str) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let executable_context = context.executable_context();
+    let file_system = executable_context.virtual_file_system;
+    let task = context.task_id();
+    let user = executable_context
+        .task_manager
+        .get_user(task)
+        .map_err(Error::FailedToGetTaskUser)?;
+    for path in split_search_path(paths) {
+        let Ok(mut directory) = Directory::open(file_system, task, path).await else {
             continue;
         };
-        let user = executable_context
-            .task_manager
-            .get_user(task)
-            .await
-            .map_err(Error::FailedToGetTaskUser)?;
         while let Some(entry) = directory
             .read()
             .await
             .map_err(Error::FailedToReadDirectoryEntry)?
         {
-            if query.is_some_and(|query| query != entry.name)
-                || BUILTINS.iter().any(|builtin| builtin.0 == entry.name)
-                || !matches!(
-                    entry.kind,
-                    Kind::File | Kind::CharacterDevice | Kind::SymbolicLink
-                )
-            {
+            if BUILTINS.iter().any(|builtin| builtin.0 == entry.name) {
                 continue;
             }
             let entry_path = entry.join_path(path).ok_or(Error::FailedToJoinPath)?;
-            let statistics = vfs
-                .get_statistics(&entry_path)
+            if check_executable(executable_context, task, user, &entry_path)
                 .await
-                .map_err(Error::FailedToGetMetadata)?;
-            if !xila::executable::is_execute_allowed(
-                executable_context.users_manager,
-                &statistics,
-                user,
-            )
-            .await
+                .is_ok()
             {
-                continue;
+                context
+                    .write_out_fmt(format_args!("{}\n", entry.name))
+                    .await?;
             }
-            if query.is_some() {
-                return Ok(true);
-            }
-            context
-                .write_out_fmt(format_args!("{}\n", entry.name))
-                .await?;
         }
     }
-    Ok(false)
+    Ok(())
 }

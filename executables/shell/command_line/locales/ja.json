@@ -4,7 +4,8 @@
       "confirm_password": "新しいパスワードの確認: ",
       "new_password": "新しいパスワード: ",
       "password": "パスワード: ",
-      "username": "ユーザー名: "
+      "username": "ユーザー名: ",
+      "create_account": "アカウントがありません。アカウントを作成してください。"
     }
   },
   "completion": {
@@ -24,7 +25,6 @@
     },
     "records": {
       "unit": {
-        "one": "ドメインのレコード",
         "other": "ドメインのレコード"
       }
     },
@@ -82,9 +82,11 @@
     "missing_file_name_after_redirect_out": "出力リダイレクトの後にファイル名がありません",
     "missing_positional_argument": "位置引数がありません: {arg0}",
     "network_unavailable": "このデバイスではネットワークを利用できません",
+    "not_executable": "実行ファイルではありません",
     "not_root": "このコマンドは root ユーザー専用です。",
     "option_does_not_require_a_value": "このオプションに値は必要ありません",
     "option_requires_a_value": "このオプションには値が必要です",
+    "permission_denied": "権限がありません",
     "passwords_do_not_match": "パスワードが一致しません",
     "real_time_clock_not_valid": "リアルタイムクロックに有効な時刻がありません。",
     "syntax_error_at_byte": "バイト {arg0} の構文エラー: {arg1}",
@@ -126,14 +128,12 @@
     },
     "reply": {
       "byte_unit": {
-        "one": "バイトの応答元",
         "other": "バイトの応答元"
       },
       "time_label": "時間"
     },
     "request": {
       "payload_byte_unit": {
-        "one": "データバイト",
         "other": "データバイト"
       }
     }
@@ -146,13 +146,13 @@
   "sudo": {
     "errors": {
       "aborted": "認証が中断されました",
-      "built_in": "sudo は外部コマンドのみ実行します。{arg0} は組み込みコマンドです",
+      "built_in": "sudo は組み込みコマンド {arg0} を実行できません",
       "busy": "このユーザーの別の sudo 試行が進行中です",
       "command_not_allowed": "sudo で実行できるのは /applications/executables のコマンドだけです (名前または絶対パスで指定): {arg0}",
       "echo_not_suppressed": "パスワードを要求できません: 標準入力でエコーをオフにできません ({arg0})",
       "failed_to_execute": "コマンドを実行できませんでした: {arg0}",
       "locked_out": "失敗した試行が多すぎます: {arg0} 秒後に再試行してください",
-      "not_allowed": "許可されていません: sudo を使用できるのは administrator グループのメンバーだけです",
+      "not_allowed": "許可されていません: sudo を使用できるのは sudo グループのメンバーだけです",
       "password_too_long": "パスワードが長すぎます",
       "unknown_user": "不明なユーザーです: {arg0}",
       "usage": "使い方: sudo [-u ユーザー] コマンド [引数]..."
@@ -171,7 +171,67 @@
     "saved": "タイムゾーンを保存しました。今後起動するプログラムに適用されます。",
     "errors": {
       "invalid": "無効なタイムゾーンです。POSIX TZ 文字列 (例: CET-1CEST,M3.5.0,M10.5.0/3) か、time_zone -l に表示されるゾーン名を指定してください。",
+      "root_required": "システムのタイムゾーンを変更できるのは root だけです。sudo time_zone を使用してください。",
+      "target_not_root": "対象ユーザーは root ではありません。システムのタイムゾーンを変更できるのは root だけです。sudo -u root time_zone 値 を使用してください。",
       "failed_to_set": "タイムゾーンを保存できません: {arg0}"
+    }
+  },
+  "which": {
+    "built_in": "{arg0}: シェル組み込みコマンド"
+  },
+  "factory_reset": {
+    "usage": "使い方：reset --factory",
+    "confirm": "確認するには yes と入力して Enter キーを押してください：",
+    "cancelled": "リセットをキャンセルしました。",
+    "warning": "アカウント、個人データ、保存済みのクラッシュレポート、Wi-Fi設定を消去します。マウント済みのファイルシステムとインストール済みのアプリは保持します。デバイスが再起動します。",
+    "terminal_required": "初期化を確認するには端末が必要です。",
+    "restart_unavailable": "再起動できません。リセットは開始していません。",
+    "failed": "リセットが中断されました。もう一度実行して完了してください。",
+    "restart_manually": "データを消去しました。デバイスを手動で再起動してください。"
+  },
+  "wifi": {
+    "channel": "チャンネル",
+    "connected": "{arg0} に接続しました。",
+    "connecting_to": "{arg0} に接続しています...",
+    "forgotten": "保存されたネットワーク {arg0} を削除しました。",
+    "no_networks": "ネットワークが見つかりません。",
+    "errors": {
+      "connection_failed": "{arg0} に接続できません: {arg1}。",
+      "control": "Wi-Fi の制御に失敗しました: {arg0}",
+      "echo_not_suppressed": "パスワードを隠せません: {arg0}",
+      "invalid_name": "ネットワーク名は 1 から 32 バイトにしてください。",
+      "invalid_password": "このネットワークに合わないパスワードです。印字可能な ASCII 文字 8 から 63 文字、または 16 進数 64 桁を使ってください。",
+      "no_interface": "使用できる Wi-Fi インターフェースがありません。",
+      "not_root": "Wi-Fi ネットワークを変更できるのは root だけです。sudo /applications/executables/command_line_shell で root シェルを開いてください。",
+      "not_saved": "{arg0} は保存されたネットワークではありません。",
+      "password_too_long": "パスワードが 64 バイトを超えています。",
+      "scan_failed": "スキャンに失敗しました。",
+      "timeout": "Wi-Fi コントローラーが時間内に応答しませんでした。",
+      "unsupported_security": "この無線機はネットワークのセキュリティに対応していません。",
+      "usage": "使い方: wifi scan、wifi status、wifi connect 名前、wifi forget 名前"
+    },
+    "prompts": {
+      "password": "{arg0} のパスワード: "
+    },
+    "reasons": {
+      "association": "アクセスポイントが接続を拒否しました",
+      "authentication": "パスワードが違うか、セキュリティが一致しません",
+      "driver": "ドライバーが失敗しました",
+      "not_found": "ネットワークが圏外です",
+      "radio": "無線機が失敗しました",
+      "timeout": "アクセスポイントが応答しませんでした",
+      "unsupported": "この設定には対応していません"
+    },
+    "security": {
+      "open": "オープン",
+      "unsupported": "非対応"
+    },
+    "status": {
+      "connecting": "接続しています。",
+      "disconnected": "未接続です。",
+      "disconnecting": "切断しています。",
+      "last_error": "直前のエラー: {arg0}。",
+      "radio_off": "Wi-Fi はオフです。"
     }
   }
 }

@@ -5,10 +5,9 @@
 //! The buttons are disabled while no computer listens, and a clear message
 //! shows when this device has no emulation device node at all.
 
-use core::{ffi::CStr, ptr::null_mut};
+use core::ffi::CStr;
 use std::{
     ffi::CString,
-    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -59,37 +58,37 @@ fn error_text(error: shortcuts::Error) -> String {
 
 /// One media button and the consumer usage it sends.
 struct MediaButton {
-    object: *mut Object,
+    object: ObjectHandle,
     usage: u16,
 }
 
 /// One shortcut button and its parsed shortcut.
 struct ShortcutButton {
-    object: *mut Object,
+    object: ObjectHandle,
     shortcut: Shortcut,
 }
 
 /// One mouse click button and the buttons it presses.
 struct ClickButton {
-    object: *mut Object,
+    object: ObjectHandle,
     buttons: MouseButtons,
 }
 
 pub struct Interface {
-    window: *mut Object,
-    status: *mut Object,
-    notice: *mut Object,
-    action_notice: *mut Object,
-    tabs: *mut Object,
+    window: ObjectHandle,
+    status: ObjectHandle,
+    notice: ObjectHandle,
+    action_notice: ObjectHandle,
+    tabs: ObjectHandle,
     media_buttons: Vec<MediaButton>,
-    grid: *mut Object,
+    grid: ObjectHandle,
     shortcut_buttons: Vec<ShortcutButton>,
-    pad: *mut Object,
-    scroll_strip: *mut Object,
+    pad: ObjectHandle,
+    scroll_strip: ObjectHandle,
     click_buttons: Vec<ClickButton>,
-    profile_dropdown: *mut Object,
-    layout_dropdown: *mut Object,
-    mouse_switch: *mut Object,
+    profile_dropdown: ObjectHandle,
+    layout_dropdown: ObjectHandle,
+    mouse_switch: ObjectHandle,
     device: Option<Emulation>,
     storage: Option<Storage>,
     settings: Settings,
@@ -116,9 +115,10 @@ pub struct Interface {
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             object_set_padding(window, 4)?;
@@ -148,16 +148,16 @@ impl Interface {
                 status,
                 notice,
                 action_notice,
-                tabs: null_mut(),
+                tabs: 0,
                 media_buttons: Vec::new(),
-                grid: null_mut(),
+                grid: 0,
                 shortcut_buttons: Vec::new(),
-                pad: null_mut(),
-                scroll_strip: null_mut(),
+                pad: 0,
+                scroll_strip: 0,
                 click_buttons: Vec::new(),
-                profile_dropdown: null_mut(),
-                layout_dropdown: null_mut(),
-                mouse_switch: null_mut(),
+                profile_dropdown: 0,
+                layout_dropdown: 0,
+                mouse_switch: 0,
                 device: None,
                 storage: Storage::from_environment(),
                 settings: Settings::default(),
@@ -262,18 +262,18 @@ impl Interface {
     /// mouse pad setting changes the set of pages.
     unsafe fn build_tabs(&mut self) -> wasm::Result<()> {
         unsafe {
-            if !self.tabs.is_null() {
+            if self.tabs != 0 {
                 delete(self.tabs)?;
             }
             self.media_buttons.clear();
             self.shortcut_buttons.clear();
             self.click_buttons.clear();
-            self.grid = null_mut();
-            self.pad = null_mut();
-            self.scroll_strip = null_mut();
-            self.profile_dropdown = null_mut();
-            self.layout_dropdown = null_mut();
-            self.mouse_switch = null_mut();
+            self.grid = 0;
+            self.pad = 0;
+            self.scroll_strip = 0;
+            self.profile_dropdown = 0;
+            self.layout_dropdown = 0;
+            self.mouse_switch = 0;
             // The controls are new objects: the connection state is applied
             // to them again.
             self.applied_disabled = None;
@@ -294,7 +294,7 @@ impl Interface {
         }
     }
 
-    unsafe fn tab(&self, name: &CStr) -> wasm::Result<*mut Object> {
+    unsafe fn tab(&self, name: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let tab = tabview_add_tab(self.tabs, name.as_ptr())?;
             object_set_flex_flow(tab, FlexFlow::Column)?;
@@ -540,7 +540,7 @@ impl Interface {
                 .chain(self.click_buttons.iter().map(|button| button.object))
                 .chain([self.pad, self.scroll_strip])
             {
-                if object.is_null() {
+                if object == 0 {
                     continue;
                 }
                 if disabled {
@@ -596,7 +596,15 @@ impl Interface {
         }
     }
 
-    fn handle(&mut self, code: u32, target: *mut Object, x: i32, y: i32) -> wasm::Result<()> {
+    fn handle(&mut self, event: EventRecord) -> wasm::Result<()> {
+        let EventRecord {
+            kind: code,
+            target,
+            flags,
+            x,
+            y,
+            ..
+        } = event;
         if code == EventCode::Clicked as u32 {
             if let Some(button) = self.media_buttons.iter().find(|b| b.object == target) {
                 let usage = button.usage;
@@ -649,9 +657,9 @@ impl Interface {
         }
         // Pointer events on the mouse pad and the scroll strip.
         if target == self.pad {
-            if code == EventCode::Pressed as u32 {
+            if flags & EVENT_HAS_POINTER != 0 && code == EventCode::Pressed as u32 {
                 self.pad_state.press(x, y);
-            } else if code == EventCode::Pressing as u32 {
+            } else if flags & EVENT_HAS_POINTER != 0 && code == EventCode::Pressing as u32 {
                 let (dx, dy) = self.pad_state.drag(x, y);
                 if dx != 0 || dy != 0 {
                     self.act(|device| channel::mouse_move(device, MouseButtons::NONE, dx, dy));
@@ -662,9 +670,9 @@ impl Interface {
             return Ok(());
         }
         if target == self.scroll_strip {
-            if code == EventCode::Pressed as u32 {
+            if flags & EVENT_HAS_POINTER != 0 && code == EventCode::Pressed as u32 {
                 self.scroll_state.press(y);
-            } else if code == EventCode::Pressing as u32 {
+            } else if flags & EVENT_HAS_POINTER != 0 && code == EventCode::Pressing as u32 {
                 let wheel = self.scroll_state.drag(y);
                 if wheel != 0 {
                     self.act(|device| channel::mouse_scroll(device, wheel));
@@ -707,29 +715,17 @@ impl Interface {
             }
             // Bound the work per turn even if an input device floods the
             // window queue.
+            let mut queue_empty = false;
             for _ in 0..32 {
-                let mut code = EventCode::All as u32;
-                let mut target: *mut Object = null_mut();
-                let (mut x, mut y, mut _width, mut _height) = (0, 0, 0, 0);
-                unsafe {
-                    window_pop_pointer_event(
-                        self.window,
-                        &mut code,
-                        (&mut target as *mut *mut Object).cast(),
-                        &mut x,
-                        &mut y,
-                        &mut _width,
-                        &mut _height,
-                    )?;
-                }
-                if code == EVENT_CLOSE_REQUESTED {
+                let Some(event) = next_window_event(self.window)? else {
+                    queue_empty = true;
+                    break;
+                };
+                if event.kind == EVENT_CLOSE_REQUESTED {
                     self.close_requested = true;
                     break;
                 }
-                if code == EventCode::All as u32 {
-                    break;
-                }
-                self.handle(code, target, x, y)?;
+                self.handle(event)?;
                 if self.close_requested {
                     break;
                 }
@@ -740,7 +736,19 @@ impl Interface {
             if Instant::now() >= self.next_poll {
                 self.poll_status();
             }
-            sleep(Duration::from_millis(50));
+            if queue_empty {
+                let timeout = if self.device.is_some() {
+                    self.next_poll
+                        .saturating_duration_since(Instant::now())
+                        .as_millis()
+                        .min(u128::from(u32::MAX)) as u32
+                } else {
+                    WAIT_WITHOUT_TIME_LIMIT
+                };
+                if timeout != 0 {
+                    wait_window_event(self.window, timeout)?;
+                }
+            }
         }
     }
 }

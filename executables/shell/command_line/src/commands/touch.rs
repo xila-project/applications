@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use getargs::Options;
 use getargs_derive::Error as ArgumentError;
 use xila::{
-    file_system::{AccessFlags, CreateFlags, Flags, Path},
+    file_system::{AccessFlags, CreateFlags, Flags},
     virtual_file_system::File,
 };
 
@@ -18,7 +18,7 @@ impl UserCommand for TouchCommand {
         &self,
         context: &mut C,
         options: &mut Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -88,7 +88,7 @@ mod filesystem_tests {
     use xila::task;
     use xila::{
         executable::{ExecutableContext, Standard},
-        file_system::{PathOwned, Statistics},
+        file_system::{Path, PathOwned, Statistics},
         task::TaskIdentifier,
         virtual_file_system::Directory,
     };
@@ -130,7 +130,7 @@ mod filesystem_tests {
 
     async fn touch<'a>(context: &mut Context, paths: &'a [&'a str]) -> Result<(), Error<'a>> {
         TouchCommand
-            .execute(context, &mut Options::new(paths.iter().copied()), &[])
+            .execute(context, &mut Options::new(paths.iter().copied()), "")
             .await
     }
 

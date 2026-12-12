@@ -1,5 +1,5 @@
 //! Settings screen: the server connection, the long-lived access token (typed
-//! in a field hidden behind a mask until Show is pressed, or imported from a
+//! in a field hidden until Show is pressed, or imported from a
 //! file such as one on an SD card) and the entity list with a picker on the
 //! server. It edits a draft of the configuration and writes the same files as
 //! the terminal route when saved.
@@ -16,7 +16,7 @@ use home_assistant::{
     storage::{MAXIMUM_TOKEN_LENGTH, Storage, validate_token},
     text::{error_message, invalid_message},
 };
-use std::{string::String, thread::sleep, time::Duration, vec::Vec};
+use std::{path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
 use wasm::*;
 
 use crate::widgets::*;
@@ -24,10 +24,6 @@ use crate::widgets::*;
 const ERROR_COLOR: u32 = 0xEF4444;
 const SUCCESS_COLOR: u32 = 0x22C55E;
 const MUTED_COLOR: u32 = 0x71717A;
-
-/// Default path of the import file: the SD card mount of the boards that have
-/// one, such as the WT32-SC01 Plus.
-const DEFAULT_IMPORT_PATH: &str = "/media/sd_card/home_assistant_token.txt";
 
 pub struct Context<'a> {
     pub storage: Option<&'a Storage>,
@@ -61,45 +57,44 @@ enum Action {
 
 /// The picker page over the settings.
 struct Picker {
-    root: *mut Object,
+    root: ObjectHandle,
     /// The page body the list is built in.
-    parent: *mut Object,
-    content: *mut Object,
+    parent: ObjectHandle,
+    content: ObjectHandle,
     /// The message line of the picker page: while the picker is open, the
     /// settings page is hidden, so messages go here.
-    message: *mut Object,
+    message: ObjectHandle,
     /// The last areas answer, when the area list shows.
     areas: Vec<Entry>,
     /// Switches of the entity rows showing, with the entity identifier.
-    switches: Vec<(*mut Object, String)>,
+    switches: Vec<(ObjectHandle, String)>,
 }
 
 pub struct Settings {
-    window: *mut Object,
-    root: *mut Object,
+    window: ObjectHandle,
+    root: ObjectHandle,
     draft: Configuration,
-    message: *mut Object,
-    url: *mut Object,
-    refresh: *mut Object,
-    token_field: *mut Object,
-    token_toggle_label: *mut Object,
-    /// The token of the token field. The field itself shows [`SECRET_MASK`]
-    /// while it is hidden, so the secret is kept here, never read back from
-    /// the masked text.
+    message: ObjectHandle,
+    url: ObjectHandle,
+    refresh: ObjectHandle,
+    token_field: ObjectHandle,
+    token_toggle_label: ObjectHandle,
+    /// The token of the token field.
     token: String,
     token_visible: bool,
     /// Hint under the token field, shown while the field is hidden.
-    token_hint: *mut Object,
-    import_field: *mut Object,
-    entities_section: *mut Object,
-    entities_content: *mut Object,
-    manual_field: *mut Object,
+    token_hint: ObjectHandle,
+    import_picker: Option<ObjectHandle>,
+    import_pending: bool,
+    entities_section: ObjectHandle,
+    entities_content: ObjectHandle,
+    manual_field: ObjectHandle,
     picker: Option<Picker>,
-    actions: Vec<(*mut Object, Action)>,
+    actions: Vec<(ObjectHandle, Action)>,
 }
 
 /// Caption above a field.
-unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe {
         let caption = paragraph(parent, text, FONT_SMALL)?;
         object_set_text_color(caption, MUTED_COLOR, 0)?;
@@ -107,19 +102,19 @@ unsafe fn caption(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> 
     }
 }
 
-unsafe fn section(parent: *mut Object, text: &str) -> wasm::Result<*mut Object> {
+unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe { paragraph(parent, text, FONT_MEDIUM) }
 }
 
 /// A page filling the window: a bar, a message line, then a scrolling body.
 struct Page {
-    root: *mut Object,
-    bar: *mut Object,
-    message: *mut Object,
-    body: *mut Object,
+    root: ObjectHandle,
+    bar: ObjectHandle,
+    message: ObjectHandle,
+    body: ObjectHandle,
 }
 
-unsafe fn page(window: *mut Object, title: &str) -> wasm::Result<Page> {
+unsafe fn page(window: ObjectHandle, title: &str) -> wasm::Result<Page> {
     unsafe {
         let root = container(window)?;
         object_set_width(root, percentage(100)?)?;
@@ -151,7 +146,7 @@ impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
     /// fields when there is none, and the saved `token` in the token field.
     pub unsafe fn open(
-        window: *mut Object,
+        window: ObjectHandle,
         configuration: Option<&Configuration>,
         token: Option<&str>,
     ) -> wasm::Result<Self> {
@@ -189,8 +184,6 @@ impl Settings {
             let (token_toggle, token_toggle_label) =
                 labelled_button(token_row, t!("settings.show"), OUTLINE)?;
             let token_hint = caption(root, t!("settings.token_hint"))?;
-            caption(root, t!("settings.import_path"))?;
-            let import_field = field(root, DEFAULT_IMPORT_PATH, 256)?;
             let import_row = flex(root, FlexFlow::Row)?;
             paragraph(root, t!("settings.token_help_create"), FONT_SMALL)?;
             paragraph(root, t!("settings.token_help_terminal"), FONT_SMALL)?;
@@ -215,7 +208,8 @@ impl Settings {
                 // An empty token starts visible, so it can be typed directly.
                 token_visible: token.is_empty(),
                 token_hint,
-                import_field,
+                import_picker: None,
+                import_pending: false,
                 entities_section,
                 entities_content,
                 manual_field,
@@ -227,7 +221,12 @@ impl Settings {
                 button(import_row, t!("settings.import"), OUTLINE)?,
                 Action::Import,
             ));
-            settings.update_token_field()?;
+            set_field_bounded(
+                settings.token_field,
+                &settings.token,
+                MAXIMUM_TOKEN_LENGTH as u32,
+            )?;
+            textarea_set_password_mode(settings.token_field, !settings.token_visible)?;
             let caption = if settings.token_visible {
                 t!("settings.hide")
             } else {
@@ -341,27 +340,10 @@ impl Settings {
         }
     }
 
-    /// Shows the token field as the secret while it is visible, as the mask
-    /// while it is hidden.
-    unsafe fn update_token_field(&self) -> wasm::Result<()> {
-        let shown = if self.token_visible {
-            self.token.clone()
-        } else if self.token.is_empty() {
-            String::new()
-        } else {
-            String::from(SECRET_MASK)
-        };
-        unsafe { set_field_bounded(self.token_field, &shown, MAXIMUM_TOKEN_LENGTH as u32) }
-    }
-
     /// The token of the token field, checked: the picker and the save both
-    /// need a token the header can carry. While the field is visible, its
-    /// text is read back, so a change event drained after a blocking call
-    /// does not lose an edit.
+    /// need a token the header can carry.
     unsafe fn token(&mut self) -> wasm::Result<core::result::Result<String, Error>> {
-        if self.token_visible {
-            self.token = unsafe { field_text(self.token_field)? };
-        }
+        self.token = unsafe { field_text(self.token_field)? };
         let token = self.token.trim();
         if token.is_empty() {
             return Ok(Err(Error::MissingToken));
@@ -379,45 +361,69 @@ impl Settings {
     /// Discards the window events queued while a blocking call ran, so a tap
     /// made during it does not start another one right away. The close
     /// request is the exception: the host sends it only once, so it is kept
-    /// for the run loop.
+    /// for the run loop. Drain before showing the result to keep input
+    /// for the updated controls.
     unsafe fn drain_events(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
         loop {
-            let mut code = EventCode::All as u32;
-            let mut target: *mut Object = core::ptr::null_mut();
-            unsafe {
-                window_pop_event(
-                    self.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                )?;
-            }
+            let Some(EventRecord { kind: code, .. }) = next_window_event(self.window)? else {
+                return Ok(());
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 *context.close_requested = true;
-                return Ok(());
-            }
-            if code == EventCode::All as u32 {
                 return Ok(());
             }
         }
     }
 
-    /// Imports the token from the file of the import field into the token
-    /// field. The source file is only read.
-    unsafe fn import_token(&mut self) -> wasm::Result<()> {
-        let path = unsafe { field_text(self.import_field)? };
-        let path = path.trim();
-        let result = if path.is_empty() {
-            Err(Error::ImportMissing)
+    unsafe fn choose_import_file(&mut self) -> wasm::Result<()> {
+        let mode = FilePickerMode::OpenFile as u32;
+        let initial = if Path::new("/media/sd_card").is_dir() {
+            c"/media/sd_card/home_assistant_token.txt"
         } else {
-            Storage::read_token_file(path)
+            c"/"
         };
+        unsafe {
+            if let Some(picker) = self.import_picker {
+                file_picker_reset(picker, mode, initial.as_ptr())?;
+            } else {
+                self.import_picker = Some(file_picker_create(self.root, mode, initial.as_ptr())?);
+            }
+        }
+        self.import_pending = true;
+        Ok(())
+    }
+
+    pub fn is_importing(&self) -> bool {
+        self.import_pending
+    }
+
+    pub unsafe fn poll_import(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
+        let Some(picker) = self.import_picker.filter(|_| self.import_pending) else {
+            return Ok(());
+        };
+        let status = unsafe { file_picker_get_status(picker)? };
+        if status == FilePickerStatus::Pending as u32 {
+            return Ok(());
+        }
+        self.import_pending = false;
+        if status != FilePickerStatus::Selected as u32 {
+            return Ok(());
+        }
+        let mut buffer = Vec::new();
+        let path = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+            file_picker_get_path(picker, output, capacity, required)
+        })?
+        .to_str()
+        .map_err(|_| -1)?;
+        let result = Storage::read_token_file(path);
+        unsafe { self.drain_events(context)? };
         match result {
             Ok(token) => {
                 self.token = token;
-                // An imported token is masked like a saved one.
                 self.token_visible = false;
                 unsafe {
-                    self.update_token_field()?;
+                    set_field_bounded(self.token_field, &self.token, MAXIMUM_TOKEN_LENGTH as u32)?;
+                    textarea_set_password_mode(self.token_field, true)?;
                     set_text(self.token_toggle_label, t!("settings.show"))?;
                     set_hidden(self.token_hint, false)?;
                     self.show_message(t!("settings.imported"), SUCCESS_COLOR)
@@ -658,29 +664,16 @@ impl Settings {
     pub unsafe fn handle(
         &mut self,
         code: u32,
-        target: *mut Object,
+        target: ObjectHandle,
         context: &mut Context<'_>,
     ) -> wasm::Result<Outcome> {
+        if self.import_pending {
+            return Ok(Outcome::Stay);
+        }
         unsafe {
             if code == EventCode::ValueChanged as u32 {
                 if target == self.token_field {
-                    if self.token_visible {
-                        self.token = field_text(self.token_field)?;
-                    } else {
-                        // Hidden, the field shows the mask: an edit cannot be
-                        // told apart from the mask, so it is discarded and the
-                        // mask shown again. Setting the same text again would
-                        // send another change event, so only reset when the
-                        // text differs.
-                        let shown = if self.token.is_empty() {
-                            String::new()
-                        } else {
-                            String::from(SECRET_MASK)
-                        };
-                        if field_text(self.token_field)? != shown {
-                            self.update_token_field()?;
-                        }
-                    }
+                    self.token = field_text(self.token_field)?;
                     return Ok(Outcome::Stay);
                 }
                 if let Some(picker) = &self.picker
@@ -718,16 +711,16 @@ impl Settings {
                 Action::Cancel => return Ok(Outcome::Close),
                 Action::ToggleToken => {
                     self.token_visible = !self.token_visible;
-                    self.update_token_field()?;
                     let caption = if self.token_visible {
                         t!("settings.hide")
                     } else {
                         t!("settings.show")
                     };
                     set_text(self.token_toggle_label, caption)?;
+                    textarea_set_password_mode(self.token_field, !self.token_visible)?;
                     set_hidden(self.token_hint, self.token_visible)?;
                 }
-                Action::Import => self.import_token()?,
+                Action::Import => self.choose_import_file()?,
                 Action::AddManual => {
                     let text = field_text(self.manual_field)?.trim().to_string();
                     if is_valid_entity_id(&text)
@@ -780,9 +773,6 @@ impl Settings {
                     self.build_entities()?;
                 }
             }
-            // A blocking call may have queued taps: discard them, but keep a
-            // close request for the run loop.
-            self.drain_events(context)?;
         }
         Ok(Outcome::Stay)
     }

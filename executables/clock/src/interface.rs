@@ -5,9 +5,7 @@ use clock::{
 use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
-    ptr::null_mut,
-    thread::sleep,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use wasm::*;
 
@@ -62,27 +60,27 @@ enum Text {
 const TEXT_COUNT: usize = 8;
 
 struct Interface {
-    window: *mut Object,
-    tabs: *mut Object,
+    window: ObjectHandle,
+    tabs: ObjectHandle,
     compact: bool,
     /// Seconds ring around the time (wide windows only).
-    clock_ring: *mut Object,
-    laps_card: *mut Object,
-    controls: Vec<(*mut Object, Action)>,
-    texts: [*mut Object; TEXT_COUNT],
+    clock_ring: ObjectHandle,
+    laps_card: ObjectHandle,
+    controls: Vec<(ObjectHandle, Action)>,
+    texts: [ObjectHandle; TEXT_COUNT],
     rendered: [String; TEXT_COUNT],
-    banner: *mut Object,
-    snooze: *mut Object,
-    format_switch: *mut Object,
-    alarm_hour: *mut Object,
-    alarm_minute: *mut Object,
-    days: [*mut Object; 7],
+    banner: ObjectHandle,
+    snooze: ObjectHandle,
+    format_switch: ObjectHandle,
+    alarm_hour: ObjectHandle,
+    alarm_minute: ObjectHandle,
+    days: [ObjectHandle; 7],
     selected_days: [bool; 7],
-    timer_picker: *mut Object,
-    timer_rollers: [*mut Object; 3],
-    timer_ring: *mut Object,
-    timer_idle_actions: *mut Object,
-    timer_active_actions: *mut Object,
+    timer_picker: ObjectHandle,
+    timer_rollers: [ObjectHandle; 3],
+    timer_ring: ObjectHandle,
+    timer_idle_actions: ObjectHandle,
+    timer_active_actions: ObjectHandle,
     /// Cached visibility, so `render` only touches objects that change.
     shown: Shown,
     settings: Settings,
@@ -96,12 +94,14 @@ struct Interface {
     zone: TimeZone,
 }
 
+/// The current UTC time since the Unix epoch, if the host has one.
+fn wall_duration_now() -> Option<core::time::Duration> {
+    SystemTime::now().duration_since(UNIX_EPOCH).ok()
+}
+
 /// The current UTC time in seconds, if the host has one.
 fn wall_now() -> Option<u64> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|value| value.as_secs())
+    wall_duration_now().map(|value| value.as_secs())
 }
 
 /// A date time formatter for the locale, shifted to the local time of `zone`
@@ -123,33 +123,31 @@ pub fn run() -> wasm::Result<()> {
     // The native epoch is supplied through WASI's monotonic clock.
     let epoch = Instant::now();
     let mut ui = unsafe { Interface::new()? };
-    let mut last_refresh = None;
+    let mut rendered_wall: Option<Option<u64>> = None;
+    let mut rendered_stopwatch_tenth: Option<u64> = None;
+    let mut last_unavailable_wall_check: Option<u64> = None;
     let mut alarm_sound = clock::sound::AlarmSound::default();
     loop {
         let now = epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         let wall = wall_now();
         let mut dirty = ui.tick(now, wall);
+        let mut queue_empty = false;
         // Bound work per turn even if an input device floods the window queue.
         for _ in 0..32 {
-            let mut code = 0u32;
-            let mut target: *mut Object = null_mut();
-            unsafe {
-                window_pop_event(
-                    ui.window,
-                    &mut code,
-                    (&mut target as *mut *mut Object).cast(),
-                )?;
-            }
+            let Some(EventRecord {
+                kind: code, target, ..
+            }) = next_window_event(ui.window)?
+            else {
+                queue_empty = true;
+                break;
+            };
             if code == EVENT_CLOSE_REQUESTED {
                 // Never drop a change made just before closing.
                 ui.flush_save();
                 unsafe {
-                    object_delete(u32::try_from(ui.window as usize).map_err(|_| -1)?)?;
+                    object_delete(ui.window)?;
                 }
                 return Ok(());
-            }
-            if code == EventCode::All as u32 {
-                break;
             }
             if code == EventCode::Clicked as u32
                 && let Some((_, action)) = ui
@@ -174,12 +172,18 @@ pub fn run() -> wasm::Result<()> {
         }
         let visible_stopwatch =
             unsafe { tabview_get_tab_active(ui.tabs)? } == TAB_STOPWATCH && ui.watch.is_running();
-        let interval = if visible_stopwatch { 100 } else { 1000 };
-        if dirty || last_refresh.is_none_or(|last| now.saturating_sub(last) >= interval) {
+        let stopwatch_tenth = visible_stopwatch.then(|| ui.watch.elapsed(now) / 100);
+        let wall_changed = rendered_wall != Some(wall)
+            || (wall.is_none()
+                && last_unavailable_wall_check.is_none_or(|last| now.saturating_sub(last) >= 1000));
+        let stopwatch_changed = visible_stopwatch && rendered_stopwatch_tenth != stopwatch_tenth;
+        if dirty || wall_changed || stopwatch_changed {
             unsafe {
                 ui.render(now, wall)?;
             }
-            last_refresh = Some(now);
+            rendered_wall = Some(wall);
+            rendered_stopwatch_tenth = stopwatch_tenth;
+            last_unavailable_wall_check = wall.is_none().then_some(now);
         }
         if ui.save_pending {
             let failed = ui.persistence_error;
@@ -190,14 +194,43 @@ pub fn run() -> wasm::Result<()> {
             }
         }
         alarm_sound.update(ui.alarm_alert.is_ringing() || ui.timer.finished());
-        // There is no blocking guest window-event API yet. Cooperatively wait
-        // between bounded event checks; elapsed durations do not count polls.
-        // A ringing tone needs short turns to keep the audio queue filled.
-        sleep(Duration::from_millis(if alarm_sound.is_active() {
-            5
-        } else {
-            100
-        }));
+        if queue_empty {
+            // A ringing tone needs short turns to keep the audio queue filled.
+            let timeout = if alarm_sound.is_active() {
+                5
+            } else {
+                let after = epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                let wall_wait = match wall_duration_now() {
+                    Some(duration) if Some(Some(duration.as_secs())) != rendered_wall => 0,
+                    Some(duration) => 1000 - u64::from(duration.subsec_millis()),
+                    None => 1000u64.saturating_sub(
+                        after.saturating_sub(last_unavailable_wall_check.unwrap_or(after)),
+                    ),
+                };
+                let stopwatch_wait = if visible_stopwatch {
+                    let elapsed = ui.watch.elapsed(after);
+                    if Some(elapsed / 100) != rendered_stopwatch_tenth {
+                        0
+                    } else {
+                        100 - (elapsed % 100)
+                    }
+                } else {
+                    u64::MAX
+                };
+                let timer_wait = if ui.timer.is_running() {
+                    ui.timer.remaining(after)
+                } else {
+                    u64::MAX
+                };
+                wall_wait
+                    .min(stopwatch_wait)
+                    .min(timer_wait)
+                    .min(u64::from(u32::MAX)) as u32
+            };
+            if timeout != 0 {
+                wait_window_event(ui.window, timeout)?;
+            }
+        }
     }
 }
 
@@ -233,14 +266,13 @@ impl Interface {
             if let (Some(alarm), Some(wall)) = (settings.alarm.as_mut(), wall_now()) {
                 alarm.reschedule(wall, &zone);
             }
+            require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
             let window = window_create()?;
             // Ensure a partially constructed window is released on FFI failure.
             match Self::build(window, store, settings, persistence_error, zone) {
                 Ok(ui) => Ok(ui),
                 Err(error) => {
-                    if let Ok(handle) = u32::try_from(window as usize) {
-                        let _ = object_delete(handle);
-                    }
+                    let _ = object_delete(window);
                     Err(error)
                 }
             }
@@ -248,7 +280,7 @@ impl Interface {
     }
 
     unsafe fn build(
-        window: *mut Object,
+        window: ObjectHandle,
         store: Option<Store>,
         settings: Settings,
         persistence_error: bool,
@@ -259,32 +291,32 @@ impl Interface {
             object_set_padding(window, 6)?;
             object_remove_flag(window, ObjectFlag::Scrollable)?;
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
-            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), core::ptr::null_mut());
+            let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             let mut ui = Self {
                 window,
-                tabs: null_mut(),
+                tabs: 0,
                 compact: false,
-                clock_ring: null_mut(),
-                laps_card: null_mut(),
+                clock_ring: 0,
+                laps_card: 0,
                 controls: Vec::with_capacity(24),
-                texts: [null_mut(); TEXT_COUNT],
+                texts: [0; TEXT_COUNT],
                 rendered: core::array::from_fn(|_| String::new()),
-                banner: null_mut(),
-                snooze: null_mut(),
-                format_switch: null_mut(),
-                alarm_hour: null_mut(),
-                alarm_minute: null_mut(),
-                days: [null_mut(); 7],
+                banner: 0,
+                snooze: 0,
+                format_switch: 0,
+                alarm_hour: 0,
+                alarm_minute: 0,
+                days: [0; 7],
                 selected_days: core::array::from_fn(|index| {
                     settings
                         .alarm
                         .is_some_and(|alarm| alarm.weekdays & (1 << index) != 0)
                 }),
-                timer_picker: null_mut(),
-                timer_rollers: [null_mut(); 3],
-                timer_ring: null_mut(),
-                timer_idle_actions: null_mut(),
-                timer_active_actions: null_mut(),
+                timer_picker: 0,
+                timer_rollers: [0; 3],
+                timer_ring: 0,
+                timer_idle_actions: 0,
+                timer_active_actions: 0,
                 shown: Shown::default(),
                 settings,
                 store,
@@ -554,7 +586,7 @@ impl Interface {
     }
 
     /// Read-only progress ring with values `0..=maximum`.
-    unsafe fn ring(parent: *mut Object, size: i32, maximum: i32) -> wasm::Result<*mut Object> {
+    unsafe fn ring(parent: ObjectHandle, size: i32, maximum: i32) -> wasm::Result<ObjectHandle> {
         unsafe {
             let ring = arc_create(parent)?;
             object_set_size(ring, size, size)?;
@@ -574,11 +606,11 @@ impl Interface {
     /// the two alarm rollers wrap to stay within the per-app options budget.
     unsafe fn roller(
         &self,
-        parent: *mut Object,
+        parent: ObjectHandle,
         count: u32,
         selected: u32,
         wrap: bool,
-    ) -> wasm::Result<*mut Object> {
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let roller = roller_create(parent)?;
             roller_set_options(
@@ -598,10 +630,10 @@ impl Interface {
 
     unsafe fn label(
         &self,
-        parent: *mut Object,
+        parent: ObjectHandle,
         text: &str,
         font: u32,
-    ) -> wasm::Result<*mut Object> {
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let label = label_create(parent)?;
             object_set_font(label, font, 0)?;
@@ -611,7 +643,7 @@ impl Interface {
     }
 
     /// Full-width, centered label.
-    unsafe fn centered(&self, parent: *mut Object, font: u32) -> wasm::Result<*mut Object> {
+    unsafe fn centered(&self, parent: ObjectHandle, font: u32) -> wasm::Result<ObjectHandle> {
         unsafe {
             let label = self.label(parent, "", font)?;
             object_set_width(label, percentage(100)?)?;
@@ -620,13 +652,13 @@ impl Interface {
         }
     }
 
-    unsafe fn text(label: *mut Object, text: &str) -> wasm::Result<()> {
+    unsafe fn text(label: ObjectHandle, text: &str) -> wasm::Result<()> {
         let text = CString::new(text).map_err(|_| -1)?;
         unsafe { label_set_text(label, text.as_ptr()) }
     }
 
     /// Transparent, centered, wrapping row.
-    unsafe fn row(&self, parent: *mut Object) -> wasm::Result<*mut Object> {
+    unsafe fn row(&self, parent: ObjectHandle) -> wasm::Result<ObjectHandle> {
         unsafe {
             let row = object_create(parent)?;
             object_set_background(row, 0, 0, 0)?;
@@ -641,7 +673,7 @@ impl Interface {
         }
     }
 
-    unsafe fn tab(&self, name: &CStr) -> wasm::Result<*mut Object> {
+    unsafe fn tab(&self, name: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let tab = tabview_add_tab(self.tabs, name.as_ptr())?;
             object_set_flex_flow(tab, FlexFlow::Column)?;
@@ -661,11 +693,11 @@ impl Interface {
 
     unsafe fn button(
         &mut self,
-        parent: *mut Object,
+        parent: ObjectHandle,
         text: &CStr,
         variant: u32,
         action: Action,
-    ) -> wasm::Result<*mut Object> {
+    ) -> wasm::Result<ObjectHandle> {
         unsafe {
             let button = button_create(parent)?;
             object_set_theme_variant(button, variant)?;
@@ -677,7 +709,7 @@ impl Interface {
         }
     }
 
-    unsafe fn set_hidden(object: *mut Object, hidden: bool) -> wasm::Result<()> {
+    unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
         unsafe {
             if hidden {
                 object_add_flag(object, ObjectFlag::Hidden)
@@ -875,7 +907,7 @@ impl Interface {
             );
             self.set_text(Text::Time, time)?;
             self.set_text(Text::Date, date)?;
-            if let (false, Some(wall)) = (self.clock_ring.is_null(), wall) {
+            if let (false, Some(wall)) = (self.clock_ring == 0, wall) {
                 unsafe { range_set_value(self.clock_ring, (wall % 60) as i32, false)? };
             }
         }

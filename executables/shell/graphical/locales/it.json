@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "Imposta la password",
-      "submit": "Accedi"
+      "submit": "Accedi",
+      "create_account": "Crea account"
     },
     "fields": {
       "confirm_password": "Conferma la nuova password",
@@ -33,7 +34,7 @@
     }
   },
   "overview": {
-    "desk": "Scrivania",
+    "title": "Applicazioni aperte",
     "application": "Applicazione"
   }
 }

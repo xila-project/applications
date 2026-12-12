@@ -11,13 +11,14 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use wasmi::{Engine, Instance, Linker, Module, Store, Val};
+use wasmi::{Engine, Instance, Linker, Module, ResumableCall, Store, Val};
 use xila::{
     file_system::{AccessFlags, Flags},
     task::TaskIdentifier,
     virtual_file_system::{File, SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
 
+use super::rights::right;
 use crate::host::{
     store::GlobalStore,
     wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext},
@@ -144,7 +145,6 @@ impl Guest {
 
         let mut wasi = WasiContext {
             files: Default::default(),
-            rights: Default::default(),
             next_fd: 4,
             arguments: Default::default(),
             environment: Default::default(),
@@ -154,7 +154,8 @@ impl Guest {
         };
         wasi.files.insert(
             ROOT as u32,
-            FileSystemItem::Directory(DirectoryVariant::preopen(vfs, task, preopen).await.unwrap()),
+            FileSystemItem::Directory(DirectoryVariant::preopen(vfs, task, preopen).await.unwrap())
+                .into(),
         );
         wasi.prestats.insert(
             ROOT as u32,
@@ -173,7 +174,8 @@ impl Guest {
             1,
             FileSystemItem::StandardOutput(FileVariant {
                 file: standard_output,
-            }),
+            })
+            .into(),
         );
 
         let engine = Engine::default();
@@ -183,11 +185,14 @@ impl Guest {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
                 graphics: crate::host::graphics::GraphicsState::new(None),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi,
             },
         );
@@ -209,7 +214,15 @@ impl Guest {
         } else {
             &mut result[..]
         };
-        function.call(&mut self.store, arguments, results)?;
+        let mut call = function.call_resumable(&mut self.store, arguments, results)?;
+        while let ResumableCall::HostTrap(trap) = call {
+            use crate::host::execution::{Suspend, complete_test_path_call};
+            if trap.host_error().downcast_ref::<Suspend>().is_none() {
+                return Err(wasmi::Error::new(trap.host_error().to_string()));
+            }
+            let status = complete_test_path_call(&mut self.store);
+            call = trap.resume(&mut self.store, &[Val::I32(status)], results)?;
+        }
         Ok(result[0].i32().unwrap_or(0))
     }
 
@@ -263,18 +276,29 @@ impl Guest {
         oflags: i32,
         rights: i64,
     ) -> Result<i32, i32> {
+        self.open_at(ROOT, lookup, path, oflags, (rights, 0))
+    }
+
+    fn open_at(
+        &mut self,
+        directory: i32,
+        lookup: i32,
+        path: &str,
+        oflags: i32,
+        rights: (i64, i64),
+    ) -> Result<i32, i32> {
         self.sync_all();
         let [pointer, length] = self.text(0, path);
         let status = self.call(
             "path_open",
             &[
-                i(ROOT),
+                i(directory),
                 i(lookup),
                 pointer,
                 length,
                 i(oflags),
-                l(rights),
-                l(0),
+                l(rights.0),
+                l(rights.1),
                 i(0),
                 i(8000),
             ],
@@ -287,7 +311,7 @@ impl Guest {
 
     /// Open (and create) a file for reading and writing.
     fn create(&mut self, path: &str) -> i32 {
-        self.open_with(path, 1, 2 | 64).unwrap()
+        self.open_with(path, CREATE, TEST_FILE_RIGHTS).unwrap()
     }
 
     fn open(&mut self, path: &str, rights: i64) -> Result<i32, i32> {
@@ -410,8 +434,8 @@ impl Guest {
     /// LittleFS keeps written data in the handle until it is synchronised;
     /// make every open file visible to path-based inspection.
     fn sync_all(&mut self) {
-        for item in self.store.data_mut().wasi.files.values_mut() {
-            if let FileSystemItem::File(FileVariant { file }) = item {
+        for descriptor in self.store.data_mut().wasi.files.values_mut() {
+            if let FileSystemItem::File(FileVariant { file }) = &mut descriptor.item {
                 file.flush().unwrap();
             }
         }
@@ -473,6 +497,18 @@ const TRUNCATE: i32 = 8;
 const READ: i64 = 1 << 1;
 const WRITE: i64 = 1 << 6;
 const SEEK: i64 = 1 << 2;
+const TEST_FILE_RIGHTS: i64 = (right::FD_DATASYNC
+    | right::FD_READ
+    | right::FD_SEEK
+    | right::FD_FDSTAT_SET_FLAGS
+    | right::FD_SYNC
+    | right::FD_TELL
+    | right::FD_WRITE
+    | right::FD_ADVISE
+    | right::FD_ALLOCATE
+    | right::FD_FILESTAT_GET
+    | right::FD_FILESTAT_SET_SIZE
+    | right::FD_FILESTAT_SET_TIMES) as i64;
 
 #[task::test]
 async fn the_guest_imports_every_preview_one_function_and_each_one_is_provided() {
@@ -534,7 +570,7 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
         .await
         .unwrap();
     }
-    let directory = guest.open_directory("list");
+    let directory = guest.open_directory("list", right::FD_READDIR);
     let readdir = |guest: &mut Guest, length: i32, cookie: i64| -> (i32, Vec<u8>) {
         guest.put(2000, &[0xee; 512]);
         let status = guest.call(
@@ -602,11 +638,67 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     let (status, bytes) = readdir(&mut guest, 24 + 5, 2);
     assert_eq!(status, 0);
     assert_eq!(directory_records(&bytes), all[2..3]);
+    let cursor = guest
+        .store
+        .data_mut()
+        .wasi
+        .get_synchronous_directory(directory as u32)
+        .unwrap();
+    assert_eq!(cursor.get_position().unwrap(), all[2].0);
+    let (status, bytes) = readdir(&mut guest, 512, all[2].0 as i64);
+    assert_eq!(status, 0);
+    assert_eq!(directory_records(&bytes), all[3..]);
 
     // The end-of-directory cookie reports no bytes without touching the directory.
     let (status, bytes) = readdir(&mut guest, 512, -1);
     assert_eq!(status, 0);
     assert!(bytes.is_empty());
+}
+
+#[task::test]
+async fn fd_readdir_resumes_at_memory_file_system_positions() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "memory"), 0);
+    guest
+        .vfs
+        .mount_file_system(
+            xila::memory_file_system::FileSystem::new(),
+            &"/sandbox/memory",
+            guest.task,
+        )
+        .await
+        .unwrap();
+    for path in ["memory/removed", "memory/first", "memory/second"] {
+        assert_eq!(guest.with_path("path_create_directory", ROOT, path), 0);
+    }
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "memory/removed"),
+        0
+    );
+
+    let directory = guest.open_directory("memory", right::FD_READDIR);
+    let read = |guest: &mut Guest, length: i32, cookie: u64| {
+        assert_eq!(
+            guest.call(
+                "fd_readdir",
+                &[i(directory), i(2000), i(length), l(cookie as i64), i(1300)],
+            ),
+            0
+        );
+        let written = guest.u32_at(1300) as usize;
+        directory_records(&guest.get(2000, written))
+    };
+
+    let first_page = read(&mut guest, 25 + 26 + 24 + 5, 0);
+    assert_eq!(first_page.len(), 3);
+    assert_eq!(first_page[2].2, "first");
+    let cookie = first_page[2].0;
+    assert!(cookie > 3);
+    let second_page = read(&mut guest, 512, cookie);
+    assert_eq!(second_page.len(), 1);
+    assert_eq!(second_page[0].2, "second");
+    // Restore the same position after moving past it.
+    assert_eq!(read(&mut guest, 512, cookie), second_page);
 }
 
 #[task::test]
@@ -622,7 +714,7 @@ async fn fd_readdir_truncates_a_name_longer_than_the_buffer() {
     )
     .await
     .unwrap();
-    let directory = guest.open_directory("long");
+    let directory = guest.open_directory("long", right::FD_READDIR);
     let readdir = |guest: &mut Guest, length: i32, cookie: i64| -> Vec<u8> {
         guest.put(2000, &[0xee; 512]);
         let status = guest.call(
@@ -698,7 +790,7 @@ async fn fd_allocate_grows_but_never_shrinks() {
         guest.call("fd_allocate", &[i(99), l(0), l(1)]),
         errno(Error::Badf)
     );
-    let read_only = guest.open("f", READ).unwrap();
+    let read_only = guest.open("f", READ | right::FD_ALLOCATE as i64).unwrap();
     assert_eq!(
         guest.call("fd_allocate", &[i(read_only), l(0), l(100)]),
         errno(Error::Badf)
@@ -780,10 +872,15 @@ async fn positioned_io_handles_vectors_and_validates_before_moving_bytes() {
 async fn positioned_io_rejects_the_wrong_kind_of_descriptor_and_access() {
     let mut guest = Guest::new().await;
     guest.file_with("f", b"data");
-    let read_only = guest.open("f", READ).unwrap();
-    let write_only = guest.open("f", WRITE).unwrap();
-    assert_eq!(guest.pwrite(read_only, 0, b"x"), Err(errno(Error::Badf)));
-    assert_eq!(guest.pread(write_only, 0, 1), Err(errno(Error::Badf)));
+    let read_only = guest
+        .open("f", READ | SEEK | right::FD_TELL as i64)
+        .unwrap();
+    let write_only = guest.open("f", WRITE | SEEK).unwrap();
+    assert_eq!(
+        guest.pwrite(read_only, 0, b"x"),
+        Err(errno(Error::Notcapable))
+    );
+    assert_eq!(guest.pread(write_only, 0, 1), Err(errno(Error::Notcapable)));
     assert_eq!(guest.pread(read_only, 0, 4).unwrap(), b"data");
     assert_eq!(guest.pread(ROOT, 0, 1), Err(errno(Error::Isdir)));
     assert_eq!(guest.pwrite(ROOT, 0, b"x"), Err(errno(Error::Isdir)));
@@ -811,7 +908,9 @@ async fn fd_filestat_set_size_resizes_in_both_directions() {
     assert_eq!(guest.size_of(fd), 6);
     assert_eq!(guest.pread(fd, 0, 10).unwrap(), b"0123\0\0");
     assert_eq!(guest.tell(fd), Ok(0));
-    let read_only = guest.open("f", READ).unwrap();
+    let read_only = guest
+        .open("f", READ | right::FD_FILESTAT_SET_SIZE as i64)
+        .unwrap();
     assert_eq!(
         guest.call("fd_filestat_set_size", &[i(read_only), l(1)]),
         errno(Error::Badf)
@@ -982,8 +1081,8 @@ impl Guest {
         self.call("fd_write", &[i(fd), i(1024), i(1), i(1100)])
     }
 
-    fn open_directory(&mut self, path: &str) -> i32 {
-        self.open_with(path, 2, 0).unwrap()
+    fn open_directory(&mut self, path: &str, rights: u32) -> i32 {
+        self.open_with(path, DIRECTORY, rights as i64).unwrap()
     }
 }
 
@@ -1162,11 +1261,118 @@ async fn fd_fdstat_set_flags_rejects_what_it_cannot_honour() {
 }
 
 #[task::test]
+async fn path_open_grants_only_the_requested_rights() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.fdstat(ROOT).unwrap(), (3, 0, u64::MAX, u64::MAX));
+    let fd = guest.open_with("f", CREATE, WRITE).unwrap();
+    assert_eq!(guest.fdstat(fd), Ok((4, 0, WRITE as u64, 0)));
+    assert_eq!(guest.write(fd, b"data"), 0);
+    assert_eq!(
+        guest.call("fd_filestat_get", &[i(fd), i(1300)]),
+        errno(Error::Notcapable)
+    );
+
+    let empty = guest.open("f", 1 << 63).unwrap();
+    assert_eq!(guest.fdstat(empty), Ok((4, 0, 0, 0)));
+}
+
+#[task::test]
+async fn path_open_drops_reserved_rights_bits() {
+    let mut guest = Guest::new().await;
+    let fd = guest
+        .open_with(
+            "f",
+            CREATE,
+            WRITE | i64::from(right::POLL_FD_READWRITE) | (1 << 29),
+        )
+        .unwrap();
+    assert_eq!(guest.fdstat(fd), Ok((4, 0, (WRITE | (1 << 27)) as u64, 0)));
+}
+
+#[task::test]
+async fn path_open_checks_parent_ceiling_before_creating_or_truncating() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
+    let base = (right::PATH_OPEN | right::PATH_CREATE_FILE | right::PATH_FILESTAT_SET_SIZE) as i64;
+    let directory = guest
+        .open_at(ROOT, FOLLOW, "sub", DIRECTORY, (base, READ))
+        .unwrap();
+    guest.file_with("sub/existing", b"keep");
+
+    assert_eq!(
+        guest.open_at(directory, FOLLOW, "new", CREATE | TRUNCATE, (WRITE, 0)),
+        Err(errno(Error::Notcapable))
+    );
+    assert!(!guest.exists("sub/new").await);
+    assert_eq!(
+        guest.open_at(
+            directory,
+            FOLLOW,
+            "existing",
+            CREATE | TRUNCATE,
+            (READ, WRITE)
+        ),
+        Err(errno(Error::Notcapable))
+    );
+    assert_eq!(guest.contents("sub/existing").await, b"keep");
+}
+
+#[task::test]
+async fn path_open_drops_file_only_base_rights_on_directories() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
+    let base = right::PATH_OPEN
+        | right::FD_READDIR
+        | right::FD_FILESTAT_GET
+        | right::FD_FILESTAT_SET_TIMES
+        | right::FD_SYNC
+        | right::FD_DATASYNC;
+    let requested = base as i64 | READ | WRITE | SEEK | (1 << 22);
+    let directory = guest
+        .open_at(ROOT, FOLLOW, "sub", DIRECTORY, (requested, READ | WRITE))
+        .unwrap();
+    assert_eq!(
+        guest.fdstat(directory),
+        Ok((3, 0, base as u64, (READ | WRITE) as u64))
+    );
+}
+
+#[task::test]
+async fn path_open_rejects_synchronization_flags_before_creating() {
+    // `ENOTSUP`, as `fd_fdstat_set_flags` (xila-project/applications#341).
+    let mut guest = Guest::new().await;
+    for flag in [DSYNC, 8, SYNC] {
+        let [pointer, length] = guest.text(0, "new");
+        assert_eq!(
+            guest.call(
+                "path_open",
+                &[
+                    i(ROOT),
+                    i(FOLLOW),
+                    pointer,
+                    length,
+                    i(CREATE),
+                    l(WRITE),
+                    l(0),
+                    i(flag),
+                    i(8000)
+                ]
+            ),
+            errno(Error::Notsup)
+        );
+    }
+    assert!(!guest.exists("new").await);
+}
+
+#[task::test]
 async fn dropped_rights_are_reported_and_enforced_and_cannot_be_regained() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
     let (filetype, _, base, inheriting) = guest.fdstat(fd).unwrap();
-    assert_eq!((filetype, base, inheriting), (4, u64::MAX, u64::MAX));
+    assert_eq!(
+        (filetype, base, inheriting),
+        (4, TEST_FILE_RIGHTS as u64, 0)
+    );
 
     let kept = READ | (1 << 2) | (1 << 5) | (1 << 21); // read, seek, tell, filestat_get
     assert_eq!(
@@ -1232,7 +1438,7 @@ async fn dropped_rights_are_reported_and_enforced_and_cannot_be_regained() {
     );
     // Other descriptors of the same file are unaffected.
     let other = guest.open("f", READ | WRITE).unwrap();
-    assert_eq!(guest.fdstat(other).unwrap().2, u64::MAX);
+    assert_eq!(guest.fdstat(other).unwrap().2, (READ | WRITE) as u64);
 }
 
 #[task::test]
@@ -1242,13 +1448,20 @@ async fn a_directory_with_reduced_rights_limits_what_it_opens_and_does() {
         .await
         .unwrap();
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
-    let directory = guest.open_directory("sub");
-    // Keep opening files and reading them, but nothing that changes names.
-    let path_open = 1 << 13;
+    let directory_rights = (right::PATH_OPEN | right::FD_READDIR) as i64;
+    let directory = guest
+        .open_at(
+            ROOT,
+            FOLLOW,
+            "sub",
+            DIRECTORY,
+            (directory_rights, READ | WRITE | SEEK),
+        )
+        .unwrap();
     assert_eq!(
         guest.call(
             "fd_fdstat_set_rights",
-            &[i(directory), l(path_open | (1 << 14)), l(READ | SEEK)]
+            &[i(directory), l(directory_rights), l(READ | SEEK)]
         ),
         0
     );
@@ -1271,38 +1484,23 @@ async fn a_directory_with_reduced_rights_limits_what_it_opens_and_does() {
         ),
         errno(Error::Notcapable)
     );
-    // Opening is allowed as long as the request stays within the inheriting rights.
     File::write_to_path(guest.vfs, guest.task, "/sandbox/sub/f", b"data")
         .await
         .unwrap();
-    let open = |guest: &mut Guest, name: &str, oflags: i32, base: i64| {
-        let [pointer, length] = guest.text(0, name);
-        guest.call(
-            "path_open",
-            &[
-                i(directory),
-                i(1),
-                pointer,
-                length,
-                i(oflags),
-                l(base),
-                l(0),
-                i(0),
-                i(8000),
-            ],
-        )
-    };
-    assert_eq!(open(&mut guest, "f", 0, READ | SEEK), 0);
-    let child = guest.u32_at(8000) as i32;
-    assert_eq!(guest.fdstat(child).unwrap().2, (READ | SEEK) as u64);
+    let child = guest
+        .open_at(directory, FOLLOW, "f", 0, (READ | SEEK, READ))
+        .unwrap();
+    assert_eq!(
+        guest.fdstat(child),
+        Ok((4, 0, (READ | SEEK) as u64, READ as u64))
+    );
     assert_eq!(guest.pread(child, 0, 4).unwrap(), b"data");
     assert_eq!(guest.pwrite(child, 0, b"x"), Err(errno(Error::Notcapable)));
-    assert_eq!(
-        open(&mut guest, "f", 0, READ | WRITE),
-        errno(Error::Notcapable)
-    );
     // Creating needs PATH_CREATE_FILE, which this directory lacks.
-    assert_eq!(open(&mut guest, "new", 1, READ), errno(Error::Notcapable));
+    assert_eq!(
+        guest.open_at(directory, FOLLOW, "new", CREATE, (READ, 0)),
+        Err(errno(Error::Notcapable))
+    );
     assert!(!guest.exists("sub/new").await);
 }
 
@@ -1338,10 +1536,10 @@ async fn fd_renumber_replaces_the_target_and_moves_rights() {
         errno(Error::Badf)
     );
     assert_eq!(guest.pread(second, 0, 3).unwrap(), b"aaa");
-    // Renumbering over an unrestricted descriptor drops the restriction of the old one.
+    // The replacement also carries its own rights.
     let third = guest.file_with("c", b"ccc");
     assert_eq!(guest.call("fd_renumber", &[i(third), i(second)]), 0);
-    assert_eq!(guest.fdstat(second).unwrap().2, u64::MAX);
+    assert_eq!(guest.fdstat(second).unwrap().2, TEST_FILE_RIGHTS as u64);
     // New descriptors never collide with a renumbered one.
     let fresh = guest.create("d");
     assert!(![first, second, third, ROOT, 1].contains(&fresh));
@@ -1402,7 +1600,7 @@ async fn renumbering_over_a_preopen_closes_it_and_ends_its_preopen_status() {
     assert_eq!(guest.pread(ROOT, 0, 4).unwrap(), b"data");
     assert_eq!(
         guest.with_path("path_create_directory", ROOT, "x"),
-        errno(Error::Notdir)
+        errno(Error::Notcapable)
     );
     assert_eq!(guest.pread(file, 0, 4), Err(errno(Error::Badf)));
 }
@@ -1479,8 +1677,8 @@ async fn path_rename_moves_replaces_and_renames_links_themselves() {
     assert_eq!(guest.with_path("path_create_directory", ROOT, "d"), 0);
     assert_eq!(guest.with_path("path_create_directory", ROOT, "e"), 0);
     guest.seed("d/x", b"inside").await;
-    let directory = guest.open_directory("d");
-    let other = guest.open_directory("e");
+    let directory = guest.open_directory("d", right::PATH_RENAME_SOURCE);
+    let other = guest.open_directory("e", right::PATH_RENAME_TARGET);
     let [from, from_length] = guest.text(0, "x");
     let [to, to_length] = guest.text(1, "y");
     assert_eq!(
@@ -1561,7 +1759,10 @@ async fn path_rename_cannot_reach_through_links_or_parents() {
     // A directory descriptor opened through a link keeps the original confinement.
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
     guest.symlink("sub", "inside");
-    let inside = guest.open_directory("inside");
+    let inside = guest.open_directory(
+        "inside",
+        right::PATH_CREATE_DIRECTORY | right::PATH_RENAME_SOURCE,
+    );
     assert_eq!(
         guest.with_path("path_create_directory", inside, "../planted"),
         escape
@@ -1818,7 +2019,10 @@ async fn path_filestat_set_times_cannot_reach_outside_the_preopen() {
     assert_ne!(outside.modification.as_u64(), 7);
     // Descriptors of directories obey the same confinement.
     assert_eq!(guest.with_path("path_create_directory", ROOT, "sub"), 0);
-    let sub = guest.open_directory("sub");
+    let sub = guest.open_directory(
+        "sub",
+        right::PATH_FILESTAT_SET_TIMES | right::FD_FILESTAT_SET_TIMES,
+    );
     let [pointer, length] = guest.text(0, "../../outside");
     assert_eq!(
         guest.call(
@@ -1917,7 +2121,7 @@ async fn socket_imports_fail_cleanly_because_no_socket_is_preopened() {
 impl Guest {
     /// Read a whole small file opened through `path` with `lookup`.
     fn read_through(&mut self, lookup: i32, path: &str) -> Result<Vec<u8>, i32> {
-        let fd = self.open_lookup(lookup, path, 0, READ)?;
+        let fd = self.open_lookup(lookup, path, 0, READ | SEEK)?;
         let bytes = self.pread(fd, 0, 64);
         assert_eq!(self.call("fd_close", &[i(fd)]), 0);
         bytes
@@ -1959,7 +2163,9 @@ async fn path_open_follows_a_final_link_only_with_symlink_follow() {
     // Without it, a final link is never opened, whatever it points to and
     // whatever the open flags ask for.
     for link in ["file_link", "directory_link", "dangling"] {
-        for oflags in [0, CREATE, CREATE | TRUNCATE, DIRECTORY, CREATE | DIRECTORY] {
+        // `CREATE | DIRECTORY` is `EINVAL` before any lookup, see
+        // `path_open_decodes_every_flag_before_opening`.
+        for oflags in [0, CREATE, CREATE | TRUNCATE, DIRECTORY] {
             assert_eq!(
                 guest.open_lookup(NO_FOLLOW, link, oflags, READ | WRITE),
                 Err(looping),
@@ -2291,5 +2497,259 @@ async fn a_preopen_reached_through_a_link_is_resolved_once() {
         DirectoryVariant::preopen(guest.vfs, guest.task, "/dangling")
             .await
             .is_err()
+    );
+}
+
+/// `path_open` below the preopen with explicit `oflags` and `fdflags`.
+fn open_flags(
+    guest: &mut Guest,
+    path: &str,
+    oflags: i32,
+    rights: i64,
+    fdflags: i32,
+) -> Result<i32, i32> {
+    let [pointer, length] = guest.text(0, path);
+    let status = guest.call(
+        "path_open",
+        &[
+            i(ROOT),
+            i(FOLLOW),
+            pointer,
+            length,
+            i(oflags),
+            l(rights),
+            l(0),
+            i(fdflags),
+            i(8000),
+        ],
+    );
+    match status {
+        0 => Ok(guest.u32_at(8000) as i32),
+        error => Err(error),
+    }
+}
+
+#[task::test]
+async fn positioned_reads_use_the_vectors_validated_before_the_transfer() {
+    // xila-project/applications#318: the first buffer overlaps the iovec table.
+    // The bytes it receives rewrite the second entry to point at 2000, but the
+    // call must keep the second vector it validated (1500, 4 bytes).
+    let mut guest = Guest::new().await;
+    let mut content = Vec::new();
+    content.extend_from_slice(&1024u32.to_le_bytes());
+    content.extend_from_slice(&16u32.to_le_bytes());
+    content.extend_from_slice(&2000u32.to_le_bytes());
+    content.extend_from_slice(&4u32.to_le_bytes());
+    content.extend_from_slice(b"WXYZ");
+    let fd = guest.file_with("vectors", &content);
+    for (address, buffer, length) in [(1024, 1024u32, 16u32), (1032, 1500, 4)] {
+        guest.put(address, &buffer.to_le_bytes());
+        guest.put(address + 4, &length.to_le_bytes());
+    }
+    guest.put(1500, &[0; 4]);
+    guest.put(2000, &[0; 4]);
+    assert_eq!(
+        guest.call("fd_pread", &[i(fd), i(1024), i(2), l(0), i(1100)]),
+        0
+    );
+    assert_eq!(guest.u32_at(1100), 20);
+    assert_eq!(guest.get(1500, 4), b"WXYZ");
+    assert_eq!(guest.get(2000, 4), [0; 4]);
+}
+
+#[task::test]
+async fn fd_seek_with_a_bad_result_address_leaves_the_cursor() {
+    // xila-project/applications#323.
+    let mut guest = Guest::new().await;
+    let fd = guest.file_with("seek", b"0123456789");
+    assert_eq!(
+        guest.call("fd_seek", &[i(fd), l(5), i(0), i(65536 - 4)]),
+        errno(Error::Fault)
+    );
+    assert_eq!(guest.tell(fd), Ok(0));
+}
+
+#[task::test]
+async fn fd_seek_rights_imply_fd_tell_rights() {
+    // xila-project/applications#327: `FD_SEEK` implies `FD_TELL` in Preview 1.
+    let mut guest = Guest::new().await;
+    guest.file_with("seek", b"0123456789");
+    let fd = guest.open("seek", READ | SEEK).unwrap();
+    assert_eq!(guest.call("fd_seek", &[i(fd), l(4), i(0), i(1100)]), 0);
+    assert_eq!(guest.tell(fd), Ok(4));
+    assert_eq!(guest.call("fd_seek", &[i(fd), l(0), i(1), i(1100)]), 0);
+    assert_eq!(guest.u64_at(1100), 4);
+    // Without either right, both position queries are refused.
+    let fd = guest.open("seek", READ).unwrap();
+    assert_eq!(guest.tell(fd), Err(errno(Error::Notcapable)));
+}
+
+#[task::test]
+async fn path_open_decodes_every_flag_before_opening() {
+    // xila-project/applications#324 and #341.
+    let mut guest = Guest::new().await;
+    let fd = guest.file_with("data", b"hello");
+    assert_eq!(guest.call("fd_close", &[i(fd)]), 0);
+
+    // TRUNCATE without CREATE truncates an existing file.
+    let fd = open_flags(&mut guest, "data", TRUNCATE, READ | WRITE, 0).unwrap();
+    assert_eq!(guest.call("fd_close", &[i(fd)]), 0);
+    assert_eq!(guest.stat("data").await.unwrap().0, 0);
+    // and still requires the file to exist.
+    assert_eq!(
+        open_flags(&mut guest, "missing", TRUNCATE, READ | WRITE, 0),
+        Err(errno(Error::Noent))
+    );
+
+    // NONBLOCK is applied, not dropped.
+    let fd = open_flags(&mut guest, "data", 0, READ, NONBLOCK).unwrap();
+    assert_eq!(guest.fdstat(fd).unwrap().1, NONBLOCK as u16);
+
+    // Undefined bits and contradictory requests change nothing.
+    for (oflags, fdflags) in [
+        (16, 0),
+        (EXCLUSIVE, 0),
+        (DIRECTORY | CREATE, 0),
+        (DIRECTORY | TRUNCATE, 0),
+        (DIRECTORY | EXCLUSIVE, 0),
+        (CREATE, 32),
+    ] {
+        assert_eq!(
+            open_flags(&mut guest, "new", oflags, READ | WRITE, fdflags),
+            Err(errno(Error::Inval)),
+            "{oflags} {fdflags}"
+        );
+    }
+    assert!(!guest.exists("new").await);
+    assert_eq!(
+        open_flags(&mut guest, ".", DIRECTORY, 0, NONBLOCK),
+        Err(errno(Error::Notsup))
+    );
+}
+
+#[task::test]
+async fn fd_fdstat_set_rights_ignores_reserved_bits_of_the_request() {
+    // xila-project/applications#341: a descriptor opened with `-1` holds the
+    // defined rights, and repeating `-1` keeps them.
+    let mut guest = Guest::new().await;
+    let fd = guest.open_with("all", CREATE, -1).unwrap();
+    let before = guest.fdstat(fd).unwrap();
+    assert_eq!(before.2, u64::from(super::rights::DEFINED));
+    assert_eq!(guest.call("fd_fdstat_set_rights", &[i(fd), l(-1), l(0)]), 0);
+    assert_eq!(guest.fdstat(fd).unwrap(), before);
+    // A defined right the descriptor lost cannot be requested back, also not
+    // through `-1`.
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(READ), l(0)]),
+        0
+    );
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(-1), l(0)]),
+        errno(Error::Notcapable)
+    );
+    assert_eq!(guest.fdstat(fd).unwrap().2, READ as u64);
+    assert_eq!(
+        guest.call("fd_fdstat_set_rights", &[i(fd), l(READ | WRITE), l(0)]),
+        errno(Error::Notcapable)
+    );
+}
+
+#[task::test]
+async fn path_filestat_get_rejects_undefined_lookup_flags() {
+    // xila-project/applications#325.
+    let mut guest = Guest::new().await;
+    guest.file_with("data", b"x");
+    for flags in [2, 3, -1] {
+        let [pointer, length] = guest.text(0, "data");
+        assert_eq!(
+            guest.call(
+                "path_filestat_get",
+                &[i(ROOT), i(flags), pointer, length, i(1300)]
+            ),
+            errno(Error::Inval),
+            "{flags}"
+        );
+    }
+}
+
+#[task::test]
+async fn fd_readdir_rejects_a_file_for_every_cookie() {
+    // xila-project/applications#334.
+    let mut guest = Guest::new().await;
+    guest.file_with("data", b"x");
+    let fd = guest.open("data", READ | right::FD_READDIR as i64).unwrap();
+    for cookie in [0, 1, -1] {
+        assert_eq!(
+            guest.call("fd_readdir", &[i(fd), i(2000), i(512), l(cookie), i(1300)]),
+            errno(Error::Notdir),
+            "{cookie}"
+        );
+    }
+}
+
+#[task::test]
+async fn fd_readdir_with_an_empty_buffer_does_not_read_the_directory() {
+    // xila-project/applications#330: nothing fits, so no entry is read, even
+    // for a cookie that a read would find past the end.
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.with_path("path_create_directory", ROOT, "list"), 0);
+    let directory = guest.open_directory("list", right::FD_READDIR);
+    guest.put(1300, &[0xee; 4]);
+    assert_eq!(
+        guest.call(
+            "fd_readdir",
+            &[i(directory), i(2000), i(0), l(1000), i(1300)]
+        ),
+        0
+    );
+    assert_eq!(guest.u32_at(1300), 0);
+}
+
+#[task::test]
+async fn path_open_checks_the_descriptor_number_before_opening() {
+    // xila-project/applications#338: Preview 1 descriptors are below 2^31.
+    let mut guest = Guest::new().await;
+    let keep = guest.file_with("keep", b"data");
+    assert_eq!(guest.call("fd_close", &[i(keep)]), 0);
+    guest.store.data_mut().wasi.next_fd = 1 << 31;
+    assert_eq!(
+        guest.open_with("new", CREATE, READ | WRITE),
+        Err(errno(Error::Mfile))
+    );
+    assert_eq!(
+        guest.open_with("keep", TRUNCATE, READ | WRITE),
+        Err(errno(Error::Mfile))
+    );
+    assert!(!guest.exists("new").await);
+    assert_eq!(guest.contents("keep").await, b"data");
+    // The last number a guest can receive is still given.
+    guest.store.data_mut().wasi.next_fd = i32::MAX as u32;
+    assert_eq!(guest.open_with("keep", 0, READ), Ok(i32::MAX));
+    assert_eq!(guest.open_with("keep", 0, READ), Err(errno(Error::Mfile)));
+}
+
+#[task::test]
+async fn removal_calls_check_the_entry_kind_in_the_removal() {
+    // xila-project/applications#340: the kind is checked by the removal itself.
+    let mut guest = Guest::new().await;
+    assert_eq!(
+        guest.with_path("path_create_directory", ROOT, "directory"),
+        0
+    );
+    guest.file_with("file", b"x");
+    assert_eq!(
+        guest.with_path("path_unlink_file", ROOT, "directory"),
+        errno(Error::Isdir)
+    );
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "file"),
+        errno(Error::Notdir)
+    );
+    assert!(guest.exists("directory").await);
+    assert!(guest.exists("file").await);
+    assert_eq!(guest.with_path("path_unlink_file", ROOT, "file"), 0);
+    assert_eq!(
+        guest.with_path("path_remove_directory", ROOT, "directory"),
+        0
     );
 }

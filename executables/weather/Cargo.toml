@@ -1,9 +1,12 @@
 [package]
 name = "xila-weather"
-version = "0.2.2"
+version = "0.6.0"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }
@@ -34,10 +37,6 @@ testing = { workspace = true }
 testing_support = { workspace = true }
 wasm = { workspace = true, default-features = true, features = ["graphics"] }
 critical-section = { workspace = true, features = ["std"] }
-
-[[test]]
-name = "build_test"
-path = "tests/build_test.rs"
 
 [[test]]
 name = "weather_test"

@@ -91,7 +91,7 @@ space.
 The WebAssembly runner gives each application a private configuration
 directory for each user, created with owner-only permissions (`0700`) and
 passed in `XILA_APPLICATION_CONFIGURATION`. Installed from its package, the
-directory is `/users/<user>/applications/xila.dashboard/configuration`. It
+directory is `/users/<user>/applications/dev.xila.dashboard/configuration`. It
 holds:
 
 - `configuration.json`: the connection, the panels, the hidden panels and the
@@ -150,7 +150,7 @@ Platforms' `tools/dev/serial_shell.py`, log in as the user who runs the
 application and write both files. Single quotes keep the JSON literal:
 
 ```text
-cd /users/<user>/applications/xila.dashboard/configuration
+cd /users/<user>/applications/dev.xila.dashboard/configuration
 echo '{"url": "https://grafana.example.com", "data_source": "prometheus", "dashboard": "servers"}' > configuration.json
 echo '<token>' > token
 chmod 600 token
@@ -167,11 +167,14 @@ settings show "Token set"), to logs or to error messages, and the token file
 sits in the owner-only configuration directory. A URL that starts with
 `http://` sends the token unencrypted: use it only on a network you trust.
 
-HTTPS server certificate verification is not done yet on Espressif boards
-(xila-project/platforms#186): the connection is encrypted, but an active
-attacker on the network path could impersonate Grafana and read the token.
-Until that is fixed, use the application on a trusted network, prefer a
-token that can be revoked quickly, and give it the Viewer role only.
+Use an HTTPS endpoint and a platform build that verifies server
+certificates. The network device checks the name from the Grafana URL.
+For a private certificate authority, ask the system administrator to
+install its trust anchor. The configured trust store publisher must sign
+the anchor file. The browser uses its own certificate trust store.
+Older builds affected by
+[Platforms #186](https://github.com/xila-project/platforms/issues/186)
+can expose the token to a server that impersonates Grafana.
 
 ## Memory
 
@@ -201,3 +204,4 @@ tested on the host with fixtures in `tests/fixtures`. The user interface
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0016. Share the JSON and HTTP response readers of the guests](../../documentation/decisions/0016-shared-wasm-response-readers.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)

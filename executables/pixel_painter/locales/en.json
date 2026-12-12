@@ -5,7 +5,7 @@
   "controls": {
     "undo": "Undo",
     "clear": "Clear",
-    "save": "Save",
+    "save_as": "Save as",
     "open": "Open",
     "paint": "Paint",
     "tools": "Tools",
@@ -20,9 +20,6 @@
   "warnings": {
     "unsaved_close_again": "Unsaved drawing - close again to discard",
     "unsaved_open_again": "Unsaved drawing - Open again to discard"
-  },
-  "file_path": {
-    "placeholder": "Enter an absolute file path"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Invalid Pixel Painter file - drawing kept",

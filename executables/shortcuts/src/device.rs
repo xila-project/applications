@@ -79,6 +79,7 @@ impl Emulation {
     /// has no such node.
     pub fn open() -> Result<Self> {
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .open(EMULATION_PATH)
             .map_err(map_io_error)?;

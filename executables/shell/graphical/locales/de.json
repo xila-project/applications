@@ -23,7 +23,8 @@
   "login": {
     "actions": {
       "set_password": "Passwort festlegen",
-      "submit": "Anmelden"
+      "submit": "Anmelden",
+      "create_account": "Konto erstellen"
     },
     "fields": {
       "confirm_password": "Neues Passwort bestätigen",
@@ -33,7 +34,7 @@
     }
   },
   "overview": {
-    "desk": "Startseite",
+    "title": "Geöffnete Anwendungen",
     "application": "Anwendung"
   }
 }

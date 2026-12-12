@@ -14,7 +14,7 @@ Issue applications#18 proposed an optional native `pkg` command line for local a
 
 - `package info NAME` describes an installed package offline, from the manifest verified at installation.
 - When the package is not installed, or a version or repository is given, it describes the newest compatible registry entry instead.
-- `package search [QUERY]` lists the packages of each repository's signed index whose name contains the query.
+- `package search [QUERY]` lists the packages of each repository's signed index whose name contains the query. It fetches no registry entry (pull request #171).
 - Both are read-only commands of the same `package` executable (record 0004). They change no package and need no extra process.
 - Index name listing uses `index_packages` and `index_versions` of package_manager, so this repository never parses the registry layout.
 - A repository that cannot be checked is reported and skipped; the command fails only when no repository has the package.

@@ -5,6 +5,7 @@
 [task_templates."dev:rust-wasi".tools]
 rust = { version = "{{ vars.rust_version }}", profile = "minimal", components = [
   "rustfmt",
+  "rust-src",
 ], targets = [
   "wasm32-wasip1",
 ], mr_boxington = true }
@@ -31,15 +32,3 @@ extends = "dev:rust-wasi"
 
 [tasks."localization:lint"]
 tools.node = "{{ vars.node_version }}"
-
-[tasks."translate:compare"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee compare"
-
-[tasks."translate:pull"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee pull && python3 tools/localization/relocate_shortcuts.py"
-
-[tasks."translate:push"]
-tools.node = "{{ vars.node_version }}"
-run = "npm exec tolgee push"

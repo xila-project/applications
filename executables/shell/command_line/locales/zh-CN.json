@@ -4,7 +4,8 @@
       "confirm_password": "确认新密码：",
       "new_password": "新密码：",
       "password": "密码： ",
-      "username": "用户名： "
+      "username": "用户名： ",
+      "create_account": "不存在账户。请创建账户。"
     }
   },
   "completion": {
@@ -81,9 +82,11 @@
     "missing_file_name_after_redirect_out": "输出重定向后缺少文件名",
     "missing_positional_argument": "缺少位置参数：{arg0}",
     "network_unavailable": "此设备无法使用网络",
+    "not_executable": "不是可执行文件",
     "not_root": "此命令仅限 root 用户使用。",
     "option_does_not_require_a_value": "此选项不需要值",
     "option_requires_a_value": "此选项需要值",
+    "permission_denied": "权限不足",
     "passwords_do_not_match": "两次输入的密码不一致",
     "real_time_clock_not_valid": "实时时钟没有有效的时间。",
     "syntax_error_at_byte": "第 {arg0} 字节处有语法错误：{arg1}",
@@ -143,13 +146,13 @@
   "sudo": {
     "errors": {
       "aborted": "身份验证已中止",
-      "built_in": "sudo 只运行外部命令，而 {arg0} 是内置命令",
+      "built_in": "sudo 无法运行内置命令 {arg0}",
       "busy": "此用户的另一个 sudo 尝试正在进行",
       "command_not_allowed": "sudo 只能运行 /applications/executables 中的命令（按名称或绝对路径指定）：{arg0}",
       "echo_not_suppressed": "无法询问密码：标准输入无法关闭回显（{arg0}）",
       "failed_to_execute": "无法运行命令：{arg0}",
       "locked_out": "失败次数过多：请在 {arg0} 秒后重试",
-      "not_allowed": "不允许：只有 administrator 组的成员可以使用 sudo",
+      "not_allowed": "不允许：只有 sudo 组的成员可以使用 sudo",
       "password_too_long": "密码过长",
       "unknown_user": "未知用户：{arg0}",
       "usage": "用法：sudo [-u 用户] 命令 [参数]..."
@@ -168,7 +171,67 @@
     "saved": "时区已保存。此后启动的程序将使用它。",
     "errors": {
       "invalid": "无效的时区：请提供 POSIX TZ 字符串，例如 CET-1CEST,M3.5.0,M10.5.0/3，或 time_zone -l 列出的时区名称。",
+      "root_required": "只有 root 可以更改系统时区。请使用 sudo time_zone。",
+      "target_not_root": "目标用户不是 root，只有 root 可以更改系统时区。请使用 sudo -u root time_zone 值。",
       "failed_to_set": "无法保存时区：{arg0}"
+    }
+  },
+  "which": {
+    "built_in": "{arg0}：Shell 内置命令"
+  },
+  "factory_reset": {
+    "usage": "用法：reset --factory",
+    "confirm": "输入 yes 并按回车键确认：",
+    "cancelled": "重置已取消。",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
+    "terminal_required": "确认恢复出厂设置需要使用终端。",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "restart_manually": "数据已清除。请手动重启设备。"
+  },
+  "wifi": {
+    "channel": "信道",
+    "connected": "已连接到 {arg0}。",
+    "connecting_to": "正在连接到 {arg0}...",
+    "forgotten": "已删除保存的网络 {arg0}。",
+    "no_networks": "未找到网络。",
+    "errors": {
+      "connection_failed": "无法连接到 {arg0}：{arg1}。",
+      "control": "Wi-Fi 控制失败：{arg0}",
+      "echo_not_suppressed": "无法隐藏密码：{arg0}",
+      "invalid_name": "网络名称必须为 1 到 32 个字节。",
+      "invalid_password": "密码不适用于此网络。请使用 8 到 63 个可打印 ASCII 字符，或 64 位十六进制数字。",
+      "no_interface": "没有可用的 Wi-Fi 接口。",
+      "not_root": "只有 root 可以更改 Wi-Fi 网络。请使用 sudo /applications/executables/command_line_shell 打开 root shell。",
+      "not_saved": "{arg0} 不是已保存的网络。",
+      "password_too_long": "密码超过 64 个字节。",
+      "scan_failed": "扫描失败。",
+      "timeout": "Wi-Fi 控制器未及时响应。",
+      "unsupported_security": "此无线电不支持该网络的安全类型。",
+      "usage": "用法：wifi scan、wifi status、wifi connect 名称 或 wifi forget 名称。"
+    },
+    "prompts": {
+      "password": "{arg0} 的密码："
+    },
+    "reasons": {
+      "association": "接入点拒绝了连接",
+      "authentication": "密码错误或安全类型不匹配",
+      "driver": "驱动程序失败",
+      "not_found": "网络不在范围内",
+      "radio": "无线电失败",
+      "timeout": "接入点未响应",
+      "unsupported": "不支持该配置"
+    },
+    "security": {
+      "open": "开放",
+      "unsupported": "不支持"
+    },
+    "status": {
+      "connecting": "正在连接。",
+      "disconnected": "未连接。",
+      "disconnecting": "正在断开连接。",
+      "last_error": "上一个错误：{arg0}。",
+      "radio_off": "Wi-Fi 已关闭。"
     }
   }
 }

@@ -10,7 +10,7 @@ use getargs_derive::{GetArgs, Subcommand};
 pub struct Install<'a> {
     /// A .xpk path in the Xila virtual filesystem, or a package name.
     pub package: &'a str,
-    /// Local archive only: verify with this raw Ed25519 developer key file
+    /// Local archive only: verify with this suite-tagged public key file
     /// instead of the repositories.
     #[arg(long = "public-key", conflicts_with = "allow_untrusted")]
     pub public_key: Option<&'a str>,
@@ -67,7 +67,7 @@ pub enum RepositoryOperation<'a> {
         name: &'a str,
         /// HTTPS base URL, e.g. https://registry.xila.example.
         url: &'a str,
-        /// Root key obtained out of band (canonical base64); skips the prompt.
+        /// Root key obtained out of band (suite name and canonical Base64 payload); skips the prompt.
         #[arg(long = "root-key")]
         root_key: Option<&'a str>,
         /// Accept the fetched root key without asking (scripts only).
@@ -86,7 +86,7 @@ pub enum RepositoryOperation<'a> {
 /// Show one package: the installed copy, or what the repositories offer.
 #[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
 pub struct Information<'a> {
-    /// Package name, e.g. xila.clock, or name@version.
+    /// Package name, e.g. dev.xila.clock, or name@version.
     pub package: &'a str,
     /// Look only in this repository (implies a repository lookup).
     #[arg(long)]
@@ -127,7 +127,7 @@ pub enum Command<'a> {
     Upgrade(Install<'a>),
     /// Remove an installed package; its user data is kept.
     Remove {
-        /// Package name, e.g. xila.clock.
+        /// Package name, e.g. dev.xila.clock.
         name: &'a str,
     },
     /// Finish or undo an interrupted package operation.
@@ -146,7 +146,11 @@ pub enum Command<'a> {
 
 /// Native CLI for installing signed Xila application packages.
 #[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
-#[command(name = "package", version)]
+#[command(
+    name = "package",
+    version,
+    about = "Manage signed Xila application packages. Changes require root. Use sudo package to install, upgrade, remove or recover packages, or to add or remove repositories."
+)]
 struct Cli<'a> {
     #[command(subcommand)]
     command: Command<'a>,
@@ -203,17 +207,17 @@ mod tests {
     #[test]
     fn package_names_select_repositories() {
         assert_eq!(
-            install(&["install", "xila.clock"]).target(),
+            install(&["install", "dev.xila.clock"]).target(),
             Target::Package {
-                name: "xila.clock",
+                name: "dev.xila.clock",
                 version: None
             }
         );
-        let pinned = install(&["install", "xila.clock@0.1.0", "--repository", "xila"]);
+        let pinned = install(&["install", "dev.xila.clock@0.1.0", "--repository", "xila"]);
         assert_eq!(
             pinned.target(),
             Target::Package {
-                name: "xila.clock",
+                name: "dev.xila.clock",
                 version: Some("0.1.0")
             }
         );
@@ -255,12 +259,12 @@ mod tests {
 
     #[test]
     fn lifecycle_commands() {
-        let input = args(&["upgrade", "xila.clock"]);
+        let input = args(&["upgrade", "dev.xila.clock"]);
         match parse(&input).unwrap() {
             Command::Upgrade(upgrade) => assert_eq!(
                 upgrade.target(),
                 Target::Package {
-                    name: "xila.clock",
+                    name: "dev.xila.clock",
                     version: None
                 }
             ),
@@ -274,32 +278,37 @@ mod tests {
                 ..
             }))
         ));
-        let input = args(&["remove", "xila.clock"]);
-        assert_eq!(parse(&input), Ok(Command::Remove { name: "xila.clock" }));
+        let input = args(&["remove", "dev.xila.clock"]);
+        assert_eq!(
+            parse(&input),
+            Ok(Command::Remove {
+                name: "dev.xila.clock"
+            })
+        );
         assert!(parse(&args(&["remove"])).is_err());
         assert_eq!(parse(&args(&["recover"])), Ok(Command::Recover));
     }
 
     #[test]
     fn information_and_search() {
-        let input = args(&["info", "xila.clock"]);
+        let input = args(&["info", "dev.xila.clock"]);
         let Ok(Command::Info(information)) = parse(&input) else {
             panic!("info not parsed");
         };
-        assert_eq!(information.name_and_version(), ("xila.clock", None));
+        assert_eq!(information.name_and_version(), ("dev.xila.clock", None));
         assert!(!information.queries_repositories());
 
-        let input = args(&["info", "xila.clock@0.2.0"]);
+        let input = args(&["info", "dev.xila.clock@0.2.0"]);
         let Ok(Command::Info(information)) = parse(&input) else {
             panic!("info not parsed");
         };
         assert_eq!(
             information.name_and_version(),
-            ("xila.clock", Some("0.2.0"))
+            ("dev.xila.clock", Some("0.2.0"))
         );
         assert!(information.queries_repositories());
 
-        let input = args(&["info", "xila.clock", "--repository", "xila"]);
+        let input = args(&["info", "dev.xila.clock", "--repository", "xila"]);
         let Ok(Command::Info(information)) = parse(&input) else {
             panic!("info not parsed");
         };
@@ -333,6 +342,7 @@ mod tests {
             assert!(error.is_help() || error.is_version());
         }
         assert!(Cli::HELP.contains("Usage: package"));
+        assert!(Cli::HELP.contains("sudo package"));
         assert!(Cli::HELP.contains("repository"));
         assert!(Cli::HELP.contains("upgrade"));
         assert!(Cli::HELP.contains("recover"));

@@ -2,9 +2,9 @@
 //!
 //! A .xpk is only trusted after EOF and the TAR terminator have been checked,
 //! every payload hash has matched, and (unless explicitly overridden) its
-//! Ed25519 manifest signature has been verified with a key the device trusts
-//! through a repository: root key → repository key → registry entry and
-//! developer key → package signature → file hashes.
+//! manifest signature has been verified with a key the device trusts
+//! through a repository: the root authenticates the repository key. The
+//! signed entry supplies the package key for manifest verification.
 //!
 //! The verified bundle is then activated by package_manager's
 //! crash-consistent installation transactions (see `transaction`).
@@ -25,13 +25,14 @@ use xila::{
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_package_manager::installation::{self, Activated, Mode};
+use xila_package_manager::trust::SignedRotation;
 use xila_package_manifest::{
-    DOWNLOAD_PREFIX, MANIFEST_PATH, MAX_MANIFEST_BYTES, Manifest, ORIGIN_SCHEMA_URL, Origin,
-    REPOSITORY_FORMAT_VERSION, RegistryEntry, SIGNATURE_PATH, STAGING_PREFIX, XilaVersion,
+    DOWNLOAD_PREFIX, MANIFEST_PATH, MAX_MANIFEST_BYTES, Manifest, ORIGIN_FORMAT_VERSION,
+    ORIGIN_SCHEMA_URL, Origin, RegistryEntry, SIGNATURE_PATH, STAGING_PREFIX, XilaVersion,
     validate_path,
 };
 use xila_package_reader::StreamingVerifier;
-use xila_package_verification::{PublicKey, Sha256Verifier};
+use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
 
 use crate::transaction::{LAYOUT, Session};
 
@@ -159,12 +160,12 @@ async fn read_public_key(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> Result<PublicKey, String> {
+) -> Result<SuitePublicKey, String> {
     let mut file = File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into())
         .await
         .map_err(|e| error("cannot open trusted public key", e))?;
     let operation = async {
-        let mut raw = [0u8; 33];
+        let mut raw = [0u8; MAX_PUBLIC_KEY_BYTES + 1];
         let mut received = 0;
         while received < raw.len() {
             let count = file
@@ -176,11 +177,11 @@ async fn read_public_key(
             }
             received += count;
         }
-        if received != 32 {
-            return Err("trusted public key must contain exactly 32 raw bytes".into());
-        }
-        PublicKey::from_slice(&raw[..32])
-            .map_err(|_| "trusted Ed25519 public key is invalid".to_string())
+        let key = SuitePublicKey::from_bytes(&raw[..received])
+            .map_err(|_| "invalid suite-tagged public key".to_string())?;
+        key.validate()
+            .map_err(|_| "invalid or unsupported trusted public key".to_string())?;
+        Ok(key)
     }
     .await;
     let close = file
@@ -214,18 +215,10 @@ fn check_compatibility(manifest: &Manifest) -> Result<(), String> {
     if !manifest.capabilities.is_empty() {
         return Err("package requests capabilities; installation policy is not implemented".into());
     }
-    let app = manifest
-        .application
-        .as_ref()
-        .ok_or_else(|| "package is not an application".to_string())?;
-    if !xila_package_manifest::is_bundle_executable(&app.entrypoint)
-        || !app.entrypoint.ends_with(".wasm")
-        || !manifest
-            .files
-            .iter()
-            .any(|file| file.path == app.entrypoint)
-    {
-        return Err("application entrypoint is not a bundled WASI binary".into());
+    if !manifest.files.iter().any(|file| {
+        xila_package_manifest::is_bundle_executable(&file.path) && file.path.ends_with(".wasm")
+    }) {
+        return Err("package contains no bundled WASI executable".into());
     }
     Ok(())
 }
@@ -235,7 +228,7 @@ async fn extract(
     task: TaskIdentifier,
     archive: &str,
     staging: &str,
-    trusted: Option<&PublicKey>,
+    trusted: Option<&SuitePublicKey>,
 ) -> Result<Manifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
@@ -513,11 +506,12 @@ pub async fn install_verified(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
-    key: Option<&PublicKey>,
+    key: Option<&SuitePublicKey>,
     expected: Option<&RegistryEntry>,
     repository: Option<&str>,
     archive_sha256: &str,
     mode: Mode,
+    rotations: &[SignedRotation<'_>],
 ) -> Result<Installed, String> {
     let (staging_name, staging) = new_staging(vfs, task).await?;
     let verified = async {
@@ -542,13 +536,23 @@ pub async fn install_verified(
     };
     let origin = Origin {
         schema: Some(ORIGIN_SCHEMA_URL.into()),
-        format_version: REPOSITORY_FORMAT_VERSION,
+        format_version: ORIGIN_FORMAT_VERSION,
         repository: repository.map(Into::into),
         name: manifest.name.clone(),
         version: manifest.version.clone(),
         archive_sha256: archive_sha256.into(),
+        package_key: expected.map(|entry| entry.package_key.clone()),
     };
-    match installation::activate(&mut session.storage, &LAYOUT, &staging_name, origin, mode).await {
+    match installation::activate(
+        &mut session.storage,
+        &LAYOUT,
+        &staging_name,
+        origin,
+        mode,
+        rotations,
+    )
+    .await
+    {
         Ok(activated) => Ok(Installed {
             name: manifest.name,
             version: manifest.version,
@@ -649,6 +653,7 @@ pub async fn install_local(
         None,
         &digest,
         mode,
+        &[],
     )
     .await
 }
@@ -718,13 +723,13 @@ pub async fn list(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_manifest::{Application, FORMAT_VERSION, ManifestFile};
+    use xila_package_manifest::{FORMAT_VERSION, ManifestFile};
 
     fn test_manifest() -> Manifest {
         Manifest {
             schema: None,
             format_version: FORMAT_VERSION,
-            name: "test.clock".into(),
+            name: "example.test.clock".into(),
             version: "1".into(),
             target: "wasm32-wasip1".into(),
             xila_version: running_xila_version(),
@@ -734,12 +739,6 @@ mod tests {
                 size: 4,
                 sha256: "0".repeat(64),
             }],
-            application: Some(Application {
-                entrypoint: "executables/clock.wasm".into(),
-                display_name: "Clock".into(),
-                icon: String::new(),
-                show_in_launcher: true,
-            }),
             metadata: None,
         }
     }
@@ -756,14 +755,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_capabilities_and_external_executable() {
+    fn rejects_unsupported_capabilities_and_missing_wasi_executable() {
         let mut manifest = test_manifest();
         assert!(check_compatibility(&manifest).is_ok());
         manifest.capabilities.push("network".into());
         assert!(check_compatibility(&manifest).is_err());
         manifest.capabilities.clear();
-        manifest.application.as_mut().unwrap().entrypoint = "/system/executables/wasm".into();
-        assert!(check_compatibility(&manifest).is_err());
+        for path in [
+            "resources/clock.wasm",
+            "executables/clock",
+            "executables/nested/clock.wasm",
+        ] {
+            manifest.files[0].path = path.into();
+            assert!(check_compatibility(&manifest).is_err(), "{path}");
+        }
     }
 
     #[test]

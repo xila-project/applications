@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only integration test")]
 
 #[path = "support/heap.rs"]
@@ -152,7 +152,9 @@ async fn launcher_releases_webassembly_source_bytes_after_compilation() {
             let (handle, _) = context
                 .task_manager
                 .spawn(task, "MeasuredGuest", None, move |_| async move {
-                    wasm::execute_with_control(guest_standard, arguments, guest_control).await
+                    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+                        .execute(guest_standard, arguments, guest_control)
+                        .await
                 })
                 .await
                 .unwrap();
@@ -222,12 +224,13 @@ async fn launcher_releases_webassembly_source_bytes_after_compilation() {
     }
     let baseline = TRACKING_MEMORY_MANAGER.reset_peak_to_current();
     let failed_standard = standard.duplicate().await.unwrap();
-    let failed_result = wasm::execute_with_control(
-        failed_standard,
-        vec!["--developer-mode".to_string(), path.to_string()],
-        Arc::new(wasm::ExecutionControl::new()),
-    )
-    .await;
+    let failed_result = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .execute(
+            failed_standard,
+            vec!["--developer-mode".to_string(), path.to_string()],
+            Arc::new(wasm::ExecutionControl::new()),
+        )
+        .await;
     assert!(failed_result.is_err());
     let failed_after = TRACKING_MEMORY_MANAGER.current_live_bytes();
     assert!(

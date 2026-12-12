@@ -2,7 +2,7 @@
 name = "xila-wasm-translation-tests"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 publish = false
 
 # Test the actual translation sources without building the OS/runtime integration.
@@ -17,7 +17,14 @@ wasmi = { version = "2.0.2", default-features = false, features = [
   "extra-checks",
 ] }
 
+# A dependency that no target uses shows that a gate compiled sources out.
+[lints.cargo]
+unused_dependencies = "deny"
+
 [features]
 default = ["memory_32"]
-memory_32 = []
-memory_64 = []
+# The included sources gate their Wasmi parts and tests with this feature of
+# `xila-wasm`. This crate always tests them, so each memory feature selects it.
+engine_wasmi = []
+memory_32 = ["engine_wasmi"]
+memory_64 = ["engine_wasmi"]

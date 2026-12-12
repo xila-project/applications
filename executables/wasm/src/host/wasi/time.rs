@@ -4,6 +4,7 @@ use xila::file_system::Time;
 use crate::{
     define_wasi_module,
     host::{
+        operations::{clock_value, write_clock},
         store::GlobalStore,
         translation::{GuestPointer, WasmUsize, borrow_memory, get_memory},
         wasi::{Error, error::WasiResult},
@@ -61,8 +62,7 @@ pub(super) fn requested_times(
 
 /// The realtime clock in nanoseconds, for `*_NOW` timestamp requests.
 pub(super) fn realtime_nanoseconds(caller: &Caller<'_, GlobalStore>) -> Result<u64, Error> {
-    crate::host::execution::clock_value(caller.data().context.time_manager, 0)
-        .map_err(|_| Error::Io)
+    clock_value(caller.data().context.time_manager, 0).map_err(|_| Error::Io)
 }
 
 define_wasi_module! {
@@ -99,12 +99,11 @@ define_wasi_module! {
         let mut caller = caller;
         let memory = get_memory(&caller).ok_or_else(|| wasmi::Error::new("missing memory"))?;
         let manager = caller.data().context.time_manager;
-        let now = match crate::host::execution::clock_value(manager, clock_id as usize) {
+        let now = match clock_value(manager, clock_id as usize) {
             Ok(now) => now,
             Err(error) => return Ok(i32::from(error)),
         };
-        borrow_memory(&memory, &mut caller)
-            .write(GuestPointer::new(time_ptr), now)
+        write_clock(memory.data_mut(&mut caller), time_ptr.into(), now)
             .ok_or_else(|| wasmi::Error::new("invalid output pointer"))?;
         Ok(0)
     }
@@ -173,12 +172,14 @@ mod tests {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi: crate::host::wasi::WasiContext {
                     files: Default::default(),
-                    rights: Default::default(),
                     next_fd: 3,
                     arguments: vec![],
                     environment: vec![],

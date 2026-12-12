@@ -1,7 +1,7 @@
 use crate::{
     Shell,
     error::{Error, Result},
-    resolver::resolve,
+    resolver::resolve_for_task,
 };
 use alloc::{
     string::{String, ToString},
@@ -10,7 +10,7 @@ use alloc::{
 use xila::{executable::execute, file_system::Path};
 
 impl Shell {
-    pub async fn execute<'a, I>(&mut self, input: I, paths: &[&Path]) -> Result<usize>
+    pub async fn execute<'a, I>(&mut self, input: I, paths: &str) -> Result<usize>
     where
         I: IntoIterator<Item = &'a str>,
     {
@@ -22,30 +22,21 @@ impl Shell {
                 "Current_directory",
                 self.current_directory.as_str(),
             )
-            .await
             .map_err(Error::FailedToSetCurrentDirectory)?;
 
         let mut arguments = input.into_iter();
 
-        let path = Path::from_str(arguments.next().ok_or(Error::MissingCommand)?);
+        let name = arguments.next().ok_or(Error::MissingCommand)?;
+        let path = resolve_for_task(
+            self.context,
+            self.task,
+            &self.current_directory,
+            name,
+            paths,
+        )
+        .await?;
 
-        if path.as_str().contains('/') {
-            if path.is_absolute() {
-                self.run(path, arguments).await
-            } else {
-                let path = self
-                    .current_directory
-                    .clone()
-                    .join(path)
-                    .ok_or(Error::FailedToJoinPath)?;
-
-                self.run(&path, arguments).await
-            }
-        } else {
-            let path = resolve(self.context, path.as_str(), paths).await?;
-
-            self.run(&path, arguments).await
-        }
+        self.run(&path, arguments).await
     }
 
     async fn run<'a, I>(&mut self, path: &Path, arguments: I) -> Result<usize>
@@ -62,7 +53,13 @@ impl Shell {
 
         let status = execute(self.context, path, arguments, standard, None)
             .await
-            .map_err(|_| Error::FailedToExecuteCommand)?
+            .map_err(|error| match error {
+                xila::executable::Error::PermissionDenied
+                | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {
+                    Error::PermissionDenied
+                }
+                error => Error::CommandFailedToStart(error),
+            })?
             .join()
             .await;
 

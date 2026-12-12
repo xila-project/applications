@@ -1,0 +1,36 @@
+[package]
+name = "xila-serpent"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+description = "A snake-style game for Xila WebAssembly."
+
+[lints]
+workspace = true
+
+[build-dependencies]
+wasm_guest_build = { workspace = true }
+
+[dependencies]
+embedded-i18n = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, default-features = false, features = [
+  "guest",
+  "graphics",
+  "memory_32",
+] }
+
+[[bin]]
+name = "serpent"
+path = "src/main.rs"
+
+[lib]
+name = "serpent"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

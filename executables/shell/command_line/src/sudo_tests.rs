@@ -200,7 +200,7 @@ fn the_audit_record_names_caller_target_command_and_outcome() {
          \"/applications/executables/package install a\\\"b\": ran, exit status 0"
     );
     for (outcome, text) in [
-        (Outcome::NotAllowed, "refused, not an administrator"),
+        (Outcome::NotAllowed, "refused, not in sudo"),
         (Outcome::WrongPassword, "refused, wrong password"),
         (
             Outcome::LockedOut(seconds(30)),

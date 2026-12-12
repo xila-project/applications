@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 #![allow(clippy::disallowed_types, reason = "host-only test")]
 testing_support::instantiate_global_allocator!();
 use portable_atomic_util::Arc;
@@ -79,14 +79,16 @@ async fn resumable_execution_yields_sleeps_and_preserves_real_traps() {
         let mut store = Store::new(
             &engine,
             GlobalStore {
+                resource_limits: Default::default(),
                 control: Default::default(),
                 context,
                 #[cfg(feature = "graphics")]
                 graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
                 pending: None,
+                #[cfg(feature = "task_metrics")]
+                task_metrics: Default::default(),
                 wasi: WasiContext {
                     files: Default::default(),
-                    rights: Default::default(),
                     next_fd: 3,
                     arguments: vec![],
                     environment: vec![],
@@ -139,14 +141,16 @@ fn looping_guest(
     let mut store = Store::new(
         &engine,
         GlobalStore {
+            resource_limits: Default::default(),
             control,
             context,
             #[cfg(feature = "graphics")]
             graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
             pending: None,
+            #[cfg(feature = "task_metrics")]
+            task_metrics: Default::default(),
             wasi: WasiContext {
                 files: Default::default(),
-                rights: Default::default(),
                 next_fd: 3,
                 arguments: vec![],
                 environment: vec![],
@@ -192,7 +196,6 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
 
     manager
         .send_signal(signaled_task, xila::task::signal::Signal::Termination)
-        .await
         .unwrap();
     assert!(signaled.join().await, "signaled guest was not interrupted");
     // The signal targeted one task: the other guest is still running.
@@ -204,4 +207,141 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
 
     token_control.request_stop();
     assert!(tokened.join().await, "stopped guest was not interrupted");
+}
+
+#[task::test]
+async fn the_start_section_can_finish_a_path_call_before_the_guest_entry() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let word = if cfg!(feature = "memory_64") {
+        "i64"
+    } else {
+        "i32"
+    };
+    let directory = "guest-initializer-directory";
+    let length = directory.len();
+    let source = wat::parse_str(format!(
+        r#"(module
+        (import "wasi_snapshot_preview1" "path_create_directory"
+            (func $create (param i32 {word} {word}) (result i32)))
+        (memory (export "memory") 1)
+        (global (export "\00xila.initializer.0") (mut i32) (i32.const 0))
+        (data (i32.const 16) "{directory}")
+        (func $initialize
+            i32.const 3 {word}.const 16 {word}.const {length} call $create
+            if unreachable end)
+        (start $initialize)
+        (func (export "_start")
+            i32.const 3 {word}.const 16 {word}.const {length} call $create
+            i32.const 20 i32.ne if unreachable end))"#
+    ))
+    .unwrap();
+    let path = "/guest-initializer.wasm";
+    xila::virtual_file_system::File::write_to_path(
+        context.virtual_file_system,
+        task,
+        path,
+        &source,
+    )
+    .await
+    .unwrap();
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .execute(
+            standard,
+            vec!["--developer-mode".to_string(), path.to_string()],
+            Arc::new(wasm::ExecutionControl::new()),
+        )
+        .await
+        .unwrap();
+}
+
+#[task::test]
+async fn request_shutdown_interrupts_a_long_clock_poll() {
+    struct ShutdownGuard;
+    impl ShutdownGuard {
+        fn new() -> Self {
+            wasm::clear_shutdown_request();
+            Self
+        }
+    }
+    impl Drop for ShutdownGuard {
+        fn drop(&mut self) {
+            wasm::clear_shutdown_request();
+        }
+    }
+
+    let _guard = ShutdownGuard::new();
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let mut config = Config::default();
+    config.consume_fuel(true);
+    let engine = Engine::new(&config);
+    let mut linker = Linker::new(&engine);
+    add_wasi_to_linker(&mut linker).unwrap();
+    let word = if cfg!(feature = "memory_64") {
+        "i64"
+    } else {
+        "i32"
+    };
+    let wasm = wat::parse_str(format!(
+        r#"(module
+        (import "wasi_snapshot_preview1" "poll_oneoff"
+            (func $poll (param {word} {word} {word} {word}) (result i32)))
+        (memory (export "memory") 1)
+        (func (export "_start")
+            i32.const 17 i32.const 1 i32.store
+            i32.const 25 i64.const 60000000000 i64.store
+            i32.const 9 i32.const 0 i32.store8
+            {word}.const 1 {word}.const 100 {word}.const 1 {word}.const 200
+            call $poll
+            drop))"#
+    ))
+    .unwrap();
+    let module = Module::new(&engine, &wasm[..]).unwrap();
+    let mut store = Store::new(
+        &engine,
+        GlobalStore {
+            resource_limits: Default::default(),
+            control: Default::default(),
+            context,
+            #[cfg(feature = "graphics")]
+            graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
+            pending: None,
+            #[cfg(feature = "task_metrics")]
+            task_metrics: Default::default(),
+            wasi: WasiContext {
+                files: Default::default(),
+                next_fd: 3,
+                arguments: vec![],
+                environment: vec![],
+                task,
+                prestats: Default::default(),
+                exit_code: None,
+            },
+        },
+    );
+    store.set_fuel(1000).unwrap();
+    let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+    let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
+
+    let spawner = context.task_manager.get_spawner(task).unwrap();
+    let (shutdown_handle, _) = context
+        .task_manager
+        .spawn(
+            task,
+            "Request shutdown",
+            Some(spawner),
+            move |_| async move {
+                xila::task::sleep(core::time::Duration::from_millis(20)).await;
+                wasm::request_shutdown();
+            },
+        )
+        .await
+        .unwrap();
+
+    let result = run(&mut store, start, NonZeroU32::new(1000).unwrap()).await;
+    assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+    shutdown_handle.join().await;
 }

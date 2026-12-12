@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Built-in native C ABI demonstration"
 
+[lints]
+workspace = true
+
 [lib]
 name = "c_demo"
 
@@ -15,6 +18,7 @@ executable = { workspace = true, features = ["native-linked"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 authentication = { workspace = true }
+users = { workspace = true }
 file_system = { workspace = true }
 task = { workspace = true, features = ["test_harness"] }
 testing = { workspace = true }

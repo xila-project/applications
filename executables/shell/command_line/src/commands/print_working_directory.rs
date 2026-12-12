@@ -1,5 +1,3 @@
-use xila::file_system::Path;
-
 use super::{CommandContext, UserCommand};
 
 pub struct PrintWorkingDirectoryCommand;
@@ -9,7 +7,7 @@ impl UserCommand for PrintWorkingDirectoryCommand {
         &self,
         context: &mut C,
         _options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> crate::Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,

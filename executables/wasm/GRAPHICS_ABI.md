@@ -17,11 +17,15 @@ This document tracks the guest-facing LVGL ABI, not the browser display backend.
 | Images | LV_USE_IMAGE is enabled, but surveyed LVGL FS adapters and optional PNG/JPEG/GIF decoders are disabled; an image constructor alone would not provide VFS-backed loading |
 | Fonts/theme | Guests can select six host ROM-backed semantic font roles and four theme surfaces; broad property/theme coverage is still incomplete |
 
-The build-time `GraphicsRegistry` (declared in `graphics_bindgen::abi`) filters guest Rust/C wrappers here and generates Core's host `Function` table and dispatch from the same selected-name set. It emits `graphics_abi_inventory.json` into Cargo's `OUT_DIR`; this is a build artifact, not linked runtime metadata. The current inventory contains 1,092 discovered calls, with 137 guest-callable/host-dispatched and 955 excluded. It records signatures, IDs, adapter classes, ownership and unsupported reasons. Generated scalar geometry dispatch requires explicit object-handle and signed-scalar policies; no guest word is forwarded as a native pointer. Grid descriptors, Calendar records, Chart series slots, Line points, List strings, Tileview navigation, and shadcn theme selectors use named custom adapters. The `xila_graphics_call` transport and legacy IDs remain unchanged; guest-facing handle types and `object_delete(u32)` are 32 bits. ABI capability/version negotiation is still outstanding.
+The build-time `GraphicsRegistry` (declared in `graphics_bindgen::abi`) filters guest Rust/C wrappers here and generates Core's host `Function` table and dispatch from the same selected-name set. It emits `graphics_abi_inventory.json` into Cargo's `OUT_DIR`; this is a build artifact, not linked runtime metadata. The current inventory contains 1,051 discovered calls, with 142 guest-callable/host-dispatched and 909 excluded. It records signatures, IDs, adapter classes, ownership and unsupported reasons. Generated scalar geometry dispatch requires explicit object-handle and signed-scalar policies; no guest word is forwarded as a native pointer. Grid descriptors, Calendar records, Chart series slots, Line points, List strings, Tileview navigation, and shadcn theme selectors use named custom adapters. Both engines provide the `host.xila_graphics_call_retry` import. Rebuild guests that use the previous import. Function IDs are unchanged. Guest handles and the argument to `object_delete(u32)` are 32 bits. Guests read the version and features with `abi_information` and check them with `require_graphics`.
+
+Minor version 1 adds `window_wait_event`. The WebAssembly host suspends the guest in this call until an event, a stop request, a signal or the time limit arrives (record 0033). The guests of this repository call it when their event queue is empty and ask for minor version 1 (`GUEST_MINIMUM_MINOR`), so a host with minor version 0 rejects them at the version check.
 
 The existing adapter passes validated NUL-terminated guest strings directly to LVGL's synchronous copying setters without a host allocation, stores retained button maps and indexed canvases as single host allocations in the sparse side table, validates guest memory spans, and gates LVGL work under the graphics-manager lock. These are invariants to preserve, not evidence that all widget/resource paths are complete.
 
 ### Enabled widget coverage
+
+The LVGL configuration disables the Animimg, Arclabel, Imagebutton, Menu and Table widgets. They have no calls in the inventory.
 
 | LVGL family | Current host coverage | Remaining vertical slice |
 | --- | --- | --- |
@@ -45,8 +49,8 @@ The existing adapter passes validated NUL-terminated guest strings directly to L
 | Line | Constructor, copied/retained points and y-inversion | styling helpers, point query and lifecycle runtime test |
 | List | Constructor, bounded text sections/buttons, safe child handles, button text update | selection/event integration, icons and query operations |
 | Tileview | Constructor, bounded tile creation, active-tile navigation/query | selection events and active row/column query |
-| Table, Menu, Msgbox | Not implemented | bounded cell/item handles, navigation and cleanup |
-| Canvas, Image, Imagebutton, Animimg | IndexedCanvas Xila helper only; LVGL families not adapted | host-owned image/frame resources and explicit quotas/lifetimes |
+| Msgbox | Not implemented | button handles, navigation and cleanup |
+| Canvas, Image | IndexedCanvas Xila helper only; LVGL families not adapted | host-owned image/frame resources and explicit quotas/lifetimes |
 | shadcn primitives | Badge label, Card surface, Button variants, input error state via `lvgl_theme_shadcn` | additional themed composition helpers and palette selection through guest ABI |
 
 On platforms with a touch display, the system keyboard opens when the user taps
@@ -75,7 +79,7 @@ Dropdown/Roller receive newline-separated guest options synchronously; LVGL's dy
 6. **Advanced resources/widgets:** separately scoped bounded list/table/menu/chart/image and VFS-backed asset ownership work.
 7. **Integration:** standalone WASM UI acceptance, migration/limits docs, native/browser tests and available MCU checks.
 
-Tasks 1–3 are separable from the registry data structure for scalar handle calls, but new resource-retaining APIs should wait for the ownership/cleanup contract. The event work depends on the registry's stable identity lifecycle.
+Tasks 1-3 are separable from the registry data structure for scalar handle calls, but new resource-retaining APIs should wait for the ownership/cleanup contract. The event work depends on the registry's stable identity lifecycle.
 
 ## Validation status and limitations
 

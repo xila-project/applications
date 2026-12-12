@@ -3,34 +3,36 @@ use alloc::{ffi::CString, format, string::ToString, vec::Vec};
 use core::{ffi::CStr, ptr::null_mut, str};
 use xila::{
     about,
-    graphics::{
-        Event,
-        lvgl::{self},
-    },
+    graphics::lvgl::{self},
     internationalization::{self, t},
     memory,
-    shared::unit::{BYTES_SUFFIX, Unit},
+    shared::unit::{BYTES_SUFFIX, IntegerUnit},
     virtual_file_system::File,
 };
 
 pub struct AboutTab {
-    context: &'static xila::executable::ExecutableContext,
     container: *mut lvgl::lv_obj_t,
     list: *mut lvgl::lv_obj_t,
 }
 
 impl AboutTab {
-    pub fn new(context: &'static xila::executable::ExecutableContext) -> Self {
-        Self {
-            context,
-            container: null_mut() as *mut _,
-            list: null_mut() as *mut _,
-        }
+    pub async fn new(
+        context: &'static xila::executable::ExecutableContext,
+    ) -> Result<(Self, CString)> {
+        let cpu_summary = CString::new(Self::get_cpu_summary(context).await)
+            .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
+        let tab = Self {
+            container: null_mut(),
+            list: null_mut(),
+        };
+        Ok((tab, cpu_summary))
     }
 
-    pub async fn create_ui(
+    /// Build the tab. The caller holds the graphics lock.
+    pub fn create_ui(
         &mut self,
         parent_tabview: *mut lvgl::lv_obj_t,
+        cpu_summary: &CStr,
     ) -> Result<*mut lvgl::lv_obj_t> {
         self.container =
             unsafe { lvgl::lv_tabview_add_tab(parent_tabview, t!(c"tabs.about").as_ptr()) };
@@ -66,29 +68,41 @@ impl AboutTab {
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.version"), &version)?;
 
+        // The platform build exports the commit and date of the final firmware;
+        // a plain build has neither and shows unknown instead.
+        let build_date = match about::get_build_date() {
+            Some(build_date) => CString::new(build_date),
+            None => CString::new(t!(c"common.unknown").to_bytes()),
+        }
+        .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
+        self.create_list_item(t!(c"about.fields.build_date"), &build_date)?;
+
+        let commit = match about::get_commit() {
+            Some(commit) => CString::new(commit),
+            None => CString::new(t!(c"common.unknown").to_bytes()),
+        }
+        .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
+        self.create_list_item(t!(c"about.fields.commit"), &commit)?;
+
         let locale = CString::new(internationalization::locale!())?;
         self.create_list_item(t!(c"general.fields.locale"), &locale)?;
 
         let memory = memory::global_manager().get_total_size();
-        let memory = Unit::new(memory as f32, BYTES_SUFFIX.symbol);
+        let memory = IntegerUnit::new(memory as u64, BYTES_SUFFIX.symbol);
         let memory = CString::new(format!("{}", memory))
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.memory"), &memory)?;
 
-        let cpu_summary = CString::new(self.get_cpu_summary().await)
-            .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
-        self.create_list_item(t!(c"about.fields.cpu"), &cpu_summary)?;
+        self.create_list_item(t!(c"about.fields.cpu"), cpu_summary)?;
 
         Ok(self.container)
     }
 
-    async fn get_cpu_summary(&self) -> alloc::string::String {
-        let virtual_file_system = &self.context.virtual_file_system;
-        let task = self
-            .context
-            .task_manager
-            .get_current_task_identifier()
-            .await;
+    async fn get_cpu_summary(
+        context: &'static xila::executable::ExecutableContext,
+    ) -> alloc::string::String {
+        let virtual_file_system = &context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
 
         let mut buffer = Vec::new();
 
@@ -166,10 +180,5 @@ impl AboutTab {
         }
 
         Ok(())
-    }
-
-    pub async fn handle_event(&mut self, _event: &Event) -> bool {
-        // For now, the about tab doesn't handle any specific events
-        false
     }
 }

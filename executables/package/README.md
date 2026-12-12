@@ -5,31 +5,38 @@ builder. It deliberately has no graphical interface, host filesystem access
 or launcher registration.
 
 ```text
-package install xila.clock
-package install xila.clock@0.1.0 --repository xila
-package install /temporary/clock.xpk
-package install /temporary/clock.xpk --public-key /temporary/developer.pub
-package install /temporary/clock.xpk --allow-untrusted
-package upgrade xila.clock
-package upgrade /temporary/clock-0.2.0.xpk
-package remove xila.clock
-package recover
+sudo package install dev.xila.clock
+sudo package install dev.xila.clock@0.1.0 --repository xila
+sudo package install /temporary/clock.xpk
+sudo package install /temporary/clock.xpk --public-key /temporary/developer.pub
+sudo package install /temporary/clock.xpk --allow-untrusted
+sudo package upgrade dev.xila.clock
+sudo package upgrade /temporary/clock-0.2.0.xpk
+sudo package remove dev.xila.clock
+sudo package recover
 package list
-package info xila.clock
-package info xila.clock@0.2.0 --repository xila
+package info dev.xila.clock
+package info dev.xila.clock@0.2.0 --repository xila
 package search clock
-package repository add community https://registry.xila.example
+sudo package repository add community https://registry.xila.example
 package repository list
-package repository remove community
+sudo package repository remove community
 ```
+
+The package command requests HTTPS URLs. The HTTPS-only redirect guarantee
+applies when the platform transport enforces HTTPS on every hop. On builds
+that verify server certificates, the active trust store must also trust
+the server that hosts the release archive.
 
 ## Trust
 
 The device trusts the **root keys of its configured repositories**, never a
 developer key on its own. Installing checks, in order: the repository's root
-key, then its repository key, then the registry entry and the developer key
-that entry authorizes, then the package's manifest signature, then every file
-hash.
+key, then its repository key and signed registry entry. The entry supplies the
+package key for manifest verification. The manifest supplies each file hash.
+The installer stores the package key in the installed origin. To upgrade to a
+new key, it requires every signed rotation from the installed generation to
+the offered generation.
 
 - `package install NAME` resolves the package in the configured repositories
   and downloads the archive the registry entry pins (SHA-256 and size).
@@ -38,8 +45,8 @@ hash.
   requires the entry to pin this archive. Only registry metadata is fetched;
   the archive never leaves the device.
 - `--public-key PATH` instead verifies a local archive with an explicitly
-  trusted raw 32-byte Ed25519 developer key, for offline sideloading. It never
-  imports the key into system trust.
+  trusted suite-tagged public key file for offline sideloading. The key stays
+  local to that installation command.
 - `--allow-untrusted` is an explicit temporary override that accepts an
   unsigned or unknown publisher. It still verifies the complete manifest,
   SHA-256 inventory, file order, TAR headers, end marker, compatibility and
@@ -47,6 +54,25 @@ hash.
 
 No signature verification happens at launch. The OS protects installed
 package contents and manifests from unprivileged writes.
+
+The installer saves the accepted root and index versions with the minimum
+signature policy for the root, repository and package roles. It uses those
+values when it verifies the next publication, including after a restart.
+A repository that requires a hybrid root needs a hybrid root pin. Supply
+a repository pin as a suite name and canonical Base64 payload, for example
+`ed25519:<base64>`.
+
+Enable the `slh-dsa-sha2-128s` Cargo feature to verify SLH-DSA-SHA2-128s
+signatures and the Ed25519 hybrid. It is off by default. Check the target
+stack margin before enabling it in firmware. The Cortex-M4 verifier probe
+used 28,096 bytes of stack for hybrid verification. The Nano 33 BLE installer
+measurement is tracked in [package_manager #126](https://github.com/xila-project/package_manager/issues/126).
+
+The suite-tagged formats require new signed archives, repository pins and
+installed origin records. Before updating a device, keep independent evidence
+of its trusted keys and package origins. Reseed the device with verified new
+pins and packages, or migrate those records from the independently trusted
+state.
 
 ## Installation, upgrade and removal
 
@@ -77,6 +103,46 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Move installed packages from format 2 to format 3
+
+Before you update the system, record each affected package identifier, its
+repository or local archive, and the key you used to verify it. Make sure a
+trusted format 3 release is available for each package. Record the replacement
+identifier if it differs from the installed one.
+
+1. Close the application. Back up its user data outside
+   `/applications/bundles/`.
+2. Run `package remove <old-package-id>` while the installer still accepts
+   that identifier. Removal deletes the bundle and its recorded origin.
+3. Update the system and install the format 3 release from the same trusted
+   repository with `package install <package-id> --repository <repository>`.
+   The configured repository root stays in place. For an offline install,
+   use `package install <archive.xpk> --public-key <trusted-key-file>`.
+   Keep the previously trusted key file. If a signing key changed, verify the
+   new key through the repository's approved rotation or another trusted
+   channel before installing.
+4. Restore the user data before you launch the replacement. Official package
+   identifiers change from `xila.<name>` to `dev.xila.<name>`. For each user,
+   copy the backed-up files from `<home>/applications/xila.<name>/` into
+   `<home>/applications/dev.xila.<name>/`. Keep the same relative paths,
+   owner, group and permissions. Use the home directory of the account that
+   runs the application.
+5. Launch the application from its new shortcut. Check that it reads the
+   restored data.
+
+For Dashboard and Home Assistant, restore `configuration/configuration.json`
+and `configuration/token` in the new application directory. For example, copy
+the Dashboard token from `<home>/applications/xila.dashboard/configuration/token`
+to `<home>/applications/dev.xila.dashboard/configuration/token`. Keep the
+configuration directory private to its owner (`0700`) and restrict the token
+to its owner (`0600`).
+
+The installer preserves data outside the bundle. If you leave a format 2
+bundle installed during the system update, its files stay on disk. The
+Shell ignores its bundle-root `shortcut.json`, and the Wasm loader
+refuses to run its executables.
+Keep the original archives until you verify the replacement.
+
 ## Information and search
 
 `package info NAME` describes an installed package offline, from the manifest
@@ -105,16 +171,14 @@ entries declare dependencies.
 
 ## Who may change packages
 
-Root and the members of the `administrator` group may install, upgrade and
-remove packages, and add or remove repositories. The `package` task checks the
-invoking user (and the parent task, so a set-user-ID mount cannot let other
-users in), becomes root for the operation, then gets its identity back. The
-system package directories stay writable by root only; do not make them
-world-writable. `package list` and `package repository list` need no
-privilege.
+Only root can install, upgrade, remove or recover packages, or add or remove
+repositories. Members of the `sudo` group can run these commands through
+`sudo`. For example, run `sudo package install dev.xila.text-editor`.
+The system package directories are writable by root only. Read-only commands
+such as `package list` and `package repository list` need no elevation.
 
 Application entrypoints are installed at e.g.
-`/applications/bundles/xila.clock/executables/clock.wasm` and can be run
+`/applications/bundles/dev.xila.clock/executables/clock.wasm` and can be run
 through the existing Xila Wasm executable. There is no dependency solver,
 capability grant prompt or launcher shortcut registration yet.
 
@@ -132,3 +196,4 @@ The application must be explicitly registered in each native platform's
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0017. The package front end also provides the read-only info and search commands](../../documentation/decisions/0017-package-info-and-search-commands.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
+- [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)

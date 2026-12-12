@@ -12,12 +12,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
+  CARGO_BUILD_WARNINGS: deny
   MISE_ENV: ci
   CARGO_TERM_COLOR: always
 jobs:
   quality:
     name: "Quality / Rust"
-    uses: xila-project/workspace/.github/workflows/quality.yml@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+    uses: xila-project/workspace/.github/workflows/quality.yml@3b8f009688cb47f14a85048f8174f4cc225a47c5
     with:
       extra-task: ci:quality-extra
   guest:
@@ -32,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
           cache-generation: v1-apps-wasi
@@ -40,6 +41,8 @@ jobs:
         run: mise run ci:packages-linker
       - name: "Test | WASI graphics C header"
         run: mise run ci:test-guest-header
+      - name: "Test | WASI guest unit tests"
+        run: mise run ci:test-guest-unit-tests
       - name: "Lint | WASI guests"
         run: mise run ci:clippy-guest
       - name: "Build | WASI applications"
@@ -65,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: target
           cache-generation: v1-apps-host-line-tables
@@ -81,6 +84,40 @@ jobs:
         run: mise run test:workspace
       - name: "Test | Reduced shell feature sets"
         run: mise run ci:test-shell-feature-sets
+  wamr:
+    needs: guest
+    name: "Build & Test / WAMR host"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - name: "Setup | Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: "Setup | Rust toolchain"
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        with:
+          cache-enabled: "false"
+      - name: "Setup | Locked npm dependencies"
+        run: mise run ci:deps-npm
+      - name: "Setup | WAMR build dependencies"
+        run: mise run ci:packages-wamr
+      - name: "Lint | WAMR host"
+        run: mise run ci:clippy-wamr
+      - name: "Setup | Download WASI applications"
+        uses: actions/download-artifact@v8
+        with:
+          name: wasi-applications
+          path: ${{ runner.temp }}/wasi-applications
+      - name: "Test | WAMR host"
+        env:
+          XILA_CALCULATOR_WASM: ${{ runner.temp }}/wasi-applications/calculator.wasm
+        run: mise run ci:test-wamr
+      - name: "Test | Run a guest on both engines"
+        run: mise run ci:test-wasm-engines
   abi:
     name: "Test / ABI (${{ matrix.memory }})"
     runs-on: ubuntu-latest
@@ -95,7 +132,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-enabled: "false"
       - name: "Setup | Clang and linker dependencies"
@@ -124,7 +161,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-mode: objects
           cache-generation: v1-apps-localization
@@ -153,71 +190,32 @@ jobs:
   package:
     name: "Package / ${{ matrix.app }}"
     needs: guest
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Only pushes to main sign with the repository secret; every other run
-    # signs with a throwaway key so that it builds and verifies the same way.
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
-        app: [calculator, clock, weather, pixel_painter, text_editor, synth, digits, dashboard, home_assistant, shortcuts]
-    env:
-      SIGN_WITH_SECRET: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    steps:
-      - name: "Setup | Checkout sources"
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: "Setup | Activate mise"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
-        with:
-          cache-enabled: "false"
-      - name: "Setup | Download WASI applications"
-        uses: actions/download-artifact@v8
-        with:
-          name: wasi-applications
-          path: ${{ runner.temp }}/wasi-applications
-      - name: "Validate | Manifest and shortcut, then stage package source"
-        env:
-          CI_APPLICATION: ${{ matrix.app }}
-          CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
-          CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
-        run: mise run ci:stage-package
-      - name: "Setup | Throwaway signing key"
-        id: throwaway
-        if: env.SIGN_WITH_SECRET != 'true'
-        run: |
-          seed="$(head -c 32 /dev/urandom | base64 --wrap 0)"
-          echo "::add-mask::$seed"
-          echo "seed=$seed" >> "$GITHUB_OUTPUT"
-      - name: "Package | Build and sign"
-        id: package
-        # Pin by full commit SHA; move to xila-project/package-action@v1 once it is tagged.
-        uses: xila-project/package-action@38bc4d5e3db86c6a31db9e884cf5eddcaefdd30e
-        with:
-          input-directory: ${{ runner.temp }}/package-source
-          signing-key: ${{ (env.SIGN_WITH_SECRET == 'true' && secrets.XILA_DEV_SIGNING_SEED_B64) || steps.throwaway.outputs.seed }}
-          output-directory: ${{ runner.temp }}/package-output
-      - name: "Verify | Package signature and digest"
-        env:
-          CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
-          CI_PACKAGE_MANIFEST: packaging/${{ matrix.app }}.json
-          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, repository development key' || 'verified, throwaway key (not published)' }}
-          EXPECTED_SHA256: ${{ steps.package.outputs.package-sha256 }}
-          XILA_PACKAGE_EXECUTABLE: ${{ steps.package.outputs.xila-package-path }}
-        run: mise run ci:verify-package
-      - name: "Report | Upload application package"
-        uses: actions/upload-artifact@v7
-        with:
-          name: package-${{ matrix.app }}
-          path: ${{ runner.temp }}/package-output/*
-          if-no-files-found: error
-          retention-days: 14
+        app: [calculator, clock, weather, pixel_painter, tile_merge, serpent, text_editor, synth, digits, dashboard, home_assistant, shortcuts]
+    uses: ./.github/workflows/package-application.yml
+    with:
+      application: ${{ matrix.app }}
+    # Select the key before the called workflow starts a runner.
+    secrets:
+      signing_seed: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          ((matrix.app == 'calculator' && secrets.XILA_PACKAGE_SIGNING_SEED_CALCULATOR_B64) ||
+           (matrix.app == 'clock' && secrets.XILA_PACKAGE_SIGNING_SEED_CLOCK_B64) ||
+           (matrix.app == 'weather' && secrets.XILA_PACKAGE_SIGNING_SEED_WEATHER_B64) ||
+           (matrix.app == 'pixel_painter' && secrets.XILA_PACKAGE_SIGNING_SEED_PIXEL_PAINTER_B64) ||
+           (matrix.app == 'tile_merge' && secrets.XILA_PACKAGE_SIGNING_SEED_TILE_MERGE_B64) ||
+           (matrix.app == 'serpent' && secrets.XILA_PACKAGE_SIGNING_SEED_SERPENT_B64) ||
+           (matrix.app == 'text_editor' && secrets.XILA_PACKAGE_SIGNING_SEED_TEXT_EDITOR_B64) ||
+           (matrix.app == 'synth' && secrets.XILA_PACKAGE_SIGNING_SEED_SYNTH_B64) ||
+           (matrix.app == 'digits' && secrets.XILA_PACKAGE_SIGNING_SEED_DIGITS_B64) ||
+           (matrix.app == 'dashboard' && secrets.XILA_PACKAGE_SIGNING_SEED_DASHBOARD_B64) ||
+           (matrix.app == 'home_assistant' && secrets.XILA_PACKAGE_SIGNING_SEED_HOME_ASSISTANT_B64) ||
+           (matrix.app == 'shortcuts' && secrets.XILA_PACKAGE_SIGNING_SEED_SHORTCUTS_B64)) || '' }}
   required:
     if: always()
-    needs: [quality, guest, host, abi, localization, package]
+    needs: [quality, guest, host, wamr, abi, localization, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -226,10 +224,11 @@ jobs:
           QUALITY: ${{ needs.quality.result }}
           GUEST: ${{ needs.guest.result }}
           HOST: ${{ needs.host.result }}
+          WAMR: ${{ needs.wamr.result }}
           ABI: ${{ needs.abi.result }}
           LOCALIZATION: ${{ needs.localization.result }}
           PACKAGE: ${{ needs.package.result }}
-        run: test "$QUALITY" = success && test "$GUEST" = success && test "$HOST" = success && test "$ABI" = success && test "$LOCALIZATION" = success && test "$PACKAGE" = success
+        run: test "$QUALITY" = success && test "$GUEST" = success && test "$HOST" = success && test "$WAMR" = success && test "$ABI" = success && test "$LOCALIZATION" = success && test "$PACKAGE" = success
   release:
     name: "Release / Signed bundles"
     needs: required
@@ -248,7 +247,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-enabled: "false"
       # Tags created here with GITHUB_TOKEN start no workflow, so the bundles
@@ -279,38 +278,16 @@ jobs:
             tag="$(jq -r .tag <<< "$release")"
             version="$(jq -r .version <<< "$release")"
             name="${crate#xila-}"
-            archive="$BUNDLES/package-${name//-/_}/xila.$name-$version-wasm32-wasip1.xpk"
+            archive="$BUNDLES/package-${name//-/_}/dev.xila.$name-$version-wasm32-wasip1.xpk"
             for file in "$archive" "$archive.sha256" "$archive.pub"; do
               test -f "$file" || { echo "::error::missing $file for $tag"; exit 1; }
             done
             gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" --repo "$GITHUB_REPOSITORY"
           done
-      - name: "Publish | Submit releases to package registry"
-        if: steps.release-plz.outputs.releases_created == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.REGISTRY_SUBMISSION_TOKEN }}
-          RELEASES: ${{ steps.release-plz.outputs.releases }}
-        run: |
-          set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::REGISTRY_SUBMISSION_TOKEN is not configured; skipping automatic submission to xila-project/registry"
-            exit 0
-          fi
-          jq -c '.[]' <<< "$RELEASES" | while read -r release; do
-            crate="$(jq -r .package_name <<< "$release")"
-            tag="$(jq -r .tag <<< "$release")"
-            version="$(jq -r .version <<< "$release")"
-            name="${crate#xila-}"
-            archive_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/xila.${name}-${version}-wasm32-wasip1.xpk"
-            gh workflow run submit-package.yml \
-              --repo xila-project/registry \
-              -f "archive-url=$archive_url" \
-              -f "archive-sha256=$archive_url.sha256" \
-              -f "publisher=xila" \
-              -f "dry-run=false"
-          done
   release-pr:
     name: "Release / Version pull request"
+    # Version detection needs the tags published by this run.
+    needs: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -327,7 +304,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@ab0393f7a1df988b8fcd13da38e013057e9c9de8
+        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
         with:
           cache-enabled: "false"
       - name: "Publish | Version pull request"

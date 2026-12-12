@@ -35,7 +35,7 @@ impl UserCommand for FindCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), crate::Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -337,7 +337,6 @@ mod tests {
             .context
             .task_manager
             .set_user(task, xila::users::UserIdentifier::MINIMUM)
-            .await
             .unwrap();
         let result = walk(
             vfs,
@@ -353,7 +352,6 @@ mod tests {
             .context
             .task_manager
             .set_user(task, xila::users::UserIdentifier::ROOT)
-            .await
             .unwrap();
         assert!(matches!(result, Err(Error::FailedToOpenDirectory(_))));
     }

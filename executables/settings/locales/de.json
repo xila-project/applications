@@ -39,7 +39,18 @@
       "brightness": "Helligkeit",
       "dark_mode": "Dunkler Modus",
       "primary_color": "Primärfarbe",
+      "screen_dim": "Bildschirm abdunkeln nach",
+      "screen_off": "Bildschirm ausschalten nach",
       "secondary_color": "Sekundärfarbe"
+    },
+    "idle": {
+      "minutes_1": "1 Minute",
+      "minutes_10": "10 Minuten",
+      "minutes_2": "2 Minuten",
+      "minutes_30": "30 Minuten",
+      "minutes_5": "5 Minuten",
+      "never": "Nie",
+      "seconds_30": "30 Sekunden"
     }
   },
   "actions": {
@@ -66,6 +77,8 @@
   },
   "about": {
     "fields": {
+      "build_date": "Build-Datum:",
+      "commit": "Commit:",
       "cpu": "CPU:",
       "description": "Beschreibung:",
       "developer": "Entwickelt von:",
@@ -104,10 +117,10 @@
       "other_region": "Andere",
       "saved": "Zeitzone gespeichert. Ab jetzt gestartete Anwendungen verwenden sie.",
       "unsynchronized": "Die Uhr ist nicht gestellt.",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone in der Shell.",
       "errors": {
         "invalid": "Dies ist keine gültige POSIX-TZ-Zeichenkette.",
         "too_long": "Diese TZ-Zeichenkette ist zu lang.",
-        "permission_denied": "Nur ein Administrator kann die Zeitzone ändern.",
         "save_failed": "Die Zeitzone konnte nicht gespeichert werden."
       },
       "editor": "Auswahl nach",
@@ -131,7 +144,8 @@
     }
   },
   "common": {
-    "none": "Keine"
+    "none": "Keine",
+    "unknown": "unbekannt"
   },
   "app": {
     "title": "Einstellungen"
@@ -160,5 +174,15 @@
     "not_found": "Netzwerk nicht gefunden",
     "timeout": "Zeitüberschreitung beim Verbinden",
     "connection_failed": "Verbindung fehlgeschlagen"
+  },
+  "factory_reset": {
+    "title": "Auf Werkseinstellungen zurücksetzen",
+    "cancel": "Abbrechen",
+    "confirm": "Löschen und neu starten",
+    "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu.",
+    "progress": "Werkseinstellungen werden wiederhergestellt …",
+    "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
+    "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
+    "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu."
   }
 }

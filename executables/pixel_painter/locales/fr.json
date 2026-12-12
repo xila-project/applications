@@ -5,7 +5,7 @@
   "controls": {
     "undo": "Annuler",
     "clear": "Effacer",
-    "save": "Enregistrer",
+    "save_as": "Enregistrer sous",
     "open": "Ouvrir",
     "paint": "Peindre",
     "tools": "Outils",
@@ -20,9 +20,6 @@
   "warnings": {
     "unsaved_close_again": "Dessin non enregistré - fermer à nouveau pour abandonner",
     "unsaved_open_again": "Dessin non enregistré - ouvrir à nouveau pour abandonner"
-  },
-  "file_path": {
-    "placeholder": "Saisir un chemin de fichier absolu"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Fichier Pixel Painter invalide - dessin conservé",

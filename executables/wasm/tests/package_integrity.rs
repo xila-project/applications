@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(feature = "engine_wasmi")]
 //! Load-time integrity of installed package executables (applications#30).
 testing_support::instantiate_global_allocator!();
 
@@ -53,7 +53,6 @@ fn manifest_for(name: &str, path: &str, bytes: &[u8]) -> Vec<u8> {
             size: bytes.len() as u64,
             sha256: sha256(bytes),
         }],
-        application: None,
         metadata: None,
     })
     .unwrap()
@@ -123,23 +122,25 @@ async fn overwrite(
 }
 
 async fn run(standard: &Standard<'static>, arguments: &[&str]) -> Result<(), usize> {
-    wasm::execute_with_control(
-        standard.duplicate().await.unwrap(),
-        arguments
-            .iter()
-            .map(|argument| argument.to_string())
-            .collect(),
-        Arc::new(wasm::ExecutionControl::new()),
-    )
-    .await
-    .map_err(|status| status.get())
+    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
+        .execute(
+            standard.duplicate().await.unwrap(),
+            arguments
+                .iter()
+                .map(|argument| argument.to_string())
+                .collect(),
+            Arc::new(wasm::ExecutionControl::new()),
+        )
+        .await
+        .map_err(|status| status.get())
 }
 
 async fn read(
     file_system: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Vec<u8>, IntegrityError> {
-    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE).await
+    integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, usize::MAX, 0)
+        .await
 }
 
 #[task::test]
@@ -164,6 +165,84 @@ async fn valid_package_executable_is_verified_and_runs() {
     assert_eq!(run(&standard, &[PATH]).await, Ok(()));
     // Developer mode never changes how an installed executable is treated.
     assert_eq!(run(&standard, &["--developer-mode", PATH]).await, Ok(()));
+}
+
+#[task::test]
+async fn package_executable_above_the_source_limit_is_refused_before_reading() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let binary = guest();
+    install(
+        file_system,
+        task,
+        Some(&manifest_for(IDENTIFIER, EXECUTABLE, &binary)),
+        &binary,
+    )
+    .await;
+
+    let limit = binary.len() - 1;
+    assert_eq!(
+        integrity::read_package_executable(file_system, task, IDENTIFIER, EXECUTABLE, limit, 0)
+            .await,
+        Err(IntegrityError::Limit(wasm::Limit::SourceSize {
+            size: binary.len() as u64,
+            maximum: limit,
+        }))
+    );
+    assert_eq!(
+        integrity::read_package_executable(
+            file_system,
+            task,
+            IDENTIFIER,
+            EXECUTABLE,
+            binary.len(),
+            0
+        )
+        .await
+        .unwrap(),
+        binary
+    );
+}
+
+#[task::test]
+async fn format_two_is_refused_until_the_bundle_is_replaced() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let binary = guest();
+    let current = manifest_for(IDENTIFIER, EXECUTABLE, &binary);
+    let legacy = std::str::from_utf8(&current).unwrap().replace(
+        &format!(r#""format_version":{FORMAT_VERSION}"#),
+        r#""format_version":2,"application":null"#,
+    );
+    assert_ne!(current, legacy.as_bytes());
+    install(file_system, task, Some(legacy.as_bytes()), &binary).await;
+
+    assert_eq!(
+        read(file_system, task).await,
+        Err(IntegrityError::InvalidManifest)
+    );
+    assert_eq!(run(&standard, &[PATH]).await, Err(1));
+
+    // Replace the bundle with the layout that a format 3 reinstall publishes.
+    overwrite(
+        file_system,
+        task,
+        &format!("{BUNDLE}/{MANIFEST_PATH}"),
+        &current,
+    )
+    .await;
+    assert_eq!(read(file_system, task).await.unwrap(), binary);
+    assert_eq!(run(&standard, &[PATH]).await, Ok(()));
 }
 
 #[task::test]

@@ -43,7 +43,7 @@ impl UserCommand for RealTimeClockCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,
@@ -161,7 +161,6 @@ async fn clock_to_system<C: CommandContext>(context: &mut C) -> Result<()> {
     let user = executable_context
         .task_manager
         .get_user(context.task_id())
-        .await
         .map_err(Error::FailedToGetTaskUser)?;
     if !xila::users::Manager::is_root(user) {
         return Err(Error::NotRoot);

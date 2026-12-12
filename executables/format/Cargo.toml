@@ -1,0 +1,19 @@
+[package]
+name = "xila-format"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shell command to format a registered block device"
+
+[lints]
+workspace = true
+
+[features]
+storage-format = ["dep:xila", "xila/storage-format"]
+
+[dependencies]
+xila = { workspace = true, optional = true }
+
+[lib]
+name = "format"

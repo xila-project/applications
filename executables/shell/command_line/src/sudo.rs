@@ -1,15 +1,16 @@
-//! `sudo [-u USER] COMMAND [ARGUMENT]...`: run one external command as another
+//! `sudo [-u USER] COMMAND [ARGUMENT]...`: run a command as another
 //! user (`root` by default) after authenticating the calling user again.
 //!
-//! - Only members of the administrator group may use it. Anyone else is
-//!   refused before any prompt.
+//! - Only members of the sudo group may use it. Anyone else is
+//!   refused before any prompt. Accounts with login disabled cannot be targets.
 //! - The caller's own password is read from a terminal whose echo was turned
 //!   off and checked to be off; any other standard input is refused before the
 //!   prompt. It is never taken from the arguments or the environment.
 //! - One attempt per user at a time, across every Shell. Each attempt counts
 //!   as a failure before the password is checked and is cleared only by a
 //!   success, and consecutive failures lock the caller out for a growing delay.
-//! - The command is a direct entry of [`SECURE_PATH`]. It runs in its own task
+//! - An external command is a direct entry of [`SECURE_PATH`]. The only supported
+//!   built-in is `time_zone`. The command runs in its own task
 //!   with the target identity and a fixed, minimal environment that does not
 //!   depend on the caller's, plus the system `TZ` of the root task. The Shell's own task never changes identity.
 //! - WebAssembly guests never run under `sudo`: Core marks the command's task
@@ -19,7 +20,11 @@
 //! - Every attempt is logged with the caller, the target user, the command and
 //!   the outcome. The password is never logged.
 
-use crate::{Error, Result, Shell, commands::resolve_user_command, resolver::resolve};
+use crate::{
+    Error, Result, Shell,
+    commands::resolve_user_command,
+    resolver::{self, resolve},
+};
 use alloc::{
     collections::BTreeMap,
     string::{String, ToString},
@@ -29,18 +34,19 @@ use core::{cell::RefCell, fmt, fmt::Write, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use xila::{
     authentication,
-    executable::{Launch, execute_with},
+    executable::{Launch, Standard, execute_with},
     file_system::{
-        Kind, Path,
+        Kind, Path, PathOwned,
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
     },
     internationalization::t,
-    task::EnvironmentVariable,
-    users::{GroupIdentifier, UserIdentifier, names::ADMINISTRATOR_GROUP_NAME},
+    task::{EnvironmentVariable, TaskIdentifier},
+    users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_NAME},
+    virtual_file_system::Directory,
 };
 
 /// The only directory that commands run by `sudo` come from. The caller's
-/// `Paths` and working directory are not used, so they cannot change which
+/// `PATH` and working directory are not used, so they cannot change which
 /// program runs. Only root can add entries to it.
 pub(crate) const SECURE_PATH: &str = "/applications/executables";
 
@@ -162,6 +168,11 @@ fn lockout_after(failures: u32) -> Option<Duration> {
 static RATE_LIMITER: Mutex<CriticalSectionRawMutex, RefCell<RateLimiter>> =
     Mutex::new(RefCell::new(RateLimiter::new()));
 
+#[cfg(test)]
+pub(crate) fn reset_test_rate_limiter() {
+    RATE_LIMITER.lock(|limiter| *limiter.borrow_mut() = RateLimiter::new());
+}
+
 /// An attempt admitted by [`RATE_LIMITER`], ended when dropped, including
 /// when the Shell is stopped in the middle of it.
 struct Attempt {
@@ -235,12 +246,20 @@ pub(crate) fn secure_entry(name: &str) -> Option<&str> {
     (!entry.is_empty() && !entry.contains('/') && entry != "." && entry != "..").then_some(entry)
 }
 
+/// A command that may run after authentication.
+enum Command {
+    External(PathOwned),
+    #[cfg(feature = "time-zone-command")]
+    TimeZone,
+}
+
 /// Result of one `sudo` attempt, as written to the system log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
     InvalidUsage,
     NotAllowed,
     UnknownTargetUser,
+    TargetLoginDisabled,
     BuiltIn,
     CommandNotAllowed,
     CommandNotFound,
@@ -283,8 +302,9 @@ impl fmt::Display for AuditRecord<'_> {
         formatter.write_str("\": ")?;
         match self.outcome {
             Outcome::InvalidUsage => formatter.write_str("refused, invalid usage"),
-            Outcome::NotAllowed => formatter.write_str("refused, not an administrator"),
+            Outcome::NotAllowed => formatter.write_str("refused, not in sudo"),
             Outcome::UnknownTargetUser => formatter.write_str("refused, unknown target user"),
+            Outcome::TargetLoginDisabled => formatter.write_str("refused, target login disabled"),
             Outcome::BuiltIn => formatter.write_str("refused, built-in command"),
             Outcome::CommandNotAllowed => {
                 formatter.write_str("refused, command outside the secure path")
@@ -338,12 +358,21 @@ pub(crate) struct Password(Vec<u8>);
 
 impl Password {
     pub(crate) fn new() -> Self {
-        Self(Vec::with_capacity(MAXIMUM_PASSWORD_BYTES))
+        Self::with_capacity(MAXIMUM_PASSWORD_BYTES)
+    }
+
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+
+    #[cfg(feature = "wifi-command")]
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
     }
 
     /// Append `byte`, or return `false` when the password is full.
     pub(crate) fn push(&mut self, byte: u8) -> bool {
-        if self.0.len() == MAXIMUM_PASSWORD_BYTES {
+        if self.0.len() == self.0.capacity() {
             return false;
         }
         self.0.push(byte);
@@ -352,6 +381,57 @@ impl Password {
 
     fn as_str(&self) -> Option<&str> {
         core::str::from_utf8(&self.0).ok()
+    }
+}
+
+pub(crate) enum PasswordReadError {
+    Aborted,
+    TooLong,
+    Input(xila::io_error::Kind),
+}
+
+/// Read a complete password line. Drain overlong input to its line ending.
+pub(crate) async fn read_hidden_line(
+    standard: &mut Standard<'_>,
+    task: TaskIdentifier,
+    password: &mut Password,
+    ignore_carriage_return: bool,
+) -> core::result::Result<(), PasswordReadError> {
+    let mut byte = [0; 1];
+    let mut too_long = false;
+    loop {
+        let read = crate::read_input_byte(standard, task, &mut byte).await;
+        let value = byte[0];
+        // SAFETY: The reference is valid. The volatile write clears the byte on every exit.
+        unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
+        match read.map_err(PasswordReadError::Input)? {
+            Some(1) => {}
+            _ if too_long => return Err(PasswordReadError::TooLong),
+            _ => return Err(PasswordReadError::Aborted),
+        }
+        // Control+D (end of transmission) aborts only on an empty line. In the
+        // middle of a line it is ignored, so the rest of the line can never
+        // reach the shell with echo on.
+        if value == 4 {
+            if !too_long && password.0.is_empty() {
+                return Err(PasswordReadError::Aborted);
+            }
+            continue;
+        }
+        if value == b'\n' {
+            return if too_long {
+                Err(PasswordReadError::TooLong)
+            } else {
+                Ok(())
+            };
+        }
+        if ignore_carriage_return && value == b'\r' {
+            continue;
+        }
+        if !too_long && !password.push(value) {
+            too_long = true;
+            wipe(&mut password.0);
+        }
     }
 }
 
@@ -389,11 +469,7 @@ impl Shell {
         match self.sudo_inner(&arguments[1..]).await {
             Ok(status) => status,
             Err(error) => {
-                let status = if matches!(error, Error::CommandNotFound) {
-                    127
-                } else {
-                    1
-                };
+                let status = error.command_status();
                 self.diagnostic(error).await;
                 status
             }
@@ -407,7 +483,6 @@ impl Shell {
 
         let caller = task_manager
             .get_user(self.task)
-            .await
             .map_err(Error::FailedToGetTaskUser)?;
         let caller_name = users_manager
             .get_user_name(caller)
@@ -428,11 +503,8 @@ impl Shell {
         // - Authorization comes first, so that a refused caller learns nothing
         //   about users or commands and is never prompted.
         if caller != UserIdentifier::ROOT {
-            let allowed = match users_manager
-                .get_group_identifier(ADMINISTRATOR_GROUP_NAME)
-                .await
-            {
-                Ok(group) => users_manager.is_in_group(caller, group).await,
+            let allowed = match users_manager.get_group_identifier(SUDO_GROUP_NAME).await {
+                Ok(group) => users_manager.is_in_group(caller, group),
                 Err(_) => false,
             };
             if !allowed {
@@ -446,29 +518,61 @@ impl Shell {
             audit(Outcome::UnknownTargetUser);
             return Err(Error::SudoUnknownUser(target_name.to_string()));
         };
+        if matches!(users_manager.is_login_disabled(target).await, Ok(true)) {
+            audit(Outcome::TargetLoginDisabled);
+            return Err(Error::AuthenticationFailed(
+                authentication::Error::LoginDisabled,
+            ));
+        }
         let (Ok(target_group), Ok(target_home)) = (
-            users_manager.get_user_primary_group(target).await,
+            users_manager.get_user_primary_group(target),
             users_manager.get_user_home(target).await,
         ) else {
             audit(Outcome::UnknownTargetUser);
             return Err(Error::SudoUnknownUser(target_name.to_string()));
         };
 
-        // - Command: a direct entry of the secure path, never a built-in.
+        // Resolve external commands in the fixed directory before prompting.
         let name = &command[0];
-        if resolve_user_command(name).is_some() {
-            audit(Outcome::BuiltIn);
-            return Err(Error::SudoBuiltIn(name.clone()));
-        }
-        let Some(entry) = secure_entry(name) else {
-            audit(Outcome::CommandNotAllowed);
-            return Err(Error::SudoCommandNotAllowed(name.clone()));
-        };
-        let path = match resolve(context, entry, &[Path::from_str(SECURE_PATH)]).await {
-            Ok(path) => path,
-            Err(error) => {
-                audit(Outcome::CommandNotFound);
-                return Err(error);
+        let resolved = match resolve_user_command(name) {
+            #[cfg(feature = "time-zone-command")]
+            Some(crate::commands::UserCommandKind::TimeZone) => {
+                if let Err(error) =
+                    crate::commands::time_zone::validate_sudo_arguments(&command[1..], target)
+                {
+                    audit(Outcome::InvalidUsage);
+                    return Err(error);
+                }
+                Command::TimeZone
+            }
+            Some(_) => {
+                audit(Outcome::BuiltIn);
+                return Err(Error::SudoBuiltIn(name.clone()));
+            }
+            None => {
+                let Some(entry) = secure_entry(name) else {
+                    audit(Outcome::CommandNotAllowed);
+                    return Err(Error::SudoCommandNotAllowed(name.clone()));
+                };
+                let virtual_file_system = context.virtual_file_system;
+                let Ok(directory) =
+                    Directory::open(virtual_file_system, self.task, SECURE_PATH).await
+                else {
+                    audit(Outcome::CommandNotFound);
+                    return Err(Error::CommandNotFound);
+                };
+                let _ = directory.close(virtual_file_system).await;
+                match resolve(context, self.task, target, Path::ROOT, entry, SECURE_PATH).await {
+                    Ok(path) => Command::External(path),
+                    Err(error) => {
+                        audit(if matches!(error, Error::CommandNotFound) {
+                            Outcome::CommandNotFound
+                        } else {
+                            Outcome::FailedToStart
+                        });
+                        return Err(error);
+                    }
+                }
             }
         };
 
@@ -535,43 +639,58 @@ impl Shell {
             EnvironmentVariable::new("HOME", &target_home),
             EnvironmentVariable::new("Host", SUDO_HOST),
             EnvironmentVariable::new("Current_directory", directory),
-            EnvironmentVariable::new("Paths", SECURE_PATH),
+            EnvironmentVariable::new(resolver::SEARCH_PATH_VARIABLE, SECURE_PATH),
             EnvironmentVariable::new(SUDO_USER_VARIABLE, &caller_name),
         ]);
         // The system time zone of the root task, not the caller's `TZ`.
         if let Ok(time_zone) = context
             .task_manager
             .get_environment_variable(xila::task::Manager::ROOT_TASK_IDENTIFIER, "TZ")
-            .await
         {
             environment.push(time_zone);
         }
 
-        let standard = self
-            .standard
-            .duplicate()
-            .await
-            .map_err(Error::FailedToOpenFile)?;
-        let launch = Launch::default()
-            .with_environment(environment)
-            .with_identity(target, target_group);
-        let handle = match execute_with(
-            context,
-            &path,
-            command[1..].to_vec(),
-            standard,
-            None,
-            launch,
-        )
-        .await
-        {
-            Ok(handle) => handle,
-            Err(error) => {
-                audit(Outcome::FailedToStart);
-                return Err(Error::SudoFailedToExecute(error));
+        let status = match resolved {
+            #[cfg(feature = "time-zone-command")]
+            Command::TimeZone => match self
+                .sudo_time_zone(&command[1..], target, target_group, environment)
+                .await
+            {
+                Ok(status) => status,
+                Err(error) => {
+                    let status = error.command_status();
+                    audit(Outcome::Completed(status));
+                    return Err(error);
+                }
+            },
+            Command::External(path) => {
+                let standard = self
+                    .standard
+                    .duplicate()
+                    .await
+                    .map_err(Error::FailedToOpenFile)?;
+                let launch = Launch::default()
+                    .with_environment(environment)
+                    .with_identity(target, target_group);
+                let handle = match execute_with(
+                    context,
+                    &path,
+                    command[1..].to_vec(),
+                    standard,
+                    None,
+                    launch,
+                )
+                .await
+                {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        audit(Outcome::FailedToStart);
+                        return Err(Error::SudoFailedToExecute(error));
+                    }
+                };
+                handle.join().await.unsigned_abs().min(255)
             }
         };
-        let status = handle.join().await.unsigned_abs().min(255);
         audit(Outcome::Completed(status));
         Ok(status)
     }
@@ -635,36 +754,13 @@ impl Shell {
         )?;
         let _ = self.standard.out().flush().await;
 
-        let mut byte = [0_u8; 1];
-        let mut too_long = false;
-        loop {
-            let read = self.read_input_byte(&mut byte).await;
-            let value = byte[0];
-            // SAFETY: `byte` is a live local array.
-            unsafe { core::ptr::write_volatile(&mut byte[0], 0) };
-            let read = match read {
-                Ok(read) => read,
-                Err(error) => {
-                    self.running = false;
-                    return Err(error);
-                }
-            };
-            match read {
-                Some(count) if count > 0 => {}
-                // The input ended or the task was asked to stop.
-                _ if too_long => return Err(Error::SudoPasswordTooLong),
-                _ => return Err(Error::SudoAborted),
-            }
-            if value == b'\n' {
-                return if too_long {
-                    Err(Error::SudoPasswordTooLong)
-                } else {
-                    Ok(())
-                };
-            }
-            if !too_long && !password.push(value) {
-                too_long = true;
-                wipe(&mut password.0);
+        match read_hidden_line(&mut self.standard, self.task, password, false).await {
+            Ok(()) => Ok(()),
+            Err(PasswordReadError::Aborted) => Err(Error::SudoAborted),
+            Err(PasswordReadError::TooLong) => Err(Error::SudoPasswordTooLong),
+            Err(PasswordReadError::Input(error)) => {
+                self.running = false;
+                Err(Error::FailedToReadFile(error))
             }
         }
     }
@@ -688,14 +784,8 @@ impl Shell {
                     let Some(text) = password.as_str() else {
                         return Verification::Rejected(authentication::Error::InvalidPassword);
                     };
-                    if task_manager
-                        .set_user(task, UserIdentifier::ROOT)
-                        .await
-                        .is_err()
-                        || task_manager
-                            .set_group(task, GroupIdentifier::ROOT)
-                            .await
-                            .is_err()
+                    if task_manager.set_user(task, UserIdentifier::ROOT).is_err()
+                        || task_manager.set_group(task, GroupIdentifier::ROOT).is_err()
                     {
                         return Verification::Failed;
                     }

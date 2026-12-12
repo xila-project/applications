@@ -1,10 +1,13 @@
 [package]
 name = "xila-text-editor"
-version = "0.2.2"
+version = "0.5.1"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 description = "A page-based text editor for Xila WebAssembly."
+
+[lints]
+workspace = true
 
 [build-dependencies]
 wasm_guest_build = { workspace = true }

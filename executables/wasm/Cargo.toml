@@ -6,8 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 build = "build/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
-portable-atomic-util = { workspace = true }
+portable-atomic-util = { workspace = true, optional = true }
+xila_task_metrics = { workspace = true }
 leb128fmt = { version = "0.1", default-features = false, optional = true }
 wasmparser = { version = "0.228", default-features = false, optional = true }
 wasmi = { version = "2.0.2", default-features = false, features = [
@@ -20,28 +24,53 @@ xila = { workspace = true, optional = true, default-features = true }
 getargs-derive = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false, optional = true }
 embassy-time = { workspace = true, optional = true }
+embassy-sync = { workspace = true, optional = true }
 portable-atomic = { workspace = true, optional = true }
 manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-11", optional = true, features = [
+  "interpreter",
+] }
+
+[target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), target_os = "linux"), all(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv32", target_arch = "xtensa"), target_os = "none")))'.dependencies]
+stackful = { package = "xila-stackful", git = "https://github.com/xila-project/core", branch = "main", optional = true }
+
 [features]
 guest = []
-c_bindings = ["guest", "graphics", "dep:cbindgen", "dep:syn"]
+c_bindings = [
+  "guest",
+  "graphics",
+  "dep:cbindgen",
+  "dep:syn",
+  "dep:xila_task_metrics",
+]
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
-host = [
+engine_wasmi = [
+  "host_common",
   "dep:leb128fmt",
-  "dep:wasmparser",
   "dep:wasmi",
+  "dep:stackful",
+  "memory_32",
+]
+engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
+engine_wamr_fast_interpreter = ["engine_wamr", "wamr-rust-sdk/fast_interpreter"]
+host_common = [
+  "dep:portable-atomic-util",
+  "dep:wasmparser",
   "dep:xila",
   "dep:getargs-derive",
   "dep:getargs",
   "dep:embassy-time",
+  "dep:embassy-sync",
   "dep:portable-atomic",
   "dep:manifest",
   "dep:verification",
 ]
-default = ["host", "memory_32"]
+default = ["engine_wasmi", "memory_32"]
 memory_32 = []
+task_metrics = ["xila?/task_metrics"]
 # Translate guest functions at their first call by default (`--translation`
 # still overrides it), for targets where the load peak matters most.
 lazy_translation = []
@@ -55,6 +84,9 @@ graphics = [
 ]
 
 [build-dependencies]
+xila_task_metrics = { workspace = true, optional = true, features = [
+  "c_bindings",
+] }
 graphics_bindgen = { package = "xila-graphics-bindgen", git = "https://github.com/xila-project/core", branch = "main", optional = true }
 lvgl_rust_sys = { workspace = true, optional = true }
 quote = { workspace = true, optional = true }
@@ -73,7 +105,13 @@ wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
 # The time zone test uses `xila::local_time`.
-xila = { workspace = true, features = ["time_zone"] }
+# The shortcuts test injects input events.
+xila = { workspace = true, features = [
+  "graphics_input_injection",
+  "time_zone",
+] }
+# The path cancellation test holds the namespace lock with another task.
+virtual_file_system = { workspace = true, features = ["test_harness"] }
 
 [[test]]
 name = "integration_test"
