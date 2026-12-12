@@ -16,7 +16,7 @@ use std::{
 
 use console_protocol::{
     EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH,
-    MAXIMUM_TEXT, Message, Services, VERSION, encode_frame,
+    MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request, encode_frame,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -183,6 +183,25 @@ async fn initialize() -> (&'static ExecutableContext, TaskIdentifier) {
     .unwrap();
 
     (context, task)
+}
+
+#[task::test]
+async fn a_transfer_session_rejects_debugging_requests() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let input = frames(&[Message::DebugRequest(Request::Screenshot), Message::End]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    assert!(matches!(
+        answers.as_slice(),
+        [
+            Response::Welcome { privileged: true },
+            Response::Failure(FailureCode::InvalidRequest, _),
+            Response::Done
+        ]
+    ));
 }
 
 #[task::test]
