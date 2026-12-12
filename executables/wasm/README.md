@@ -283,16 +283,17 @@ first call. Building with the `lazy_translation` feature makes lazy the
 default, so a target where the peak matters most can opt in. Either way the
 whole module is validated before it is instantiated.
 
-Wasmi charges lazy translation to the running guest's fuel, and in Wasmi 2.0
-running out of fuel while translating a callee is a plain error, not a
-resumable pause ([Wasmi PR #2055](https://github.com/wasmi-labs/wasmi/pull/2055)).
-The engine therefore charges no fuel for translation or validation, so a slice
-can never end inside one. Translating one function does not yield to the
-executor, but it is bounded: a function body is never larger than the module,
-which is read whole into memory, and each function is translated at most once.
-All lazy pauses together never exceed the work eager translation does in one
-go while loading, so a guest cannot hold the executor any longer than eager
-loading already allows.
+Wasmi charges lazy translation to the running guest's fuel, with its default
+costs. A slice that ends inside the translation of a callee pauses the call,
+and the next slice resumes it with the fuel that the translation requires
+(Wasmi 2.0.6 or later; earlier versions returned a fatal error). Wasmi cannot
+pause the call of the entry function, which is translated before the guest
+starts. The host starts that call again with a doubled slice until the
+translation fits. A function is translated at most once, and a function body
+is never larger than the module, which is read whole into memory. All lazy
+pauses together never exceed the work eager translation does in one go while
+loading, so a guest cannot hold the executor any longer than eager loading
+already allows.
 
 Wasmi 2 has no streaming module constructor (`Module::new_streaming` was
 removed in Wasmi 1.0), so the source is still read whole and released as soon
@@ -560,7 +561,7 @@ such as fs-verity.
 - [0008. Write the accepted WebAssembly feature set out in the engine, and meter execution with fuel](../../documentation/decisions/0008-explicit-engine-feature-set-and-fuel.md)
 - [0009. Never start a guest with a granted identity](../../documentation/decisions/0009-no-granted-identity-for-guests.md)
 - [0010. Release the WebAssembly source bytes after compilation](../../documentation/decisions/0010-release-source-bytes-after-compilation.md)
-- [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md)
+- [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md) (superseded by 0045)
 - [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md) (superseded by 0037)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
@@ -571,6 +572,7 @@ such as fs-verity.
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
 - [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
+- [0045. Charge lazy translation to the guest fuel](../../documentation/decisions/0045-charge-lazy-translation-to-guest-fuel.md)
 - [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
 
 ## Engine selection

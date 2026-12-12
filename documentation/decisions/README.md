@@ -14,7 +14,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | 0008   | Write the accepted WebAssembly feature set out in the engine                                        | Accepted | 2026-11-13 |
 | 0009   | Never start a guest with a granted identity                                                         | Accepted | 2026-11-22 |
 | 0010   | Release the WebAssembly source bytes after compilation                                              | Accepted | 2026-11-22 |
-| 0011   | Offer lazy translation with free translation fuel                                                   | Accepted | 2026-11-22 |
+| 0011   | Offer lazy translation with free translation fuel                                                   | Superseded by 0045 | 2026-11-22 |
 | 0012   | Upgrade, remove and recover packages through journaled transactions                                 | Accepted (authorization superseded by 0026) | 2026-11-22 |
 | 0013   | Link guests with byte-sized memory pages and a 32 KiB stack                                         | Superseded by 0037 | 2026-11-24 |
 | 0014   | Shrink release guests with a size profile and wasm-opt                                              | Accepted (`build-std` rejection superseded by 0036) | 2026-11-24 |
@@ -48,4 +48,5 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0042](0042-select-webassembly-engines-at-registration.md) | Select WebAssembly engines at registration | Accepted | 2026-12-09 |
 | [0043](0043-install-native-packages-like-webassembly-packages.md) | Install native packages with the rules of WebAssembly packages | Accepted | 2026-12-12 |
 | [0044](0044-engine-neutral-wasi-host.md) | Write the WASI host once for every WebAssembly engine | Accepted | 2026-12-12 |
+| [0045](0045-charge-lazy-translation-to-guest-fuel.md) | Charge lazy translation to the guest fuel | Accepted | 2026-12-12 |
 | [0046](0046-resume-wamr-imports-with-their-result.md) | Resume a waiting WAMR import with its result | Accepted | 2026-12-12 |

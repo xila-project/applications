@@ -106,11 +106,9 @@ async fn wasm_reports_a_guest_trap_on_standard_error() {
     assert!(report.contains("UnreachableCodeReached"), "{report:?}");
 }
 
-/// A guest whose entry point changes state, then calls a function far larger
-/// than one execution slice. With lazy translation that callee is translated
-/// mid-run; this must never end the run, whatever the slice size.
-#[task::test]
-async fn lazy_translation_of_a_large_callee_survives_small_slices() {
+/// Runs `text` with both translation modes and several slice sizes, and
+/// checks the exit code of the guest.
+async fn run_in_small_slices(name: &str, text: String, exit_code: isize) {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
@@ -119,22 +117,9 @@ async fn lazy_translation_of_a_large_callee_survives_small_slices() {
         .await
         .unwrap();
 
-    let body = "i32.const 1 drop ".repeat(4000);
-    let binary = wat::parse_str(format!(
-        r#"(module
-          (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-          (global $seen (mut i32) (i32.const 0))
-          (func $large (result i32) {body} i32.const 5)
-          (func (export "_start")
-            (global.set $seen (i32.add (global.get $seen) (i32.const 1)))
-            (call $large)
-            (global.get $seen)
-            i32.add
-            call $exit))"#
-    ))
-    .unwrap();
-    let path = "/applications/executables/large-callee-fixture.wasm";
-    File::write_to_path(context.virtual_file_system, task, path, &binary)
+    let binary = wat::parse_str(text).unwrap();
+    let path = format!("/applications/executables/{name}.wasm");
+    File::write_to_path(context.virtual_file_system, task, path.as_str(), &binary)
         .await
         .unwrap();
 
@@ -146,14 +131,58 @@ async fn lazy_translation_of_a_large_callee_survives_small_slices() {
                 translation.into(),
                 "--instruction-limit".into(),
                 limit.into(),
-                path.into(),
+                path.clone(),
             ];
             assert_eq!(
                 execute(&standard, arguments).await,
                 // `executable::execute` reports a guest's exit code negated.
-                -6,
-                "{translation} translation with a slice of {limit} instructions"
+                -exit_code,
+                "{name}: {translation} translation with a slice of {limit} instructions"
             );
         }
     }
+}
+
+/// A guest whose entry point changes state, then calls a function far larger
+/// than one execution slice. With lazy translation that callee is translated
+/// mid-run: the slice ends inside the translation, and the guest must resume
+/// after the refuel with the state it had.
+#[task::test]
+async fn lazy_translation_of_a_large_callee_survives_small_slices() {
+    let body = "i32.const 1 drop ".repeat(4000);
+    run_in_small_slices(
+        "large-callee-fixture",
+        format!(
+            r#"(module
+              (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+              (global $seen (mut i32) (i32.const 0))
+              (func $large (result i32) {body} i32.const 5)
+              (func (export "_start")
+                (global.set $seen (i32.add (global.get $seen) (i32.const 1)))
+                (call $large)
+                (global.get $seen)
+                i32.add
+                call $exit))"#
+        ),
+        6,
+    )
+    .await;
+}
+
+/// A guest whose entry function is itself far larger than one execution
+/// slice. Its translation is the first thing that runs, before the guest has
+/// a call to pause.
+#[task::test]
+async fn lazy_translation_of_a_large_entry_function_survives_small_slices() {
+    let body = "i32.const 1 drop ".repeat(4000);
+    run_in_small_slices(
+        "large-entry-fixture",
+        format!(
+            r#"(module
+              (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+              (func (export "_start") {body} i32.const 7 call $exit))"#
+        ),
+        7,
+    )
+    .await;
 }
