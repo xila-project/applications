@@ -14,7 +14,7 @@ The registry trust chain has no field for the kind of a package. The maintainer 
 
 ## Decision
 
-Use the existing installer, with its signature checks and its transactions. Native packages follow the same rules as WebAssembly packages. The installer adds only two correctness checks and one file mode:
+Use the existing installer, with its signature checks and its transactions. Native packages follow the same rules as WebAssembly packages. The installer adds only a target rule, a compatibility check and one file mode:
 
 1. A native package is a package whose target does not start with `wasm32-`. Every `wasm32-*` target is WebAssembly. The installer runs only `wasm32-wasip1` and refuses the other WebAssembly targets.
 2. The installer accepts a native package when `xila_package_manifest::target_compatible` accepts its target for the target of the installer build. The Xila version of the package is its native binary interface version, so the existing version check applies.
