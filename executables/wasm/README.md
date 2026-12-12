@@ -573,17 +573,17 @@ without PSRAM keep `engine_wamr`, which uses the classic interpreter.
 
 Enable `wamr_diagnostics` to debug guests. It selects the SDK features
 `dump-call-stack`, `name-section`, `log` and `host-output`. They dump the guest
-call stack with function names when a guest traps and emit the WAMR log
-messages. WAMR sends both to the host function `wamr_sdk_vprintf` of this
-crate, which formats the C format string into a 256-byte buffer without heap use
-and writes the text to the Xila log. The formatter supports the conversions
-that WAMR uses (`%d`, `%i`, `%u`, `%x`, `%X`, `%c`, `%s`, `%p`, the flags `-`
-and `0`, a decimal width, a string precision and the length modifiers `l`, `ll`,
-`z`, `j` and `t`). At the first other conversion it prints the rest of the
-format string as it is. The feature is off by default because the WAMR options
-and the message strings cost flash, so the board crates leave it out. The frames
-show function names only for guests built with a `name` section; released
-guests are built without one.
+call stack with function names when a guest traps and emit the WAMR warnings
+and errors. A guest that suspends at the instruction limit does not dump its
+call stack. The SDK formats each message in C into a 256-byte buffer on the
+stack and calls the host function `wamr_sdk_write` of this crate with a pointer
+and a length. The host function drops trailing newlines and empty fragments and
+writes the text to the Xila log without heap use. The SDK truncates a message
+that is longer than 255 bytes. It stops at a conversion that its C library does
+not support (`%f` and others), and the log keeps the text before it. The feature
+is off by default because the WAMR options and the message strings cost flash,
+so the board crates leave it out. The frames show function names only for
+guests built with a `name` section; released guests are built without one.
 
 Pass `WasmiEngine::DEFAULT` or `WamrEngine::DEFAULT` to
 `WasmExecutable::new`, then call `mount` to register the runner. Set the

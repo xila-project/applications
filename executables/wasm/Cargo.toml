@@ -30,7 +30,7 @@ manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", rev = "19527e591e9fb1ab3f464ba550f6775b32b0d41f", optional = true, features = [
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", rev = "e9603c1e219d51dbda60c6edf10782cce41f4a7d", optional = true, features = [
   "interpreter",
 ] }
 
