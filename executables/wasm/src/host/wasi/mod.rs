@@ -19,6 +19,60 @@ mod conformance_wamr {
     extern crate std;
     type Backend = super::conformance_backend::wamr::Wamr;
     include!("conformance.rs");
+
+    // The cases below exist on WAMR only.
+
+    #[task::test]
+    async fn a_wasi_call_that_waits_in_the_start_function_traps_with_its_cause() {
+        use wamr_rust_sdk::interpreter::{Error as InterpreterError, Runtime};
+        let guest = Guest::new().await;
+        let context = guest.backend.instance.data().context;
+        let runtime = Runtime::new(super::wamr_adapter::IMPORTS).unwrap();
+        let module = runtime
+            .load(
+                wat::parse_str(
+                    r#"(module
+                    (import "wasi_snapshot_preview1" "sched_yield" (func $yield (result i32)))
+                    (memory 1 1)
+                    (func $start (drop (call $yield)))
+                    (start $start))"#,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let wasi = WasiContext {
+            files: Default::default(),
+            next_fd: 3,
+            arguments: Default::default(),
+            environment: Default::default(),
+            task: guest.task,
+            prestats: Default::default(),
+            exit_code: None,
+        };
+        let state = crate::host::wamr::State::new(context, guest.task, Default::default(), wasi);
+        let error = module
+            .instantiate(state, core::num::NonZeroU32::new(16 * 1024).unwrap(), 0)
+            .map(|_| ())
+            .unwrap_err();
+        assert!(
+            matches!(&error, InterpreterError::Instantiation(message)
+                if message.contains("cannot wait in the start function")),
+            "{error:?}"
+        );
+    }
+
+    #[task::test]
+    async fn a_call_that_ends_while_a_wasi_call_waits_is_an_error() {
+        use wamr_rust_sdk::interpreter::Call;
+        let mut guest = Guest::new().await;
+        let instance = &mut guest.backend.instance;
+        assert!(crate::host::wamr::classify_call(instance.data(), Ok(Call::Complete)).is_ok());
+        instance.data_mut().pending = Some(super::Pending::Yield);
+        assert!(matches!(
+            crate::host::wamr::classify_call(instance.data(), Ok(Call::Complete)),
+            Err(crate::host::error::Error::UnsupportedModule(_))
+        ));
+    }
 }
 mod context;
 mod descriptor;
@@ -34,7 +88,7 @@ pub mod poll_memory;
 #[cfg(test)]
 mod poll_tests;
 mod process;
-mod random;
+pub(crate) mod random;
 #[cfg(feature = "engine_wasmi")]
 pub mod register;
 mod rights;

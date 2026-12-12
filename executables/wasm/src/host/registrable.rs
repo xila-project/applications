@@ -48,12 +48,16 @@ macro_rules! define_wasi_module {
         pub(crate) const WAMR_MODULE: $crate::host::wasi::wamr_adapter::Module = {
             #[allow(unused_imports, reason = "a module whose functions take no parameter reads no argument")]
             use $crate::host::wasi::wamr_adapter::Argument;
-            use $crate::host::wasi::wamr_adapter::{HostFunction, cstr};
+            use $crate::host::wasi::wamr_adapter::{HostFunction, cstr, signature, signature_text};
             $crate::host::wasi::wamr_adapter::Module {
                 name: cstr(concat!($module, "\0")),
                 functions: &[$({
                     const PARAMETERS: &[$crate::host::wasi::wamr_adapter::Parameter] =
                         &[$(<$type as Argument>::PARAMETER),*];
+                    // The native signature, built at compile time so that each
+                    // guest keeps no copy of it.
+                    const SIGNATURE: [u8; PARAMETERS.len() + 4] =
+                        signature(PARAMETERS, $crate::define_wasi_module!(@returns $result));
 
                     fn import(
                         caller: $crate::host::wasi::wamr_adapter::Caller<'_>,
@@ -68,8 +72,7 @@ macro_rules! define_wasi_module {
 
                     HostFunction::new(
                         cstr(concat!(stringify!($name), "\0")),
-                        PARAMETERS,
-                        $crate::define_wasi_module!(@returns $result),
+                        signature_text(&SIGNATURE),
                         import,
                     )
                 }),*],
@@ -134,6 +137,11 @@ mod tests {
             Ok(0)
         }
     }
+
+    // The tests register on Wasmi only. Use the WAMR table so that a build
+    // with both engines does not warn.
+    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+    const _: &crate::host::wasi::wamr_adapter::Module = &WAMR_MODULE;
 
     /// A caller that the test function never uses.
     struct Unused;

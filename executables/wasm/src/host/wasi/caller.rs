@@ -53,7 +53,8 @@ pub enum Pending {
     Yield,
     /// `poll_oneoff` with clock subscriptions.
     ClockPoll(ClockPoll),
-    /// An operation on a path of the virtual file system.
+    /// An operation on the virtual file system: a path call, or the open of
+    /// the random device for `random_get`.
     Path(PendingPathCall),
 }
 

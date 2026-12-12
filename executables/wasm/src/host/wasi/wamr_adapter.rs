@@ -8,13 +8,14 @@
 //! with its errno (`Instance::resume_with_result`). The guest sees the result
 //! of the call as if the import had waited.
 //!
-//! A WASI call that waits from a start function traps: WAMR runs the start
-//! function during instantiation, and that call cannot suspend.
+//! A WASI call that waits from a start function traps with a message that
+//! names the cause: WAMR runs the start function during instantiation, and
+//! that call cannot suspend.
 
 use core::ffi::CStr;
 
 use wamr_rust_sdk::interpreter::Instance;
-pub(crate) use wamr_rust_sdk::interpreter::{Arguments, Parameter};
+pub(crate) use wamr_rust_sdk::interpreter::{Arguments, Parameter, signature, signature_text};
 use xila::executable::ExecutableContext;
 
 use super::{Error, Interrupt, Outcome, Pending, WasiCaller, WasiContext};
@@ -105,6 +106,9 @@ impl WasiCaller for ImportCaller<'_, '_> {
     #[inline(never)]
     fn suspend(&mut self, pending: Pending) -> Interrupt {
         let state = self.caller.data_mut();
+        if state.in_start_function {
+            return Interrupt::Trap(c"a WASI call cannot wait in the start function on WAMR");
+        }
         debug_assert!(state.pending.is_none());
         state.pending = Some(pending);
         // The interpreter stops before the next guest instruction, after the
@@ -183,8 +187,7 @@ pub(crate) async fn resume(
 > {
     let errno = super::complete(&mut SuspendedCaller { instance }, pending).await?;
     instance.data().stop().check()?;
-    // SAFETY: Only `ImportCaller::suspend` stores a pending operation, and it
-    // suspends the call in the WASI import that runs. Every WASI import that
-    // can wait returns an i32.
-    Ok(unsafe { instance.resume_with_result(errno, budget) })
+    // Only `ImportCaller::suspend` stores a pending operation, in a WASI
+    // import that returns an i32. The SDK refuses any other suspension.
+    Ok(instance.resume_with_result(errno, budget))
 }

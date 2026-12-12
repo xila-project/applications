@@ -2789,3 +2789,191 @@ async fn fd_read_of_an_empty_standard_input_is_try_again_without_suspension() {
     );
     assert_eq!(guest.backend.suspensions(), 0);
 }
+
+/// A `poll_oneoff` subscription. Tag 0 is a clock, 1 and 2 are `fd_read` and
+/// `fd_write`. For a clock, `target` is the clock identifier, `timeout` the
+/// deadline and `flags` 1 for an absolute deadline.
+fn subscription(userdata: u64, tag: u8, target: u32, timeout: u64, flags: u16) -> [u8; 48] {
+    let mut bytes = [0u8; 48];
+    bytes[..8].copy_from_slice(&userdata.to_le_bytes());
+    bytes[8] = tag;
+    bytes[16..20].copy_from_slice(&target.to_le_bytes());
+    bytes[24..32].copy_from_slice(&timeout.to_le_bytes());
+    bytes[40..42].copy_from_slice(&flags.to_le_bytes());
+    bytes
+}
+
+const POLL_SUBSCRIPTIONS: usize = 2048;
+const POLL_EVENTS: usize = 2304;
+const POLL_COUNT: usize = 2560;
+const MONOTONIC: u32 = 1;
+const MILLISECOND: u64 = 1_000_000;
+
+impl Guest {
+    /// Writes `subscriptions`, then calls `poll_oneoff` in the executor.
+    async fn poll(&mut self, subscriptions: &[[u8; 48]]) -> i32 {
+        for (index, subscription) in subscriptions.iter().enumerate() {
+            self.put(POLL_SUBSCRIPTIONS + index * 48, subscription);
+        }
+        self.put(POLL_COUNT, &[0xee; 4]);
+        self.call_waiting(
+            "poll_oneoff",
+            &[
+                i(POLL_SUBSCRIPTIONS as i32),
+                i(POLL_EVENTS as i32),
+                i(subscriptions.len() as i32),
+                i(POLL_COUNT as i32),
+            ],
+        )
+        .await
+    }
+
+    /// The user data of event `index`.
+    fn event(&mut self, index: usize) -> u64 {
+        self.u64_at(POLL_EVENTS + index * 32)
+    }
+}
+
+#[task::test]
+async fn poll_oneoff_reports_only_the_subscriptions_that_are_due() {
+    let mut guest = Guest::new().await;
+    let status = guest
+        .poll(&[
+            subscription(1, 0, MONOTONIC, 60_000 * MILLISECOND, 0),
+            subscription(2, 0, MONOTONIC, MILLISECOND, 0),
+        ])
+        .await;
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(POLL_COUNT), 1);
+    assert_eq!(guest.event(0), 2);
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn poll_oneoff_waits_for_an_absolute_deadline() {
+    let mut guest = Guest::new().await;
+    assert_eq!(
+        guest.call("clock_time_get", &[i(MONOTONIC as i32), l(0), i(1300)]),
+        0
+    );
+    let deadline = guest.u64_at(1300) + 2 * MILLISECOND;
+    let status = guest
+        .poll(&[subscription(5, 0, MONOTONIC, deadline, 1)])
+        .await;
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(POLL_COUNT), 1);
+    assert_eq!(guest.event(0), 5);
+    assert_eq!(
+        guest.call("clock_time_get", &[i(MONOTONIC as i32), l(0), i(1300)]),
+        0
+    );
+    assert!(guest.u64_at(1300) >= deadline);
+}
+
+#[task::test]
+async fn poll_oneoff_with_a_zero_timeout_completes_after_one_suspension() {
+    let mut guest = Guest::new().await;
+    let status = guest.poll(&[subscription(9, 0, MONOTONIC, 0, 0)]).await;
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(POLL_COUNT), 1);
+    assert_eq!(guest.event(0), 9);
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn poll_oneoff_refuses_descriptor_subscriptions_without_suspension() {
+    let mut guest = Guest::new().await;
+    for tag in [1, 2] {
+        let status = guest
+            .poll(&[
+                subscription(1, 0, MONOTONIC, MILLISECOND, 0),
+                subscription(2, tag, 0, 0, 0),
+            ])
+            .await;
+        assert_eq!(status, errno(Error::Notsup), "{tag}");
+        assert_eq!(guest.u32_at(POLL_COUNT), 0xeeee_eeee, "{tag}");
+    }
+    assert_eq!(guest.backend.suspensions(), 0);
+}
+
+/// A random source whose byte `i` is `i % 256`. It counts the reads.
+struct RandomDevice(&'static std::sync::Mutex<(usize, usize)>);
+
+impl xila::file_system::MountOperations for RandomDevice {}
+impl xila::file_system::DirectCharacterDevice for RandomDevice {}
+
+impl xila::file_system::DirectBaseOperations for RandomDevice {
+    fn read(
+        &self,
+        _: &mut core::task::Context<'_>,
+        buffer: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        xila::file_system::ready(|| {
+            let mut state = self.0.lock().unwrap();
+            state.1 += 1;
+            for (index, byte) in buffer.iter_mut().enumerate() {
+                *byte = (state.0 + index) as u8;
+            }
+            state.0 += buffer.len();
+            Ok(buffer.len())
+        })
+    }
+
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        buffer: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        xila::file_system::ready(|| Ok(buffer.len()))
+    }
+}
+
+#[task::test]
+async fn random_get_fills_the_guest_buffer_in_fixed_chunks() {
+    use super::limits::RANDOM_CHUNK_BYTES;
+    const BUFFER: usize = 8000;
+
+    let mut guest = Guest::new().await;
+    // No device: the call fails after its suspension.
+    assert_eq!(
+        guest.call_waiting("random_get", &[i(BUFFER as i32), i(16)]).await,
+        errno(Error::Io)
+    );
+    for path in ["/devices", "/devices/random"] {
+        guest.vfs.create_directory(guest.task, &path).await.unwrap();
+    }
+    let state: &'static std::sync::Mutex<(usize, usize)> =
+        Box::leak(Box::new(std::sync::Mutex::new((0, 0))));
+    guest
+        .vfs
+        .mount_character_device(
+            guest.task,
+            xila::file_system::Path::from_str("/devices/random/source"),
+            RandomDevice(state),
+        )
+        .await
+        .unwrap();
+
+    // Larger than one chunk, exactly one chunk, one byte more, and nothing.
+    for length in [1000, RANDOM_CHUNK_BYTES, RANDOM_CHUNK_BYTES + 1, 0] {
+        *state.lock().unwrap() = (0, 0);
+        guest.put(BUFFER, &[0; 1024]);
+        let status = guest
+            .call_waiting("random_get", &[i(BUFFER as i32), i(length as i32)])
+            .await;
+        assert_eq!(status, 0, "{length}");
+        assert_eq!(state.lock().unwrap().1, length.div_ceil(RANDOM_CHUNK_BYTES));
+        let expected: Vec<u8> = (0..length).map(|index| index as u8).collect();
+        assert_eq!(guest.get(BUFFER, length), expected, "{length}");
+        assert_eq!(guest.get(BUFFER + length, 1), [0], "{length}");
+    }
+    // An invalid buffer fails before the suspension.
+    let suspensions = guest.backend.suspensions();
+    assert_eq!(
+        guest.call("random_get", &[i(-16), i(32)]),
+        errno(Error::Fault)
+    );
+    assert_eq!(guest.backend.suspensions(), suspensions);
+}

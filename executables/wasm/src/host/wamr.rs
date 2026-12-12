@@ -12,7 +12,7 @@ use core::num::NonZeroU32;
 use portable_atomic_util::Arc;
 use wamr_rust_sdk::interpreter::{
     Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
-    Module as RuntimeModule, Parameter, Runtime,
+    Module as RuntimeModule, Runtime,
 };
 use xila::{
     executable::ExecutableContext,
@@ -37,11 +37,10 @@ pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
         #[cfg(feature = "graphics")]
         HostFunction::new(
             c"xila_graphics_call_retry",
-            &[Parameter::I32; 10],
-            true,
+            c"(iiiiiiiiii)i",
             graphics::call,
         ),
-        HostFunction::new(c"hello", &[Parameter::I32], false, hello),
+        HostFunction::new(c"hello", c"(i)", hello),
     ],
 };
 
@@ -52,6 +51,9 @@ pub struct State {
     pub(crate) wasi: WasiContext,
     /// The WASI call that waits, from its import until the resume.
     pub(crate) pending: Option<Pending>,
+    /// WAMR runs the start function of the module during the instantiation.
+    /// That call cannot suspend, so a WASI call that must wait traps.
+    pub(crate) in_start_function: bool,
     #[cfg(feature = "graphics")]
     graphics: graphics::State,
 }
@@ -69,6 +71,7 @@ impl State {
             control,
             wasi,
             pending: None,
+            in_start_function: true,
             #[cfg(feature = "graphics")]
             graphics: graphics::State::new(context.graphics_manager),
         }
@@ -237,6 +240,7 @@ impl Engine for WamrEngine {
         let mut instance = module
             .module
             .instantiate(state, stack_size, module.maximum_pages)?;
+        instance.data_mut().in_start_function = false;
         // Linux keeps the default of the SDK. See #424.
         #[cfg(all(target_os = "none", target_arch = "xtensa"))]
         // SAFETY: Every call and resume of this guest runs on the executor stack
@@ -285,7 +289,7 @@ impl Engine for WamrEngine {
     }
 }
 
-fn classify_call(
+pub(crate) fn classify_call(
     state: &State,
     call: core::result::Result<Call, wamr_rust_sdk::interpreter::Error>,
 ) -> Result<CallStatus<()>> {
@@ -302,6 +306,14 @@ fn classify_call(
         }
     };
     Ok(match call {
+        // A WASI import asked for a suspension, but no instruction was left
+        // to stop at, such as after a tail call from the entry function. The
+        // operation and the guest result are lost.
+        Call::Complete if state.pending.is_some() => {
+            return Err(Error::UnsupportedModule(
+                "the guest call ended while a WASI call waited",
+            ));
+        }
         Call::Complete => CallStatus::Complete(()),
         Call::Suspended => CallStatus::Suspended(()),
     })

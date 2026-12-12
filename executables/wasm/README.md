@@ -214,7 +214,9 @@ confinement root.
 The WASI functions do not depend on an engine. Each function is generic over
 the `WasiCaller` trait (`src/host/wasi/caller.rs`) and returns a WASI status
 or an interrupt. A call that must wait gives a pending value to the adapter:
-a yield, a clock poll or a started path operation. The engine adapter stops
+a yield, a clock poll or a started path operation. `random_get` uses a path
+operation that opens `/devices/random/source`, and its completion fills the
+buffer. The engine adapter stops
 the guest, waits for the value with `complete` and gives the status to the
 guest when it resumes. The adapters are `src/host/wasi/wasmi_adapter.rs` and
 `src/host/wasi/wamr_adapter.rs`. The conformance tests (`src/host/wasi/conformance.rs`)
@@ -568,7 +570,7 @@ such as fs-verity.
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
 - [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
-- [0045. Resume a waiting WAMR import with its result](../../documentation/decisions/0045-resume-wamr-imports-with-their-result.md)
+- [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
 
 ## Engine selection
 
@@ -626,9 +628,11 @@ A WASI call that must wait does not return a retry status: WASI guests do not
 repeat a call. The import keeps the pending operation and stops the guest
 before the next instruction. The engine completes the operation, writes its
 status in place of the import result (`Instance::resume_with_result` of the
-SDK) and resumes the guest. No guest memory pointer is kept across the wait. A
-WASI call that waits from a start function traps, because WAMR runs the start
-function during instantiation and that call cannot stop.
+SDK) and resumes the guest. No guest memory pointer is kept across the wait.
+The SDK refuses that write after a suspension that did not come from an import
+with an `i32` result. A WASI call that waits from a start function traps with
+a message that names the cause, because WAMR runs the start function during
+instantiation and that call cannot stop.
 
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. The prototype supports

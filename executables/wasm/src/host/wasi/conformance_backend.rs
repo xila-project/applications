@@ -23,7 +23,8 @@ pub(super) trait Backend: Sized {
     /// Calls the export `name` and completes every call that waits.
     ///
     /// With `blocking`, a path operation completes on the calling thread,
-    /// and any other wait panics: a timer needs the executor.
+    /// and any other wait panics: a timer needs the executor. Without it, the
+    /// WAMR backend resumes through the resume function of the engine.
     async fn run(&mut self, name: &str, arguments: &[Val], blocking: bool) -> Result<i32, String>;
 
     /// Calls the export `name`. Only path operations may wait.
@@ -164,7 +165,7 @@ pub(super) mod wamr {
     use super::*;
     use crate::host::{
         wamr::State,
-        wasi::wamr_adapter::{IMPORTS, SuspendedCaller},
+        wasi::wamr_adapter::{self, IMPORTS, SuspendedCaller},
     };
     use alloc::{boxed::Box, ffi::CString, format};
     use core::num::NonZeroU32;
@@ -175,7 +176,7 @@ pub(super) mod wamr {
     const RESULT: usize = 60_192;
 
     pub(in crate::host::wasi) struct Wamr {
-        instance: Instance<'static, 'static, State>,
+        pub(in crate::host::wasi) instance: Instance<'static, 'static, State>,
         suspensions: usize,
     }
 
@@ -236,9 +237,10 @@ pub(super) mod wamr {
             ));
             let task = wasi.task;
             let state = State::new(context, task, Default::default(), wasi);
-            let instance = module
+            let mut instance = module
                 .instantiate(state, NonZeroU32::new(16 * 1024).unwrap(), 1)
                 .unwrap();
+            instance.data_mut().in_start_function = false;
             Self {
                 instance,
                 suspensions: 0,
@@ -274,10 +276,15 @@ pub(super) mod wamr {
                             continue;
                         };
                         self.suspensions += 1;
-                        let status =
-                            complete(&mut SuspendedCaller { instance }, pending, blocking).await;
-                        // SAFETY: A WASI import that returns an i32 suspended the call.
-                        call = unsafe { self.instance.resume_with_result(status, budget) };
+                        call = if blocking {
+                            let status =
+                                complete(&mut SuspendedCaller { instance }, pending, true).await;
+                            instance.resume_with_result(status, budget)
+                        } else {
+                            wamr_adapter::resume(instance, pending, budget)
+                                .await
+                                .map_err(|error| format!("{error:?}"))?
+                        };
                     }
                 }
             }
