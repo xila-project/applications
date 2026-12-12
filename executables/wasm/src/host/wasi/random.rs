@@ -112,7 +112,7 @@ define_wasi_module! {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 #[allow(clippy::disallowed_types, reason = "host-only unit tests")]
 mod tests {
     extern crate std;

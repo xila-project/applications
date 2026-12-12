@@ -14,12 +14,12 @@ mod main;
 #[cfg(feature = "engine_wasmi")]
 mod metrics_call;
 mod operations;
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 mod registrable;
 #[cfg(feature = "engine_wasmi")]
 mod store;
 pub mod translation;
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 mod wasi;
 #[cfg(feature = "engine_wasmi")]
 mod wasmi_engine;
@@ -47,7 +47,7 @@ pub use wasmi_engine::WasmiEngine;
 pub const DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS: u32 = 1_000;
 #[cfg(feature = "engine_wasmi")]
 pub use store::GlobalStore;
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub use wasi::WasiContext;
 #[cfg(feature = "engine_wasmi")]
 pub use wasi::register::add_wasi_to_linker;

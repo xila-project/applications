@@ -216,7 +216,9 @@ the `WasiCaller` trait (`src/host/wasi/caller.rs`) and returns a WASI status
 or an interrupt. A call that must wait gives a pending value to the adapter:
 a yield, a clock poll or a started path operation. The engine adapter stops
 the guest, waits for the value with `complete` and gives the status to the
-guest when it resumes. The Wasmi adapter is `src/host/wasi/wasmi_adapter.rs`.
+guest when it resumes. The adapters are `src/host/wasi/wasmi_adapter.rs` and
+`src/host/wasi/wamr_adapter.rs`. The conformance tests (`src/host/wasi/conformance.rs`)
+run on both engines.
 
 | Import | Behavior |
 |---|---|
@@ -566,6 +568,7 @@ such as fs-verity.
 - [0037. Choose the WebAssembly guest stack size per application](../../documentation/decisions/0037-per-application-guest-stack.md)
 - [0038. Separate window notifications from shutdown checks](../../documentation/decisions/0038-separate-window-notifications-from-shutdown-checks.md)
 - [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
+- [0045. Resume a waiting WAMR import with its result](../../documentation/decisions/0045-resume-wamr-imports-with-their-result.md)
 
 ## Engine selection
 
@@ -619,19 +622,28 @@ arguments. The host gives that call the completed status. If the arguments
 change, the host returns `InvalidValue`. Wasmi waits inside the host and
 returns the completed status on the first call.
 
+A WASI call that must wait does not return a retry status: WASI guests do not
+repeat a call. The import keeps the pending operation and stops the guest
+before the next instruction. The engine completes the operation, writes its
+status in place of the import result (`Instance::resume_with_result` of the
+SDK) and resumes the guest. No guest memory pointer is kept across the wait. A
+WASI call that waits from a start function traps, because WAMR runs the start
+function during instantiation and that call cannot stop.
+
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. The prototype supports
-byte or 64 KiB memory pages and Calculator's graphics calls. It provides
-`clock_time_get`, `fd_write` for standard output and standard error, and
-`proc_exit`. It enforces the board's source, memory and table limits. It uses
+byte or 64 KiB memory pages and Calculator's graphics calls. It provides every
+WASI Preview 1 function through the shared WASI host, with the root directory
+preopened as descriptor 3, as on Wasmi. WAMR's own WASI library stays off. It
+enforces the board's source, memory and table limits. It uses
 the instruction limit as a dispatch budget and applies `--stack-size` to the
 interpreter stack. Deeply nested Calculator expressions can exhaust the
 default 12 KiB interpreter stack
 ([issue 424](https://github.com/xila-project/applications/issues/424)).
 `--translation` only affects Wasmi.
 
-Other WASI imports, task metrics, memory64, automatic initializers and browser
-hosts remain outside the prototype. Tables must declare a maximum within the
+Task metrics, memory64, automatic initializers and browser hosts remain
+outside the prototype. Tables must declare a maximum within the
 board limit.
 
 ### Update the WAMR forks

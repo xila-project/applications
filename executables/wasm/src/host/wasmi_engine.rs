@@ -1,7 +1,4 @@
-use alloc::{
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{string::String, vec::Vec};
 use core::num::NonZeroU32;
 
 use wasmi::{Caller, Linker, Store, StoreLimitsBuilder, TypedResumableCall};
@@ -11,7 +8,7 @@ use super::{
     CallStatus, Engine, EngineSettings, GuestLaunch, LaunchOptions, Result, Translation, execution,
     linear_memory,
     store::GlobalStore,
-    wasi::{self, DirectoryVariant, FileSystemItem, FileVariant, Prestat, WasiContext},
+    wasi::{self, DirectoryVariant, WasiContext},
 };
 
 /// Settings for the Wasmi interpreter.
@@ -163,11 +160,11 @@ fn build_instance(
         options,
         settings,
         path,
-        arguments: guest_arguments,
+        arguments,
     } = launch;
     let context = standard.context;
     let engine = &module.engine;
-    let (_standard_in, standard_out, standard_error) = standard.split();
+    let wasi = WasiContext::new(context, task, standard, path, arguments, root_directory)?;
 
     let mut memory_buffer = module
         .memory_plan
@@ -187,76 +184,11 @@ fn build_instance(
             task_metrics: super::TaskMetricsState::new(options),
             #[cfg(feature = "graphics")]
             graphics: super::graphics::GraphicsState::new(context.graphics_manager),
-            wasi: WasiContext {
-                files: alloc::collections::BTreeMap::new(),
-                next_fd: 3,
-                arguments: {
-                    let mut arguments = alloc::vec![path.to_string()];
-                    arguments.extend(guest_arguments);
-                    arguments
-                },
-                environment: context
-                    .task_manager
-                    .get_environment_variables(task)?
-                    .into_iter()
-                    .map(|variable| {
-                        (
-                            variable.get_name().to_string(),
-                            variable.get_value().to_string(),
-                        )
-                    })
-                    .collect(),
-                task,
-                prestats: Default::default(),
-                exit_code: None,
-            },
+            wasi,
         },
     );
 
     store.limiter(|data| &mut data.resource_limits);
-
-    {
-        let data = store.data_mut();
-        data.wasi.files.insert(
-            0,
-            FileSystemItem::StandardInput(FileVariant {
-                file: _standard_in.into_synchronous_file(),
-            })
-            .into(),
-        );
-        data.wasi.files.insert(
-            1,
-            FileSystemItem::StandardOutput(FileVariant {
-                file: standard_out.into_synchronous_file(),
-            })
-            .into(),
-        );
-        data.wasi.files.insert(
-            2,
-            FileSystemItem::StandardError(FileVariant {
-                file: standard_error.into_synchronous_file(),
-            })
-            .into(),
-        );
-        match root_directory {
-            Err(error) => {
-                // Without a confined root the guest gets no file system at all.
-                log::warning!("WebAssembly guest runs without a preopened directory: {error}");
-            }
-            Ok(root_directory) => {
-                data.wasi
-                    .files
-                    .insert(3, FileSystemItem::Directory(root_directory).into());
-                data.wasi.next_fd = 4;
-                data.wasi.prestats.insert(
-                    3,
-                    Prestat {
-                        name: b"/".to_vec(),
-                    },
-                );
-            }
-        }
-    }
 
     let mut linker = Linker::<GlobalStore>::new(engine);
 

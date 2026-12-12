@@ -2,20 +2,20 @@ use xila::io_error::Kind;
 use xila::io_error::PosixErrno;
 
 /// An errno, or an interrupt that the engine handles.
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub(crate) enum CombinedError {
     Wasi(Error),
     Interrupt(super::wasi::Interrupt),
 }
 
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 impl From<super::wasi::Interrupt> for CombinedError {
     fn from(interrupt: super::wasi::Interrupt) -> Self {
         CombinedError::Interrupt(interrupt)
     }
 }
 
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 impl From<Error> for CombinedError {
     fn from(e: Error) -> Self {
         CombinedError::Wasi(e)
@@ -23,7 +23,7 @@ impl From<Error> for CombinedError {
 }
 
 /// The errno (or the interrupt) a WASI function reports for `result`.
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub(crate) fn status(result: CombinedResult<()>) -> super::wasi::Outcome {
     match result {
         Ok(()) => Ok(0),
@@ -32,7 +32,7 @@ pub(crate) fn status(result: CombinedResult<()>) -> super::wasi::Outcome {
     }
 }
 
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 macro_rules! wrap_function {
     ($body:expr) => {{
         let result: crate::host::wasi::error::CombinedResult<()> = (|| $body)();
@@ -40,10 +40,10 @@ macro_rules! wrap_function {
     }};
 }
 
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub(crate) use wrap_function;
 
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub(crate) type CombinedResult<T> = Result<T, CombinedError>;
 
 // Generate the range test from the enum so new variants are checked automatically.

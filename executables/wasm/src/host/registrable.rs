@@ -3,7 +3,8 @@
 /// Each function takes a [`WasiCaller`](crate::host::wasi::WasiCaller) named by
 /// the first parameter and returns an [`Outcome`](crate::host::wasi::Outcome).
 /// `-> i32` declares an import with an errno result, `-> ()` one without a
-/// result. The macro generates the Wasmi registration (`add_to_linker`).
+/// result. The macro generates the Wasmi registration (`add_to_linker`) and
+/// the WAMR import table (`WAMR_MODULE`).
 #[macro_export]
 macro_rules! define_wasi_module {
     (
@@ -41,6 +42,45 @@ macro_rules! define_wasi_module {
             )*
             Ok(())
         }
+
+        /// The imports of this module for the WAMR interpreter.
+        #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+        pub(crate) const WAMR_MODULE: $crate::host::wasi::wamr_adapter::Module = {
+            #[allow(unused_imports, reason = "a module whose functions take no parameter reads no argument")]
+            use $crate::host::wasi::wamr_adapter::Argument;
+            use $crate::host::wasi::wamr_adapter::{HostFunction, cstr};
+            $crate::host::wasi::wamr_adapter::Module {
+                name: cstr(concat!($module, "\0")),
+                functions: &[$({
+                    const PARAMETERS: &[$crate::host::wasi::wamr_adapter::Parameter] =
+                        &[$(<$type as Argument>::PARAMETER),*];
+
+                    fn import(
+                        caller: $crate::host::wasi::wamr_adapter::Caller<'_>,
+                        #[allow(unused_variables, reason = "a function without parameters reads no argument")]
+                        arguments: $crate::host::wasi::wamr_adapter::Arguments<'_>,
+                    ) -> i32 {
+                        #[allow(unused_mut, unused_variables, reason = "a function without parameters reads no argument")]
+                        let mut index = 0;
+                        $(let $argument = <$type as Argument>::read(&arguments, &mut index);)*
+                        $crate::host::wasi::wamr_adapter::call(caller, |caller| $name(caller $(, $argument)*))
+                    }
+
+                    HostFunction::new(
+                        cstr(concat!(stringify!($name), "\0")),
+                        PARAMETERS,
+                        $crate::define_wasi_module!(@returns $result),
+                        import,
+                    )
+                }),*],
+            }
+        };
+    };
+    (@returns i32) => {
+        true
+    };
+    (@returns ()) => {
+        false
     };
     (@wasmi i32, $call:expr) => {
         $call
@@ -50,7 +90,7 @@ macro_rules! define_wasi_module {
     };
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 #[allow(clippy::disallowed_types, reason = "host-only unit tests")]
 mod tests {
     use alloc::string::ToString;

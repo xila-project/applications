@@ -1,9 +1,8 @@
-//! Behavioural tests of the Preview 1 imports, driven through a guest that
-//! imports all 46 functions (`all_imports.wat`). Each test builds a sandboxed
-//! preopen at `/sandbox` (descriptor 3) next to a `/outside` directory the guest
-//! must never reach.
-
-extern crate std;
+// Behavioural tests of the Preview 1 imports, driven through a guest that
+// imports all 46 functions (`all_imports.wat`). Each test builds a sandboxed
+// preopen at `/sandbox` (descriptor 3) next to a `/outside` directory the guest
+// must never reach. `mod.rs` includes this file once for each engine, with its
+// `Backend`.
 
 use alloc::{
     boxed::Box,
@@ -11,7 +10,6 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use wasmi::{Engine, Instance, Linker, Module, ResumableCall, Store, Val};
 use xila::{
     file_system::{AccessFlags, Flags},
     task::TaskIdentifier,
@@ -19,10 +17,8 @@ use xila::{
 };
 
 use super::rights::right;
-use crate::host::{
-    store::GlobalStore,
-    wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext},
-};
+use super::conformance_backend::{Backend as _, Val};
+use crate::host::wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext};
 use xila::task;
 
 const WAT: &str = include_str!("all_imports.wat");
@@ -89,8 +85,7 @@ fn l(value: i64) -> Val {
 }
 
 struct Guest {
-    store: Store<GlobalStore>,
-    instance: Instance,
+    backend: Backend,
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     clock: &'static xila::time::Manager<'static>,
@@ -178,76 +173,41 @@ impl Guest {
             .into(),
         );
 
-        let engine = Engine::default();
-        let mut linker = Linker::new(&engine);
-        crate::host::wasi::register::add_wasi_to_linker(&mut linker).unwrap();
-        let module = Module::new(&engine, wat::parse_str(WAT).unwrap().as_slice()).unwrap();
-        let mut store = Store::new(
-            &engine,
-            GlobalStore {
-                resource_limits: Default::default(),
-                control: Default::default(),
-                context,
-                #[cfg(feature = "graphics")]
-                graphics: crate::host::graphics::GraphicsState::new(None),
-                pending: None,
-                #[cfg(feature = "task_metrics")]
-                task_metrics: Default::default(),
-                wasi,
-            },
-        );
-        let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+        let backend = Backend::new(context, wasi, WAT);
         Self {
-            store,
-            instance,
+            backend,
             vfs,
             task,
             clock,
         }
     }
 
-    fn try_call(&mut self, name: &str, arguments: &[Val]) -> Result<i32, wasmi::Error> {
-        let function = self.instance.get_func(&self.store, name).unwrap();
-        let mut result = [Val::I32(0)];
-        let results = if function.ty(&self.store).results().is_empty() {
-            &mut result[..0]
-        } else {
-            &mut result[..]
-        };
-        let mut call = function.call_resumable(&mut self.store, arguments, results)?;
-        while let ResumableCall::HostTrap(trap) = call {
-            use crate::host::execution::{Suspend, complete_test_path_call};
-            if trap.host_error().downcast_ref::<Suspend>().is_none() {
-                return Err(wasmi::Error::new(trap.host_error().to_string()));
-            }
-            let status = complete_test_path_call(&mut self.store);
-            call = trap.resume(&mut self.store, &[Val::I32(status)], results)?;
-        }
-        Ok(result[0].i32().unwrap_or(0))
+    fn try_call(&mut self, name: &str, arguments: &[Val]) -> Result<i32, String> {
+        self.backend.try_call(name, arguments)
+    }
+
+    /// Calls `name` in the executor, so that a call can wait on a timer.
+    async fn call_waiting(&mut self, name: &str, arguments: &[Val]) -> i32 {
+        self.backend.run(name, arguments, false).await.unwrap()
     }
 
     fn call(&mut self, name: &str, arguments: &[Val]) -> i32 {
         self.try_call(name, arguments).unwrap()
     }
 
-    fn memory(&self) -> wasmi::Memory {
-        self.instance.get_memory(&self.store, "memory").unwrap()
-    }
-
     fn put(&mut self, address: usize, bytes: &[u8]) {
-        let memory = self.memory();
-        memory.data_mut(&mut self.store)[address..address + bytes.len()].copy_from_slice(bytes);
+        self.backend.memory()[address..address + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn get(&self, address: usize, length: usize) -> Vec<u8> {
-        self.memory().data(&self.store)[address..address + length].to_vec()
+    fn get(&mut self, address: usize, length: usize) -> Vec<u8> {
+        self.backend.memory()[address..address + length].to_vec()
     }
 
-    fn u64_at(&self, address: usize) -> u64 {
+    fn u64_at(&mut self, address: usize) -> u64 {
         u64::from_le_bytes(self.get(address, 8).try_into().unwrap())
     }
 
-    fn u32_at(&self, address: usize) -> u32 {
+    fn u32_at(&mut self, address: usize) -> u32 {
         u32::from_le_bytes(self.get(address, 4).try_into().unwrap())
     }
 
@@ -335,7 +295,10 @@ impl Guest {
         self.put(1024, &1500u32.to_le_bytes());
         self.put(1028, &(length as u32).to_le_bytes());
         match self.call("fd_pread", &[i(fd), i(1024), i(1), l(offset), i(1100)]) {
-            0 => Ok(self.get(1500, self.u32_at(1100) as usize)),
+            0 => {
+                let used = self.u32_at(1100) as usize;
+                Ok(self.get(1500, used))
+            }
             error => Err(error),
         }
     }
@@ -434,7 +397,7 @@ impl Guest {
     /// LittleFS keeps written data in the handle until it is synchronised;
     /// make every open file visible to path-based inspection.
     fn sync_all(&mut self) {
-        for descriptor in self.store.data_mut().wasi.files.values_mut() {
+        for descriptor in self.backend.wasi().files.values_mut() {
             if let FileSystemItem::File(FileVariant { file }) = &mut descriptor.item {
                 file.flush().unwrap();
             }
@@ -512,14 +475,13 @@ const TEST_FILE_RIGHTS: i64 = (right::FD_DATASYNC
 
 #[task::test]
 async fn the_guest_imports_every_preview_one_function_and_each_one_is_provided() {
-    let engine = Engine::default();
-    let module = Module::new(&engine, wat::parse_str(WAT).unwrap().as_slice()).unwrap();
-    let mut imported: Vec<String> = module
-        .imports()
+    let mut imported: Vec<String> = WAT
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("(import "))
         .map(|import| {
-            assert_eq!(import.module(), "wasi_snapshot_preview1");
-            assert!(import.ty().func().is_some());
-            import.name().into()
+            let import = import.strip_prefix("\"wasi_snapshot_preview1\" \"").unwrap();
+            assert!(import.contains("(func "));
+            import[..import.find('"').unwrap()].into()
         })
         .collect();
     imported.sort();
@@ -639,9 +601,8 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     assert_eq!(status, 0);
     assert_eq!(directory_records(&bytes), all[2..3]);
     let cursor = guest
-        .store
-        .data_mut()
-        .wasi
+        .backend
+        .wasi()
         .get_synchronous_directory(directory as u32)
         .unwrap();
     assert_eq!(cursor.get_position().unwrap(), all[2].0);
@@ -997,7 +958,7 @@ async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
         (statistics.access.as_u64(), statistics.modification.as_u64()),
         (111, 222)
     );
-    let check_filestat = |guest: &Guest, buffer: usize| {
+    let check_filestat = |guest: &mut Guest, buffer: usize| {
         assert_eq!(guest.u64_at(buffer), 0, "dev stays 0");
         assert_eq!(guest.u64_at(buffer + 8), statistics.inode, "ino");
         assert_eq!(guest.get(buffer + 16, 1)[0], 4, "filetype");
@@ -1022,7 +983,7 @@ async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
     };
     // Through the open descriptor, then through the path beneath the preopen.
     assert_eq!(guest.call("fd_filestat_get", &[i(fd), i(1300)]), 0);
-    check_filestat(&guest, 1300);
+    check_filestat(&mut guest, 1300);
     let [pointer, length] = guest.text(0, "f");
     assert_eq!(
         guest.call(
@@ -1031,7 +992,7 @@ async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
         ),
         0
     );
-    check_filestat(&guest, 1300);
+    check_filestat(&mut guest, 1300);
 }
 
 #[task::test]
@@ -1877,11 +1838,11 @@ async fn path_link_checks_everything_and_reports_that_hard_links_are_unsupported
             &[
                 i(99),
                 i(1),
-                pointer.clone(),
-                length.clone(),
+                pointer,
+                length,
                 i(ROOT),
-                other.clone(),
-                other_length.clone()
+                other,
+                other_length
             ]
         ),
         errno(Error::Badf)
@@ -2073,7 +2034,7 @@ async fn proc_raise_follows_the_default_disposition_of_each_signal() {
             "{signal}"
         );
     }
-    assert_eq!(guest.store.data().wasi.exit_code, None);
+    assert_eq!(guest.backend.wasi().exit_code, None);
     // Everything else ends the guest, with the status a shell reports for a signalled child.
     for (signal, status) in [(15, 143), (6, 134), (9, 137), (2, 130), (30, 158)] {
         let mut guest = Guest::new().await;
@@ -2081,7 +2042,7 @@ async fn proc_raise_follows_the_default_disposition_of_each_signal() {
             guest.try_call("proc_raise", &[i(signal)]).is_err(),
             "{signal}"
         );
-        assert_eq!(guest.store.data().wasi.exit_code, Some(status), "{signal}");
+        assert_eq!(guest.backend.wasi().exit_code, Some(status), "{signal}");
     }
 }
 
@@ -2310,7 +2271,10 @@ impl Guest {
                 i(USED as i32),
             ],
         ) {
-            0 => Ok(self.get(BUFFER, self.u32_at(USED) as usize)),
+            0 => {
+                let used = self.u32_at(USED) as usize;
+                Ok(self.get(BUFFER, used))
+            }
             error => {
                 assert_eq!(self.u32_at(USED), u32::MAX, "{path}: no result on error");
                 Err(error)
@@ -2711,7 +2675,7 @@ async fn path_open_checks_the_descriptor_number_before_opening() {
     let mut guest = Guest::new().await;
     let keep = guest.file_with("keep", b"data");
     assert_eq!(guest.call("fd_close", &[i(keep)]), 0);
-    guest.store.data_mut().wasi.next_fd = 1 << 31;
+    guest.backend.wasi().next_fd = 1 << 31;
     assert_eq!(
         guest.open_with("new", CREATE, READ | WRITE),
         Err(errno(Error::Mfile))
@@ -2723,7 +2687,7 @@ async fn path_open_checks_the_descriptor_number_before_opening() {
     assert!(!guest.exists("new").await);
     assert_eq!(guest.contents("keep").await, b"data");
     // The last number a guest can receive is still given.
-    guest.store.data_mut().wasi.next_fd = i32::MAX as u32;
+    guest.backend.wasi().next_fd = i32::MAX as u32;
     assert_eq!(guest.open_with("keep", 0, READ), Ok(i32::MAX));
     assert_eq!(guest.open_with("keep", 0, READ), Err(errno(Error::Mfile)));
 }
@@ -2752,4 +2716,76 @@ async fn removal_calls_check_the_entry_kind_in_the_removal() {
         guest.with_path("path_remove_directory", ROOT, "directory"),
         0
     );
+}
+
+// The calls that wait suspend the guest. The engine completes the call, then
+// resumes the guest with the errno as the result of the import.
+
+#[task::test]
+async fn a_waiting_path_call_resumes_the_guest_with_its_errno() {
+    let mut guest = Guest::new().await;
+    let [pointer, length] = guest.text(0, "missing");
+    let status = guest.call("path_remove_directory", &[i(ROOT), pointer, length]);
+    assert_eq!(status, errno(Error::Noent));
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn sched_yield_suspends_the_guest_and_returns_success() {
+    let mut guest = Guest::new().await;
+    assert_eq!(guest.call_waiting("sched_yield", &[]).await, 0);
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn poll_oneoff_sleeps_on_a_relative_clock_subscription() {
+    const SUBSCRIPTION: usize = 2048;
+    const EVENT: usize = 2112;
+    const COUNT: usize = 2160;
+    const TIMEOUT: u64 = 2_000_000;
+    let mut guest = Guest::new().await;
+    let mut subscription = [0u8; 48];
+    subscription[..8].copy_from_slice(&7u64.to_le_bytes());
+    // Tag 0: clock. Identifier 1: monotonic. Flags 0: relative timeout.
+    subscription[16..20].copy_from_slice(&1u32.to_le_bytes());
+    subscription[24..32].copy_from_slice(&TIMEOUT.to_le_bytes());
+    guest.put(SUBSCRIPTION, &subscription);
+    let start = std::time::Instant::now();
+    let status = guest
+        .call_waiting(
+            "poll_oneoff",
+            &[i(SUBSCRIPTION as i32), i(EVENT as i32), i(1), i(COUNT as i32)],
+        )
+        .await;
+    assert_eq!(status, 0);
+    assert!(start.elapsed() >= core::time::Duration::from_nanos(TIMEOUT));
+    assert_eq!(guest.u32_at(COUNT), 1);
+    assert_eq!(guest.u64_at(EVENT), 7);
+    // No error, event type clock.
+    assert_eq!(guest.get(EVENT + 8, 3), [0, 0, 0]);
+    assert!(guest.backend.suspensions() >= 1);
+}
+
+#[task::test]
+async fn fd_read_of_an_empty_standard_input_is_try_again_without_suspension() {
+    let mut guest = Guest::new().await;
+    let (reader, _writer) =
+        File::create_unnamed_pipe(guest.vfs, 64, xila::file_system::StateFlags::empty())
+            .await
+            .unwrap();
+    guest.backend.wasi().files.insert(
+        0,
+        FileSystemItem::StandardInput(FileVariant {
+            file: reader.into_synchronous_file(),
+        })
+        .into(),
+    );
+    // One vector of 16 bytes at 1200.
+    guest.put(1100, &1200u32.to_le_bytes());
+    guest.put(1104, &16u32.to_le_bytes());
+    assert_eq!(
+        guest.call("fd_read", &[i(0), i(1100), i(1), i(1108)]),
+        errno(Error::Again)
+    );
+    assert_eq!(guest.backend.suspensions(), 0);
 }

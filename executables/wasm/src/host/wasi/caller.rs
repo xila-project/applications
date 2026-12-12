@@ -8,6 +8,8 @@
 //! engine has a thin adapter that implements [`WasiCaller`] and registers the
 //! functions.
 //!
+//! The adapters are `wasmi_adapter` and `wamr_adapter`.
+//!
 //! A pending operation keeps guest offsets, never a reference into guest
 //! memory: the memory can grow, and move, while the call waits. [`complete`]
 //! borrows the memory again when the operation ends.

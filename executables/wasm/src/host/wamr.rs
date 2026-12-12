@@ -3,7 +3,6 @@ mod admission;
 mod diagnostics;
 #[cfg(feature = "graphics")]
 mod graphics;
-mod wasi;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
@@ -17,49 +16,65 @@ use wamr_rust_sdk::interpreter::{
 };
 use xila::{
     executable::ExecutableContext,
+    file_system::Path,
     task::{self, TaskIdentifier},
-    virtual_file_system::SynchronousFile,
 };
 
 use super::{
     CallStatus, Engine, EngineSettings, ExecutionControl, GuestLaunch, LaunchOptions, Translation,
     error::{Error, Result},
     operations::Stop,
+    wasi::{
+        DirectoryVariant, Pending, WasiContext,
+        wamr_adapter::{self, IMPORTS},
+    },
 };
 
-static IMPORTS: &[HostModule<State>] = &[
-    HostModule {
-        name: c"host",
-        functions: &[
-            #[cfg(feature = "graphics")]
-            HostFunction::new(
-                c"xila_graphics_call_retry",
-                &[Parameter::I32; 10],
-                true,
-                graphics::call,
-            ),
-            HostFunction::new(c"hello", &[Parameter::I32], false, hello),
-        ],
-    },
-    HostModule {
-        name: c"wasi_snapshot_preview1",
-        functions: wasi::FUNCTIONS,
-    },
-];
+/// The imports of the engine. [`IMPORTS`] adds the WASI functions.
+pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
+    name: c"host",
+    functions: &[
+        #[cfg(feature = "graphics")]
+        HostFunction::new(
+            c"xila_graphics_call_retry",
+            &[Parameter::I32; 10],
+            true,
+            graphics::call,
+        ),
+        HostFunction::new(c"hello", &[Parameter::I32], false, hello),
+    ],
+};
 
 pub struct State {
-    context: &'static ExecutableContext,
+    pub(crate) context: &'static ExecutableContext,
     task: TaskIdentifier,
     control: Arc<ExecutionControl>,
-    output: SynchronousFile<'static>,
-    error: SynchronousFile<'static>,
-    exit: Option<i32>,
+    pub(crate) wasi: WasiContext,
+    /// The WASI call that waits, from its import until the resume.
+    pub(crate) pending: Option<Pending>,
     #[cfg(feature = "graphics")]
     graphics: graphics::State,
 }
 
 impl State {
-    fn stop(&self) -> Stop<'_> {
+    pub(crate) fn new(
+        context: &'static ExecutableContext,
+        task: TaskIdentifier,
+        control: Arc<ExecutionControl>,
+        wasi: WasiContext,
+    ) -> Self {
+        Self {
+            context,
+            task,
+            control,
+            wasi,
+            pending: None,
+            #[cfg(feature = "graphics")]
+            graphics: graphics::State::new(context.graphics_manager),
+        }
+    }
+
+    pub(crate) fn stop(&self) -> Stop<'_> {
         Stop {
             control: &self.control,
             manager: self.context.task_manager,
@@ -204,6 +219,8 @@ impl Engine for WamrEngine {
             task,
             control,
             settings,
+            path,
+            arguments,
             ..
         } = launch;
         let stack_size = u32::try_from(settings.stack_size)
@@ -211,17 +228,10 @@ impl Engine for WamrEngine {
             .and_then(NonZeroU32::new)
             .ok_or(Error::UnsupportedModule("invalid interpreter stack size"))?;
         let context = standard.context;
-        let (_input, output, error) = standard.split();
-        let state = State {
-            context,
-            task,
-            control,
-            output: output.into_synchronous_file(),
-            error: error.into_synchronous_file(),
-            exit: None,
-            #[cfg(feature = "graphics")]
-            graphics: graphics::State::new(context.graphics_manager),
-        };
+        let root_directory =
+            DirectoryVariant::preopen(context.virtual_file_system, task, Path::from_str("/")).await;
+        let wasi = WasiContext::new(context, task, standard, path, arguments, root_directory)?;
+        let state = State::new(context, task, control, wasi);
         state.stop().check()?;
         #[allow(unused_mut, reason = "The native stack boundary is set on Xtensa")]
         let mut instance = module
@@ -256,6 +266,10 @@ impl Engine for WamrEngine {
         (): (),
     ) -> Result<CallStatus<()>> {
         let instance = &mut guest.instance;
+        if let Some(pending) = instance.data_mut().pending.take() {
+            let call = wamr_adapter::resume(instance, pending, guest.instruction_limit).await?;
+            return classify_call(instance.data(), call);
+        }
         #[cfg(feature = "graphics")]
         if let Some(pending) = instance.data_mut().graphics.pending.take() {
             graphics::complete_pending(instance, pending).await?;
@@ -276,7 +290,7 @@ fn classify_call(
     call: core::result::Result<Call, wamr_rust_sdk::interpreter::Error>,
 ) -> Result<CallStatus<()>> {
     state.stop().check()?;
-    if let Some(code) = state.exit {
+    if let Some(code) = state.wasi.exit_code {
         return Err(Error::Runtime(code));
     }
     let call = match call {

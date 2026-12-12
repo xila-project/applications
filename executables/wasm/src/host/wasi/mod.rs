@@ -1,6 +1,25 @@
 mod caller;
 #[cfg(all(test, feature = "memory_32"))]
-mod conformance;
+mod conformance_backend;
+#[cfg(all(test, feature = "engine_wasmi", feature = "memory_32"))]
+mod conformance_wasmi {
+    //! The WASI conformance tests on Wasmi.
+    extern crate std;
+    type Backend = super::conformance_backend::wasmi::Wasmi;
+    include!("conformance.rs");
+}
+#[cfg(all(
+    test,
+    feature = "engine_wamr",
+    not(target_arch = "wasm32"),
+    feature = "memory_32"
+))]
+mod conformance_wamr {
+    //! The WASI conformance tests on WAMR.
+    extern crate std;
+    type Backend = super::conformance_backend::wamr::Wamr;
+    include!("conformance.rs");
+}
 mod context;
 mod descriptor;
 mod directory;
@@ -16,6 +35,7 @@ pub mod poll_memory;
 mod poll_tests;
 mod process;
 mod random;
+#[cfg(feature = "engine_wasmi")]
 pub mod register;
 mod rights;
 mod scheduling;
@@ -23,6 +43,8 @@ mod socket;
 mod time;
 pub(crate) mod types;
 use super::vector_snapshot;
+#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+pub(crate) mod wamr_adapter;
 #[cfg(feature = "engine_wasmi")]
 pub(crate) mod wasmi_adapter;
 

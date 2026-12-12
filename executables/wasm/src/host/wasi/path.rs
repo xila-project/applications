@@ -838,7 +838,7 @@ define_wasi_module! {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 mod tests {
     extern crate std;
     use super::{Error, check_guest_symlink_target, resolve_guest_path};

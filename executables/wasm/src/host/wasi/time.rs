@@ -96,7 +96,7 @@ define_wasi_module! {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 mod tests {
     extern crate std;
     use crate::host::store::GlobalStore;

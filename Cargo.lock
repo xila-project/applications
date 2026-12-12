@@ -2006,7 +2006,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "wamr-rust-sdk"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-12#23971a458ed4cef382480b1c043434911d4e8182"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=e01ba983ba4b1dfcf1b46c673d2ef88ae95180b7#e01ba983ba4b1dfcf1b46c673d2ef88ae95180b7"
 dependencies = [
  "portable-atomic",
  "wamr-sys",
@@ -2015,7 +2015,7 @@ dependencies = [
 [[package]]
 name = "wamr-sys"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-12#23971a458ed4cef382480b1c043434911d4e8182"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?rev=e01ba983ba4b1dfcf1b46c673d2ef88ae95180b7#e01ba983ba4b1dfcf1b46c673d2ef88ae95180b7"
 dependencies = [
  "bindgen 0.72.1",
  "cc",
