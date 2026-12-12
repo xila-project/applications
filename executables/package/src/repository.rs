@@ -716,15 +716,6 @@ async fn resolve(
     }
 }
 
-/// Refuse a native entry before the download: the registry cannot authorize
-/// native code (xila-project/package_manager#140).
-pub(crate) fn refuse_native(entry: &RegistryEntry) -> Result<(), String> {
-    if install::is_native(&entry.target) {
-        return Err(install::NATIVE_FROM_REPOSITORY.into());
-    }
-    Ok(())
-}
-
 fn origin_of(found: &Match) -> Origin {
     Origin {
         schema: Some(ORIGIN_SCHEMA_URL.into()),
@@ -751,7 +742,6 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(vfs, task, repositories, name, version).await?;
-    refuse_native(&found.entry)?;
     let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
     let rotations = signed_rotations(&records);
     if mode == Mode::Upgrade {
@@ -918,7 +908,6 @@ pub async fn install_archive(
         Some(manifest.version()),
     )
     .await?;
-    refuse_native(&found.entry)?;
     let digest = install::archive_sha256(vfs, task, archive).await?;
     let size = vfs
         .get_link_statistics_for_task(task, &Path::from_str(archive))

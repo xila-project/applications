@@ -105,25 +105,26 @@ interrupted operation is pending.
 
 ## Native packages
 
-A package whose target is not `wasm32-wasip1` holds native code. The installer
-installs it when `xila_package_manifest::target_compatible` accepts the target
-of the package for the target that the installer was built for. For example,
+A package whose target does not start with `wasm32-` holds native code. Every
+`wasm32-*` target is WebAssembly, and the installer runs only `wasm32-wasip1`.
+The installer installs a native package when
+`xila_package_manifest::target_compatible` accepts the target of the package
+for the target that the installer was built for. For example,
 `riscv32imc-unknown-none-elf` installs on a `riscv32imac-unknown-none-elf`
 build, and the reverse does not. The Xila version of the package is its native
 binary interface version and follows the rule of the other packages.
 
-Native code runs with full trust and shares the address space of the kernel.
-Therefore:
-
-- `package install ARCHIVE --public-key KEY` is the only way to install it.
-  The administrator names the developer key.
-- The installer refuses a native package from a repository, because the
-  registry trust chain cannot authorize native code yet
-  ([package_manager #140](https://github.com/xila-project/package_manager/issues/140)).
-- The installer refuses a native package without a signature, also with
-  `--allow-untrusted`.
-- The installer checks the target on the authenticated manifest before it
-  writes the first payload file to the staging directory.
+A native package follows the same trust rules as a WebAssembly package. It
+installs from a repository, from a local archive that a repository vouches for,
+with `--public-key` and with `--allow-untrusted`, with the same checks. The
+repository key signs each registry entry with the target of the archive, and
+the maintainer reviews every registry change. A signed entry with a native
+target is the authorization to install that archive. Native code runs with
+full trust and shares the address space of the kernel. The installer checks
+the target and the Xila version on the authenticated manifest before it writes
+the first payload file to the staging directory. See
+[package_manager #140](https://github.com/xila-project/package_manager/issues/140)
+and decision 0043.
 
 A native package ships at least one file in `executables/` that does not end
 in `.wasm`. The installer seals these files with the mode `0555`, so the
@@ -235,4 +236,4 @@ The application must be explicitly registered in each native platform's
 - [0017. The package front end also provides the read-only info and search commands](../../documentation/decisions/0017-package-info-and-search-commands.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
-- [0043. Install native packages only with an explicit publisher key](../../documentation/decisions/0043-install-native-packages-with-an-explicit-publisher-key.md)
+- [0043. Install native packages with the rules of WebAssembly packages](../../documentation/decisions/0043-install-native-packages-like-webassembly-packages.md)

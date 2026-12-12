@@ -46,4 +46,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0040](0040-evaluate-wamr-classic-for-small-targets.md) | Evaluate WAMR classic for small targets | Proposed | 2026-12-09 |
 | [0041](0041-draw-serpent-with-objects.md) | Draw Serpent with LVGL objects and limit the line length | Accepted | 2026-12-09 |
 | [0042](0042-select-webassembly-engines-at-registration.md) | Select WebAssembly engines at registration | Accepted | 2026-12-09 |
-| [0043](0043-install-native-packages-with-an-explicit-publisher-key.md) | Install native packages only with an explicit publisher key | Accepted | 2026-12-12 |
+| [0043](0043-install-native-packages-like-webassembly-packages.md) | Install native packages with the rules of WebAssembly packages | Accepted | 2026-12-12 |
