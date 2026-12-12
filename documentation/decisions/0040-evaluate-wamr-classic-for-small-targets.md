@@ -1,6 +1,6 @@
 # 0040. Evaluate WAMR classic for small targets
 
-- Status: Proposed
+- Status: Superseded by [0043](0043-run-guests-with-wamr-classic-by-default.md)
 - Date: 2026-12-09
 - Source: Recorded ([Applications issue 403](https://github.com/xila-project/applications/issues/403))
 - Crate: xila-wasm
