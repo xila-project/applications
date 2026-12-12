@@ -11,31 +11,37 @@
 
 The WAMR adapter of the WASI host stops the guest after a waiting import
 returns. The import returns a placeholder result. The engine completes the
-pending operation, then writes its status in place of the import result and
-resumes the guest. The SDK fork provides this as
+pending operation. Then it writes the status in place of the import result
+and resumes the guest. The SDK fork provides this as
 `Instance::resume_with_result`.
 
 The classic interpreter keeps the import result on top of the operand stack
 of the suspended frame. The fast interpreter keeps it in the slot that the
 call instruction names. The SDK writes the 32-bit status there.
 
-The SDK writes the status only when an import with one `i32` result asked
-for the suspension, and the call has not resumed since. It refuses the write
-after a suspension by the instruction budget, after an import without a
-result, and when the interpreter has no suspended frame: in these cases the
-slot holds a guest value. An import that asks for a suspension as the last
-action of the call, such as a tail call from the entry function, ends the
-call. The engine then reports an error, because the operation and its
-result are lost.
+The SDK writes the status only after a suspension by an import with one
+`i32` result, and only before the next resume. It refuses the write in these
+cases:
+
+- the instruction budget suspended the call;
+- the import that suspended the call has no result;
+- the interpreter has no suspended frame.
+
+In these cases the slot holds a guest value.
+
+An import can ask for a suspension as the last action of the call, for
+example after a tail call from the entry function. Then the call ends
+without a suspension, and the operation and its result are lost. The engine
+reports this as an error.
 
 The adapter registers the WASI functions with the native symbol registration
 of the SDK. The `define_wasi_module!` macro generates the import table of
-each WASI source module, with the native signature of each import built at
-compile time. WAMR's own WASI library stays off.
+each WASI source module. The macro builds the native signature of each
+import at compile time. WAMR's own WASI library stays off.
 
 WAMR runs the start function of a module during the instantiation, and that
-call cannot stop. A WASI call that must wait in a start function traps with
-a message that names the cause.
+call cannot stop. A WASI call that must wait in a start function traps. The
+trap message names this cause.
 
 ## Reasons
 

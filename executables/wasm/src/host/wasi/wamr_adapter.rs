@@ -1,16 +1,18 @@
 //! The WAMR adapter of the WASI functions.
 //!
 //! WAMR calls an import as a plain function: it cannot wait. A WASI function
-//! that must wait gives its [`Pending`] operation to `suspend`, which stores
-//! it in the guest state and stops the guest after the import returns. The
-//! import returns a placeholder result. On
-//! resume, the engine completes the operation and replaces the placeholder
-//! with its errno (`Instance::resume_with_result`). The guest sees the result
-//! of the call as if the import had waited.
+//! that must wait gives its [`Pending`] operation to `suspend`. `suspend`
+//! stores the operation in the guest state and stops the guest after the
+//! import returns. The import returns a placeholder result.
 //!
-//! A WASI call that waits from a start function traps with a message that
-//! names the cause: WAMR runs the start function during instantiation, and
-//! that call cannot suspend.
+//! On resume, the engine completes the operation. Then it replaces the
+//! placeholder with the errno of the operation
+//! (`Instance::resume_with_result`). The guest sees the result of the call as
+//! if the import had waited.
+//!
+//! WAMR runs the start function during the instantiation, and that call
+//! cannot suspend. A WASI call that waits in a start function traps with a
+//! message that names this cause.
 
 use core::ffi::CStr;
 
@@ -109,7 +111,11 @@ impl WasiCaller for ImportCaller<'_, '_> {
         if state.in_start_function {
             return Interrupt::Trap(c"a WASI call cannot wait in the start function on WAMR");
         }
-        debug_assert!(state.pending.is_none());
+        if state.pending.is_some() {
+            // The guest stops after each import that waits, so a second wait
+            // before the resume is a host error. Keep the first operation.
+            return Interrupt::Trap(c"a WASI call waited before the previous wait completed");
+        }
         state.pending = Some(pending);
         // The interpreter stops before the next guest instruction, after the
         // import returns.

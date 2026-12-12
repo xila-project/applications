@@ -215,12 +215,13 @@ The WASI functions do not depend on an engine. Each function is generic over
 the `WasiCaller` trait (`src/host/wasi/caller.rs`) and returns a WASI status
 or an interrupt. A call that must wait gives a pending value to the adapter:
 a yield, a clock poll or a started path operation. `random_get` uses a path
-operation that opens `/devices/random/source`, and its completion fills the
-buffer. The engine adapter stops
-the guest, waits for the value with `complete` and gives the status to the
-guest when it resumes. The adapters are `src/host/wasi/wasmi_adapter.rs` and
-`src/host/wasi/wamr_adapter.rs`. The conformance tests (`src/host/wasi/conformance.rs`)
-run on both engines.
+operation that opens `/devices/random/source`. Its completion fills the
+buffer.
+
+The engine adapter stops the guest and waits for the value with `complete`.
+When the guest resumes, the adapter gives it the status. The adapters are
+`src/host/wasi/wasmi_adapter.rs` and `src/host/wasi/wamr_adapter.rs`. The
+conformance tests (`src/host/wasi/conformance.rs`) run on both engines.
 
 | Import | Behavior |
 |---|---|
@@ -624,15 +625,19 @@ arguments. The host gives that call the completed status. If the arguments
 change, the host returns `InvalidValue`. Wasmi waits inside the host and
 returns the completed status on the first call.
 
-A WASI call that must wait does not return a retry status: WASI guests do not
-repeat a call. The import keeps the pending operation and stops the guest
-before the next instruction. The engine completes the operation, writes its
-status in place of the import result (`Instance::resume_with_result` of the
-SDK) and resumes the guest. No guest memory pointer is kept across the wait.
-The SDK refuses that write after a suspension that did not come from an import
-with an `i32` result. A WASI call that waits from a start function traps with
-a message that names the cause, because WAMR runs the start function during
-instantiation and that call cannot stop.
+A WASI call that must wait does not return a retry status, because WASI guests
+do not repeat a call. The import keeps the pending operation and stops the
+guest before the next instruction. The engine completes the operation. Then it
+writes the status in place of the import result and resumes the guest. The SDK
+function `Instance::resume_with_result` does this write. No guest memory
+pointer is kept across the wait.
+
+The SDK does the write only after a suspension by an import with an `i32`
+result. After any other suspension, it refuses the write.
+
+WAMR runs the start function during the instantiation, and that call cannot
+stop. A WASI call that waits in a start function traps with a message that
+names this cause.
 
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. The prototype supports

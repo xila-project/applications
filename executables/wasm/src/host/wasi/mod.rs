@@ -62,6 +62,21 @@ mod conformance_wamr {
     }
 
     #[task::test]
+    async fn a_second_wait_before_the_resume_traps_and_keeps_the_first() {
+        let mut guest = Guest::new().await;
+        guest.backend.instance.data_mut().pending = Some(super::Pending::Yield);
+        let error = guest.try_call("sched_yield", &[]).unwrap_err();
+        assert!(
+            error.contains("waited before the previous wait completed"),
+            "{error}"
+        );
+        assert!(matches!(
+            guest.backend.instance.data().pending,
+            Some(super::Pending::Yield)
+        ));
+    }
+
+    #[task::test]
     async fn a_call_that_ends_while_a_wasi_call_waits_is_an_error() {
         use wamr_rust_sdk::interpreter::Call;
         let mut guest = Guest::new().await;
