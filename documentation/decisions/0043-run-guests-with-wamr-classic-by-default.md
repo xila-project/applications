@@ -22,6 +22,8 @@ The `wasm` executable runs guests with the WAMR classic interpreter by default o
 
 The engine is selected at registration (record 0042): the host passes `WamrEngine::DEFAULT` or `WasmiEngine::DEFAULT` to `WasmExecutable::new`. One engine compiles per build.
 
+**Dependency on [issue 470](https://github.com/xila-project/applications/issues/470).** The WAMR host provides only three WASI Preview 1 functions today: `clock_time_get`, `fd_write` (standard output and error) and `proc_exit`. The Wasmi host provides 46. Every seeded guest except Calculator imports WASI functions beyond those three (files, paths, descriptors, environment, arguments, poll), so those guests cannot run on a WAMR-default board until issue 470 gives both engines one WASI host. The boards' switch to `wasm-engine-wamr` therefore must not merge before issue 470 merges.
+
 ## Impact on the design priorities
 
 - RAM: WAMR classic used 130,796 fewer bytes of peak heap in QEMU and 123,016 fewer bytes on the classic WT32-SC01, and 14,516 fewer bytes of static RAM in the full firmware. RAM is the first design priority, so this decides the choice.
@@ -38,7 +40,7 @@ The engine is selected at registration (record 0042): the host passes `WamrEngin
 
 ## Consequences
 
-Boards whose chip cannot build the WAMR interpreter profile (the RISC-V ESP32-C6 and ESP32-P4) keep Wasmi. The browser host keeps Wasmi. Switching an engine changes fuel and cycle costs, so each board's launch limits and slice calibration are reviewed per board. Revisit this record with the tinywasm measurement of issue 403, or when a guest needs a proposal that WAMR classic lacks.
+Boards whose chip cannot build the WAMR interpreter profile (the RISC-V ESP32-C6 and ESP32-P4) keep Wasmi. The browser host keeps Wasmi. Switching an engine changes fuel and cycle costs, so each board's launch limits and slice calibration are reviewed per board. Until issue 470 merges, only guests that stay within the three WAMR WASI functions (Calculator among the seeded guests) run on the WAMR-default boards; the rest need the engine-neutral WASI host. Revisit this record with the tinywasm measurement of issue 403, or when a guest needs a proposal that WAMR classic lacks.
 
 ## References
 
