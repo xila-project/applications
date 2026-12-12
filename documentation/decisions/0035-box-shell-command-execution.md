@@ -33,7 +33,7 @@ command dispatch when it starts with arguments.
 
 Boxing stream commands alone leaves the executable future at its original
 size. The script path still determines the size of `Shell::main`.
-Boxing authentication would reduce it further and add an allocation at login.
+Boxing authentication would reduce it further and add an allocation at login. Decision [0048](0048-box-the-interactive-shell-command-line.md) later accepted it.
 
 ## Consequences
 

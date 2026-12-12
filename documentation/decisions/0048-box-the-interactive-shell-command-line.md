@@ -4,6 +4,7 @@
 - Date: 2026-12-12
 - Source: Recorded ([Issue 491](https://github.com/xila-project/applications/issues/491))
 - Crates: xila-command-line-shell
+- Amends: [0035](0035-box-shell-command-execution.md), which rejected boxing authentication
 - Review trigger: The flash of a board becomes the limit (option b below saves 1.2 KB on the Nano build and 3.8 KB on the WT32 build), or the stack at the shell poll is measured and has 1 KB to spare (option b+ below).
 
 ## Context
@@ -21,7 +22,7 @@ The dispatcher of the built-in commands (`dispatch_user_command`) is not on the 
 
 ## Impact on the design priorities
 
-Setup: measured on 2026-12-12 with Applications `248e64e` and Core pull request 1224 (`2e911913`), Rust 1.100.0, `-Zprint-type-sizes`, `thumbv7em-none-eabihf`. The sizes on `xtensa-esp32-none-elf` differ by 16 bytes or less. Flash is `.text` of a linked probe that calls `ShellExecutable::main` (`release-embedded`). The Nano build uses `--no-default-features`. The WT32 build adds `completion`, `history`, `line-editing`, `time-commands`, `network`, `wifi-command` and `time-zone-command`. No number comes from hardware.
+Setup: measured on 2026-12-12 with Applications `248e64e` and Core pull request 1224 (`2e911913`), Rust 1.100.0, `-Zprint-type-sizes`, `thumbv7em-none-eabihf`. The sizes on `xtensa-esp32-none-elf` differ by 16 bytes or less. Flash is `.text` of a linked probe that calls `ShellExecutable::main` (`release-embedded`). The Nano build uses `--no-default-features`. The WT32 build adds `completion`, `history`, `line-editing`, `time-commands`, `network`, `wifi-command` and `time-zone-command`. No number comes from hardware. Type sizes: `RUSTC_BOOTSTRAP=1 cargo rustc --release --target thumbv7em-none-eabihf -p xila-command-line-shell -- -Zprint-type-sizes`, with `arm-none-eabi-gcc` on `PATH` for `littlefs2-sys`. The flash probe is not in a repository (issue 495).
 
 | Future or section | Before (bytes) | After (bytes) |
 | --- | ---: | ---: |
@@ -30,10 +31,10 @@ Setup: measured on 2026-12-12 with Applications `248e64e` and Core pull request 
 | `.text`, Nano build | 225,152 | 225,192 |
 | `.text`, WT32 build | 335,556 | 335,756 |
 
-- RAM: an idle WT32 shell holds 2,160 bytes less, and an idle Nano shell holds 560 bytes less. A WT32 board runs two shells. A command line allocates 2,728 bytes while it runs, so the peak heap of a WT32 shell grows by 568 bytes (4,168 against 3,600). Login allocates 816 bytes once.
+- RAM: an idle WT32 shell holds 2,160 bytes less, and an idle Nano shell holds 560 bytes less. A WT32 board runs two shells. A command line allocates 2,728 bytes while it runs, so the peak heap of a WT32 shell grows by 568 bytes (4,168 against 3,600). Each login attempt allocates 816 bytes and frees them before the next attempt, so the peak does not grow.
 - Flash memory: +200 bytes in the WT32 build and +40 bytes in the Nano build.
-- CPU time: one allocation for each command line in the interactive loop and one at login.
-- Security and stability: no check changes.
+- CPU time: one allocation for each command line in the interactive loop and one for each login attempt.
+- Security and stability: no check changes. Before, the 2,728 bytes of a command line were reserved when the task started. Now each command line needs a contiguous 2,728-byte block, so on a fragmented heap a command can fail to allocate, and `handle_alloc_error` panics, where it could not before. Decision 0035 accepted the same tradeoff for `main_stream`.
 - Maintainability: `Shell::new` needs a lint exception, as `execute_inner` in Core does (Core 0368).
 
 ## Alternatives that were rejected
