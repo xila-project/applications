@@ -589,9 +589,9 @@ Enable `wamr_diagnostics` to debug guests. It selects the SDK features
 `dump-call-stack`, `name-section`, `log` and `host-output`. They dump the guest
 call stack with function names when a guest traps and emit the WAMR warnings
 and errors. A guest that suspends at the instruction limit does not dump its
-call stack. The SDK formats each message in C with `vsnprintf` of the firmware
-(Core `c_support` on a board without a C library) into a 256-byte buffer on the
-stack and calls the host function `wamr_sdk_write` of this crate with a pointer
+call stack. The SDK formats each message in C with the `vsnprintf` that the
+firmware links (Core `c_support`, or `libprintf.a` when the radio libraries are
+linked) into a 256-byte buffer on the stack and calls the host function `wamr_sdk_write` of this crate with a pointer
 and a length. The host function drops trailing newlines and empty fragments and
 writes the text to the Xila log without heap use. The SDK truncates a message
 that is longer than 255 bytes. The feature is off by default because the WAMR
