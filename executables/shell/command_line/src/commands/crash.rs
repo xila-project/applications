@@ -6,7 +6,6 @@ use xila::{
         BuildIdentifier, Header, Record,
         persistence::{self, ReportIdentifier},
     },
-    file_system::Path,
     io_error::Kind as IoErrorKind,
 };
 
@@ -43,7 +42,7 @@ impl UserCommand for CrashCommand {
         &self,
         context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
-        _paths: &[&Path],
+        _paths: &str,
     ) -> Result<(), Error<'a>>
     where
         I: Iterator<Item = &'a str>,
