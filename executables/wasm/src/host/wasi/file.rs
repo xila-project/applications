@@ -270,7 +270,7 @@ define_wasi_module! {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 #[allow(clippy::disallowed_types, reason = "host-only unit tests")]
 mod tests {
     use crate::host::wasi_limits::MAXIMUM_IO_BYTES;

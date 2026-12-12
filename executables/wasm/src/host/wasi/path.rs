@@ -150,6 +150,8 @@ pub(crate) enum Completion {
         pointer: GuestPointer<i32>,
         descriptor: Descriptor,
     },
+    /// The random device is open: fill the buffer of `random_get`.
+    Random(super::random::RandomFill),
 }
 
 /// Writes the outputs of a completed path operation and returns its errno.
@@ -193,6 +195,7 @@ pub(crate) fn complete(caller: &mut impl WasiCaller, result: Result<Completion, 
                 )
                 .ok_or(Error::Fault)
         }
+        Completion::Random(fill) => fill(&mut caller.memory()?),
     })();
     status.map_or_else(i32::from, |_| 0)
 }
@@ -838,7 +841,7 @@ define_wasi_module! {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine_wasmi"))]
 mod tests {
     extern crate std;
     use super::{Error, check_guest_symlink_target, resolve_guest_path};

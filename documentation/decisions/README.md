@@ -48,3 +48,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0042](0042-select-webassembly-engines-at-registration.md) | Select WebAssembly engines at registration | Accepted | 2026-12-09 |
 | [0043](0043-install-native-packages-like-webassembly-packages.md) | Install native packages with the rules of WebAssembly packages | Accepted | 2026-12-12 |
 | [0044](0044-engine-neutral-wasi-host.md) | Write the WASI host once for every WebAssembly engine | Accepted | 2026-12-12 |
+| [0046](0046-resume-wamr-imports-with-their-result.md) | Resume a waiting WAMR import with its result | Accepted | 2026-12-12 |

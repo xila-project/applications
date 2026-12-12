@@ -1,6 +1,11 @@
 use super::{Error, rights};
-use alloc::{collections::btree_map::BTreeMap, string::String, vec::Vec};
+use alloc::{
+    collections::btree_map::BTreeMap,
+    string::{String, ToString},
+    vec::Vec,
+};
 use xila::{
+    executable::{ExecutableContext, Standard},
     file_system::{Path, PathOwned},
     task::TaskIdentifier,
     virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem},
@@ -21,6 +26,82 @@ pub struct WasiContext {
 }
 
 impl WasiContext {
+    /// The WASI state of a new guest.
+    ///
+    /// The arguments are the executable path, then `guest_arguments`. The
+    /// environment is the environment of the task. The standard streams are
+    /// the descriptors 0 to 2. The root directory, if it opened, is the
+    /// preopened descriptor 3 named `/`. Without it, the guest runs with no
+    /// file system.
+    pub(crate) fn new(
+        context: &'static ExecutableContext,
+        task: TaskIdentifier,
+        standard: Standard<'static>,
+        path: &str,
+        guest_arguments: Vec<String>,
+        root_directory: xila::io_error::Result<DirectoryVariant>,
+    ) -> crate::host::error::Result<Self> {
+        let mut arguments = alloc::vec![path.to_string()];
+        arguments.extend(guest_arguments);
+        let environment = context
+            .task_manager
+            .get_environment_variables(task)?
+            .into_iter()
+            .map(|variable| {
+                (
+                    variable.get_name().to_string(),
+                    variable.get_value().to_string(),
+                )
+            })
+            .collect();
+        let (input, output, error) = standard.split();
+        let mut files = BTreeMap::new();
+        let file = input.into_synchronous_file();
+        files.insert(
+            0,
+            FileSystemItem::StandardInput(FileVariant { file }).into(),
+        );
+        let file = output.into_synchronous_file();
+        files.insert(
+            1,
+            FileSystemItem::StandardOutput(FileVariant { file }).into(),
+        );
+        let file = error.into_synchronous_file();
+        files.insert(
+            2,
+            FileSystemItem::StandardError(FileVariant { file }).into(),
+        );
+        let mut wasi = Self {
+            files,
+            next_fd: 3,
+            arguments,
+            environment,
+            task,
+            prestats: BTreeMap::new(),
+            exit_code: None,
+        };
+        match root_directory {
+            Err(error) => {
+                // Without a confined root the guest gets no file system at all.
+                xila::log::warning!(
+                    "WebAssembly guest runs without a preopened directory: {error}"
+                );
+            }
+            Ok(root_directory) => {
+                wasi.files
+                    .insert(3, FileSystemItem::Directory(root_directory).into());
+                wasi.next_fd = 4;
+                wasi.prestats.insert(
+                    3,
+                    Prestat {
+                        name: b"/".to_vec(),
+                    },
+                );
+            }
+        }
+        Ok(wasi)
+    }
+
     /// Allocate a descriptor with the existing host grant.
     pub fn insert_file_system_item(&mut self, item: FileSystemItem) -> Option<u32> {
         self.insert_descriptor(item.into())

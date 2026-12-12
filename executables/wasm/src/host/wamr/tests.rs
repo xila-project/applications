@@ -29,7 +29,7 @@ fn call_recursive_guest(
 ) -> core::result::Result<Call, InterpreterError> {
     static IMPORTS: &[HostModule<Recursion>] = &[HostModule {
         name: c"test",
-        functions: &[HostFunction::new(c"reenter", &[], false, reenter)],
+        functions: &[HostFunction::new(c"reenter", c"()", reenter)],
     }];
     let runtime = Runtime::new(IMPORTS)?;
     let module = runtime.load(source.to_vec())?;

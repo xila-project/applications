@@ -80,7 +80,11 @@ pub(super) fn memory_pages(
     Ok(maximum.min(memory_limit as u128 / page_size))
 }
 
-#[cfg(any(feature = "engine_wasmi", feature = "graphics"))]
+#[cfg(any(
+    feature = "engine_wasmi",
+    feature = "engine_wamr",
+    feature = "graphics"
+))]
 pub(super) async fn wait_for_operation<F: core::future::Future>(
     stop: Stop<'_>,
     operation: F,
@@ -117,7 +121,11 @@ pub(super) async fn wait_for_operation<F: core::future::Future>(
 }
 
 #[cfg(all(
-    any(feature = "engine_wasmi", feature = "graphics"),
+    any(
+        feature = "engine_wasmi",
+        feature = "engine_wamr",
+        feature = "graphics"
+    ),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 fn shutdown_poll_timer() -> embassy_time::Timer {
@@ -217,7 +225,14 @@ pub(super) fn transfer_vectors<Word: Copy + Into<u64>>(
     Ok(total)
 }
 
-#[cfg(all(test, any(feature = "engine_wasmi", feature = "graphics")))]
+#[cfg(all(
+    test,
+    any(
+        feature = "engine_wasmi",
+        feature = "engine_wamr",
+        feature = "graphics"
+    )
+))]
 mod tests {
     extern crate std;
     use super::*;

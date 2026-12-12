@@ -48,19 +48,6 @@ fn stop(store: &Store<GlobalStore>) -> Stop<'_> {
     }
 }
 
-#[cfg(all(test, feature = "memory_32"))]
-pub(crate) fn complete_test_path_call(store: &mut Store<GlobalStore>) -> i32 {
-    let Some(PendingCall::Wasi {
-        call: super::wasi::Pending::Path(operation),
-        memory,
-    }) = store.data_mut().pending.take()
-    else {
-        panic!("expected a pending path call");
-    };
-    let result = xila::task::block_on(operation.0);
-    super::wasi::path::complete(&mut WasmiStore { store, memory }, result)
-}
-
 pub async fn run(
     store: &mut Store<GlobalStore>,
     start: TypedFunc<(), ()>,
