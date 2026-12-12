@@ -159,26 +159,37 @@ pub async fn main(
     Shell::new(standard).await.main(arguments).await
 }
 impl Shell {
-    pub async fn new(standard: Standard<'static>) -> Self {
-        let context = standard.context;
-        let task = context.task_manager.get_current_task_identifier().await;
-        let current_directory = context
-            .task_manager
-            .get_environment_variable(task, "Current_directory")
-            .ok()
-            .and_then(|value| PathOwned::new(value.get_value().to_string()))
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| Path::ROOT.to_owned());
-        Self {
-            context,
-            standard,
-            task,
-            current_directory,
-            running: true,
-            user: String::new(),
-            host: String::new(),
-            last_status: 0,
-            background_jobs: Vec::new(),
+    /// Build a shell for the standard streams of the current task.
+    ///
+    /// This is a plain function that returns an `async move` block. An
+    /// `async fn` stores each argument two times in its future, and the
+    /// standard streams are 272 bytes (applications#491).
+    #[allow(
+        clippy::manual_async_fn,
+        reason = "an async fn stores the 272-byte standard streams two times (applications#491)"
+    )]
+    pub fn new(standard: Standard<'static>) -> impl core::future::Future<Output = Self> {
+        async move {
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let current_directory = context
+                .task_manager
+                .get_environment_variable(task, "Current_directory")
+                .ok()
+                .and_then(|value| PathOwned::new(value.get_value().to_string()))
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| Path::ROOT.to_owned());
+            Self {
+                context,
+                standard,
+                task,
+                current_directory,
+                running: true,
+                user: String::new(),
+                host: String::new(),
+                last_status: 0,
+                background_jobs: Vec::new(),
+            }
         }
     }
     async fn diagnostic(&mut self, error: impl core::fmt::Display) {
@@ -273,7 +284,9 @@ impl Shell {
                 .await
                 .map_err(|_| Error::FailedToGetTaskIdentifier)?,
             Err(_) => loop {
-                match self.authenticate().await {
+                // Keep the login state out of the idle future (applications#491).
+                // Each attempt allocates it and frees it before the next one.
+                match Box::pin(self.authenticate()).await {
                     Ok(Some(user)) => break user,
                     Ok(None) => return Ok(()),
                     // Echo could not be turned off, so the password line was
