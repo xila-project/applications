@@ -57,6 +57,7 @@ run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_transfer,xila-settings/screen_idle
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
+cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
 """
 
 [tasks."localization:lint"]

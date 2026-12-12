@@ -359,6 +359,12 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
   disconnects it if it is active. The driver can still retain the profile
   in memory until the next firmware restart.
 
+## Crash reports
+
+On platforms that enable `crash-command`, use `crash list` to find reports and `crash show latest` to read the latest report. You can give `show` or `export` a report name from the list.
+
+Use `crash export latest` to copy a Base64 report from the terminal. Use `crash export latest --raw > /temporary/report.xcr` to save a binary report. Root and members of the administrator group can read reports and run `crash clear`.
+
 ## Design decisions
 
 - [0005. Release each Wasm application separately with release-plz and a signed bundle](../../../documentation/decisions/0005-per-application-releases.md)

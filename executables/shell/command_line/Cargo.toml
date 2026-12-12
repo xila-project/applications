@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+base64 = { version = "0.22", default-features = false, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
 embedded-i18n = { workspace = true }
@@ -41,6 +42,9 @@ history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
 network = ["xila/network", "dep:xila_http"]
+# The `crash` command: list, show, export and clear crash reports. Off on
+# flash-constrained boards, which build this shell without it.
+crash-command = ["xila/crash", "dep:base64"]
 # Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery", "dep:device"]
 # The date, uptime and real_time_clock commands. Off on flash-constrained
