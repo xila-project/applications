@@ -1,27 +1,52 @@
+/// Defines engine-neutral WASI functions and their registration on each engine.
+///
+/// Each function takes a [`WasiCaller`](crate::host::wasi::WasiCaller) named by
+/// the first parameter and returns an [`Outcome`](crate::host::wasi::Outcome).
+/// `-> i32` declares an import with an errno result, `-> ()` one without a
+/// result. The macro generates the Wasmi registration (`add_to_linker`).
 #[macro_export]
 macro_rules! define_wasi_module {
     (
-        module: $mod_name:expr;
+        module: $module:expr;
         $(
-            fn $fn_name:ident ( $($arg:ident : $arg_ty:ty),* $(,)? ) -> $ret:ty $body:block
+            fn $name:ident ( $caller:ident $(, $argument:ident : $type:ty)* $(,)? ) -> $result:tt $body:block
         )*
     ) => {
-        // 1. Generate the actual functions
         $(
             #[allow(clippy::too_many_arguments, reason = "WASI ABI signatures define the parameter count")]
-            pub fn $fn_name ( $($arg : $arg_ty),* ) -> $ret {
-                xila::log::trace!("WASI: {}", stringify!($fn_name));
+            pub(crate) fn $name<C: $crate::host::wasi::WasiCaller>(
+                $caller: &mut C
+                $(, $argument: $type)*
+            ) -> $crate::host::wasi::Outcome {
+                xila::log::trace!("WASI: {}", stringify!($name));
                 $body
             }
         )*
 
-        // 2. Generate the linker registration function automatically
-        pub fn add_to_linker(linker: &mut wasmi::Linker<$crate::host::store::GlobalStore>) -> $crate::host::error::Result<()> {
+        #[cfg(feature = "engine_wasmi")]
+        pub fn add_to_linker(
+            linker: &mut wasmi::Linker<$crate::host::store::GlobalStore>,
+        ) -> $crate::host::error::Result<()> {
             $(
-                linker.func_wrap($mod_name, stringify!($fn_name), $fn_name)?;
+                linker.func_wrap(
+                    $module,
+                    stringify!($name),
+                    |caller: wasmi::Caller<'_, $crate::host::store::GlobalStore> $(, $argument: $type)*| {
+                        $crate::define_wasi_module!(
+                            @wasmi $result,
+                            $crate::host::wasi::wasmi_adapter::call(caller, |caller| $name(caller $(, $argument)*))
+                        )
+                    },
+                )?;
             )*
             Ok(())
         }
+    };
+    (@wasmi i32, $call:expr) => {
+        $call
+    };
+    (@wasmi (), $call:expr) => {
+        $call.map(|_| ())
     };
 }
 
@@ -64,8 +89,37 @@ mod tests {
 
     define_wasi_module! {
         module: "wasi_snapshot_preview1";
-        fn poll_oneoff() -> i32 {
-            0
+        fn poll_oneoff(caller) -> i32 {
+            let _ = caller;
+            Ok(0)
+        }
+    }
+
+    /// A caller that the test function never uses.
+    struct Unused;
+
+    impl crate::host::wasi::WasiCaller for Unused {
+        fn context(&self) -> &'static xila::executable::ExecutableContext {
+            unreachable!()
+        }
+
+        fn wasi(&mut self) -> &mut crate::host::wasi::WasiContext {
+            unreachable!()
+        }
+
+        fn split(
+            &mut self,
+        ) -> Result<(&mut crate::host::wasi::WasiContext, &mut [u8]), crate::host::wasi::Error>
+        {
+            unreachable!()
+        }
+
+        fn stop(&self) -> crate::host::operations::Stop<'_> {
+            unreachable!()
+        }
+
+        fn suspend(&mut self, _: crate::host::wasi::Pending) -> crate::host::wasi::Interrupt {
+            unreachable!()
         }
     }
 
@@ -78,7 +132,7 @@ mod tests {
         add_to_linker(&mut linker).unwrap();
 
         for _ in 0..3 {
-            assert_eq!(poll_oneoff(), 0);
+            assert!(matches!(poll_oneoff(&mut Unused), Ok(0)));
         }
 
         assert_eq!(TRACE_CALLS.load(Ordering::Relaxed), 3);

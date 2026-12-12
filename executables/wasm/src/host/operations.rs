@@ -5,7 +5,7 @@ use super::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct Stop<'a> {
+pub(crate) struct Stop<'a> {
     pub control: &'a ExecutionControl,
     pub manager: &'static Manager,
     pub task: TaskIdentifier,

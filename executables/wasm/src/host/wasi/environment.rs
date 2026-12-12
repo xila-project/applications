@@ -1,16 +1,11 @@
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasmAdress, WasmUsize, borrow_memory, get_memory},
-        wasi::{
-            Error,
-            error::{WasiResult, wrap_function},
-        },
+        translation::{GuestMemory, GuestPointer, GuestSlice, WasmAdress, WasmUsize},
+        wasi::{Error, error::wrap_function},
     },
 };
 use alloc::{string::String, vec::Vec};
-use wasmi::Caller;
 
 fn count_arguments_sizes(arguments: &[String]) -> Result<(WasmUsize, WasmUsize), Error> {
     let count = WasmUsize::try_from(arguments.len()).map_err(|_| Error::Overflow)?;
@@ -27,13 +22,12 @@ fn count_arguments_sizes(arguments: &[String]) -> Result<(WasmUsize, WasmUsize),
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn args_get(caller: Caller<GlobalStore>, argv: WasmAdress, argv_buf: WasmAdress) -> Result<WasiResult, wasmi::Error> {
+    fn args_get(caller, argv: WasmAdress, argv_buf: WasmAdress) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let args = caller.data().wasi.arguments.clone();
-            let (_, total) = count_arguments_sizes(&args)?;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let mut guest = borrow_memory(&memory, &mut caller);
+            let (wasi, bytes) = caller.split()?;
+            let args = &wasi.arguments;
+            let (_, total) = count_arguments_sizes(args)?;
+            let mut guest = GuestMemory::new(bytes);
             let pointer_table = GuestSlice::<WasmAdress>::new(argv, args.len() as WasmUsize);
             let output = GuestSlice::new(argv_buf, total);
             guest.validate_slice(pointer_table).ok_or(Error::Fault)?;
@@ -55,12 +49,10 @@ define_wasi_module! {
         })
     }
 
-    fn args_sizes_get(caller: Caller<GlobalStore>, argc_ptr: WasmAdress, argv_buf_size_ptr: WasmAdress) -> Result<WasiResult, wasmi::Error> {
+    fn args_sizes_get(caller, argc_ptr: WasmAdress, argv_buf_size_ptr: WasmAdress) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let sizes = count_arguments_sizes(&caller.data().wasi.arguments)?;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let mut guest = borrow_memory(&memory, &mut caller);
+            let sizes = count_arguments_sizes(&caller.wasi().arguments)?;
+            let mut guest = caller.memory()?;
             let argc = GuestPointer::<WasmUsize>::new(argc_ptr);
             let size = GuestPointer::<WasmUsize>::new(argv_buf_size_ptr);
             guest.validate_pointer(argc).ok_or(Error::Fault)?;
@@ -71,12 +63,12 @@ define_wasi_module! {
         })
     }
 
-    fn environ_get(caller: Caller<GlobalStore>, environ: WasmAdress, environ_buf: WasmAdress) -> Result<WasiResult, wasmi::Error> {
+    fn environ_get(caller, environ: WasmAdress, environ_buf: WasmAdress) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let vars = caller.data().wasi.environment.clone();
+            let (wasi, bytes) = caller.split()?;
+            let vars = &wasi.environment;
             let mut encoded = Vec::new();
-            for (name, value) in &vars {
+            for (name, value) in vars {
                 let mut bytes = Vec::new();
                 bytes.extend_from_slice(name.as_bytes());
                 bytes.push(b'=');
@@ -86,8 +78,7 @@ define_wasi_module! {
             }
             let buf_len = encoded.iter().try_fold(0usize, |n, v| n.checked_add(v.len())).ok_or(Error::Overflow)?;
             let buf_len = WasmUsize::try_from(buf_len).map_err(|_| Error::Overflow)?;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let mut guest = borrow_memory(&memory, &mut caller);
+            let mut guest = GuestMemory::new(bytes);
             let table = GuestSlice::<WasmAdress>::new(environ, encoded.len() as WasmUsize);
             let out = GuestSlice::new(environ_buf, buf_len);
             guest.validate_slice(table).ok_or(Error::Fault)?;
@@ -107,15 +98,14 @@ define_wasi_module! {
         })
     }
 
-    fn environ_sizes_get(caller: Caller<GlobalStore>, count_ptr: WasmAdress, size_ptr: WasmAdress) -> Result<WasiResult, wasmi::Error> {
+    fn environ_sizes_get(caller, count_ptr: WasmAdress, size_ptr: WasmAdress) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let vars = caller.data().wasi.environment.clone();
+            let (wasi, bytes) = caller.split()?;
+            let vars = &wasi.environment;
             let count = WasmUsize::try_from(vars.len()).map_err(|_| Error::Overflow)?;
             let size = vars.iter().try_fold(0usize, |n, (name, value)| n.checked_add(name.len() + value.len() + 2)).ok_or(Error::Overflow)?;
             let size = WasmUsize::try_from(size).map_err(|_| Error::Overflow)?;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let mut guest = borrow_memory(&memory, &mut caller);
+            let mut guest = GuestMemory::new(bytes);
             let count_out = GuestPointer::<WasmUsize>::new(count_ptr);
             let size_out = GuestPointer::<WasmUsize>::new(size_ptr);
             guest.validate_pointer(count_out).ok_or(Error::Fault)?;

@@ -1,13 +1,11 @@
-use wasmi::Caller;
-use xila::file_system::Time;
+use xila::{executable::ExecutableContext, file_system::Time};
 
 use crate::{
     define_wasi_module,
     host::{
         operations::{clock_value, write_clock},
-        store::GlobalStore,
-        translation::{GuestPointer, WasmUsize, borrow_memory, get_memory},
-        wasi::{Error, error::WasiResult},
+        translation::{GuestPointer, WasmUsize},
+        wasi::{Error, Interrupt},
     },
 };
 
@@ -61,21 +59,16 @@ pub(super) fn requested_times(
 }
 
 /// The realtime clock in nanoseconds, for `*_NOW` timestamp requests.
-pub(super) fn realtime_nanoseconds(caller: &Caller<'_, GlobalStore>) -> Result<u64, Error> {
-    clock_value(caller.data().context.time_manager, 0).map_err(|_| Error::Io)
+pub(super) fn realtime_nanoseconds(context: &ExecutableContext) -> Result<u64, Error> {
+    clock_value(context.time_manager, 0).map_err(|_| Error::Io)
 }
 
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn clock_res_get(
-        caller: Caller<GlobalStore>,
-        clock_id: i32,
-        resolution_ptr: WasmUsize,
-    ) -> Result<WasiResult, wasmi::Error> {
-        let mut caller = caller;
-        let memory = get_memory(&caller).ok_or_else(|| wasmi::Error::new("missing memory"))?;
-        let manager = caller.data().context.time_manager;
+    fn clock_res_get(caller, clock_id: i32, resolution_ptr: WasmUsize) -> i32 {
+        let manager = caller.context().time_manager;
+        let mut memory = caller.memory().map_err(|_| Interrupt::Trap(c"missing memory"))?;
         let resolution = match clock_id {
             0 => manager.realtime_resolution(),
             1 => manager.monotonic_resolution(),
@@ -84,27 +77,21 @@ define_wasi_module! {
         let Ok(resolution) = u64::try_from(resolution.as_nanos()) else {
             return Ok(Error::Overflow.into());
         };
-        borrow_memory(&memory, &mut caller)
+        memory
             .write(GuestPointer::new(resolution_ptr), resolution)
-            .ok_or_else(|| wasmi::Error::new("invalid output pointer"))?;
+            .ok_or(Interrupt::Trap(c"invalid output pointer"))?;
         Ok(0)
     }
 
-    fn clock_time_get(
-        caller: Caller<GlobalStore>,
-        clock_id: i32,
-        _precision: i64,
-        time_ptr: WasmUsize,
-    ) -> Result<WasiResult, wasmi::Error> {
-        let mut caller = caller;
-        let memory = get_memory(&caller).ok_or_else(|| wasmi::Error::new("missing memory"))?;
-        let manager = caller.data().context.time_manager;
+    fn clock_time_get(caller, clock_id: i32, _precision: i64, time_ptr: WasmUsize) -> i32 {
+        let manager = caller.context().time_manager;
+        let mut memory = caller.memory().map_err(|_| Interrupt::Trap(c"missing memory"))?;
         let now = match clock_value(manager, clock_id as usize) {
             Ok(now) => now,
             Err(error) => return Ok(i32::from(error)),
         };
-        write_clock(memory.data_mut(&mut caller), time_ptr.into(), now)
-            .ok_or_else(|| wasmi::Error::new("invalid output pointer"))?;
+        write_clock(memory.as_mut_slice(), time_ptr.into(), now)
+            .ok_or(Interrupt::Trap(c"invalid output pointer"))?;
         Ok(0)
     }
 }
@@ -112,7 +99,7 @@ define_wasi_module! {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use super::*;
+    use crate::host::store::GlobalStore;
     use alloc::{boxed::Box, vec};
     use core::time::Duration;
     use wasmi::{Config, Engine, Linker, Module, Store};

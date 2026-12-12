@@ -1,13 +1,10 @@
-use wasmi::Caller;
-
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
-        translation::{GuestMemory, GuestPointer, GuestSlice, WasmUsize, get_memory},
+        translation::{GuestMemory, GuestPointer, GuestSlice, WasmUsize},
         wasi::{
             Error,
-            error::{WasiResult, kind_error, wrap_function},
+            error::{kind_error, wrap_function},
             path::kind_to_filetype,
             rights::right,
         },
@@ -20,14 +17,12 @@ const RECORD_HEADER_LENGTH: usize = 24;
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn fd_readdir(caller: Caller<GlobalStore>, fd: i32, buf_ptr: WasmUsize, buf_len: WasmUsize, cookie: u64, nread_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_readdir(caller, fd: i32, buf_ptr: WasmUsize, buf_len: WasmUsize, cookie: u64, nread_ptr: WasmUsize) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_READDIR)?;
+            caller.wasi().require_rights(fd, right::FD_READDIR)?;
             // Validate the descriptor even for an empty request or the end cookie.
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let (bytes, state) = memory.data_and_store_mut(&mut caller);
-            let directory = state.wasi.get_synchronous_directory(fd as u32).ok_or(Error::Notdir)?;
+            let (wasi, bytes) = caller.split()?;
+            let directory = wasi.get_synchronous_directory(fd as u32).ok_or(Error::Notdir)?;
             let mut guest = GuestMemory::new(bytes);
             let output = GuestPointer::<WasmUsize>::new(nread_ptr);
             guest.validate_pointer(output).ok_or(Error::Fault)?;

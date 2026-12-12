@@ -1,4 +1,3 @@
-use wasmi::Caller;
 use xila::executable::GET_MAIN_FUNCTION;
 use xila::file_system::{
     AccessFlags, ControlCommand, ControlCommandIdentifier, ControlDirectionFlags, Position,
@@ -9,12 +8,11 @@ use xila::shared::AnyByLayout;
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
-        translation::{GuestPointer, GuestSlice, WasiVector, WasmUsize, borrow_memory, get_memory},
+        translation::{GuestMemory, GuestPointer, GuestSlice, WasiVector, WasmUsize},
         wasi::{
-            Error,
+            Error, WasiCaller,
             context::{FileSystemItem, FileVariant},
-            error::{CombinedError, WasiResult, kind_error, status, wrap_function},
+            error::{CombinedError, kind_error, status, wrap_function},
             limits::MAXIMUM_IOVECS,
             path::make_filestat,
             rights::{self, right},
@@ -61,7 +59,7 @@ fn spans_overlap(
 /// transfer; an error after bytes have already moved returns the transferred
 /// count.
 fn transfer(
-    caller: Caller<'_, GlobalStore>,
+    caller: &mut impl WasiCaller,
     fd: i32,
     iovs: WasmUsize,
     count: WasmUsize,
@@ -73,18 +71,16 @@ fn transfer(
     } else {
         right::FD_READ
     };
-    caller.data().wasi.require_rights(fd, needed)?;
-    let mut caller = caller;
-    let memory = get_memory(&caller).ok_or(Error::Fault)?;
+    caller.wasi().require_rights(fd, needed)?;
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let (bytes, state) = memory.data_and_store_mut(&mut caller);
+    let (wasi, bytes) = caller.split()?;
     let vectors = snapshot_vectors(bytes, iovs, count, output, &mut snapshot)?;
     let needed_access = if write {
         AccessFlags::Write
     } else {
         AccessFlags::Read
     };
-    let file = state.wasi.file(fd)?;
+    let file = wasi.file(fd)?;
     if !file
         .get_access()
         .map_err(kind_error)?
@@ -93,7 +89,7 @@ fn transfer(
         return Err(Error::Badf.into());
     }
     let total = crate::host::operations::transfer_vectors(bytes, file, vectors, write)?;
-    borrow_memory(&memory, &mut caller)
+    GuestMemory::new(bytes)
         .write(
             GuestPointer::new(output),
             WasmUsize::try_from(total).map_err(|_| Error::Overflow)?,
@@ -105,19 +101,18 @@ fn transfer(
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn fd_read(caller: Caller<GlobalStore>, fd: i32, iovs: WasmUsize, iovs_len: WasmUsize, nread_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_read(caller, fd: i32, iovs: WasmUsize, iovs_len: WasmUsize, nread_ptr: WasmUsize) -> i32 {
         status(transfer(caller, fd, iovs, iovs_len, nread_ptr, false))
     }
 
-    fn fd_write(caller: Caller<GlobalStore>, fd: i32, iovs: WasmUsize, iovs_len: WasmUsize, nwritten_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_write(caller, fd: i32, iovs: WasmUsize, iovs_len: WasmUsize, nwritten_ptr: WasmUsize) -> i32 {
         status(transfer(caller, fd, iovs, iovs_len, nwritten_ptr, true))
     }
 
-    fn fd_control(caller: Caller<GlobalStore>, fd: i32, command: u32, input_ptr: WasmUsize, input_len: WasmUsize, output_ptr: WasmUsize, output_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_control(caller, fd: i32, command: u32, input_ptr: WasmUsize, input_len: WasmUsize, output_ptr: WasmUsize, output_len: WasmUsize) -> i32 {
         wrap_function!({
-            let mut caller = caller;
             let descriptor_number = u32::try_from(fd).map_err(|_| Error::Badf)?;
-            caller.data_mut().wasi.file(fd)?;
+            caller.wasi().file(fd)?;
             let command = ControlCommandIdentifier::from_raw(command);
             // This command returns an owning host pointer.
             if command == GET_MAIN_FUNCTION::IDENTIFIER {
@@ -129,7 +124,7 @@ define_wasi_module! {
                 ControlDirectionFlags::Write => right::FD_WRITE,
                 _ => right::FD_READ | right::FD_WRITE,
             };
-            caller.data().wasi.require_rights(fd, needed)?;
+            caller.wasi().require_rights(fd, needed)?;
 
             let input_length = usize::try_from(input_len).map_err(|_| Error::Inval)?;
             let output_length = usize::try_from(output_len).map_err(|_| Error::Inval)?;
@@ -148,13 +143,12 @@ define_wasi_module! {
                 return Err(Error::Inval.into());
             }
 
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
             let input_slice = GuestSlice::<u8>::new(input_ptr, input_len);
             let output_slice = GuestSlice::<u8>::new(output_ptr, output_len);
             let mut input = AlignedControlPayload([0; MAX_CONTROL_PAYLOAD]);
             let mut output = AlignedControlPayload([0; MAX_CONTROL_PAYLOAD]);
             {
-                let guest = borrow_memory(&memory, &mut caller);
+                let guest = caller.memory()?;
                 let guest_input = guest.bytes(input_slice).ok_or(Error::Fault)?;
                 input.0[..input_length].copy_from_slice(guest_input);
                 guest.validate_slice(output_slice).ok_or(Error::Fault)?;
@@ -168,12 +162,12 @@ define_wasi_module! {
             let output_layout = unsafe {
                 AnyByLayout::from_raw_parts(output.0.as_mut_ptr(), output_length)
             };
-            caller.data_mut().wasi.get_synchronous_file(descriptor_number)
+            caller.wasi().get_synchronous_file(descriptor_number)
                 .ok_or(Error::Badf)?
                 .control_raw(command, input_layout, output_layout)
                 .map_err(kind_error)?;
 
-            borrow_memory(&memory, &mut caller)
+            caller.memory()?
                 .bytes_mut(output_slice)
                 .ok_or(Error::Fault)?
                 .copy_from_slice(&output.0[..output_length]);
@@ -181,12 +175,11 @@ define_wasi_module! {
         })
     }
 
-    fn fd_close(caller: Caller<GlobalStore>, fd: i32) -> Result<WasiResult, wasmi::Error> {
+    fn fd_close(caller, fd: i32) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let item = caller.data_mut().wasi.pop_file_system_item(fd as u32).ok_or(Error::Badf)?;
-            caller.data_mut().wasi.prestats.remove(&(fd as u32));
-            let vfs = caller.data().context.virtual_file_system;
+            let item = caller.wasi().pop_file_system_item(fd as u32).ok_or(Error::Badf)?;
+            caller.wasi().prestats.remove(&(fd as u32));
+            let vfs = caller.context().virtual_file_system;
             match item {
                 FileSystemItem::File(file) | FileSystemItem::StandardInput(file) | FileSystemItem::StandardOutput(file) | FileSystemItem::StandardError(file) => file.file.close(vfs).map_err(kind_error)?,
                 FileSystemItem::Directory(dir) => dir.directory.close(vfs).map_err(kind_error)?,
@@ -195,35 +188,34 @@ define_wasi_module! {
         })
     }
 
-    fn fd_seek(caller: Caller<GlobalStore>, fd: i32, offset: i64, whence: i32, newoffset_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_seek(caller, fd: i32, offset: i64, whence: i32, newoffset_ptr: WasmUsize) -> i32 {
         wrap_function!({
             // Learning the current position (`lseek(fd, 0, SEEK_CUR)`) needs only
             // FD_TELL, which FD_SEEK implies (`require_rights`).
             let tell_only = offset == 0 && whence == 1;
-            caller.data().wasi.require_rights(fd, if tell_only { right::FD_TELL } else { right::FD_SEEK })?;
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
+            caller.wasi().require_rights(fd, if tell_only { right::FD_TELL } else { right::FD_SEEK })?;
             let position = match whence { 0 if offset >= 0 => Position::Start(offset as u64), 0 => Err(Error::Inval)?, 1 => Position::Current(offset), 2 => Position::End(offset), _ => Err(Error::Inval)? };
             // Check the whole 8-byte result before the cursor moves, so `EFAULT`
             // leaves the descriptor unchanged (xila-project/applications#323).
             let output = GuestPointer::<u64>::new(newoffset_ptr);
-            borrow_memory(&memory, &mut caller).validate_pointer(output).ok_or(Error::Fault)?;
-            let is_directory = caller.data().wasi.is_directory(fd as u32);
-            let new_position = match caller.data_mut().wasi.get_synchronous_file(fd as u32) {
+            let (wasi, bytes) = caller.split()?;
+            let mut guest = GuestMemory::new(bytes);
+            guest.validate_pointer(output).ok_or(Error::Fault)?;
+            let is_directory = wasi.is_directory(fd as u32);
+            let new_position = match wasi.get_synchronous_file(fd as u32) {
                 Some(file) => file.set_position(&position).map_err(kind_error)?,
                 None if is_directory => return Err(Error::Isdir.into()),
                 None => return Err(Error::Badf.into()),
             };
-            borrow_memory(&memory, &mut caller).write(output, new_position).ok_or(Error::Fault)?;
+            guest.write(output, new_position).ok_or(Error::Fault)?;
             Ok(())
         })
     }
 
-    fn fd_fdstat_get(caller: Caller<GlobalStore>, fd: i32, stat_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_fdstat_get(caller, fd: i32, stat_ptr: WasmUsize) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            let descriptor = caller.data_mut().wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
+            let (wasi, bytes) = caller.split()?;
+            let descriptor = wasi.files.get_mut(&(fd as u32)).ok_or(Error::Badf)?;
             let (rights_base, rights_inheriting) = descriptor.rights;
             let item = &mut descriptor.item;
             let filetype = item.file_type();
@@ -232,19 +224,18 @@ define_wasi_module! {
                 None => StateFlags::empty(),
             };
             let flags = (if state.contains(StateFlags::Append) { 1 } else { 0 }) | (if state.contains(StateFlags::NonBlocking) { 4 } else { 0 });
-            borrow_memory(&memory, &mut caller).write(GuestPointer::new(stat_ptr),
+            GuestMemory::new(bytes).write(GuestPointer::new(stat_ptr),
                 Fdstat { filetype, flags, rights_base: rights::to_wasi(rights_base), rights_inheriting: rights::to_wasi(rights_inheriting) }).ok_or(Error::Fault)?;
             Ok(())
         })
     }
 
-    fn fd_filestat_get(caller: Caller<GlobalStore>, fd: i32, stat_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_filestat_get(caller, fd: i32, stat_ptr: WasmUsize) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_FILESTAT_GET)?;
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
+            caller.wasi().require_rights(fd, right::FD_FILESTAT_GET)?;
+            let (wasi, bytes) = caller.split()?;
             let (filetype, metadata) = {
-                let item = caller.data_mut().wasi.get_file_system_item(fd as u32).ok_or(Error::Badf)?;
+                let item = wasi.get_file_system_item(fd as u32).ok_or(Error::Badf)?;
                 let filetype = item.file_type();
                 let metadata = match item {
                     FileSystemItem::File(FileVariant { file }) | FileSystemItem::StandardInput(FileVariant { file }) | FileSystemItem::StandardOutput(FileVariant { file }) | FileSystemItem::StandardError(FileVariant { file }) => file.get_statistics().map_err(kind_error)?,
@@ -252,31 +243,28 @@ define_wasi_module! {
                 };
                 (filetype, metadata)
             };
-            borrow_memory(&memory, &mut caller).write(GuestPointer::new(stat_ptr),
+            GuestMemory::new(bytes).write(GuestPointer::new(stat_ptr),
                 make_filestat(&metadata, filetype)).ok_or(Error::Fault)?;
             Ok(())
         })
     }
 
-    fn fd_prestat_get(caller: Caller<GlobalStore>, fd: i32, prestat_ptr: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_prestat_get(caller, fd: i32, prestat_ptr: WasmUsize) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let name_len = u32::try_from(caller.data().wasi.prestats.get(&(fd as u32)).ok_or(Error::Badf)?.name.len()).map_err(|_| Error::Overflow)?;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller).write(GuestPointer::new(prestat_ptr),
+            let name_len = u32::try_from(caller.wasi().prestats.get(&(fd as u32)).ok_or(Error::Badf)?.name.len()).map_err(|_| Error::Overflow)?;
+            caller.memory()?.write(GuestPointer::new(prestat_ptr),
                 PrestatAbi { tag: 0, dir: PrestatDir { pr_name_len: name_len } }).ok_or(Error::Fault)?;
             Ok(())
         })
     }
 
-    fn fd_prestat_dir_name(caller: Caller<GlobalStore>, fd: i32, path_ptr: WasmUsize, path_len: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_prestat_dir_name(caller, fd: i32, path_ptr: WasmUsize, path_len: WasmUsize) -> i32 {
         wrap_function!({
-            let name = caller.data().wasi.prestats.get(&(fd as u32)).ok_or(Error::Badf)?.name.clone();
+            let (wasi, bytes) = caller.split()?;
+            let name = &wasi.prestats.get(&(fd as u32)).ok_or(Error::Badf)?.name;
             if name.len() > path_len as usize { return Err(Error::Nametoolong.into()); }
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller).bytes_mut(GuestSlice::new(path_ptr, path_len))
-                .ok_or(Error::Fault)?[..name.len()].copy_from_slice(&name);
+            GuestMemory::new(bytes).bytes_mut(GuestSlice::new(path_ptr, path_len))
+                .ok_or(Error::Fault)?[..name.len()].copy_from_slice(name);
             Ok(())
         })
     }
@@ -289,6 +277,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::host::store::GlobalStore;
     use alloc::{boxed::Box, vec};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use wasmi::{Config, Engine, Linker, Module, Store};

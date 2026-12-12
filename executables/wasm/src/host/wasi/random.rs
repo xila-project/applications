@@ -1,50 +1,49 @@
-use wasmi::Caller;
-
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
-        translation::{GuestSlice, WasmUsize, borrow_memory, get_memory},
-        wasi::{
-            Error,
-            error::{WasiResult, wrap_function},
-            limits::RANDOM_CHUNK_BYTES,
-        },
+        translation::{GuestSlice, WasmUsize},
+        wasi::{Error, error::wrap_function, limits::RANDOM_CHUNK_BYTES},
     },
 };
 
-#[cfg(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa",
+#[cfg(all(
+    feature = "engine_wasmi",
+    any(
+        all(
+            any(target_arch = "x86_64", target_arch = "aarch64"),
+            target_os = "linux"
         ),
-        target_os = "none"
+        all(
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "arm",
+                target_arch = "riscv32",
+                target_arch = "xtensa",
+            ),
+            target_os = "none"
+        )
     )
 ))]
 use stackful::suspend_on_cancellable as wait_for_open;
 
-#[cfg(not(any(
-    all(
-        any(target_arch = "x86_64", target_arch = "aarch64"),
-        target_os = "linux"
-    ),
-    all(
-        any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "arm",
-            target_arch = "riscv32",
-            target_arch = "xtensa",
+#[cfg(not(all(
+    feature = "engine_wasmi",
+    any(
+        all(
+            any(target_arch = "x86_64", target_arch = "aarch64"),
+            target_os = "linux"
         ),
-        target_os = "none"
+        all(
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "arm",
+                target_arch = "riscv32",
+                target_arch = "xtensa",
+            ),
+            target_os = "none"
+        )
     )
 )))]
 use xila::task::block_on as wait_for_open;
@@ -78,31 +77,26 @@ fn open_source(
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn random_get(
-        caller: Caller<GlobalStore>,
-        buf_ptr: WasmUsize,
-        buf_len: WasmUsize,
-    ) -> Result<WasiResult, wasmi::Error> {
+    fn random_get(caller, buf_ptr: WasmUsize, buf_len: WasmUsize) -> i32 {
         wrap_function!({
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller)
+            caller.memory()?
                 .validate_slice(GuestSlice::<u8>::new(buf_ptr, buf_len)).ok_or(Error::Fault)?;
             let length = usize::try_from(buf_len).map_err(|_| Error::Fault)?;
-            let mut random = open_source(caller.data().context.virtual_file_system, caller.data().wasi.task)?;
+            let file_system = caller.context().virtual_file_system;
+            let mut random = open_source(file_system, caller.wasi().task)?;
             let mut chunk = [0u8; RANDOM_CHUNK_BYTES];
             let mut offset = 0usize;
             while offset < length {
                 let chunk_length = core::cmp::min(RANDOM_CHUNK_BYTES, length - offset);
                 let read = random.read(&mut chunk[..chunk_length]).map_err(|_| Error::Io)?;
                 if read != chunk_length {
-                    random.close(caller.data().context.virtual_file_system).map_err(|_| Error::Io)?;
+                    random.close(file_system).map_err(|_| Error::Io)?;
                     return Err(Error::Io.into());
                 }
                 let guest_offset = buf_ptr
                     .checked_add(WasmUsize::try_from(offset).map_err(|_| Error::Overflow)?)
                     .ok_or(Error::Overflow)?;
-                borrow_memory(&memory, &mut caller)
+                caller.memory()?
                     .bytes_mut(GuestSlice::new(
                         guest_offset,
                         WasmUsize::try_from(chunk_length).map_err(|_| Error::Overflow)?,
@@ -111,7 +105,7 @@ define_wasi_module! {
                     .copy_from_slice(&chunk[..chunk_length]);
                 offset += chunk_length;
             }
-            random.close(caller.data().context.virtual_file_system).map_err(|_| Error::Io)?;
+            random.close(file_system).map_err(|_| Error::Io)?;
 
             Ok(())
         })
@@ -124,6 +118,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::host::store::GlobalStore;
     use alloc::{boxed::Box, vec};
     use wasmi::{Engine, Linker, Module, Store};
     use xila::file_system::{

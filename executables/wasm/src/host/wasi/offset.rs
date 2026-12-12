@@ -1,17 +1,15 @@
 //! Positioned I/O: `fd_pread`, `fd_pwrite` and `fd_tell`.
 
-use wasmi::Caller;
 use xila::file_system::Position;
 
 use crate::{
     define_wasi_module,
     host::{
-        store::GlobalStore,
-        translation::{GuestPointer, WasiVector, WasmUsize, borrow_memory, get_memory},
+        translation::{GuestMemory, GuestPointer, WasiVector, WasmUsize},
         wasi::{
-            Error,
+            Error, WasiCaller,
             context::{FileSystemItem, WasiContext},
-            error::{CombinedError, WasiResult, kind_error, status, wrap_function},
+            error::{CombinedError, kind_error, status, wrap_function},
             limits::{MAXIMUM_IO_BYTES, MAXIMUM_IOVECS},
             rights::right,
             vector_snapshot::snapshot_vectors,
@@ -52,7 +50,7 @@ fn positioned(
 /// POSIX, an error after some bytes were transferred reports the partial count
 /// instead.
 fn transfer(
-    caller: Caller<'_, GlobalStore>,
+    caller: &mut impl WasiCaller,
     fd: i32,
     iovs: WasmUsize,
     count: WasmUsize,
@@ -65,12 +63,11 @@ fn transfer(
     } else {
         right::FD_READ
     } | right::FD_SEEK;
-    caller.data().wasi.require_rights(fd, needed)?;
-    let mut caller = caller;
-    let memory = get_memory(&caller).ok_or(Error::Fault)?;
+    caller.wasi().require_rights(fd, needed)?;
+    let (wasi, bytes) = caller.split()?;
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
-    let vectors = snapshot_vectors(memory.data(&caller), iovs, count, output, &mut snapshot)?;
-    positioned(&mut caller.data_mut().wasi, fd)?;
+    let vectors = snapshot_vectors(bytes, iovs, count, output, &mut snapshot)?;
+    positioned(wasi, fd)?;
 
     let mut total = 0u64;
     for &vector in vectors {
@@ -78,13 +75,12 @@ fn transfer(
             break;
         }
         let position = offset.checked_add(total).ok_or(Error::Overflow)?;
-        let (bytes, state) = memory.data_and_store_mut(&mut caller);
         let start = usize::try_from(vector.buffer).map_err(|_| Error::Fault)?;
         let length = usize::try_from(vector.length)
             .map_err(|_| Error::Fault)?
             .min(MAXIMUM_IO_BYTES - total as usize);
         let end = start.checked_add(length).ok_or(Error::Fault)?;
-        let file = state.wasi.file(fd)?;
+        let file = wasi.file(fd)?;
         let moved = if write {
             file.write_at(bytes.get(start..end).ok_or(Error::Fault)?, position)
         } else {
@@ -100,7 +96,7 @@ fn transfer(
             break;
         }
     }
-    borrow_memory(&memory, &mut caller)
+    GuestMemory::new(bytes)
         .write(
             GuestPointer::new(output),
             WasmUsize::try_from(total).map_err(|_| Error::Overflow)?,
@@ -112,26 +108,26 @@ fn transfer(
 define_wasi_module! {
     module: "wasi_snapshot_preview1";
 
-    fn fd_pread(caller: Caller<GlobalStore>, fd: i32, iovs: WasmUsize, count: WasmUsize, offset: i64, output: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_pread(caller, fd: i32, iovs: WasmUsize, count: WasmUsize, offset: i64, output: WasmUsize) -> i32 {
         status(transfer(caller, fd, iovs, count, offset as u64, output, false))
     }
 
-    fn fd_pwrite(caller: Caller<GlobalStore>, fd: i32, iovs: WasmUsize, count: WasmUsize, offset: i64, output: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_pwrite(caller, fd: i32, iovs: WasmUsize, count: WasmUsize, offset: i64, output: WasmUsize) -> i32 {
         status(transfer(caller, fd, iovs, count, offset as u64, output, true))
     }
 
-    fn fd_tell(caller: Caller<GlobalStore>, fd: i32, output: WasmUsize) -> Result<WasiResult, wasmi::Error> {
+    fn fd_tell(caller, fd: i32, output: WasmUsize) -> i32 {
         wrap_function!({
-            caller.data().wasi.require_rights(fd, right::FD_TELL)?;
-            let mut caller = caller;
-            let memory = get_memory(&caller).ok_or(Error::Fault)?;
-            borrow_memory(&memory, &mut caller)
+            caller.wasi().require_rights(fd, right::FD_TELL)?;
+            let (wasi, bytes) = caller.split()?;
+            let mut guest = GuestMemory::new(bytes);
+            guest
                 .validate_pointer(GuestPointer::<u64>::new(output))
                 .ok_or(Error::Fault)?;
-            let position = positioned(&mut caller.data_mut().wasi, fd)?
+            let position = positioned(wasi, fd)?
                 .set_position(&Position::Current(0))
                 .map_err(kind_error)?;
-            borrow_memory(&memory, &mut caller)
+            guest
                 .write(GuestPointer::new(output), position)
                 .ok_or(Error::Fault)?;
             Ok(())
