@@ -172,8 +172,6 @@ impl Engine for WamrEngine {
     ) -> Result<(Self::Runtime, Self::Source)> {
         let maximum_pages = admission::maximum_pages(&bytes, options)?;
         let runtime = Runtime::new(IMPORTS)?;
-        #[cfg(feature = "wamr_diagnostics")]
-        diagnostics::enable();
         Ok((
             runtime,
             Source {

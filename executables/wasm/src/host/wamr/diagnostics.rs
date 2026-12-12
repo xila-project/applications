@@ -11,25 +11,13 @@
 //! language boundary: on Xtensa, the C compiler and the Rust compiler pass a
 //! `va_list` differently (xila-project/applications#469). When a guest traps,
 //! WAMR dumps its call stack itself, so the host only reports the trap.
+//! WAMR starts at the warning level (`bh_log.c`), so it emits errors and
+//! warnings and the host does not set the level.
 
-use core::ffi::{c_char, c_uint};
+use core::ffi::c_char;
 use core::fmt;
 
 use xila::log;
-
-/// The WAMR log level `BH_LOG_LEVEL_WARNING`: WAMR emits errors and warnings.
-const WARNING_LEVEL: c_uint = 2;
-
-unsafe extern "C" {
-    fn bh_log_set_verbose_level(level: c_uint);
-}
-
-/// Lets WAMR emit its warnings and errors. Called once per runtime, before any
-/// guest runs.
-pub fn enable() {
-    // SAFETY: the function takes a plain level value and stores it globally.
-    unsafe { bh_log_set_verbose_level(WARNING_LEVEL) };
-}
 
 /// Reports a guest trap in the Xila log. WAMR dumps the guest call stack itself
 /// when the SDK's `dump-call-stack` option is on.
