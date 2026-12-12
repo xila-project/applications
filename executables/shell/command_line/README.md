@@ -376,3 +376,4 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0032. Confirm factory reset in the shell and Settings](../../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
 - [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
+- [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)

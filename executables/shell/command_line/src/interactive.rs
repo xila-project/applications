@@ -7,7 +7,7 @@ use crate::{
     line_editor::{Action, LineEditor, Rejection},
     screen,
 };
-use alloc::string::String;
+use alloc::{boxed::Box, string::String};
 use xila::file_system::character_device::{
     GET_TERMINAL_ATTRIBUTES, IS_A_TERMINAL, SET_TERMINAL_ATTRIBUTES, TerminalAttributes,
 };
@@ -75,7 +75,8 @@ impl Shell {
             match result? {
                 Action::Submit => match editor.finish() {
                     Ok(source) => {
-                        if let Err(error) = self.execute_line(&source).await {
+                        // The idle future reserves space for its largest await (applications#398, applications#491).
+                        if let Err(error) = Box::pin(self.execute_line(&source)).await {
                             self.last_status = 2;
                             self.diagnostic(error).await;
                         }

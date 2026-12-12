@@ -50,3 +50,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0044](0044-engine-neutral-wasi-host.md) | Write the WASI host once for every WebAssembly engine | Accepted | 2026-12-12 |
 | [0045](0045-charge-lazy-translation-to-guest-fuel.md) | Charge lazy translation to the guest fuel | Accepted | 2026-12-12 |
 | [0046](0046-resume-wamr-imports-with-their-result.md) | Resume a waiting WAMR import with its result | Accepted | 2026-12-12 |
+| [0048](0048-box-the-interactive-shell-command-line.md) | Box the command line of the interactive shell | Accepted | 2026-12-12 |
