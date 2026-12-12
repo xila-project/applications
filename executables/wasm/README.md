@@ -149,7 +149,10 @@ Validators must enable the proposal too, for example
 ## Task metrics
 
 The host import `host.xila_task_metrics` gives every guest system executor
-totals. A trusted launcher can grant a guest access to per-task activity.
+totals. The Wasmi host serves this import; the WAMR host registers just
+`host.xila_graphics_call_retry` and `host.hello`, so a guest that imports it
+runs on Wasmi only ([applications#496](https://github.com/xila-project/applications/issues/496)).
+A trusted launcher can grant a guest access to per-task activity.
 Rust guests call `wasm::task_metrics::read` with the `guest` feature and
 compute loads with `executor_loads`, `total_load` and `task_shares`.
 
