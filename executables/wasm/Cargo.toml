@@ -30,7 +30,7 @@ manifest = { workspace = true, optional = true }
 verification = { workspace = true, optional = true, features = ["sha256"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-12-import-result", optional = true, features = [
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", rev = "c5b31c170175a2a4d6ca37e4e75c9776e0d8e4fd", optional = true, features = [
   "interpreter",
 ] }
 
