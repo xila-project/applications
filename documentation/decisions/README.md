@@ -4,7 +4,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 
 | Number | Title                                                                                               | Status   | Date       |
 | ------ | --------------------------------------------------------------------------------------------------- | -------- | ---------- |
-| 0001   | Run WebAssembly guests with Wasmi                                                                   | Accepted | 2026-10-12 |
+| 0001   | Run WebAssembly guests with Wasmi                                                                   | Superseded by 0047 | 2026-10-12 |
 | 0002   | Keep the Wasm runtime and the guest API in Applications                                             | Accepted | 2026-10-27 |
 | 0003   | Let each application own its launcher shortcut                                                      | Accepted | 2026-10-29 |
 | 0004   | Install packages with a native command-line installer that quarantines and verifies at install time | Accepted | 2026-11-02 |
@@ -43,11 +43,12 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0037](0037-per-application-guest-stack.md) | Choose the WebAssembly guest stack size per application | Accepted | 2026-12-08 |
 | [0038](0038-separate-window-notifications-from-shutdown-checks.md) | Separate window notifications from shutdown checks | Accepted | 2026-12-08 |
 | [0039](0039-redraw-the-changed-command-line-suffix.md) | Redraw the changed command line suffix | Accepted | 2026-12-08 |
-| [0040](0040-evaluate-wamr-classic-for-small-targets.md) | Evaluate WAMR classic for small targets | Proposed | 2026-12-09 |
+| [0040](0040-evaluate-wamr-classic-for-small-targets.md) | Evaluate WAMR classic for small targets | Superseded by 0047 | 2026-12-09 |
 | [0041](0041-draw-serpent-with-objects.md) | Draw Serpent with LVGL objects and limit the line length | Accepted | 2026-12-09 |
 | [0042](0042-select-webassembly-engines-at-registration.md) | Select WebAssembly engines at registration | Accepted | 2026-12-09 |
 | [0043](0043-install-native-packages-like-webassembly-packages.md) | Install native packages with the rules of WebAssembly packages | Accepted | 2026-12-12 |
 | [0044](0044-engine-neutral-wasi-host.md) | Write the WASI host once for every WebAssembly engine | Accepted | 2026-12-12 |
 | [0045](0045-charge-lazy-translation-to-guest-fuel.md) | Charge lazy translation to the guest fuel | Accepted | 2026-12-12 |
 | [0046](0046-resume-wamr-imports-with-their-result.md) | Resume a waiting WAMR import with its result | Accepted | 2026-12-12 |
+| [0047](0047-run-guests-with-wamr-classic-by-default.md) | Run WebAssembly guests with the WAMR classic interpreter by default | Accepted | 2026-12-12 |
 | [0048](0048-box-the-interactive-shell-command-line.md) | Box the command line of the interactive shell | Accepted | 2026-12-12 |
