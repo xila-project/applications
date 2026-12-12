@@ -27,12 +27,14 @@ use xila::{
 use xila_package_manager::installation::{self, Activated, Mode};
 use xila_package_manager::trust::SignedRotation;
 use xila_package_manifest::{
-    DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES,
-    ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, RegistryEntry, SIGNATURE_PATH,
-    STAGING_PREFIX, XilaVersion, target_compatible, validate_path,
+    Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
+    MAX_MANIFEST_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, RegistryEntry,
+    SIGNATURE_PATH, STAGING_PREFIX, XilaVersion, decode_sha256, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
-use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
+use xila_package_verification::{
+    ContentVerifier, MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey,
+};
 
 use crate::transaction::{LAYOUT, Session};
 
@@ -266,6 +268,7 @@ async fn extract(
     archive: &str,
     staging: &str,
     trusted: Option<&SuitePublicKey>,
+    expected_archive: Option<&Archive>,
 ) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
@@ -279,8 +282,21 @@ async fn extract(
         let mut checked = false;
 
         let result = async {
+            let mut archive_verifier = expected_archive
+                .map(|archive| {
+                    let digest =
+                        decode_sha256(&archive.sha256).map_err(|_| "invalid archive digest")?;
+                    ContentVerifier::new(archive.size, digest).map_err(|_| "invalid archive size")
+                })
+                .transpose()?;
             while next_block(&mut source, &mut block).await? {
-                // First authenticate this block (SHA-256 and signature policy).
+                if let Some(archive_verifier) = &mut archive_verifier {
+                    archive_verifier
+                        .update(&block)
+                        .map_err(|_| ARCHIVE_MISMATCH)?;
+                }
+
+                // Authenticate this block before extracting its contents.
                 // A corrupt chunk is never accepted even if the TAR parser
                 // itself considers its header structurally sound.
                 verifier
@@ -334,6 +350,10 @@ async fn extract(
                 .map_err(|e| format!("package verification failed: {e:?}"))?;
             if !checked {
                 check_compatibility(&manifest, RUNNING_TARGET)?;
+            }
+            // The archive digest covers every block, including TAR end padding.
+            if let Some(archive_verifier) = archive_verifier {
+                archive_verifier.verify().map_err(|_| ARCHIVE_MISMATCH)?;
             }
             Ok(manifest)
         }
@@ -565,10 +585,21 @@ pub struct Installed {
     pub activated: Activated,
 }
 
+const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
+
+/// How to obtain the archive digest to record in the origin.
+pub enum ArchiveDigest<'a> {
+    /// Digest supplied by the download or local archive reader.
+    Recorded(&'a str),
+    /// Registry digest and size to check during extraction.
+    Check(&'a Archive),
+}
+
 /// Verify `archive` into a staging directory, then activate it.
 /// With `expected`, every field the registry entry copied from the signed
-/// manifest must match before anything is published. `repository` and
-/// `archive_sha256` are recorded as the package's origin.
+/// manifest must match before anything is published. With
+/// `ArchiveDigest::Check`, the registry entry must also pin the bytes read
+/// during extraction.
 #[allow(clippy::too_many_arguments)]
 pub async fn install_verified(
     session: &mut Session,
@@ -578,13 +609,17 @@ pub async fn install_verified(
     key: Option<&SuitePublicKey>,
     expected: Option<&RegistryEntry>,
     repository: Option<&str>,
-    archive_sha256: &str,
+    archive_digest: ArchiveDigest<'_>,
     mode: Mode,
     rotations: &[SignedRotation<'_>],
 ) -> Result<Installed, String> {
+    let (archive_sha256, expected_archive) = match archive_digest {
+        ArchiveDigest::Recorded(digest) => (digest, None),
+        ArchiveDigest::Check(archive) => (archive.sha256.as_str(), Some(archive)),
+    };
     let (staging_name, staging) = new_staging(vfs, task).await?;
     let verified = async {
-        let manifest = extract(vfs, task, archive, &staging, key).await?;
+        let manifest = extract(vfs, task, archive, &staging, key, expected_archive).await?;
         if let Some(entry) = expected {
             entry
                 .check_indexed_manifest(&manifest)
@@ -726,7 +761,7 @@ pub async fn install_local(
         key.as_ref(),
         None,
         None,
-        &digest,
+        ArchiveDigest::Recorded(&digest),
         mode,
         &[],
     )
