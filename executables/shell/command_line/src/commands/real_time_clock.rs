@@ -120,18 +120,13 @@ async fn show<C: CommandContext>(context: &mut C) -> Result<()> {
 async fn system_to_clock<C: CommandContext>(context: &mut C) -> Result<()> {
     let manager = context.executable_context().time_manager;
     let timestamp = manager.realtime_now().map_err(Error::Time)?;
-    let nanos = timestamp.as_nanos();
-    let seconds = i64::try_from(nanos.div_euclid(civil_time::NANOS_PER_SECOND))
-        .map_err(|_| Error::InvalidDateTime)?;
-    let nanoseconds = nanos.rem_euclid(civil_time::NANOS_PER_SECOND) as u32;
-
     let mut file = open_device(context, AccessFlags::READ_WRITE).await?;
     let request = RealTimeClockTimeAbi {
         version: ABI_VERSION,
         valid: VALID,
         reserved: 0,
-        nanoseconds,
-        seconds,
+        nanoseconds: timestamp.subsecond_nanoseconds(),
+        seconds: timestamp.seconds(),
     };
     let answer = file
         .control(SET_TIME, &request)
@@ -168,10 +163,7 @@ async fn clock_to_system<C: CommandContext>(context: &mut C) -> Result<()> {
     let manager: &Manager<'_> = executable_context.time_manager;
     manager
         .set_realtime(RealtimeSample {
-            timestamp: Timestamp::from_nanos(
-                i128::from(answer.seconds) * civil_time::NANOS_PER_SECOND
-                    + i128::from(answer.nanoseconds),
-            ),
+            timestamp: Timestamp::new(answer.seconds, answer.nanoseconds).map_err(Error::Time)?,
             source: ClockSource::Rtc,
             // The device contract carries no resolution field; one second is a
             // safe quantization for any RTC chip.

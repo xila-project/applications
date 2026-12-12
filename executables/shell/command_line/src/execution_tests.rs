@@ -3196,7 +3196,7 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
     shell.context.task_manager.set_user(task, user).unwrap();
     assert_ne!(
         shell
-            .execute_line("date --set 2027-01-15T08:00:00Z")
+            .execute_line("date --set 2027-01-15T08:00:00.123456789Z")
             .await
             .unwrap(),
         0
@@ -3213,7 +3213,7 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
         .unwrap();
     assert_eq!(
         shell
-            .execute_line("date --set 2027-01-15T08:00:00Z")
+            .execute_line("date --set 2027-01-15T08:00:00.123456789Z")
             .await
             .unwrap(),
         0
@@ -3221,14 +3221,17 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
     assert!(
         contents(&shell, "/shell-output")
             .await
-            .contains("UTC set to 2027-01-15 08:00:00 UTC"),
+            .contains("UTC set to 2027-01-15 08:00:00.123456789 UTC"),
         "{}",
         contents(&shell, "/shell-output").await
     );
-    assert!(matches!(
-        shell.context.time_manager.synchronization().unwrap().source,
-        xila::time::ClockSource::Manual
-    ));
+    let status = shell.context.time_manager.status();
+    let synchronization = status.synchronization().unwrap();
+    assert_eq!(synchronization.source, xila::time::ClockSource::Manual);
+    assert_eq!(
+        status.timestamp_at(synchronization.at_monotonic).unwrap(),
+        xila::time::Timestamp::new(1_800_000_000, 123_456_789).unwrap()
+    );
 
     assert_eq!(shell.execute_line("date").await.unwrap(), 0);
     let output = contents(&shell, "/shell-output").await;
@@ -3456,7 +3459,7 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
     // clock_to_system seeds UTC from the clock with ClockSource::Rtc.
     clock.set_time(Some(peripherals::real_time_clock::Time::new(
         1_900_000_000,
-        0,
+        123_456_789,
     )));
     assert_eq!(
         shell
@@ -3465,14 +3468,17 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
             .unwrap(),
         0
     );
-    assert!(matches!(
-        shell.context.time_manager.synchronization().unwrap().source,
-        xila::time::ClockSource::Rtc
-    ));
+    let status = shell.context.time_manager.status();
+    let synchronization = status.synchronization().unwrap();
+    assert_eq!(synchronization.source, xila::time::ClockSource::Rtc);
+    assert_eq!(
+        status.timestamp_at(synchronization.at_monotonic).unwrap(),
+        xila::time::Timestamp::new(1_900_000_000, 123_456_789).unwrap()
+    );
     assert!(
         contents(&shell, "/shell-output")
             .await
-            .contains("UTC set from the real-time clock to 2030-03-17 17:46:40 UTC"),
+            .contains("UTC set from the real-time clock to 2030-03-17 17:46:40.123456789 UTC"),
         "{}",
         contents(&shell, "/shell-output").await
     );

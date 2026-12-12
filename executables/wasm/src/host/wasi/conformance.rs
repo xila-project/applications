@@ -1001,7 +1001,7 @@ async fn the_now_flags_read_the_realtime_clock() {
     guest
         .clock
         .set_realtime(xila::time::RealtimeSample {
-            timestamp: xila::time::Timestamp::from_nanos(1_700_000_000 * SECOND as i128 + 500),
+            timestamp: xila::time::Timestamp::new(1_700_000_000, 500).unwrap(),
             source: xila::time::ClockSource::Manual,
             resolution: core::time::Duration::from_secs(1),
             accuracy: None,

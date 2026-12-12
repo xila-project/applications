@@ -192,11 +192,7 @@ async fn output(
         t!("time_zone.labels.string"),
         t!("time_zone.labels.local"),
     )?;
-    match executable
-        .time_manager
-        .realtime_now()
-        .and_then(|utc| utc.try_as_seconds())
-    {
+    match executable.time_manager.realtime_seconds() {
         Ok(utc) => local_time::write_local_time(&mut output, &zone, utc)?,
         Err(_) => output.push_str(t!("time_zone.unsynchronized")),
     }

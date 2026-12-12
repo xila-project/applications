@@ -269,12 +269,7 @@ impl Layout {
             return;
         }
 
-        match self
-            .context
-            .time_manager
-            .realtime_now()
-            .and_then(|utc| utc.try_as_seconds())
-        {
+        match self.context.time_manager.realtime_seconds() {
             Ok(seconds) => self.update_clock(Some(seconds)).await,
             Err(error) => {
                 self.update_clock(None).await;

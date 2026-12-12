@@ -2409,6 +2409,18 @@
  */
 #define LV_ASSERT_USE_CUSTOM_INCLUDE 0
 
+/** Report a failed LVGL assertion through the Core panic handler. */
+#ifndef __ASSEMBLER__
+#ifdef __cplusplus
+extern "C" {
+#endif
+void xila_lvgl_assertion_failed(void) __attribute__((noreturn));
+#ifdef __cplusplus
+}
+#endif
+#endif
+#define LV_ASSERT_HANDLER xila_lvgl_assertion_failed();
+
 #if LV_ASSERT_USE_CUSTOM_INCLUDE
 /** Optional header to override assert-related macros.
  *
@@ -2417,8 +2429,6 @@
  *    e.g. #define LV_ASSERT_HANDLER my_assert_failed(__FILE__, __LINE__);
  */
 #define LV_ASSERT_CUSTOM_INCLUDE ""
-
-#define LV_ASSERT_HANDLER while(1);
 
 #endif /*LV_ASSERT_USE_CUSTOM_INCLUDE*/
 
