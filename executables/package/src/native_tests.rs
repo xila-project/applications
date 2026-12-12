@@ -645,6 +645,12 @@ async fn installing_from_a_repository_selects_the_newest_entry_that_fits_the_dev
         .unwrap_err();
     assert!(error.contains("not found for wasm32-wasip1"), "{error}");
     assert_eq!(device.installed_version().await, None);
+
+    let error = package(&mut device.standard, &["install", &format!("{NAME}@4.0.0")])
+        .await
+        .unwrap_err();
+    assert!(error.contains("not found for wasm32-wasip1"), "{error}");
+    assert!(device.is_clean().await);
 }
 
 #[task::test]
@@ -668,6 +674,15 @@ async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
     assert!(!device.exists("executables/hello.wasm").await);
 
+    let last = Fixture::webassembly("3.0.0", &developer);
+    registry.publish(&[&first, &native, &last]);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("3.0.0"));
+    assert_eq!(device.mode("executables/hello.wasm").await, DATA_MODE);
+    assert!(!device.exists("executables/hello").await);
+
     // The registry also vouches for a native archive that the user downloaded.
     package(&mut device.standard, &["remove", NAME])
         .await
@@ -681,7 +696,7 @@ async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
 
     // `package info` lists the native entry.
-    let offers = repository::available(device.vfs, device.task, NAME, None, None)
+    let offers = repository::available(device.vfs, device.task, NAME, Some("2.0.0"), None)
         .await
         .unwrap();
     let entry = offers[0].entry.as_ref().unwrap().as_ref().unwrap();
@@ -696,17 +711,47 @@ async fn a_repository_refuses_a_native_archive_that_it_does_not_pin() {
     let mut device = Device::new().await;
     let developer = signer(1);
     let mut registry = Registry::mount(&device).await;
-    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+    let published = Fixture::native("2.0.0", &developer);
+    registry.publish(&[&published]);
 
-    // Same name and version, other content: the entry pins another SHA-256.
+    // Same name, version and archive size. The entry pins a different SHA-256.
     let mut other = Fixture::native("2.0.0", &developer);
     other.program_bytes = b"\x7fELF another program";
     let path = format!("/temporary/{NAME}.xpk");
-    write(device.vfs, device.task, &path, &other.archive()).await;
+    let other_archive = other.archive();
+    let mut padded = published.archive();
+    assert_eq!(other_archive.len(), padded.len());
+    padded.extend_from_slice(&[0; tar_no_std::BLOCKSIZE]);
+
+    // The TAR reader accepts extra zero padding. The registry still pins its size.
+    for archive in [&other_archive, &padded] {
+        write(device.vfs, device.task, &path, archive).await;
+        let error = package(&mut device.standard, &["install", &path])
+            .await
+            .unwrap_err();
+        assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+        assert_eq!(device.installed_version().await, None);
+        assert!(device.is_clean().await);
+    }
+}
+
+#[task::test]
+async fn a_repository_archive_requires_a_package_signature() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let unsigned = Fixture {
+        signer: None,
+        ..Fixture::native("1.0.0", &developer)
+    };
+    registry.publish(&[&unsigned]);
+
+    let path = format!("/temporary/{NAME}.xpk");
+    write(device.vfs, device.task, &path, &unsigned.archive()).await;
     let error = package(&mut device.standard, &["install", &path])
         .await
         .unwrap_err();
-    assert!(error.contains("not the"), "{error}");
+    assert!(error.contains("MissingSignature"), "{error}");
     assert_eq!(device.installed_version().await, None);
     assert!(device.is_clean().await);
 }
@@ -754,7 +799,7 @@ async fn a_package_changes_between_webassembly_and_native_on_upgrade() {
 }
 
 #[task::test]
-async fn a_repository_does_not_upgrade_a_native_package_installed_from_an_archive() {
+async fn a_repository_does_not_upgrade_a_package_installed_from_an_archive() {
     let mut device = Device::new().await;
     let developer = signer(1);
     device

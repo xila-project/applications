@@ -761,7 +761,7 @@ pub async fn install(
             Some(&key),
             Some(&found.entry),
             Some(&found.repository.name),
-            &found.entry.archive.sha256,
+            install::ArchiveDigest::Recorded(&found.entry.archive.sha256),
             mode,
             &rotations,
         )
@@ -904,18 +904,6 @@ pub async fn install_archive(
     drop(manifest);
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
     let found = resolve(vfs, task, repositories, &name, Some(&version)).await?;
-    let digest = install::archive_sha256(vfs, task, archive).await?;
-    let size = vfs
-        .get_link_statistics_for_task(task, &Path::from_str(archive))
-        .await
-        .map_err(|e| error("cannot inspect package archive", e))?
-        .size;
-    if digest != found.entry.archive.sha256 || size != found.entry.archive.size {
-        return Err(format!(
-            "{archive} is not the {name} {version} archive published by {}",
-            found.repository.name,
-        ));
-    }
     let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
     let rotations = signed_rotations(&records);
     let key = trust::package_key(&found.entry)
@@ -928,7 +916,7 @@ pub async fn install_archive(
         Some(&key),
         Some(&found.entry),
         Some(&found.repository.name),
-        &digest,
+        install::ArchiveDigest::Check(&found.entry.archive),
         mode,
         &rotations,
     )
