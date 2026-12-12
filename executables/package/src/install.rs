@@ -27,7 +27,7 @@ use xila::{
 use xila_package_manager::installation::{self, Activated, Mode};
 use xila_package_manager::trust::SignedRotation;
 use xila_package_manifest::{
-    DOWNLOAD_PREFIX, MANIFEST_PATH, MAX_MANIFEST_BYTES, Manifest, ORIGIN_FORMAT_VERSION,
+    DOWNLOAD_PREFIX, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES, ORIGIN_FORMAT_VERSION,
     ORIGIN_SCHEMA_URL, Origin, RegistryEntry, SIGNATURE_PATH, STAGING_PREFIX, XilaVersion,
     validate_path,
 };
@@ -199,28 +199,33 @@ pub(crate) const fn running_xila_version() -> XilaVersion {
     XilaVersion::new(xila_version::RUNNING.major, xila_version::RUNNING.minor)
 }
 
-fn check_compatibility(manifest: &Manifest) -> Result<(), String> {
-    if manifest.target != "wasm32-wasip1" {
+/// Check a manifest against this device. It reads the inventory one entry at
+/// a time and never builds the whole list, which keeps the peak heap near the
+/// size of the manifest bytes.
+fn check_compatibility(manifest: &IndexedManifest) -> Result<(), String> {
+    if manifest.target() != "wasm32-wasip1" {
         return Err("package is not a WASI Preview 1 application".into());
     }
     let running = running_xila_version();
-    if !xila_package_manifest::compatible(manifest.xila_version, running) {
+    if !xila_package_manifest::compatible(manifest.xila_version(), running) {
         return Err(format!(
             "package requires Xila {}, running Xila {}",
-            manifest.xila_version, running
+            manifest.xila_version(),
+            running
         ));
     }
     // Until capability consent and sandbox policy are implemented, do not
     // silently grant declared capabilities to newly installed code.
-    if !manifest.capabilities.is_empty() {
+    if !manifest.capabilities().is_empty() {
         return Err("package requests capabilities; installation policy is not implemented".into());
     }
-    if !manifest.files.iter().any(|file| {
-        xila_package_manifest::is_bundle_executable(&file.path) && file.path.ends_with(".wasm")
-    }) {
-        return Err("package contains no bundled WASI executable".into());
+    for file in manifest.files() {
+        let file = file.map_err(|e| format!("invalid package manifest: {e:?}"))?;
+        if xila_package_manifest::is_bundle_executable(&file.path) && file.path.ends_with(".wasm") {
+            return Ok(());
+        }
     }
-    Ok(())
+    Err("package contains no bundled WASI executable".into())
 }
 
 async fn extract(
@@ -229,7 +234,7 @@ async fn extract(
     archive: &str,
     staging: &str,
     trusted: Option<&SuitePublicKey>,
-) -> Result<Manifest, String> {
+) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
         .map_err(|e| error("cannot open package archive", e))?;
@@ -518,7 +523,7 @@ pub async fn install_verified(
         let manifest = extract(vfs, task, archive, &staging, key).await?;
         if let Some(entry) = expected {
             entry
-                .check_manifest(&manifest)
+                .check_indexed_manifest(&manifest)
                 .map_err(|_| "package differs from its registry entry".to_string())?;
         }
         seal_tree(vfs, task, &staging).await?;
@@ -538,8 +543,8 @@ pub async fn install_verified(
         schema: Some(ORIGIN_SCHEMA_URL.into()),
         format_version: ORIGIN_FORMAT_VERSION,
         repository: repository.map(Into::into),
-        name: manifest.name.clone(),
-        version: manifest.version.clone(),
+        name: manifest.name().into(),
+        version: manifest.version().into(),
         archive_sha256: archive_sha256.into(),
         package_key: expected.map(|entry| entry.package_key.clone()),
     };
@@ -554,14 +559,14 @@ pub async fn install_verified(
     .await
     {
         Ok(activated) => Ok(Installed {
-            name: manifest.name,
-            version: manifest.version,
+            name: manifest.name().into(),
+            version: manifest.version().into(),
             activated,
         }),
         Err(problem) => {
             // Finish or undo a journaled step, and delete the staging directory.
             let recovered = installation::recover(&mut session.storage, &LAYOUT).await;
-            let problem = format!("cannot install {}: {problem}", manifest.name);
+            let problem = format!("cannot install {}: {problem}", manifest.name());
             match recovered {
                 Ok(_) => Err(problem),
                 Err(cleanup) => Err(format!("{problem}; recovery also failed: {cleanup}")),
@@ -576,7 +581,7 @@ pub async fn read_manifest(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
-) -> Result<Manifest, String> {
+) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
         .map_err(|e| error("cannot open package archive", e))?;
@@ -605,7 +610,9 @@ pub async fn read_manifest(
                         .ok_or_else(|| "package does not start with its manifest".to_string())?;
                     bytes.extend_from_slice(data);
                     if remaining == 0 {
-                        return xila_package_manifest::decode(bytes)
+                        // The index takes the bytes: no second copy exists.
+                        let bytes = manifest.take().unwrap_or_default();
+                        return IndexedManifest::decode(bytes)
                             .map_err(|e| format!("invalid package manifest: {e:?}"));
                     }
                 }
@@ -665,7 +672,7 @@ pub async fn installed_manifest(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     name: &str,
-) -> Result<Option<Manifest>, String> {
+) -> Result<Option<IndexedManifest>, String> {
     if name.is_empty() || name.contains('/') || name.starts_with('.') {
         return Err(format!("invalid package name {name}"));
     }
@@ -685,7 +692,7 @@ pub async fn installed_manifest(
     File::read_from_path(vfs, task, Path::from_str(&path), &mut bytes)
         .await
         .map_err(|e| error(&format!("cannot read {path}"), e))?;
-    xila_package_manifest::decode(&bytes)
+    IndexedManifest::decode(bytes)
         .map(Some)
         .map_err(|e| format!("invalid manifest of {name}: {e:?}"))
 }
@@ -723,7 +730,14 @@ pub async fn list(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_manifest::{FORMAT_VERSION, ManifestFile};
+    use xila_package_manifest::{FORMAT_VERSION, Manifest, ManifestFile};
+
+    fn indexed(manifest: &Manifest) -> IndexedManifest {
+        let bytes = xila_package_manifest::encode(manifest)
+            .unwrap()
+            .into_bytes();
+        IndexedManifest::decode(bytes).unwrap()
+    }
 
     fn test_manifest() -> Manifest {
         Manifest {
@@ -757,9 +771,9 @@ mod tests {
     #[test]
     fn rejects_unsupported_capabilities_and_missing_wasi_executable() {
         let mut manifest = test_manifest();
-        assert!(check_compatibility(&manifest).is_ok());
+        assert!(check_compatibility(&indexed(&manifest)).is_ok());
         manifest.capabilities.push("network".into());
-        assert!(check_compatibility(&manifest).is_err());
+        assert!(check_compatibility(&indexed(&manifest)).is_err());
         manifest.capabilities.clear();
         for path in [
             "resources/clock.wasm",
@@ -767,7 +781,7 @@ mod tests {
             "executables/nested/clock.wasm",
         ] {
             manifest.files[0].path = path.into();
-            assert!(check_compatibility(&manifest).is_err(), "{path}");
+            assert!(check_compatibility(&indexed(&manifest)).is_err(), "{path}");
         }
     }
 
@@ -794,7 +808,7 @@ mod tests {
         {
             let mut manifest = test_manifest();
             manifest.xila_version = incompatible;
-            let problem = check_compatibility(&manifest).unwrap_err();
+            let problem = check_compatibility(&indexed(&manifest)).unwrap_err();
             assert!(problem.contains(&incompatible.to_string()), "{problem}");
             assert!(problem.contains(&running.to_string()), "{problem}");
         }

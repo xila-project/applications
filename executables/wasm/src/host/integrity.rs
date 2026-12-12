@@ -20,7 +20,7 @@
 use super::limits::{allocate_source, check_source_size};
 use alloc::{vec, vec::Vec};
 use core::fmt;
-use manifest::{EXECUTABLES_DIRECTORY, MANIFEST_PATH, MAX_MANIFEST_BYTES};
+use manifest::{EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES};
 use verification::ContentVerifier;
 use xila::{
     file_system::{AccessFlags, Kind, Path, PathOwned, Permission, Statistics},
@@ -304,13 +304,21 @@ async fn expected_content(
                 IntegrityError::SizeMismatch => IntegrityError::InvalidManifest,
                 error => error,
             })?;
-        let manifest = manifest::decode(&bytes).map_err(|_| IntegrityError::InvalidManifest)?;
-        if manifest.name != identifier {
+        // The index takes the bytes, so one copy of the manifest stays in memory.
+        let manifest =
+            IndexedManifest::decode(bytes).map_err(|_| IntegrityError::InvalidManifest)?;
+        if manifest.name() != identifier {
             return Err(IntegrityError::PackageMismatch);
         }
-        let declared = manifest
-            .file(executable)
-            .ok_or(IntegrityError::NotDeclared)?;
+        let mut declared = None;
+        for file in manifest.files() {
+            let file = file.map_err(|_| IntegrityError::InvalidManifest)?;
+            if file.path == executable {
+                declared = Some(file);
+                break;
+            }
+        }
+        let declared = declared.ok_or(IntegrityError::NotDeclared)?;
         let digest = declared
             .digest()
             .map_err(|_| IntegrityError::InvalidManifest)?;
