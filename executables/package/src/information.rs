@@ -6,7 +6,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use xila_package_manifest::{Manifest, Metadata, Origin, RegistryEntry, XilaVersion};
+use xila_package_manifest::{IndexedManifest, Metadata, Origin, RegistryEntry, XilaVersion};
 
 use crate::repository::Offer;
 
@@ -20,15 +20,15 @@ pub struct Details<'a> {
     pub metadata: Option<&'a Metadata>,
 }
 
-impl<'a> From<&'a Manifest> for Details<'a> {
-    fn from(manifest: &'a Manifest) -> Self {
+impl<'a> From<&'a IndexedManifest> for Details<'a> {
+    fn from(manifest: &'a IndexedManifest) -> Self {
         Self {
-            name: &manifest.name,
-            version: &manifest.version,
-            target: &manifest.target,
-            xila_version: manifest.xila_version,
-            capabilities: &manifest.capabilities,
-            metadata: manifest.metadata.as_ref(),
+            name: manifest.name(),
+            version: manifest.version(),
+            target: manifest.target(),
+            xila_version: manifest.xila_version(),
+            capabilities: manifest.capabilities(),
+            metadata: manifest.metadata(),
         }
     }
 }
@@ -79,8 +79,18 @@ pub fn render(details: &Details<'_>, extra: &[(&str, String)]) -> Vec<String> {
 
 /// Lines describing an installed package from its verified manifest and
 /// recorded origin; no network access.
-pub fn installed(manifest: &Manifest, origin: Option<&Origin>) -> Vec<String> {
-    let bytes: u64 = manifest.files.iter().map(|file| file.size).sum();
+///
+/// The inventory is read one entry at a time, so no copy of it is built.
+pub fn installed(
+    manifest: &IndexedManifest,
+    origin: Option<&Origin>,
+) -> Result<Vec<String>, String> {
+    let mut bytes = 0_u64;
+    for file in manifest.files() {
+        bytes += file
+            .map_err(|problem| format!("invalid package manifest: {problem:?}"))?
+            .size;
+    }
     let source = match origin {
         Some(Origin {
             repository: Some(repository),
@@ -94,13 +104,13 @@ pub fn installed(manifest: &Manifest, origin: Option<&Origin>) -> Vec<String> {
         ("installed from:", source),
         (
             "files:",
-            format!("{} ({bytes} bytes)", manifest.files.len())
+            format!("{} ({bytes} bytes)", manifest.file_count())
         ),
     ];
     if let Some(origin) = origin {
         extra.push(("archive sha256:", origin.archive_sha256.clone()));
     }
-    render(&Details::from(manifest), &extra)
+    Ok(render(&Details::from(manifest), &extra))
 }
 
 /// Lines describing a registry entry offered by `repository`.
@@ -163,7 +173,7 @@ pub fn offered(
 mod tests {
     use super::*;
     use xila_package_manifest::{
-        Archive, FORMAT_VERSION, ManifestFile, ORIGIN_FORMAT_VERSION, PackageKey,
+        Archive, FORMAT_VERSION, Manifest, ManifestFile, ORIGIN_FORMAT_VERSION, PackageKey,
         REGISTRY_FORMAT_VERSION,
     };
 
@@ -177,8 +187,8 @@ mod tests {
         }
     }
 
-    fn manifest() -> Manifest {
-        Manifest {
+    fn manifest() -> IndexedManifest {
+        let manifest = Manifest {
             schema: None,
             format_version: FORMAT_VERSION,
             name: "dev.xila.clock".into(),
@@ -199,7 +209,11 @@ mod tests {
                 },
             ],
             metadata: Some(metadata()),
-        }
+        };
+        let bytes = xila_package_manifest::encode(&manifest)
+            .unwrap()
+            .into_bytes();
+        IndexedManifest::decode(bytes).unwrap()
     }
 
     fn entry() -> RegistryEntry {
@@ -249,7 +263,7 @@ mod tests {
                 .unwrap(),
             ),
         };
-        let lines = installed(&manifest(), Some(&origin));
+        let lines = installed(&manifest(), Some(&origin)).unwrap();
         assert_eq!(lines[0], "name:           dev.xila.clock");
         assert_eq!(value(&lines, "version:"), Some("0.1.0"));
         assert_eq!(value(&lines, "summary:"), Some("A clock"));
@@ -266,9 +280,9 @@ mod tests {
 
         let mut local = origin.clone();
         local.repository = None;
-        let lines = installed(&manifest(), Some(&local));
+        let lines = installed(&manifest(), Some(&local)).unwrap();
         assert_eq!(value(&lines, "installed from:"), Some("local archive"));
-        let lines = installed(&manifest(), None);
+        let lines = installed(&manifest(), None).unwrap();
         assert_eq!(
             value(&lines, "installed from:"),
             Some("unknown (no origin record)")

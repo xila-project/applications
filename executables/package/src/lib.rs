@@ -245,10 +245,10 @@ async fn information_command(
     let blocks = match manifest {
         Some(manifest) if !options.queries_repositories() => {
             let origin = repository::origin(vfs, task, name).await?;
-            alloc::vec![information::installed(&manifest, origin.as_ref())]
+            alloc::vec![information::installed(&manifest, origin.as_ref())?]
         }
         installed => {
-            let installed = installed.as_ref().map(|manifest| manifest.version.as_str());
+            let installed = installed.as_ref().map(|manifest| manifest.version());
             let offers =
                 repository::available(vfs, task, name, version, options.repository).await?;
             let wanted = match version {

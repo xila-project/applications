@@ -2810,7 +2810,7 @@ dependencies = [
 [[package]]
 name = "xila-package-bundle"
 version = "0.6.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
+source = "git+https://github.com/xila-project/package_manager?branch=main#3efbc9eb3c53fff526c193623c595479b2698540"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2819,7 +2819,7 @@ dependencies = [
 [[package]]
 name = "xila-package-manager"
 version = "0.6.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
+source = "git+https://github.com/xila-project/package_manager?branch=main#3efbc9eb3c53fff526c193623c595479b2698540"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2828,7 +2828,7 @@ dependencies = [
 [[package]]
 name = "xila-package-manifest"
 version = "0.6.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
+source = "git+https://github.com/xila-project/package_manager?branch=main#3efbc9eb3c53fff526c193623c595479b2698540"
 dependencies = [
  "miniserde",
  "xila-package-verification",
@@ -2837,7 +2837,7 @@ dependencies = [
 [[package]]
 name = "xila-package-reader"
 version = "0.6.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
+source = "git+https://github.com/xila-project/package_manager?branch=main#3efbc9eb3c53fff526c193623c595479b2698540"
 dependencies = [
  "tar-no-std",
  "xila-package-bundle",
@@ -2848,7 +2848,7 @@ dependencies = [
 [[package]]
 name = "xila-package-verification"
 version = "0.1.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#2ae90bff09ccc9289b6d49d6b1a4fb8a16962884"
+source = "git+https://github.com/xila-project/package_manager?branch=main#3efbc9eb3c53fff526c193623c595479b2698540"
 dependencies = [
  "curve25519-dalek",
  "ed25519-dalek",
