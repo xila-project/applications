@@ -69,6 +69,7 @@ pub fn peaks(start: usize) -> Peaks {
     let installation = activation.max(MANAGER.before_activation.load(Ordering::Relaxed));
     Peaks {
         installation: installation - start,
-        activation: activation - start,
+        // The heap in use can be below its value at `start`.
+        activation: activation.saturating_sub(start),
     }
 }
