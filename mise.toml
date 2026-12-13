@@ -55,7 +55,9 @@ description = "Test application crates on the host"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_transfer,xila-settings/screen_idle
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle
+# The workspace run enables debugging. This run covers file transfer without it.
+cargo nextest run --locked -p xila-transfer-application --features development_transfer
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
 """
@@ -65,7 +67,7 @@ description = "Measure the peak heap of a package installation on the host"
 run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
 
 [tasks."size:probe"]
-description = "Measure the flash and static RAM of an executable: installer, shell or shell_full"
+description = "Measure the flash and static RAM of an executable: installer, shell, shell_full or transfer"
 run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]

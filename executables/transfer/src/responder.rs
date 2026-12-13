@@ -39,6 +39,9 @@ const EXECUTABLES_DIRECTORY: &str = "/applications/executables/";
 /// Suffix of the temporary file that a write fills before the rename.
 const TEMPORARY_SUFFIX: &str = ".transfer";
 
+#[cfg(feature = "development_debugging")]
+mod debugging;
+
 type Failure = (FailureCode, String);
 
 /// A write between `WriteBegin` and `WriteEnd`.
@@ -96,7 +99,13 @@ fn terminal_error(error: io_error::Kind) -> String {
 }
 
 async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
-    session.send(&session.welcome()).await?;
+    // The block ends the greeting before the request loop.
+    {
+        let welcome = session.welcome();
+        #[cfg(feature = "development_debugging")]
+        let welcome = session.advertise_debugging(welcome).await;
+        session.send(&welcome).await?;
+    }
 
     let mut decoder = LineDecoder::new();
     let mut input = [0u8; 64];
@@ -331,6 +340,8 @@ impl Session<'_> {
         let result = match message {
             Message::Hello { version: VERSION } => {
                 let welcome = self.welcome();
+                #[cfg(feature = "development_debugging")]
+                let welcome = self.advertise_debugging(welcome).await;
                 return self.send(&welcome).await.map(|()| Flow::Continue);
             }
             Message::End => {
@@ -345,6 +356,8 @@ impl Session<'_> {
             Message::WriteEnd { digest } => self.write_end(digest).await,
             Message::Remove { path } => self.remove(path).await,
             Message::Run { path, arguments } => self.run(path, arguments).await,
+            #[cfg(feature = "development_debugging")]
+            Message::DebugRequest(request) => self.debug(request).await,
             _ => Err((
                 FailureCode::InvalidRequest,
                 String::from(t!("errors.unexpected_message")),

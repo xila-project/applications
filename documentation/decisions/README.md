@@ -53,3 +53,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0047](0047-run-guests-with-wamr-classic-by-default.md) | Run WebAssembly guests with the WAMR classic interpreter by default | Accepted | 2026-12-12 |
 | [0048](0048-box-the-interactive-shell-command-line.md) | Box the command line of the interactive shell | Accepted | 2026-12-12 |
 | [0049](0049-serve-task-metrics-on-both-engines.md) | Serve the task metrics import on both engines | Accepted | 2026-12-13 |
+| [0050](0050-debug-over-the-console-transfer-session.md) | Debug over the console transfer session | Accepted | 2026-12-13 |

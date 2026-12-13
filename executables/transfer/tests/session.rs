@@ -20,7 +20,8 @@ use console_protocol::{
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
-    ExecutableContext, ExecutableTrait, MainFuture, Standard, execute, mount_executables,
+    ExecutableContext, ExecutableTrait, Launch, MainFuture, Standard, execute, execute_with,
+    mount_executables,
 };
 use file_system::{
     AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations,
@@ -34,10 +35,16 @@ use virtual_file_system::File;
 
 testing_support::instantiate_global_allocator!();
 
+#[cfg(feature = "development_debugging")]
+mod debugging;
+
 /// Owned copy of a response, so that the test can keep several of them.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Response {
-    Welcome { privileged: bool },
+    Welcome {
+        privileged: bool,
+        debugging: bool,
+    },
     Done,
     Failure(FailureCode, String),
     FileStatistics(EntryKind, u64),
@@ -45,6 +52,10 @@ enum Response {
     Data(Vec<u8>),
     DataEnd([u8; 32]),
     Exited(i32),
+    #[cfg(feature = "development_debugging")]
+    Screenshot(u16, u16, console_protocol::debugging::PixelFormat),
+    #[cfg(feature = "development_debugging")]
+    DebugData(Vec<u8>),
 }
 
 fn frames(messages: &[Message<'_>]) -> Vec<u8> {
@@ -74,14 +85,15 @@ fn responses(output: &[u8]) -> Vec<Response> {
                     ..
                 } => {
                     assert_eq!(version, VERSION);
-                    assert_eq!(
-                        services,
-                        Services {
-                            file_transfer: true,
-                            debugging: false
-                        }
-                    );
-                    Response::Welcome { privileged }
+                    let Services {
+                        file_transfer,
+                        debugging,
+                    } = services;
+                    assert!(file_transfer);
+                    Response::Welcome {
+                        privileged,
+                        debugging,
+                    }
                 }
                 Message::Done => Response::Done,
                 Message::Failure { code, text } => Response::Failure(code, text.into()),
@@ -90,6 +102,14 @@ fn responses(output: &[u8]) -> Vec<Response> {
                 Message::Data { data } => Response::Data(data.to_vec()),
                 Message::DataEnd { digest } => Response::DataEnd(digest),
                 Message::Exited { status } => Response::Exited(status),
+                #[cfg(feature = "development_debugging")]
+                Message::DebugResponse(console_protocol::debugging::Response::Screenshot(
+                    screenshot,
+                )) => Response::Screenshot(screenshot.width, screenshot.height, screenshot.format),
+                #[cfg(feature = "development_debugging")]
+                Message::DebugResponse(console_protocol::debugging::Response::Data(data)) => {
+                    Response::DebugData(data.to_vec())
+                }
                 other => panic!("unexpected request in the output: {other:?}"),
             });
         }
@@ -115,6 +135,19 @@ async fn transfer_as(
     arguments: &[&str],
     input: &[u8],
 ) -> (isize, Vec<u8>) {
+    transfer_with(context, task, user, None, arguments, input).await
+}
+
+/// Like [`transfer_as`], with `identity` as the user of the `transfer` task
+/// when it differs from `user`, the one of the invoking task.
+async fn transfer_with(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    user: UserIdentifier,
+    identity: Option<UserIdentifier>,
+    arguments: &[&str],
+    input: &[u8],
+) -> (isize, Vec<u8>) {
     let file_system = context.virtual_file_system;
     let flags = Flags::new(
         AccessFlags::READ_WRITE,
@@ -135,7 +168,10 @@ async fn transfer_as(
         .unwrap();
     let standard = Standard::new(context, input_file, output, errors);
     context.task_manager.set_user(task, user).unwrap();
-    let status = execute(
+    let launch = identity.map_or_else(Launch::default, |user| {
+        Launch::default().with_identity(user, GroupIdentifier::ROOT)
+    });
+    let status = execute_with(
         context,
         "/applications/executables/transfer",
         arguments
@@ -144,6 +180,7 @@ async fn transfer_as(
             .collect(),
         standard,
         None,
+        launch,
     )
     .await
     .unwrap()
@@ -194,13 +231,22 @@ async fn a_transfer_session_rejects_debugging_requests() {
 
     assert_eq!(status, 0);
     let answers = responses(&output);
+    // With the feature, a missing debugging marker is a denied permission.
+    let expected = if cfg!(feature = "development_debugging") {
+        FailureCode::PermissionDenied
+    } else {
+        FailureCode::InvalidRequest
+    };
     assert!(matches!(
         answers.as_slice(),
         [
-            Response::Welcome { privileged: true },
-            Response::Failure(FailureCode::InvalidRequest, _),
+            Response::Welcome {
+                privileged: true,
+                debugging: false
+            },
+            Response::Failure(code, _),
             Response::Done
-        ]
+        ] if *code == expected
     ));
 }
 
@@ -283,7 +329,10 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     );
     assert_eq!(
         responses(&output).first(),
-        Some(&Response::Welcome { privileged: false })
+        Some(&Response::Welcome {
+            privileged: false,
+            debugging: false
+        })
     );
     assert!(matches!(
         file_system
@@ -405,8 +454,14 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
 
     let mut data = Vec::new();
     let mut expected = vec![
-        Response::Welcome { privileged: true },
-        Response::Welcome { privileged: true },
+        Response::Welcome {
+            privileged: true,
+            debugging: false,
+        },
+        Response::Welcome {
+            privileged: true,
+            debugging: false,
+        },
         Response::Done,
         Response::Done,
         Response::Done,
@@ -570,7 +625,10 @@ async fn replacement_preserves_permissions_and_ownership() {
         assert_eq!(
             responses(&output),
             [
-                Response::Welcome { privileged: true },
+                Response::Welcome {
+                    privileged: true,
+                    debugging: false
+                },
                 Response::Done,
                 Response::Done,
                 Response::Done,
@@ -719,7 +777,10 @@ async fn list_marks_long_names_and_continues() {
     assert_eq!(
         responses(&output),
         [
-            Response::Welcome { privileged: true },
+            Response::Welcome {
+                privileged: true,
+                debugging: false
+            },
             Response::Entry(format!("{}...", "a".repeat(MAXIMUM_TEXT - 4))),
             Response::Entry("other".into()),
             Response::Done,
@@ -947,7 +1008,10 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
     assert_eq!(
         answers,
         [
-            Response::Welcome { privileged: true },
+            Response::Welcome {
+                privileged: true,
+                debugging: false
+            },
             Response::Done,
             Response::Done,
             Response::Done,

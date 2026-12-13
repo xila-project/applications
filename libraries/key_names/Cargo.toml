@@ -1,0 +1,17 @@
+[package]
+name = "xila-key-names"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Key names that debugging clients send"
+
+[lints]
+workspace = true
+
+[dependencies]
+graphics = { workspace = true }
+
+[lib]
+name = "xila_key_names"

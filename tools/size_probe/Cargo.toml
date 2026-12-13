@@ -14,6 +14,7 @@ critical-section = { version = "1.2", features = ["restore-state-bool"] }
 embassy-time-driver = "0.2"
 installer = { package = "xila-package-application", path = "../../executables/package", optional = true }
 shell = { package = "xila-command-line-shell", path = "../../executables/shell/command_line", default-features = false, optional = true }
+transfer = { package = "xila-transfer-application", path = "../../executables/transfer", optional = true }
 xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
 
 [features]
@@ -21,8 +22,12 @@ xila = { git = "https://github.com/xila-project/core", branch = "main", default-
 installer = ["dep:installer"]
 shell = ["dep:shell"]
 shell_full = ["shell", "shell/default"]
+# `graphics` links graphics without an entry point, as a board with a screen does.
+transfer = ["dep:transfer", "transfer/development_transfer"]
+transfer_debugging = ["transfer", "transfer/development_debugging", "graphics"]
+graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
 
-# The settings of the Platforms firmware. The entry points do not link LVGL.
+# The settings of the Platforms firmware.
 [profile.release-embedded]
 inherits = "release"
 opt-level = "z"

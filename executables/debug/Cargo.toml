@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 device = { workspace = true }
+key_names = { workspace = true }
 portable-atomic-util = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics_input_injection",

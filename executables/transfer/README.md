@@ -29,3 +29,37 @@ in the device shell, then retry the upload.
 
 See [decision record 0031](../../documentation/decisions/0031-recover-interrupted-device-transfers.md)
 for the recovery policy.
+
+## Console debugging
+
+The `development_debugging` Cargo feature adds screen capture and input
+injection to the transfer session. It is off by default and enables
+`development_transfer`. The board must use a screen that Core can capture.
+
+A session advertises the debugging service only when all of these are true.
+The responder checks them again for each debugging request.
+
+- `/configuration/system/device_debugging_enabled` passes the checks of the
+  transfer marker. Run `sudo transfer enable debugging` to create it, and
+  `sudo transfer disable debugging` to remove it.
+- The responder task and the invoking task are root or members of the `sudo`
+  group.
+
+The transfer marker must also exist: without it, no session starts.
+
+A screenshot streams RGB565 pixels in row order, in frames of up to 512 bytes.
+The responder renders eight rows at a time and never holds a full frame. The
+screen can change between two bands. At 115200 baud, a 320 by 480 screen takes
+about 36 seconds.
+
+The feature adds about 22 KB of flash memory and about 3 KB of heap for the
+input queue, which graphics reserves at start. A screenshot needs about 7 KB
+to 15 KB of extra heap (measured on a 64-bit host).
+
+The responder handles these requests: screenshot, resolution, pointer move,
+pointer button, pointer click, key, key press and text. A text reply gives
+`queued_bytes`: the input queue can accept a prefix of the text only. The
+diagnostics, capabilities, user interface tree and selector click requests
+fail with `InvalidRequest`.
+
+See [decision record 0050](../../documentation/decisions/0050-debug-over-the-console-transfer-session.md).

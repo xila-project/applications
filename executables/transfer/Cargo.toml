@@ -23,6 +23,17 @@ development_transfer = [
   "dep:users",
   "dep:virtual_file_system",
 ]
+# Screen capture and input injection in a transfer session, for a root or
+# `sudo` user with a second marker file. Off by default.
+development_debugging = [
+  "development_transfer",
+  "console_protocol/debugging",
+  "dep:graphics",
+  "dep:key_names",
+  "dep:device",
+  "graphics/input_injection",
+  "graphics/user_interface_inspection",
+]
 
 [dependencies]
 embedded-i18n = { workspace = true, optional = true }
@@ -33,12 +44,17 @@ io_error = { workspace = true, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 task = { workspace = true, optional = true }
 console_protocol = { workspace = true, optional = true }
+device = { workspace = true, optional = true }
+graphics = { workspace = true, optional = true }
+key_names = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
 console_protocol = { workspace = true, features = ["debugging"] }
+graphics = { workspace = true, features = ["headless_screen"] }
+device = { workspace = true }
 memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 testing = { workspace = true }
 testing_support = { workspace = true }
