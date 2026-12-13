@@ -68,6 +68,6 @@ jobs:
             echo "XILA_PACKAGES"
           } >> "$GITHUB_OUTPUT"
       - name: "Publish | Signed bundles on GitHub Pages"
-        uses: xila-project/package_manager/.github/actions/publish-pages@2999e030a15d0446af283ff1dd95332a545d3370
+        uses: xila-project/package_manager/.github/actions/publish-pages@5c3c191616b2ebdd128d8fddc539e460c6daf04a
         with:
           packages: ${{ steps.bundles.outputs.packages }}

@@ -297,7 +297,7 @@ jobs:
       # registry entries use these GitHub Pages URLs (package_manager#141).
       - name: "Publish | Signed bundles on GitHub Pages"
         if: steps.release-plz.outputs.releases_created == 'true'
-        uses: xila-project/package_manager/.github/actions/publish-pages@2999e030a15d0446af283ff1dd95332a545d3370
+        uses: xila-project/package_manager/.github/actions/publish-pages@5c3c191616b2ebdd128d8fddc539e460c6daf04a
         with:
           packages: ${{ steps.attach.outputs.packages }}
   release-pr:
