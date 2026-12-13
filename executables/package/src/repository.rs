@@ -543,7 +543,7 @@ async fn rotation_records(
     Ok(records)
 }
 
-fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRotation<'_>> {
+pub(crate) fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRotation<'_>> {
     records
         .iter()
         .map(|(bytes, signature)| SignedRotation { bytes, signature })

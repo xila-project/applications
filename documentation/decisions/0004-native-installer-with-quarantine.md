@@ -20,6 +20,10 @@ The on-device installer is one native Xila executable, `executables/package`, re
 
 [Applications issue 495](https://github.com/xila-project/applications/issues/495) extends this to every installation. The installer hashes the blocks that it extracts, and the origin records that digest. It does not read an archive only to compute a digest. A downloaded archive has the same check against its entry as a local one. The download also keeps its own digest check, so that the TAR parser never reads a download that differs from its entry. The cost is one more SHA-256 pass over each downloaded archive.
 
+## Developer key continuity
+
+[Applications issue 500](https://github.com/xila-project/applications/issues/500) makes the origin of a `--public-key` installation pin that key. A later local upgrade needs the same key, or one rotation record that the previous key signed (`--rotation PATH`). `xila_package_manager::installation` makes this check, as for a registry package. So `--allow-untrusted` cannot upgrade a pinned package. `package remove` then `package install` is the explicit way to discard the pin. A repeatable option was measured at 608 more bytes of flash (thumbv7em installer probe), so one upgrade accepts one record. The key file has no generation, so the installer records a first developer key as generation 1.
+
 ## Impact on the design priorities
 
 - RAM: streaming verification keeps one 512-byte block and the bounded manifest in memory, not the archive.

@@ -12,6 +12,7 @@ sudo package install /temporary/clock.xpk --public-key /temporary/developer.pub
 sudo package install /temporary/clock.xpk --allow-untrusted
 sudo package upgrade dev.xila.clock
 sudo package upgrade /temporary/clock-0.2.0.xpk
+sudo package upgrade /temporary/clock-0.3.0.xpk --public-key /temporary/new.pub --rotation /temporary/2.json
 sudo package remove dev.xila.clock
 sudo package recover
 package list
@@ -46,12 +47,23 @@ the offered generation.
   requires the entry to pin this archive. Only registry metadata is fetched;
   the archive never leaves the device.
 - `--public-key PATH` instead verifies a local archive with an explicitly
-  trusted suite-tagged public key file for offline sideloading. The key stays
-  local to that installation command.
+  trusted suite-tagged public key file for offline sideloading. The key does
+  not become trusted for other packages. The installed origin pins it.
 - `--allow-untrusted` is an explicit temporary override that accepts an
   unsigned or unknown publisher. It still verifies the complete manifest,
   SHA-256 inventory, file order, TAR headers, end marker, compatibility and
   sizes. It must not be used for unattended deployment.
+
+An upgrade of a package that pins a developer key needs `--public-key` with
+that key. To change the key, also give `--rotation PATH`, the rotation record
+that the previous key signed, with its signature at `PATH.sig`
+(`xila-package registry rotate` writes both). One upgrade accepts one record.
+`--allow-untrusted` cannot upgrade a pinned package. To replace the pin, run
+`package remove` and install again. That keeps the user data.
+
+The installer records a first developer key as generation 1, because the key
+file has no generation. So it refuses the records of a key that rotated before
+its first installation on this device.
 
 No signature verification happens at launch. The OS protects installed
 package contents and manifests from unprivileged writes.

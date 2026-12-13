@@ -195,9 +195,16 @@ async fn install_command(
                         "--repository does not apply with --public-key or --allow-untrusted".into(),
                     );
                 }
-                let installed =
-                    install::install_local(session, vfs, task, archive, options.public_key, mode)
-                        .await?;
+                let installed = install::install_local(
+                    session,
+                    vfs,
+                    task,
+                    archive,
+                    options.public_key,
+                    options.rotation.as_slice(),
+                    mode,
+                )
+                .await?;
                 if options.allow_untrusted {
                     format!(
                         "{} (publisher NOT authenticated; hashes verified).",

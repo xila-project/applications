@@ -4,7 +4,8 @@
 //! every payload hash has matched, and (unless explicitly overridden) its
 //! manifest signature has been verified with a key the device trusts
 //! through a repository: the root authenticates the repository key. The
-//! signed entry supplies the package key for manifest verification.
+//! signed entry supplies the package key for manifest verification. A local
+//! archive can instead give its developer key, which the origin then pins.
 //!
 //! The installer hashes the archive blocks that it extracts. A registry entry
 //! must pin that digest and size.
@@ -31,11 +32,14 @@ use xila_package_manager::installation::{self, Activated, Mode};
 use xila_package_manager::trust::{self, SignedRotation};
 use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
-    MAX_MANIFEST_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, RegistryEntry,
-    SIGNATURE_PATH, STAGING_PREFIX, XilaVersion, decode_sha256, target_compatible, validate_path,
+    MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin,
+    PackageKey, RegistryEntry, SIGNATURE_PATH, SIGNATURE_SUFFIX, STAGING_PREFIX, XilaVersion,
+    decode_sha256, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
-use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
+use xila_package_verification::{
+    MAX_PUBLIC_KEY_BYTES, MAX_SIGNATURE_BYTES, Sha256Verifier, SuitePublicKey,
+};
 
 use crate::{
     repository,
@@ -162,43 +166,56 @@ async fn close_output(
     Ok(())
 }
 
-async fn read_public_key(
+/// Read a file of at most `limit` bytes.
+async fn read_bounded(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
-) -> Result<SuitePublicKey, String> {
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     let mut file = File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into())
         .await
-        .map_err(|e| error("cannot open trusted public key", e))?;
+        .map_err(|e| error(&format!("cannot open {path}"), e))?;
     let operation = async {
-        let mut raw = [0u8; MAX_PUBLIC_KEY_BYTES + 1];
-        let mut received = 0;
-        while received < raw.len() {
+        let mut bytes = Vec::new();
+        let mut chunk = [0u8; 128];
+        loop {
             let count = file
-                .read(&mut raw[received..])
+                .read(&mut chunk)
                 .await
-                .map_err(|e| error("public key read failed", e))?;
+                .map_err(|e| error(&format!("cannot read {path}"), e))?;
             if count == 0 {
-                break;
+                return Ok(bytes);
             }
-            received += count;
+            if count > limit - bytes.len() {
+                return Err(format!("{path} is too large"));
+            }
+            bytes.extend_from_slice(&chunk[..count]);
         }
-        let key = SuitePublicKey::from_bytes(&raw[..received])
-            .map_err(|_| "invalid suite-tagged public key".to_string())?;
-        key.validate()
-            .map_err(|_| "invalid or unsupported trusted public key".to_string())?;
-        Ok(key)
     }
     .await;
     let close = file
         .close(vfs)
         .await
-        .map_err(|e| error("public key close failed", e));
+        .map_err(|e| error(&format!("cannot close {path}"), e));
     match (operation, close) {
         (Err(e), _) => Err(e),
         (Ok(_), Err(e)) => Err(e),
-        (Ok(key), Ok(())) => Ok(key),
+        (Ok(bytes), Ok(())) => Ok(bytes),
     }
+}
+
+async fn read_public_key(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &str,
+) -> Result<SuitePublicKey, String> {
+    let raw = read_bounded(vfs, task, path, MAX_PUBLIC_KEY_BYTES).await?;
+    let key = SuitePublicKey::from_bytes(&raw)
+        .map_err(|_| "invalid suite-tagged public key".to_string())?;
+    key.validate()
+        .map_err(|_| "invalid or unsupported trusted public key".to_string())?;
+    Ok(key)
 }
 
 pub(crate) const fn running_xila_version() -> XilaVersion {
@@ -555,12 +572,31 @@ pub struct Installed {
     pub activated: Activated,
 }
 
+/// The pin of the developer key `key`. Its generation counts `rotations` from
+/// the installed pin, and `installation::activate` verifies that chain. Without
+/// an installed pin, the key is generation 1.
+async fn developer_key(
+    session: &mut Session,
+    name: &str,
+    key: &SuitePublicKey,
+    rotations: usize,
+) -> Result<PackageKey, String> {
+    let installed = installation::origin(&mut session.storage, &LAYOUT, name)
+        .await
+        .map_err(|e| error(&format!("invalid origin of {name}"), e))?;
+    let generation = installed
+        .and_then(|origin| origin.package_key)
+        .map_or(1, |pin| pin.generation.saturating_add(rotations as u32));
+    PackageKey::new(generation, key).map_err(|e| format!("unsupported developer key: {e:?}"))
+}
+
 const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
 
 /// Where an archive comes from, and what authenticates it.
 pub enum Source<'a> {
     /// A local archive outside the repositories, with the developer key that
-    /// must have signed it, or `None` to not authenticate its publisher.
+    /// must have signed it, or `None` to not authenticate its publisher. The
+    /// origin pins that key, so an upgrade needs it or a rotation from it.
     Local(Option<&'a SuitePublicKey>),
     /// The signed entry of `repository`. It pins the archive bytes, the
     /// manifest and the package key.
@@ -606,10 +642,15 @@ pub async fn install_verified(
         let version = manifest.version().to_string();
         drop(manifest);
         seal_tree(vfs, task, &staging, native).await?;
-        Ok::<_, String>((name, version))
+        let package_key = match (entry, key) {
+            (Some(entry), _) => Some(entry.package_key.clone()),
+            (None, Some(key)) => Some(developer_key(session, &name, key, rotations.len()).await?),
+            (None, None) => None,
+        };
+        Ok::<_, String>((name, version, package_key))
     }
     .await;
-    let (name, version) = match verified {
+    let (name, version, package_key) = match verified {
         Ok(identity) => identity,
         Err(problem) => {
             return match remove_tree(vfs, task, &staging).await {
@@ -627,7 +668,7 @@ pub async fn install_verified(
         // Format the digest here, so that no string is allocated during the
         // earlier steps, which need more memory.
         archive_sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
-        package_key: entry.map(|entry| entry.package_key.clone()),
+        package_key,
     };
     #[cfg(all(test, target_os = "linux"))]
     crate::heap_probe::start_activation();
@@ -718,22 +759,33 @@ pub async fn read_manifest(
 
 /// Install or upgrade a local archive verified with an explicitly chosen
 /// developer key (`key_path`), or, with `None`, without authenticating its
-/// publisher (hashes are still verified). Archives trusted through a
-/// repository go through `repository::install_archive` instead.
+/// publisher (hashes are still verified). `rotation_paths` holds the rotation
+/// record from the installed developer key to `key_path`, if the key changes,
+/// with its signature beside it. Archives trusted through a repository go
+/// through `repository::install_archive` instead.
 pub async fn install_local(
     session: &mut Session,
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
     key_path: Option<&str>,
+    rotation_paths: &[&str],
     mode: Mode,
 ) -> Result<Installed, String> {
     let key = match key_path {
         Some(path) => Some(read_public_key(vfs, task, path).await?),
         None => None,
     };
+    let mut records = Vec::new();
+    for path in rotation_paths {
+        let record = read_bounded(vfs, task, path, MAX_ROTATION_BYTES).await?;
+        let signature = format!("{path}{SIGNATURE_SUFFIX}");
+        let signature = read_bounded(vfs, task, &signature, MAX_SIGNATURE_BYTES).await?;
+        records.push((record, signature));
+    }
     let source = Source::Local(key.as_ref());
-    install_verified(session, vfs, task, archive, source, mode, &[]).await
+    let rotations = repository::signed_rotations(&records);
+    install_verified(session, vfs, task, archive, source, mode, &rotations).await
 }
 
 /// The manifest of the installed package `name`, or `None` when it is not
