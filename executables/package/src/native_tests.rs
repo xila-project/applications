@@ -34,8 +34,9 @@ use xila_package_manager::installation::{Mode, Storage};
 use xila_package_manifest::{
     Archive, ENTRY_DOMAIN, FORMAT_VERSION, INDEX_DOMAIN, INDEX_FORMAT_VERSION, INDEX_PATH,
     INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, PackageKey, ROOT_DOMAIN,
-    ROOT_PATH, ROOT_SCHEMA_URL, RegistryEntry, Repository, Root, SIGNATURE_SUFFIX, SIGNED_DOMAIN,
-    SuitePolicy, SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion,
+    ROOT_PATH, ROOT_SCHEMA_URL, ROTATION_DOMAIN, ROTATION_FORMAT_VERSION, ROTATION_SCHEMA_URL,
+    RegistryEntry, Repository, Root, Rotation, SIGNATURE_SUFFIX, SIGNED_DOMAIN, SuitePolicy,
+    SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion,
 };
 use xila_package_verification::Sha256Verifier;
 use xila_package_writer::{SourceFile, write_package};
@@ -438,6 +439,12 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
     .unwrap();
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
     assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.archive_sha256, describe("archive", &archive).sha256);
+    assert_eq!(origin.package_key, None);
 }
 
 /// The files of the test registry, keyed by URL, and the response in progress.
@@ -798,6 +805,24 @@ async fn a_repository_refuses_a_download_that_differs_from_its_entry() {
     assert!(device.is_clean().await, "no download file remains");
 }
 
+/// Change the modification time in the TAR header of `name` and update the
+/// header checksum. No file content changes.
+fn touch_header(archive: &[u8], name: &str) -> Vec<u8> {
+    let mut archive = archive.to_vec();
+    let header = archive
+        .as_chunks_mut::<{ tar_no_std::BLOCKSIZE }>()
+        .0
+        .iter_mut()
+        .find(|block| block.starts_with(name.as_bytes()) && block[name.len()] == 0)
+        .unwrap();
+    // The last octal digit of the time, before its terminator.
+    header[146] ^= 1;
+    header[148..156].fill(b' ');
+    let checksum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    archive
+}
+
 /// A registry source checks the file that extraction reads. This holds for a
 /// downloaded file, also when it changes after the download verified it.
 #[task::test]
@@ -811,8 +836,10 @@ async fn a_registry_source_checks_the_archive_that_it_extracts() {
     other.program_bytes = b"\x7fELF another program";
     let path = format!("/temporary/{NAME}.xpk");
     let mut session = transaction::begin(device.vfs, device.task).await.unwrap();
+    // The same manifest, signature and payloads, at the same size.
+    let touched = touch_header(&archive, "executables/hello");
 
-    for (bytes, accepted) in [(other.archive(), false), (archive, true)] {
+    for (bytes, accepted) in [(other.archive(), false), (touched, false), (archive, true)] {
         write(device.vfs, device.task, &path, &bytes).await;
         let source = install::Source::Registry {
             repository: "xila",
@@ -857,8 +884,106 @@ async fn a_developer_key_install_records_the_digest_of_the_archive() {
         .unwrap()
         .unwrap();
     assert_eq!(origin.archive_sha256, describe("archive", &archive).sha256);
-    assert_eq!(origin.package_key, None);
+    assert_eq!(origin.package_key, Some(pin(1, &signer(1))));
     assert_eq!(origin.repository, None);
+}
+
+fn pin(generation: u32, developer: &SigningKey) -> PackageKey {
+    PackageKey::new(generation, &public_key(developer)).unwrap()
+}
+
+/// Write the rotation record of `NAME` from `previous` to `next`, signed by
+/// `by`, and its signature.
+async fn write_rotation(
+    device: &Device,
+    path: &str,
+    generation: u32,
+    [previous, next, by]: [&SigningKey; 3],
+) {
+    let record = xila_package_manifest::encode_rotation(&Rotation {
+        schema: Some(ROTATION_SCHEMA_URL.into()),
+        format_version: ROTATION_FORMAT_VERSION,
+        name: NAME.into(),
+        generation,
+        previous_key: pin(1, previous).public_key,
+        new_key: pin(1, next).public_key,
+    })
+    .unwrap();
+    write(device.vfs, device.task, path, record.as_bytes()).await;
+    let signature = sign(by, ROTATION_DOMAIN, record.as_bytes());
+    let path = format!("{path}{SIGNATURE_SUFFIX}");
+    write(device.vfs, device.task, &path, &signature).await;
+}
+
+#[task::test]
+async fn a_developer_key_stays_pinned_across_local_upgrades() {
+    let mut device = Device::new().await;
+    let (first, second) = (signer(1), signer(2));
+    let path = format!("/temporary/{NAME}.xpk");
+    device
+        .install(
+            "install",
+            &Fixture::native("1.0.0", &first).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+
+    // Another developer key, or no key at all, does not replace the package.
+    let other = Fixture::native("2.0.0", &second).archive();
+    let error = device
+        .install("upgrade", &other, OTHER_KEY_PATH)
+        .await
+        .unwrap_err();
+    assert!(error.contains("package key continuity failed"), "{error}");
+    write(device.vfs, device.task, &path, &other).await;
+    let error = package(
+        &mut device.standard,
+        &["upgrade", &path, "--allow-untrusted"],
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("package key continuity failed"), "{error}");
+
+    // A rotation record that the previous key did not sign authorizes nothing.
+    let rotate = [
+        "upgrade",
+        &path,
+        "--public-key",
+        OTHER_KEY_PATH,
+        "--rotation",
+        "/temporary/2.json",
+    ];
+    write_rotation(&device, "/temporary/2.json", 2, [&first, &second, &second]).await;
+    let error = package(&mut device.standard, &rotate).await.unwrap_err();
+    assert!(error.contains("package key continuity failed"), "{error}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+
+    write_rotation(&device, "/temporary/2.json", 2, [&first, &second, &first]).await;
+    package(&mut device.standard, &rotate).await.unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.package_key, Some(pin(2, &second)));
+
+    // The new pin needs no record again, and the old key is no longer enough.
+    let newer = Fixture::native("3.0.0", &second).archive();
+    device
+        .install("upgrade", &newer, OTHER_KEY_PATH)
+        .await
+        .unwrap();
+    let error = device
+        .install(
+            "upgrade",
+            &Fixture::native("4.0.0", &first).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("package key continuity failed"), "{error}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("3.0.0"));
 }
 
 #[task::test]

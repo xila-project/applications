@@ -14,6 +14,10 @@ pub struct Install<'a> {
     /// instead of the repositories.
     #[arg(long = "public-key", conflicts_with = "allow_untrusted")]
     pub public_key: Option<&'a str>,
+    /// With --public-key: the rotation record that the previous developer key
+    /// signed, with its signature at PATH.sig.
+    #[arg(long, requires = "public_key")]
+    pub rotation: Option<&'a str>,
     /// Local archive only: accept an unknown publisher, still checking hashes.
     #[arg(long = "allow-untrusted", conflicts_with = "public_key")]
     pub allow_untrusted: bool,
@@ -202,6 +206,20 @@ mod tests {
             "/k.pub",
         ]);
         assert!(parse(&input).is_err());
+    }
+
+    #[test]
+    fn rotation_records_need_a_developer_key() {
+        let upgrade = install(&[
+            "install",
+            "/x.xpk",
+            "--public-key",
+            "/k.pub",
+            "--rotation",
+            "/2.json",
+        ]);
+        assert_eq!(upgrade.rotation, Some("/2.json"));
+        assert!(parse(&args(&["install", "/x.xpk", "--rotation", "/2.json"])).is_err());
     }
 
     #[test]
