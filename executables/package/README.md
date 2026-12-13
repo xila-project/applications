@@ -39,7 +39,8 @@ new key, it requires every signed rotation from the installed generation to
 the offered generation.
 
 - `package install NAME` resolves the package in the configured repositories
-  and downloads the archive the registry entry pins (SHA-256 and size).
+  and downloads the archive the registry entry pins (SHA-256 and size). It
+  checks them during the download, then again on the blocks that it extracts.
 - `package install ARCHIVE` reads the archive's manifest, finds the registry
   entry of that exact name and version in the configured repositories, and
   requires the entry to pin this archive. Only registry metadata is fetched;
@@ -80,6 +81,7 @@ The installer reads the archive in 512-byte blocks through the Xila VFS and
 `tar-no-std`, using the shared incremental verification of
 `xila-project/package_manager`, into a newly created private quarantine
 directory (`/applications/bundles/.incoming-*`), then seals it read-only.
+The installed origin records the SHA-256 of the blocks that it extracted.
 
 It then hands it to package_manager's crash-consistent installation
 transactions (`xila_package_manager::installation`). A journal at

@@ -149,9 +149,9 @@ Validators must enable the proposal too, for example
 ## Task metrics
 
 The host import `host.xila_task_metrics` gives every guest system executor
-totals. The Wasmi host serves this import; the WAMR host registers just
-`host.xila_graphics_call_retry` and `host.hello`, so a guest that imports it
-runs on Wasmi only ([applications#496](https://github.com/xila-project/applications/issues/496)).
+totals. Both engines serve it with the same sampler
+(`src/host/metrics_call/sampling.rs`). An engine adapter stops the guest,
+and completes the sample before the guest resumes.
 A trusted launcher can grant a guest access to per-task activity.
 Rust guests call `wasm::task_metrics::read` with the `guest` feature and
 compute loads with `executor_loads`, `total_load` and `task_shares`.
@@ -177,7 +177,7 @@ The little-endian records have no padding. The current record version is 1.
 | 0 | Sample written |
 | 2 | An output range is invalid or overlaps another nonempty range |
 | 3 | Metrics are unavailable |
-| 4 | A rate limit or contention prevented the sample. Retry later. |
+| 4 | A rate limit, contention or a full heap prevented the sample. Retry later. |
 
 The host validates the full output ranges before sampling. Empty record
 buffers are valid. Every output byte stays unchanged on any nonzero status,
@@ -196,7 +196,10 @@ record in the host sample has `NO_EXECUTOR`.
 The minimum interval is one second per guest by default. A board can set
 `LaunchOptions::task_metrics_interval_milliseconds` in its native launcher. The board also
 permits at most one sampling attempt every 50 ms across all guests. The host
-uses a monotonic clock for both limits and fixed storage for sampling.
+uses a monotonic clock for both limits. The limits and the executor identifiers
+are in fixed storage. Each sample allocates its record buffers on the heap: one
+for the executors, and one for the tasks of a granted guest. The host frees
+them before the guest resumes. A failed allocation gives status 4.
 
 Trusted native code can set `LaunchOptions::allow_per_task_metrics` when it
 sets the runner options with `with_options`. The default runner leaves the grant off. Runner
@@ -579,6 +582,7 @@ such as fs-verity.
 - [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
 - [0045. Charge lazy translation to the guest fuel](../../documentation/decisions/0045-charge-lazy-translation-to-guest-fuel.md)
 - [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
+- [0049. Serve the task metrics import on both engines](../../documentation/decisions/0049-serve-task-metrics-on-both-engines.md)
 
 ## Engine selection
 

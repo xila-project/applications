@@ -6,6 +6,7 @@
     "console_read": "No se puede leer la consola ({error})",
     "console_write": "No se puede escribir en la consola ({error})",
     "create_temporary": "No se puede crear el archivo temporal",
+    "debugging_unavailable": "La depuración por consola está desactivada o no permitida. Ejecute sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
     "digest_mismatch": "El resumen SHA-256 no coincide",
     "disabled": "La transferencia está desactivada. Ejecute sudo transfer enable para habilitarla.",
@@ -34,9 +35,12 @@
     "terminal_attributes": "No se puede configurar el terminal de la consola ({error})",
     "too_many_bytes": "Se recibieron más bytes de los indicados",
     "unexpected_message": "Mensaje inesperado",
+    "unsupported_key": "Tecla no admitida",
+    "unsupported_operation": "Esta operación de depuración no se admite",
     "write_file": "No se puede escribir en el archivo"
   },
   "help": {
+    "debugging": "Añada debugging tras enable, disable o status para la depuración por consola (capturas y entrada).",
     "usage": "Uso: transfer serve | enable | disable | status\nserve    Inicia una sesión de transferencia en esta consola.\nenable   Permite las sesiones de transferencia (solo root).\ndisable  Bloquea nuevas sesiones de transferencia (solo root).\nstatus   Muestra si están permitidas las sesiones de transferencia."
   },
   "status": {

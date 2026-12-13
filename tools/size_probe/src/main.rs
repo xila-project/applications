@@ -1,0 +1,109 @@
+//! Link the entry point of one executable for a 32-bit microcontroller, to
+//! measure its flash and static RAM. The binary is only measured, never run.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+use core::{
+    arch::asm,
+    future::Future,
+    hint::{black_box, spin_loop},
+    mem::MaybeUninit,
+    pin::pin,
+    task::{Context, Poll, Waker},
+};
+use xila::{
+    executable::{ExecutableTrait, Standard},
+    memory,
+};
+
+#[cfg(feature = "installer")]
+use installer::PackageExecutable as Executable;
+#[cfg(feature = "shell")]
+use shell::ShellExecutable as Executable;
+#[cfg(feature = "transfer")]
+use transfer::TransferExecutable as Executable;
+
+static HEAP: memory::RegionManager<1> = memory::RegionManager::new(
+    [memory::RegionDescriptor::new(memory::CapabilityFlags::all())],
+    None,
+);
+memory::instantiate_global_allocator!(&HEAP);
+
+struct ProbeClock;
+
+embassy_time_driver::time_driver_impl!(static CLOCK: ProbeClock = ProbeClock);
+
+impl embassy_time_driver::Driver for ProbeClock {
+    fn now(&self) -> u64 {
+        black_box(0)
+    }
+
+    fn schedule_wake(&self, deadline: u64, waker: &Waker) {
+        black_box((deadline, waker));
+    }
+}
+
+struct InterruptMask;
+critical_section::set_impl!(InterruptMask);
+
+unsafe impl critical_section::Impl for InterruptMask {
+    unsafe fn acquire() -> bool {
+        let mask: u32;
+        unsafe { asm!("mrs {}, PRIMASK", "cpsid i", out(reg) mask, options(nostack)) };
+        mask == 0
+    }
+
+    unsafe fn release(was_enabled: bool) {
+        if was_enabled {
+            unsafe { asm!("cpsie i", options(nostack)) };
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+fn __pender(context: *mut ()) {
+    black_box(context);
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    loop {
+        spin_loop();
+    }
+}
+
+// The linker keeps this entry point. Its arguments stand for values that the
+// firmware supplies at run time, so that optimization cannot specialize them.
+#[unsafe(no_mangle)]
+fn probe(
+    standard: Standard<'static>,
+    arguments: Vec<String>,
+    heap: &'static mut [MaybeUninit<u8>],
+    #[cfg(feature = "graphics")] screen: &'static dyn xila::file_system::DirectCharacterDevice,
+    #[cfg(feature = "graphics")] time: &'static xila::time::Manager<'static>,
+) {
+    assert!(HEAP.init_region_from_slice(0, heap));
+    #[cfg(feature = "graphics")]
+    let _ = black_box(drive(xila::graphics::initialize_with_input_devices(
+        time,
+        screen,
+        &[],
+        128,
+        false,
+    )));
+    let _ = black_box(drive(Executable::main(standard, arguments)));
+}
+
+fn drive<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+    }
+}

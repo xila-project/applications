@@ -8,6 +8,7 @@ use alloc::{
     vec::Vec,
 };
 use core::num::NonZeroUsize;
+use key_names::parse_key;
 use portable_atomic::{AtomicBool, Ordering};
 
 use debug_protocol::{
@@ -18,10 +19,7 @@ use portable_atomic_util::Arc;
 use xila::{
     executable::{self, ExecutableTrait, Standard},
     file_system::AccessFlags,
-    graphics::{
-        self, EventKind,
-        input::{Key, State},
-    },
+    graphics::{self, EventKind, input::State},
     task::{self, TaskIdentifier},
     virtual_file_system::{File, VirtualFileSystem},
 };
@@ -430,27 +428,6 @@ fn input_error(error: graphics::Error) -> (&'static str, String) {
         ),
         error => ("input_failed", error.to_string()),
     }
-}
-
-fn parse_key(value: &str) -> Option<Key> {
-    Some(match value {
-        "up" => Key::Up,
-        "down" => Key::Down,
-        "left" => Key::Left,
-        "right" => Key::Right,
-        "escape" => Key::Escape,
-        "delete" => Key::Delete,
-        "backspace" => Key::Backspace,
-        "enter" => Key::Enter,
-        "next" => Key::Next,
-        "previous" => Key::Previous,
-        "home" => Key::Home,
-        "end" => Key::End,
-        value if value.len() == 1 && value.as_bytes()[0].is_ascii_graphic() => {
-            Key::Character(value.as_bytes()[0])
-        }
-        _ => return None,
-    })
 }
 
 fn state_to_graphics(state: InputState) -> State {

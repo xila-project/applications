@@ -6,6 +6,7 @@
     "console_read": "Impossible de lire la console ({error})",
     "console_write": "Impossible d’écrire sur la console ({error})",
     "create_temporary": "Impossible de créer le fichier temporaire",
+    "debugging_unavailable": "Le débogage par la console est désactivé ou interdit. Exécutez sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
     "digest_mismatch": "L’empreinte SHA-256 ne correspond pas",
     "disabled": "Le transfert est désactivé. Exécutez sudo transfer enable pour l’autoriser.",
@@ -34,9 +35,12 @@
     "terminal_attributes": "Impossible de configurer le terminal ({error})",
     "too_many_bytes": "Plus d’octets reçus que prévu",
     "unexpected_message": "Message inattendu",
+    "unsupported_key": "Touche non prise en charge",
+    "unsupported_operation": "Cette opération de débogage n’est pas prise en charge",
     "write_file": "Impossible d’écrire dans le fichier"
   },
   "help": {
+    "debugging": "Ajoutez debugging après enable, disable ou status pour le débogage par la console (captures et saisie).",
     "usage": "Utilisation : transfer serve | enable | disable | status\nserve    Démarrer une session de transfert sur cette console.\nenable   Autoriser les sessions de transfert (root uniquement).\ndisable  Bloquer les nouvelles sessions de transfert (root uniquement).\nstatus   Afficher si les sessions de transfert sont autorisées."
   },
   "status": {

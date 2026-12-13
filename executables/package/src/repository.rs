@@ -266,7 +266,7 @@ async fn fetch_signed(
     Ok((bytes, signature))
 }
 
-fn rejected(repository: &str, path: &str, problem: trust::Error) -> String {
+pub(crate) fn rejected(repository: &str, path: &str, problem: trust::Error) -> String {
     format!("{repository}: {path} rejected: {problem}")
 }
 
@@ -748,24 +748,14 @@ pub async fn install(
         installation::check_upgrade::<String>(installed.as_ref(), &origin_of(&found), &rotations)
             .map_err(|problem| error("cannot upgrade package", problem))?;
     }
-    let key = trust::package_key(&found.entry)
-        .map_err(|problem| rejected(&found.repository.name, name, problem))?;
     let path = install::new_download_path();
     let result = async {
         download(vfs, task, &found.entry, &path).await?;
-        install::install_verified(
-            session,
-            vfs,
-            task,
-            &path,
-            Some(&key),
-            Some(&found.entry),
-            Some(&found.repository.name),
-            install::ArchiveDigest::Recorded(&found.entry.archive.sha256),
-            mode,
-            &rotations,
-        )
-        .await
+        let source = install::Source::Registry {
+            repository: &found.repository.name,
+            entry: &found.entry,
+        };
+        install::install_verified(session, vfs, task, &path, source, mode, &rotations).await
     }
     .await;
     let _ = vfs.remove(task, Path::from_str(&path)).await;
@@ -906,21 +896,12 @@ pub async fn install_archive(
     let found = resolve(vfs, task, repositories, &name, Some(&version)).await?;
     let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
     let rotations = signed_rotations(&records);
-    let key = trust::package_key(&found.entry)
-        .map_err(|problem| rejected(&found.repository.name, &name, problem))?;
-    let installed = install::install_verified(
-        session,
-        vfs,
-        task,
-        archive,
-        Some(&key),
-        Some(&found.entry),
-        Some(&found.repository.name),
-        install::ArchiveDigest::Check(&found.entry.archive),
-        mode,
-        &rotations,
-    )
-    .await?;
+    let source = install::Source::Registry {
+        repository: &found.repository.name,
+        entry: &found.entry,
+    };
+    let installed =
+        install::install_verified(session, vfs, task, archive, source, mode, &rotations).await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,

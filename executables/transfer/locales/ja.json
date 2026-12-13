@@ -6,6 +6,7 @@
     "console_read": "コンソールから読み取れません（{error}）",
     "console_write": "コンソールに書き込めません（{error}）",
     "create_temporary": "一時ファイルを作成できません",
+    "debugging_unavailable": "コンソールのデバッグは無効か、許可されていません。sudo transfer enable debugging を実行してください。",
     "detail": "{operation}（{error}）",
     "digest_mismatch": "SHA-256 ダイジェストが一致しません",
     "disabled": "デバイス転送は無効です。有効にするには sudo transfer enable を実行してください。",
@@ -34,9 +35,12 @@
     "terminal_attributes": "コンソール端末を設定できません ({error})",
     "too_many_bytes": "通知されたサイズを超えるデータを受信しました",
     "unexpected_message": "予期しないメッセージです",
+    "unsupported_key": "サポートされていないキーです",
+    "unsupported_operation": "このデバッグ操作はサポートされていません",
     "write_file": "ファイルに書き込めません"
   },
   "help": {
+    "debugging": "enable、disable、status の後に debugging を指定すると、コンソールのデバッグ（画面と入力）を管理します。",
     "usage": "使用法: transfer serve | enable | disable | status\nserve    このコンソールで転送セッションを開始します。\nenable   転送セッションを許可します（root のみ）。\ndisable  新しい転送セッションを拒否します（root のみ）。\nstatus   転送セッションが許可されているかを表示します。"
   },
   "status": {

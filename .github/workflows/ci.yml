@@ -237,6 +237,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      # Read the GitHub Pages site URL for the archive URLs.
+      pages: read
     concurrency:
       group: application-release
       cancel-in-progress: false
@@ -266,6 +268,7 @@ jobs:
           pattern: package-*
           path: ${{ runner.temp }}/bundles
       - name: "Publish | Attach signed bundles to releases"
+        id: attach
         if: steps.release-plz.outputs.releases_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -283,7 +286,20 @@ jobs:
               test -f "$file" || { echo "::error::missing $file for $tag"; exit 1; }
             done
             gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" --repo "$GITHUB_REPOSITORY"
+            printf 'dev.xila.%s %s %s\n' "$name" "$version" "$archive" >> "$RUNNER_TEMP/pages-packages"
           done
+          {
+            echo "packages<<XILA_PACKAGES"
+            cat "$RUNNER_TEMP/pages-packages"
+            echo "XILA_PACKAGES"
+          } >> "$GITHUB_OUTPUT"
+      # Web pages cannot download release assets (no CORS headers). The
+      # registry entries use these GitHub Pages URLs (package_manager#141).
+      - name: "Publish | Signed bundles on GitHub Pages"
+        if: steps.release-plz.outputs.releases_created == 'true'
+        uses: xila-project/package_manager/.github/actions/publish-pages@5c3c191616b2ebdd128d8fddc539e460c6daf04a
+        with:
+          packages: ${{ steps.attach.outputs.packages }}
   release-pr:
     name: "Release / Version pull request"
     # Version detection needs the tags published by this run.

@@ -6,6 +6,7 @@
     "console_read": "Nie można odczytać danych z konsoli ({error})",
     "console_write": "Nie można zapisać danych w konsoli ({error})",
     "create_temporary": "Nie można utworzyć pliku tymczasowego",
+    "debugging_unavailable": "Debugowanie przez konsolę jest wyłączone lub niedozwolone. Uruchom sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
     "digest_mismatch": "Skrót SHA-256 jest niezgodny",
     "disabled": "Przesyłanie jest wyłączone. Aby je włączyć, uruchom sudo transfer enable.",
@@ -34,9 +35,12 @@
     "terminal_attributes": "Nie można skonfigurować terminala konsoli ({error})",
     "too_many_bytes": "Odebrano więcej bajtów, niż zapowiedziano",
     "unexpected_message": "Nieoczekiwany komunikat",
+    "unsupported_key": "Nieobsługiwany klawisz",
+    "unsupported_operation": "Ta operacja debugowania nie jest obsługiwana",
     "write_file": "Nie można zapisać danych do pliku"
   },
   "help": {
+    "debugging": "Dodaj debugging po enable, disable lub status, aby sterować debugowaniem przez konsolę (zrzuty ekranu i wejście).",
     "usage": "Użycie: transfer serve | enable | disable | status\nserve    Uruchamia sesję przesyłania w tej konsoli.\nenable   Zezwala na sesje przesyłania (tylko root).\ndisable  Blokuje nowe sesje przesyłania (tylko root).\nstatus   Pokazuje, czy sesje przesyłania są dozwolone."
   },
   "status": {

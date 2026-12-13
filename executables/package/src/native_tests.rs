@@ -3,6 +3,7 @@
 //! manager's writer produces, with canonical manifests and Ed25519 signatures.
 
 use crate::{
+    heap_probe,
     install::{self, RUNNING_TARGET, WASM_TARGET},
     repository,
     transaction::{self, LAYOUT},
@@ -29,7 +30,7 @@ use xila::{
     users::UserIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
-use xila_package_manager::installation::Storage;
+use xila_package_manager::installation::{Mode, Storage};
 use xila_package_manifest::{
     Archive, ENTRY_DOMAIN, FORMAT_VERSION, INDEX_DOMAIN, INDEX_FORMAT_VERSION, INDEX_PATH,
     INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, PackageKey, ROOT_DOMAIN,
@@ -55,6 +56,8 @@ struct Fixture<'a> {
     program: &'a str,
     program_bytes: &'a [u8],
     signer: Option<&'a SigningKey>,
+    /// Extra data files, to make a large inventory.
+    resources: usize,
 }
 
 impl<'a> Fixture<'a> {
@@ -66,6 +69,7 @@ impl<'a> Fixture<'a> {
             program: "executables/hello",
             program_bytes: PROGRAM,
             signer: Some(signer),
+            resources: 0,
         }
     }
 
@@ -78,12 +82,26 @@ impl<'a> Fixture<'a> {
         }
     }
 
-    fn manifest(&self) -> Manifest {
-        let mut files = alloc::vec![
-            describe(self.program, self.program_bytes),
-            describe("shortcuts/main.json", SHORTCUT),
+    /// The files of the archive, in archive order.
+    fn payloads(&self) -> Vec<(String, &'a [u8])> {
+        let mut payloads = alloc::vec![
+            (self.program.to_string(), self.program_bytes),
+            ("shortcuts/main.json".to_string(), SHORTCUT),
         ];
-        files.sort_by(|a, b| a.path.cmp(&b.path));
+        payloads.extend(
+            (0..self.resources)
+                .map(|index| (format!("resources/{index:03}"), b"resource".as_slice())),
+        );
+        payloads.sort();
+        payloads
+    }
+
+    fn manifest(&self) -> Manifest {
+        let files = self
+            .payloads()
+            .iter()
+            .map(|(path, bytes)| describe(path, bytes))
+            .collect();
         Manifest {
             schema: Some(xila_package_manifest::SCHEMA_URL.into()),
             format_version: FORMAT_VERSION,
@@ -99,13 +117,9 @@ impl<'a> Fixture<'a> {
 
     fn archive(&self) -> Vec<u8> {
         let manifest = self.manifest();
-        let mut payloads = alloc::vec![
-            (self.program, self.program_bytes),
-            ("shortcuts/main.json", SHORTCUT),
-        ];
-        payloads.sort_by_key(|(path, _)| *path);
+        let payloads = self.payloads();
         let payloads: Vec<SourceFile<'_>> = payloads
-            .into_iter()
+            .iter()
             .map(|(path, bytes)| SourceFile { path, bytes })
             .collect();
         let signature = self.signer.map(|signer| {
@@ -430,7 +444,7 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
 #[derive(Default)]
 struct Pages {
     files: BTreeMap<String, Vec<u8>>,
-    head: Option<Vec<u8>>,
+    head: Option<&'static [u8]>,
     body: Vec<u8>,
     offset: usize,
 }
@@ -451,7 +465,7 @@ impl DirectBaseOperations for Client {
     ) -> Poll<xila::io_error::Result<usize>> {
         let mut pages = self.0.lock().unwrap();
         if let Some(head) = pages.head.take() {
-            buffer[..head.len()].copy_from_slice(&head);
+            buffer[..head.len()].copy_from_slice(head);
             return Poll::Ready(Ok(head.len()));
         }
         let start = pages.offset;
@@ -473,22 +487,38 @@ impl DirectBaseOperations for Client {
             .lines()
             .find_map(|line| line.strip_prefix("Host: "))
             .unwrap();
-        let mut pages = self.0.lock().unwrap();
-        let (head, body) = match pages.files.get(&format!("https://{host}{path}")) {
-            Some(body) => (
-                &b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"[..],
-                body.clone(),
-            ),
-            None => (&b"HTTP/1.1 404 Not Found\r\n\r\n"[..], Vec::new()),
-        };
-        pages.head = Some(head.to_vec());
-        pages.body = body;
+        let pages = &mut *self.0.lock().unwrap();
+        pages.body.clear();
+        pages.head = Some(match pages.files.get(&format!("https://{host}{path}")) {
+            Some(body) => {
+                pages.body.extend_from_slice(body);
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+            }
+            None => b"HTTP/1.1 404 Not Found\r\n\r\n",
+        });
         pages.offset = 0;
         Poll::Ready(Ok(buffer.len()))
     }
 }
 
 const REGISTRY: &str = "https://registry.example";
+
+/// The entry that pins `archive`, signed for by the key of `signer(1)`.
+fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
+    RegistryEntry::from_manifest(
+        &fixture.manifest(),
+        PackageKey {
+            generation: 1,
+            public_key: xila_package_manifest::encode_public_key(&public_key(&signer(1))),
+        },
+        Archive {
+            url: format!("{REGISTRY}/archives/{}.xpk", fixture.version),
+            sha256: describe("archive", archive).sha256,
+            size: archive.len() as u64,
+        },
+    )
+    .unwrap()
+}
 
 /// A signed registry that the installer reaches through `Client`. Its root
 /// key is `signer(7)`, its repository key `signer(9)` and the package key of
@@ -569,20 +599,8 @@ impl Registry {
         let mut archives = Vec::new();
         for fixture in fixtures {
             let archive = fixture.archive();
-            let url = format!("{REGISTRY}/archives/{}.xpk", fixture.version);
-            let entry = RegistryEntry::from_manifest(
-                &fixture.manifest(),
-                PackageKey {
-                    generation: 1,
-                    public_key: key(&signer(1)),
-                },
-                Archive {
-                    url: url.clone(),
-                    sha256: describe("archive", &archive).sha256,
-                    size: archive.len() as u64,
-                },
-            )
-            .unwrap();
+            let entry = registry_entry(fixture, &archive);
+            let url = entry.archive.url.clone();
             let bytes = xila_package_manifest::encode_registry_entry(&entry).unwrap();
             let path = xila_package_manager::trust::entry_path(NAME, fixture.version);
             put(&path, bytes.as_bytes(), ENTRY_DOMAIN, &signer(9));
@@ -733,6 +751,114 @@ async fn a_repository_refuses_a_native_archive_that_it_does_not_pin() {
         assert_eq!(device.installed_version().await, None);
         assert!(device.is_clean().await);
     }
+}
+
+#[task::test]
+async fn a_repository_does_not_install_a_local_archive_of_an_unlisted_version() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+
+    let path = format!("/temporary/{NAME}.xpk");
+    let unlisted = Fixture::native("4.0.0", &developer).archive();
+    write(device.vfs, device.task, &path, &unlisted).await;
+    let error = package(&mut device.standard, &["install", &path])
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains(&format!("{NAME} 4.0.0 not found")),
+        "{error}"
+    );
+    assert!(error.contains("in the configured repositories"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+    let origin = repository::origin(device.vfs, device.task, NAME).await;
+    assert!(origin.unwrap().is_none());
+}
+
+#[task::test]
+async fn a_repository_refuses_a_download_that_differs_from_its_entry() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+
+    // The server sends another signed archive of the same size.
+    let mut other = Fixture::native("2.0.0", &developer);
+    other.program_bytes = b"\x7fELF another program";
+    let url = format!("{REGISTRY}/archives/2.0.0.xpk");
+    *registry.pages.lock().unwrap().files.get_mut(&url).unwrap() = other.archive();
+
+    let error = package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap_err();
+    assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await, "no download file remains");
+}
+
+/// A registry source checks the file that extraction reads. This holds for a
+/// downloaded file, also when it changes after the download verified it.
+#[task::test]
+async fn a_registry_source_checks_the_archive_that_it_extracts() {
+    let device = Device::new().await;
+    let developer = signer(1);
+    let published = Fixture::native("2.0.0", &developer);
+    let archive = published.archive();
+    let entry = registry_entry(&published, &archive);
+    let mut other = Fixture::native("2.0.0", &developer);
+    other.program_bytes = b"\x7fELF another program";
+    let path = format!("/temporary/{NAME}.xpk");
+    let mut session = transaction::begin(device.vfs, device.task).await.unwrap();
+
+    for (bytes, accepted) in [(other.archive(), false), (archive, true)] {
+        write(device.vfs, device.task, &path, &bytes).await;
+        let source = install::Source::Registry {
+            repository: "xila",
+            entry: &entry,
+        };
+        let installed = install::install_verified(
+            &mut session,
+            device.vfs,
+            device.task,
+            &path,
+            source,
+            Mode::Install,
+            &[],
+        )
+        .await;
+        match installed {
+            Ok(_) => assert!(accepted),
+            Err(error) => {
+                assert!(!accepted, "{error}");
+                assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+                assert!(device.is_clean().await);
+            }
+        }
+    }
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.archive_sha256, entry.archive.sha256);
+    assert_eq!(origin.package_key, Some(entry.package_key));
+    assert_eq!(origin.repository.as_deref(), Some("xila"));
+}
+
+#[task::test]
+async fn a_developer_key_install_records_the_digest_of_the_archive() {
+    let mut device = Device::new().await;
+    let archive = Fixture::native("1.0.0", &signer(1)).archive();
+    device.install("install", &archive, KEY_PATH).await.unwrap();
+
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.archive_sha256, describe("archive", &archive).sha256);
+    assert_eq!(origin.package_key, None);
+    assert_eq!(origin.repository, None);
 }
 
 #[task::test]
@@ -909,4 +1035,32 @@ async fn the_launcher_runs_an_installed_native_program_for_any_user() {
         1,
         "the file reached the loader"
     );
+}
+
+/// Peak heap of the installation of a signed native archive of 128 files from
+/// a local path, which a signed test registry authenticates. The figures count
+/// from the entry of the command to its return.
+#[task::test]
+#[ignore = "a measurement; run it alone with `mise run size:heap`"]
+async fn measure_installation_heap() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let fixture = Fixture {
+        resources: 126,
+        ..Fixture::native("1.0.0", &developer)
+    };
+    registry.publish(&[&fixture]);
+    registry.pages.lock().unwrap().body.reserve(64 * 1024);
+    let path = format!("/temporary/{NAME}.xpk");
+    write(device.vfs, device.task, &path, &fixture.archive()).await;
+    let arguments = [String::from("install"), path];
+
+    let start = heap_probe::start();
+    crate::run(&mut device.standard, &arguments).await.unwrap();
+    let peaks = heap_probe::peaks(start);
+
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    std::println!("Install peak: {} bytes", peaks.installation);
+    std::println!("Activation peak: {} bytes", peaks.activation);
 }

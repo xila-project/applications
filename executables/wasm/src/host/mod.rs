@@ -11,7 +11,7 @@ mod limits;
 #[cfg(feature = "engine_wasmi")]
 mod linear_memory;
 mod main;
-#[cfg(feature = "engine_wasmi")]
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 mod metrics_call;
 mod operations;
 #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
@@ -33,24 +33,25 @@ pub use executable::*;
 pub use interface::{CallStatus, Engine, EngineSettings, GuestLaunch, GuestMemoryAccess};
 pub use limits::{DEFAULT_MEMORY_LIMIT, DEFAULT_SOURCE_LIMIT, DEFAULT_TABLE_ELEMENT_LIMIT, Limit};
 pub use main::LaunchOptions;
-#[cfg(all(feature = "task_metrics", feature = "engine_wasmi"))]
+#[cfg(all(
+    feature = "task_metrics",
+    any(feature = "engine_wasmi", feature = "engine_wamr")
+))]
 pub use metrics_call::DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS;
 #[cfg(all(feature = "task_metrics", feature = "engine_wasmi"))]
 pub use metrics_call::TaskMetricsState;
 #[cfg(feature = "engine_wasmi")]
 pub use metrics_call::add_task_metrics_to_linker;
-#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
-pub use wamr::WamrEngine;
-#[cfg(feature = "engine_wasmi")]
-pub use wasmi_engine::WasmiEngine;
-#[cfg(all(feature = "task_metrics", not(feature = "engine_wasmi")))]
-pub const DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS: u32 = 1_000;
 #[cfg(feature = "engine_wasmi")]
 pub use store::GlobalStore;
+#[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+pub use wamr::WamrEngine;
 #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
 pub use wasi::WasiContext;
 #[cfg(feature = "engine_wasmi")]
 pub use wasi::register::add_wasi_to_linker;
+#[cfg(feature = "engine_wasmi")]
+pub use wasmi_engine::WasmiEngine;
 
 #[path = "wasi/vector_snapshot.rs"]
 mod vector_snapshot;

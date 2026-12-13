@@ -24,7 +24,8 @@ use xila_task_metrics::{STATUS_BUSY, STATUS_SUCCESS, STATUS_UNAVAILABLE};
 pub enum Error {
     /// This system does not collect task metrics.
     Unavailable,
-    /// A rate limit or contention prevented a sample. Retry later.
+    /// A rate limit, contention or a full host heap prevented a sample. Retry
+    /// later.
     Busy,
     /// The host refused the call with this status.
     Host(i32),

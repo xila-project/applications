@@ -78,13 +78,14 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_transfer,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
+run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
 
 [tasks."ci:clippy-wamr"]
 extends = "ci:rust-wasi"
 run = """
 set -eu
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics,task_metrics -- -D warnings
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
 """
@@ -98,6 +99,9 @@ test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator rele
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
+# The task metrics import is optional. Run it on both interpreters.
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics
 """
 
 [tasks."ci:test-wasm-engines"]

@@ -1,0 +1,40 @@
+# Size probe
+
+The probe links the entry point of one executable for
+`thumbv7em-none-eabihf`, with the optimization settings of the Platforms
+`release-embedded` profile. It excludes the board and its drivers. The binary
+is only measured, never run.
+
+```sh
+rustup target add thumbv7em-none-eabihf
+mise run size:probe installer   # the `package` command
+mise run size:probe shell       # the shell without its default features
+mise run size:probe shell_full  # the shell with its default features
+mise run size:probe transfer    # the `transfer` command
+mise run size:probe transfer,graphics  # the same, in a firmware with graphics
+mise run size:probe transfer_debugging # with console debugging and graphics
+```
+
+The cost of console debugging is the difference between `transfer_debugging`
+and `transfer,graphics`.
+
+The probe needs `clang`, to compile the C code, and `llvm-size`. It uses the
+dependency versions of the `Cargo.lock` of the repository. It reports `.text`,
+`.rodata`, `.data` and `.bss` in bytes.
+
+To compare a change, run the probe on the base revision and on the change, on
+the same machine. The figures do not compare with those of other probes, for
+example those in decision records 0043 and 0048.
+
+## Heap
+
+`mise run size:heap` measures the peak heap of one installation on the host.
+The fixture is a signed native archive of 128 files, installed from a local
+path, that a signed test registry authenticates. It reports:
+
+- the installation peak, from the entry of the command to its return;
+- the activation peak, from the start of the activation to that return.
+
+Both count the heap above the heap in use at the entry of the command. The
+host has 64-bit pointers, so the figures are larger than on a device. Use them
+to compare revisions.
