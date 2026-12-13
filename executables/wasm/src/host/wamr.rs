@@ -8,7 +8,10 @@ mod graphics;
 mod tests;
 
 #[cfg(feature = "task_metrics")]
-use super::metrics_call::{TaskMetricsState, wamr_adapter as task_metrics};
+use super::metrics_call::{
+    TaskMetricsState,
+    wamr_adapter::{self as task_metrics, call as task_metrics_call},
+};
 
 use core::num::NonZeroU32;
 
@@ -43,8 +46,7 @@ pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
             c"(iiiiiiiiii)i",
             graphics::call,
         ),
-        #[cfg(feature = "task_metrics")]
-        HostFunction::new(c"xila_task_metrics", c"(iiiii)i", task_metrics::call),
+        HostFunction::new(c"xila_task_metrics", c"(iiiii)i", task_metrics_call),
         HostFunction::new(c"hello", c"(i)", hello),
     ],
 };
@@ -93,6 +95,13 @@ impl State {
             task: self.task,
         }
     }
+}
+
+/// The task metrics import of a build without the feature, as on Wasmi: a
+/// guest that imports it starts, and reads nothing.
+#[cfg(not(feature = "task_metrics"))]
+fn task_metrics_call(_: Caller<'_, State>, _: Arguments<'_>) -> i32 {
+    xila_task_metrics::STATUS_UNAVAILABLE
 }
 
 fn hello(_caller: Caller<'_, State>, arguments: Arguments<'_>) -> i32 {

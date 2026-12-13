@@ -13,7 +13,6 @@ use xila::{executable::Standard, file_system::AccessFlags, task, virtual_file_sy
 
 testing_support::instantiate_global_allocator!();
 
-#[cfg(feature = "task_metrics")]
 #[path = "support/task_metrics.rs"]
 mod support;
 
@@ -58,12 +57,10 @@ async fn run(
 }
 
 /// The same calls and outputs as `tests/task_metrics.rs` checks on Wasmi, then
-/// the guest API of a Rust guest.
-#[cfg(feature = "task_metrics")]
+/// the guest API of a Rust guest. Without the feature, every call returns the
+/// unavailable status.
 #[task::test]
 async fn host_call_applies_task_metrics_policy() {
-    use xila::executable;
-
     let standard = testing::initialize(false, false).await;
     // The guest writes the start of its memory to its standard output. The host
     // rejects a buffer at offset 0, so the guest copies the bytes first.
@@ -88,11 +85,19 @@ async fn host_call_applies_task_metrics_policy() {
     .unwrap();
 
     let mut executor_identifier = None;
-    for grant in [false, true] {
+    let grants: &[bool] = if cfg!(feature = "task_metrics") {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &grant in grants {
+        #[cfg(feature = "task_metrics")]
         let options = LaunchOptions {
             allow_per_task_metrics: grant,
             ..Default::default()
         };
+        #[cfg(not(feature = "task_metrics"))]
+        let options = LaunchOptions::default();
         let (status, output) = run(&standard, "/calls.wasm", &source, &[], options).await;
         assert_eq!((status, output.len()), (0, 1024));
         support::check(&output, grant, &mut executor_identifier);
@@ -101,34 +106,18 @@ async fn host_call_applies_task_metrics_policy() {
     }
 
     // The guest checks the outputs itself. Its arguments cannot grant access.
-    let binary = executable::build_crate("xila-wasm-wasm-test").unwrap();
-    let binary = std::fs::read(binary).unwrap();
-    let (status, output) = run(
-        &standard,
-        "/guest.wasm",
-        &binary,
-        &["--task-metrics", "--allow-per-task-metrics"],
-        LaunchOptions::default(),
-    )
-    .await;
-    assert_eq!(status, 0, "{}", String::from_utf8_lossy(&output));
-}
-
-/// Without the feature, the host does not register the import.
-#[cfg(not(feature = "task_metrics"))]
-#[task::test]
-async fn the_import_is_absent_without_the_feature() {
-    let standard = testing::initialize(false, false).await;
-    let source = wat::parse_str(
-        r#"(module
-            (import "host" "xila_task_metrics"
-                (func (param i32 i32 i32 i32 i32) (result i32)))
-            (memory (export "memory") 1 1)
-            (func (export "_start")))"#,
-    )
-    .unwrap();
-    let (status, output) = run(&standard, "/absent.wasm", &source, &[], Default::default()).await;
-    let output = String::from_utf8_lossy(&output);
-    assert_ne!(status, 0);
-    assert!(output.contains("UnlinkedImport"), "{output}");
+    #[cfg(feature = "task_metrics")]
+    {
+        let binary = xila::executable::build_crate("xila-wasm-wasm-test").unwrap();
+        let binary = std::fs::read(binary).unwrap();
+        let (status, output) = run(
+            &standard,
+            "/guest.wasm",
+            &binary,
+            &["--task-metrics", "--allow-per-task-metrics"],
+            LaunchOptions::default(),
+        )
+        .await;
+        assert_eq!(status, 0, "{}", String::from_utf8_lossy(&output));
+    }
 }

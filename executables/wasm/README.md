@@ -177,7 +177,7 @@ The little-endian records have no padding. The current record version is 1.
 | 0 | Sample written |
 | 2 | An output range is invalid or overlaps another nonempty range |
 | 3 | Metrics are unavailable |
-| 4 | A rate limit or contention prevented the sample. Retry later. |
+| 4 | A rate limit, contention or a full heap prevented the sample. Retry later. |
 
 The host validates the full output ranges before sampling. Empty record
 buffers are valid. Every output byte stays unchanged on any nonzero status,
@@ -196,18 +196,18 @@ record in the host sample has `NO_EXECUTOR`.
 The minimum interval is one second per guest by default. A board can set
 `LaunchOptions::task_metrics_interval_milliseconds` in its native launcher. The board also
 permits at most one sampling attempt every 50 ms across all guests. The host
-uses a monotonic clock for both limits and fixed storage for sampling.
+uses a monotonic clock for both limits. The limits and the executor identifiers
+are in fixed storage. Each sample allocates its record buffers on the heap: one
+for the executors, and one for the tasks of a granted guest. The host frees
+them before the guest resumes. A failed allocation gives status 4.
 
 Trusted native code can set `LaunchOptions::allow_per_task_metrics` when it
 sets the runner options with `with_options`. The default runner leaves the grant off. Runner
 and guest arguments, the guest environment and the module cannot grant access.
 
 Enable `xila-wasm/task_metrics` in the host build to include the sampler and
-enable Core task metrics. Without this feature, the engines differ:
-
-- The Wasmi import returns status 3 without reading guest memory.
-- The WAMR host does not register the import, so it adds no code or static
-  data. A guest that imports it does not start.
+enable Core task metrics. Without this feature, the import returns status 3
+without reading guest memory.
 
 ## WASI Preview 1
 

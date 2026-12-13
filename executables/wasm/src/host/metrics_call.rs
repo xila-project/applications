@@ -7,8 +7,8 @@
 //! The sampler does not depend on an engine. An engine adapter starts the call,
 //! stops the guest, and completes the request before the guest resumes.
 //!
-//! Without the `task_metrics` feature, the Wasmi import returns
-//! `STATUS_UNAVAILABLE` and the WAMR host does not register the import.
+//! Without the `task_metrics` feature, the import of both engines returns
+//! `STATUS_UNAVAILABLE`.
 
 #[cfg(feature = "task_metrics")]
 mod sampling;

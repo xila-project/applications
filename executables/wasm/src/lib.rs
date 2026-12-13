@@ -17,10 +17,14 @@
 
 extern crate alloc;
 
-// Only the guest API, the `wasmi` host and a host with `task_metrics` read the
-// task metrics records. The dependency cannot be optional: the build dependency
-// has the same name, so a `dep:` feature would enable both.
-#[cfg(not(any(feature = "guest", feature = "engine_wasmi", feature = "task_metrics")))]
+// Only the guest API and the hosts read the task metrics records and status
+// codes. The dependency cannot be optional: the build dependency has the same
+// name, so a `dep:` feature would enable both.
+#[cfg(not(any(
+    feature = "guest",
+    feature = "engine_wasmi",
+    all(feature = "engine_wamr", not(target_arch = "wasm32"))
+)))]
 use xila_task_metrics as _;
 
 #[cfg(all(
