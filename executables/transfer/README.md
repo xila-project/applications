@@ -36,21 +36,33 @@ The `development_debugging` Cargo feature adds screen capture and input
 injection to the transfer session. It is off by default and enables
 `development_transfer`. The board must use a screen that Core can capture.
 
+**Debugging equals physical access to the screen and keyboard.** Injected input
+reaches the object that has the focus, whatever its user: the login screen, a
+window of another user or a root terminal. A screenshot shows the windows of
+all users. A member of the `sudo` group can therefore type into an open root
+terminal without a password, and the responder writes no audit log entry.
+Enable debugging on a development device only.
+
 A session advertises the debugging service only when all of these are true.
-The responder checks them again for each debugging request.
+The responder checks them again for each debugging request and after each
+eight bands of a screenshot.
 
 - `/configuration/system/device_debugging_enabled` passes the checks of the
   transfer marker. Run `sudo transfer enable debugging` to create it, and
   `sudo transfer disable debugging` to remove it.
 - The responder task and the invoking task are root or members of the `sudo`
   group.
-
-The transfer marker must also exist: without it, no session starts.
+- The transfer marker passes its checks. Without it, no session starts.
+  `sudo transfer disable` also stops the debugging requests of an open session.
 
 A screenshot streams RGB565 pixels in row order, in frames of up to 512 bytes.
 The responder renders eight rows at a time and never holds a full frame. The
 screen can change between two bands. At 115200 baud, a 320 by 480 screen takes
 about 36 seconds.
+
+A console write has no time limit, the same as for a file read. If the host
+stops reading and the console blocks, the session stays in the write until the
+host reads again. The idle timeout and the marker checks do not end it.
 
 The feature adds about 22 KB of flash memory and about 3 KB of heap for the
 input queue, which graphics reserves at start. A screenshot needs about 7 KB

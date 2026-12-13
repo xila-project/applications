@@ -15,7 +15,7 @@ The serial console is the only link that every board has. Core decision record 0
 - `transfer serve` answers the debugging requests. There is one console reader and one login.
 - The `development_debugging` Cargo feature, off by default, adds them.
 - A session needs the transfer marker. Debugging also needs `/configuration/system/device_debugging_enabled`, with the same checks, and a root or `sudo` session user and parent user.
-- The responder checks the debugging gates again for each request.
+- The responder checks the debugging gates, with the transfer marker, again for each request and after each eight bands of a screenshot.
 - A screenshot streams RGB565 bands of eight rows, in frames of up to 512 bytes.
 - The responder handles screenshot, resolution, pointer, key and text requests only.
 
@@ -28,6 +28,8 @@ The serial console is the only link that every board has. Core decision record 0
 
 ## Consequences
 
+Debugging equals physical access to the screen and keyboard. Injected input reaches LVGL as input of the board does, so it reaches the object that has the focus: the login screen, a window of another user or a root terminal. A screenshot shows the windows of all users. A member of the `sudo` group can type into an open root terminal without a password, and the responder writes no audit log entry. This is accepted: root creates the markers, and the feature is for development.
+
 A host finds a control on a screenshot and clicks it with coordinates. A screenshot takes about 36 seconds at 115200 baud, and the session reads no other request during it, including Control+C.
 
 ## Measurements
@@ -36,7 +38,7 @@ Flash and static RAM: `tools/size_probe` on `thumbv7em-none-eabihf`, `release-em
 
 | Quantity | Feature off | Feature on |
 | --- | --- | --- |
-| Flash, transfer and graphics | 367,020 bytes | 389,108 bytes |
+| Flash, transfer and graphics | 367,020 bytes | 389,272 bytes |
 | Static RAM, transfer and graphics | 1,096 bytes | 1,104 bytes |
 | Session future | 3,912 bytes | 3,992 bytes |
 

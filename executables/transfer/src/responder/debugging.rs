@@ -1,8 +1,8 @@
 //! Debugging requests of a session: screen capture and input injection.
 //!
 //! Each request checks its access again, so that a removed marker stops a
-//! running session. A screenshot holds one band of rows at a time, never a
-//! frame.
+//! running session. A screenshot checks it also between bands. It holds one
+//! band of rows at a time, never a frame.
 
 use alloc::{
     format,
@@ -22,14 +22,19 @@ use graphics::{
 
 use super::{Failure, Session, session_is_privileged};
 
+/// A screenshot checks its access again after this number of bands: about
+/// every 5 seconds for a 320 pixel wide screen at 115200 baud.
+const BANDS_PER_ACCESS_CHECK: u16 = 8;
+
 /// The result of a request: an error of the console ends the session.
 type Answer = Result<Result<(), String>, Failure>;
 
 impl Session<'_> {
-    /// Whether the session user and the parent user are privileged and a
-    /// root-controlled marker enables debugging.
+    /// Whether the session user and the parent user are privileged and
+    /// root-controlled markers enable transfer and debugging.
     pub(super) async fn debugging_allowed(&self) -> bool {
         session_is_privileged(self.standard, self.task).await
+            && crate::is_enabled(self.standard, self.task, crate::Service::Transfer).await
             && crate::is_enabled(self.standard, self.task, crate::Service::Debugging).await
     }
 
@@ -45,10 +50,7 @@ impl Session<'_> {
 
     pub(super) async fn debug(&mut self, request: Request<'_>) -> Answer {
         if !self.debugging_allowed().await {
-            return Err((
-                FailureCode::PermissionDenied,
-                String::from(t!("errors.debugging_unavailable")),
-            ));
+            return Err(denied());
         }
         let manager =
             graphics::try_ffi_manager().ok_or_else(|| failure(graphics::Error::NotAvailable))?;
@@ -111,6 +113,7 @@ impl Session<'_> {
         if let Err(error) = self.send(&Message::DebugResponse(header)).await {
             return Ok(Err(error));
         }
+        let mut bands = 0u16;
         while let Some(band) = capture.next_band().await.map_err(failure)? {
             for data in band.chunks(MAXIMUM_DATA) {
                 if let Err(error) = self
@@ -119,6 +122,10 @@ impl Session<'_> {
                 {
                     return Ok(Err(error));
                 }
+            }
+            bands += 1;
+            if bands.is_multiple_of(BANDS_PER_ACCESS_CHECK) && !self.debugging_allowed().await {
+                return Err(denied());
             }
         }
         Ok(self.send(&Message::Done).await)
@@ -130,6 +137,13 @@ impl Session<'_> {
             .await?;
         self.send(&Message::Done).await
     }
+}
+
+fn denied() -> Failure {
+    (
+        FailureCode::PermissionDenied,
+        String::from(t!("errors.debugging_unavailable")),
+    )
 }
 
 fn failure(error: graphics::Error) -> Failure {

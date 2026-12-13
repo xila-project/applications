@@ -166,10 +166,29 @@ async fn each_missing_gate_and_identity_check_prevents_debugging() {
         .unwrap();
     assert_denied(context, task, UserIdentifier::ROOT, None).await;
 
-    let disable = ["disable", "debugging"];
-    assert_eq!(transfer(context, task, &disable, b"").await.0, 0);
+    // The marker must not be a directory.
+    file_system
+        .remove(task, Path::from_str(DEBUGGING_MARKER_PATH))
+        .await
+        .unwrap();
+    file_system
+        .create_directory(task, &DEBUGGING_MARKER_PATH)
+        .await
+        .unwrap();
+    assert_denied(context, task, UserIdentifier::ROOT, None).await;
+    file_system
+        .remove(task, Path::from_str(DEBUGGING_MARKER_PATH))
+        .await
+        .unwrap();
     assert_eq!(transfer(context, task, &enable, b"").await.0, 0);
     assert!(is_advertised(context, task, UserIdentifier::ROOT).await);
+
+    // The debugging marker alone does not start a session.
+    assert_eq!(transfer(context, task, &["disable"], b"").await.0, 0);
+    let (status, output) = transfer(context, task, &["serve"], &requests()).await;
+    assert_ne!(status, 0);
+    assert!(responses(&output).is_empty());
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
 
     // A parent directory that other users can write protects no marker.
     file_system
@@ -185,6 +204,186 @@ async fn each_missing_gate_and_identity_check_prevents_debugging() {
     let (status, output) = transfer(context, task, &["serve"], &requests()).await;
     assert_ne!(status, 0);
     assert!(responses(&output).is_empty());
+}
+
+/// The console of a session whose host sends requests while it runs.
+struct Line {
+    input: Mutex<VecDeque<u8>>,
+    output: Mutex<Vec<u8>>,
+    /// The output blocks when it holds this number of bytes.
+    limit: Mutex<usize>,
+}
+
+static LINE: Line = Line {
+    input: Mutex::new(VecDeque::new()),
+    output: Mutex::new(Vec::new()),
+    limit: Mutex::new(usize::MAX),
+};
+
+struct LineDevice;
+
+impl DirectBaseOperations for LineDevice {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut input = LINE.input.lock().unwrap();
+        if input.is_empty() {
+            return Poll::Ready(Err(io_error::Kind::WouldBlock));
+        }
+        let count = input.len().min(buffer.len());
+        for (byte, value) in buffer.iter_mut().zip(input.drain(..count)) {
+            *byte = value;
+        }
+        Poll::Ready(Ok(count))
+    }
+
+    fn write(
+        &self,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut output = LINE.output.lock().unwrap();
+        let room = LINE.limit.lock().unwrap().saturating_sub(output.len());
+        if room == 0 {
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        let count = room.min(buffer.len());
+        output.extend_from_slice(&buffer[..count]);
+        Poll::Ready(Ok(count))
+    }
+}
+
+impl MountOperations for LineDevice {}
+impl DirectCharacterDevice for LineDevice {}
+
+fn send(message: Message<'_>) {
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(&message, &mut line).unwrap();
+    LINE.input.lock().unwrap().extend(&line[..length]);
+}
+
+async fn wait_until(mut condition: impl FnMut() -> bool) {
+    for _ in 0..1000 {
+        if condition() {
+            return;
+        }
+        task::sleep(core::time::Duration::from_millis(10)).await;
+    }
+    panic!("the session does not answer");
+}
+
+/// Wait for `count` responses and take them from the output.
+async fn receive(count: usize) -> Vec<Response> {
+    wait_until(|| responses(&LINE.output.lock().unwrap()).len() >= count).await;
+    responses(&core::mem::take(&mut *LINE.output.lock().unwrap()))
+}
+
+/// A marker that changes while a session runs stops its next debugging
+/// request, and a screenshot in progress.
+async fn assert_revocation(context: &'static ExecutableContext, task: TaskIdentifier) {
+    let file_system = context.virtual_file_system;
+    let device = "/transfer-test/line";
+    file_system
+        .mount_character_device(task, device, LineDevice)
+        .await
+        .unwrap();
+    let input = File::open(file_system, task, device, AccessFlags::Read.into())
+        .await
+        .unwrap();
+    let output = File::open(file_system, task, device, AccessFlags::Write.into())
+        .await
+        .unwrap();
+    let flags = Flags::new(AccessFlags::Write, Some(CreateFlags::CREATE_TRUNCATE), None);
+    let errors = File::open(file_system, task, "/line-errors", flags)
+        .await
+        .unwrap();
+    let standard = Standard::new(context, input, output, errors);
+    let session = execute(
+        context,
+        "/applications/executables/transfer",
+        vec!["serve".into()],
+        standard,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_welcome(&receive(1).await);
+
+    let resolution = Message::DebugRequest(Request::Resolution);
+    let refused = |answers: &[Response]| {
+        matches!(
+            answers,
+            [Response::Failure(FailureCode::PermissionDenied, _)]
+        )
+    };
+    let enable = ["enable", "debugging"];
+
+    // The debugging marker is removed.
+    send(resolution);
+    assert_eq!(receive(2).await[1], Response::Done);
+    file_system
+        .remove(task, Path::from_str(DEBUGGING_MARKER_PATH))
+        .await
+        .unwrap();
+    send(resolution);
+    assert!(refused(&receive(1).await));
+    assert_eq!(transfer(context, task, &enable, b"").await.0, 0);
+
+    // The debugging marker changes its owner.
+    send(resolution);
+    assert_eq!(receive(2).await[1], Response::Done);
+    file_system
+        .set_ownership(task, DEBUGGING_MARKER_PATH, Some(GUEST), None)
+        .await
+        .unwrap();
+    send(resolution);
+    assert!(refused(&receive(1).await));
+    file_system
+        .set_ownership(
+            task,
+            DEBUGGING_MARKER_PATH,
+            Some(UserIdentifier::ROOT),
+            None,
+        )
+        .await
+        .unwrap();
+
+    // The transfer marker is removed.
+    send(resolution);
+    assert_eq!(receive(2).await[1], Response::Done);
+    assert_eq!(transfer(context, task, &["disable"], b"").await.0, 0);
+    send(resolution);
+    assert!(refused(&receive(1).await));
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+
+    // The marker is removed during the first bands of a screenshot.
+    *LINE.limit.lock().unwrap() = 4096;
+    send(Message::DebugRequest(Request::Screenshot));
+    wait_until(|| LINE.output.lock().unwrap().len() == 4096).await;
+    file_system
+        .remove(task, Path::from_str(DEBUGGING_MARKER_PATH))
+        .await
+        .unwrap();
+    *LINE.limit.lock().unwrap() = usize::MAX;
+    // The header, eight bands of ten frames and the failure.
+    let answers = receive(82).await;
+    assert_eq!(answers.len(), 82);
+    assert!(matches!(answers[0], Response::Screenshot(..)));
+    assert!(
+        answers[1..81]
+            .iter()
+            .all(|answer| matches!(answer, Response::DebugData(_)))
+    );
+    assert!(refused(&answers[81..]));
+
+    send(Message::End);
+    assert_eq!(receive(1).await, [Response::Done]);
+    assert_eq!(session.join().await, 0);
 }
 
 /// Start graphics on a screen with the size and pixel count of the boards.
@@ -473,4 +672,12 @@ async fn an_allowed_session_captures_the_screen_and_injects_input() {
     let mut expected = vec![Some(FailureCode::InvalidRequest); 8];
     expected.extend([None, Some(FailureCode::PermissionDenied), None]);
     assert_eq!(codes, expected);
+
+    assert_eq!(
+        transfer(context, task, &["enable", "debugging"], b"")
+            .await
+            .0,
+        0
+    );
+    assert_revocation(context, task).await;
 }
