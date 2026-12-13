@@ -439,6 +439,12 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
     .unwrap();
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
     assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.archive_sha256, describe("archive", &archive).sha256);
+    assert_eq!(origin.package_key, None);
 }
 
 /// The files of the test registry, keyed by URL, and the response in progress.
