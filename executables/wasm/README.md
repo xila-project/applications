@@ -582,6 +582,7 @@ such as fs-verity.
 - [0044. Write the WASI host once for every WebAssembly engine](../../documentation/decisions/0044-engine-neutral-wasi-host.md)
 - [0045. Charge lazy translation to the guest fuel](../../documentation/decisions/0045-charge-lazy-translation-to-guest-fuel.md)
 - [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
+- [0049. Serve the task metrics import on both engines](../../documentation/decisions/0049-serve-task-metrics-on-both-engines.md)
 
 ## Engine selection
 
