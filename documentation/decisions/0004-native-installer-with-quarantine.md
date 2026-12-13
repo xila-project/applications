@@ -18,6 +18,8 @@ The on-device installer is one native Xila executable, `executables/package`, re
 
 [Applications issue 477](https://github.com/xila-project/applications/issues/477) records the change to registry-backed installation from a local path. The installer reads the manifest to find the registry entry. During extraction, it hashes and counts each archive block. Before sealing or activating the bundle, it checks the complete archive against the SHA-256 and size in the signed entry. The manifest signature and file hashes are still checked during extraction. The installer uses the existing TAR block for the archive digest and does not allocate another buffer.
 
+[Applications issue 495](https://github.com/xila-project/applications/issues/495) extends this to every installation. The installer hashes the blocks that it extracts, and the origin records that digest. It does not read an archive only to compute a digest. A downloaded archive has the same check against its entry as a local one. The download also keeps its own digest check, so that the TAR parser never reads a download that differs from its entry. The cost is one more SHA-256 pass over each downloaded archive.
+
 ## Impact on the design priorities
 
 - RAM: streaming verification keeps one 512-byte block and the bounded manifest in memory, not the archive.

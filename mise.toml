@@ -60,6 +60,14 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --do
 cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
 """
 
+[tasks."size:heap"]
+description = "Measure the peak heap of a package installation on the host"
+run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
+
+[tasks."size:probe"]
+description = "Measure the flash and static RAM of an executable: installer, shell or shell_full"
+run = "tools/size_probe/measure.sh"
+
 [tasks."localization:lint"]
 description = "Validate application translation keys and catalogs"
 run = "node tools/localization/check.mjs && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs && npm exec prettier -- --check \"**/*.json\""

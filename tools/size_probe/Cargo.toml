@@ -1,0 +1,35 @@
+[package]
+name = "xila-applications-size-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+# A separate workspace: the host builds of the repository do not see this `no_std` binary.
+[workspace]
+
+[dependencies]
+critical-section = { version = "1.2", features = ["restore-state-bool"] }
+embassy-time-driver = "0.2"
+installer = { package = "xila-package-application", path = "../../executables/package", optional = true }
+shell = { package = "xila-command-line-shell", path = "../../executables/shell/command_line", default-features = false, optional = true }
+xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
+
+[features]
+# Select one entry point. `shell_full` enables the default features of the shell.
+installer = ["dep:installer"]
+shell = ["dep:shell"]
+shell_full = ["shell", "shell/default"]
+
+# The settings of the Platforms firmware. The entry points do not link LVGL.
+[profile.release-embedded]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = true
+
+[patch.crates-io]
+littlefs2-sys = { git = "https://github.com/xila-project/core", branch = "main" }

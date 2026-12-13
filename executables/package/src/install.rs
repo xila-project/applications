@@ -6,6 +6,9 @@
 //! through a repository: the root authenticates the repository key. The
 //! signed entry supplies the package key for manifest verification.
 //!
+//! The installer hashes the archive blocks that it extracts. A registry entry
+//! must pin that digest and size.
+//!
 //! The verified bundle is then activated by package_manager's
 //! crash-consistent installation transactions (see `transaction`).
 //!
@@ -25,18 +28,19 @@ use xila::{
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_package_manager::installation::{self, Activated, Mode};
-use xila_package_manager::trust::SignedRotation;
+use xila_package_manager::trust::{self, SignedRotation};
 use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
     MAX_MANIFEST_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, RegistryEntry,
     SIGNATURE_PATH, STAGING_PREFIX, XilaVersion, decode_sha256, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
-use xila_package_verification::{
-    ContentVerifier, MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey,
-};
+use xila_package_verification::{MAX_PUBLIC_KEY_BYTES, Sha256Verifier, SuitePublicKey};
 
-use crate::transaction::{LAYOUT, Session};
+use crate::{
+    repository,
+    transaction::{LAYOUT, Session},
+};
 
 /// Same as `Path::APPLICATION_BUNDLES`; a `&str` because `Path::as_str` is not `const`.
 pub const INSTALLED_ROOT: &str = "/applications/bundles";
@@ -262,6 +266,10 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     .into())
 }
 
+/// Extract `archive` into `staging` and return its manifest. `digest` receives
+/// the SHA-256 of the blocks that were read. With `expected_archive`, those
+/// blocks must have its digest and size. The caller owns `digest`, so that the
+/// nested futures do not each hold a copy of it.
 async fn extract(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
@@ -269,6 +277,7 @@ async fn extract(
     staging: &str,
     trusted: Option<&SuitePublicKey>,
     expected_archive: Option<&Archive>,
+    digest: &mut [u8; 32],
 ) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
@@ -282,19 +291,16 @@ async fn extract(
         let mut checked = false;
 
         let result = async {
-            let mut archive_verifier = expected_archive
-                .map(|archive| {
-                    let digest =
-                        decode_sha256(&archive.sha256).map_err(|_| "invalid archive digest")?;
-                    ContentVerifier::new(archive.size, digest).map_err(|_| "invalid archive size")
-                })
-                .transpose()?;
+            let mut hasher = Sha256Verifier::new();
+            let mut length = 0u64;
             while next_block(&mut source, &mut block).await? {
-                if let Some(archive_verifier) = &mut archive_verifier {
-                    archive_verifier
-                        .update(&block)
-                        .map_err(|_| ARCHIVE_MISMATCH)?;
+                length += BLOCKSIZE as u64;
+                if expected_archive.is_some_and(|expected| length > expected.size) {
+                    return Err(ARCHIVE_MISMATCH.into());
                 }
+                hasher
+                    .update(&block)
+                    .map_err(|_| "archive too large".to_string())?;
 
                 // Authenticate this block before extracting its contents.
                 // A corrupt chunk is never accepted even if the TAR parser
@@ -352,8 +358,13 @@ async fn extract(
                 check_compatibility(&manifest, RUNNING_TARGET)?;
             }
             // The archive digest covers every block, including TAR end padding.
-            if let Some(archive_verifier) = archive_verifier {
-                archive_verifier.verify().map_err(|_| ARCHIVE_MISMATCH)?;
+            *digest = hasher
+                .finalize()
+                .map_err(|_| "hashing failed".to_string())?;
+            if expected_archive.is_some_and(|expected| {
+                length != expected.size || decode_sha256(&expected.sha256).ok() != Some(*digest)
+            }) {
+                return Err(ARCHIVE_MISMATCH.into());
             }
             Ok(manifest)
         }
@@ -537,47 +548,6 @@ pub fn new_download_path() -> String {
     format!("{INSTALLED_ROOT}/{DOWNLOAD_PREFIX}{id:x}.xpk")
 }
 
-/// Lowercase hexadecimal SHA-256 of a file.
-pub async fn archive_sha256(
-    vfs: &'static VirtualFileSystem,
-    task: TaskIdentifier,
-    archive: &str,
-) -> Result<String, String> {
-    let mut file = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
-        .await
-        .map_err(|e| error("cannot open package archive", e))?;
-    let operation = async {
-        let mut hasher = Sha256Verifier::new();
-        let mut buffer = [0u8; BLOCKSIZE];
-        loop {
-            let count = file
-                .read(&mut buffer)
-                .await
-                .map_err(|e| error("package read failed", e))?;
-            if count == 0 {
-                break;
-            }
-            hasher
-                .update(&buffer[..count])
-                .map_err(|_| "archive too large".to_string())?;
-        }
-        let digest = hasher
-            .finalize()
-            .map_err(|_| "hashing failed".to_string())?;
-        Ok::<_, String>(digest.iter().map(|b| format!("{b:02x}")).collect())
-    }
-    .await;
-    let close = file
-        .close(vfs)
-        .await
-        .map_err(|e| error("archive close failed", e));
-    match (operation, close) {
-        (Err(e), _) => Err(e),
-        (Ok(_), Err(e)) => Err(e),
-        (Ok(digest), Ok(())) => Ok(digest),
-    }
-}
-
 /// A package installed or upgraded by [`install_verified`].
 pub struct Installed {
     pub name: String,
@@ -587,40 +557,46 @@ pub struct Installed {
 
 const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
 
-/// How to obtain the archive digest to record in the origin.
-pub enum ArchiveDigest<'a> {
-    /// Digest supplied by the download or local archive reader.
-    Recorded(&'a str),
-    /// Registry digest and size to check during extraction.
-    Check(&'a Archive),
+/// Where an archive comes from, and what authenticates it.
+pub enum Source<'a> {
+    /// A local archive outside the repositories, with the developer key that
+    /// must have signed it, or `None` to not authenticate its publisher.
+    Local(Option<&'a SuitePublicKey>),
+    /// The signed entry of `repository`. It pins the archive bytes, the
+    /// manifest and the package key.
+    Registry {
+        repository: &'a str,
+        entry: &'a RegistryEntry,
+    },
 }
 
-/// Verify `archive` into a staging directory, then activate it.
-/// With `expected`, every field the registry entry copied from the signed
-/// manifest must match before anything is published. With
-/// `ArchiveDigest::Check`, the registry entry must also pin the bytes read
-/// during extraction.
-#[allow(clippy::too_many_arguments)]
+/// Verify `archive` into a staging directory, then activate it. With
+/// [`Source::Registry`], the extracted bytes and the manifest must match the
+/// entry before anything is published.
 pub async fn install_verified(
     session: &mut Session,
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
-    key: Option<&SuitePublicKey>,
-    expected: Option<&RegistryEntry>,
-    repository: Option<&str>,
-    archive_digest: ArchiveDigest<'_>,
+    source: Source<'_>,
     mode: Mode,
     rotations: &[SignedRotation<'_>],
 ) -> Result<Installed, String> {
-    let (archive_sha256, expected_archive) = match archive_digest {
-        ArchiveDigest::Recorded(digest) => (digest, None),
-        ArchiveDigest::Check(archive) => (archive.sha256.as_str(), Some(archive)),
+    let entry_key;
+    let (key, entry, repository) = match source {
+        Source::Local(key) => (key, None, None),
+        Source::Registry { repository, entry } => {
+            entry_key = trust::package_key(entry)
+                .map_err(|problem| repository::rejected(repository, &entry.name, problem))?;
+            (Some(&entry_key), Some(entry), Some(repository))
+        }
     };
     let (staging_name, staging) = new_staging(vfs, task).await?;
+    let mut digest = [0; 32];
     let verified = async {
-        let manifest = extract(vfs, task, archive, &staging, key, expected_archive).await?;
-        if let Some(entry) = expected {
+        let expected = entry.map(|entry| &entry.archive);
+        let manifest = extract(vfs, task, archive, &staging, key, expected, &mut digest).await?;
+        if let Some(entry) = entry {
             entry
                 .check_indexed_manifest(&manifest)
                 .map_err(|_| "package differs from its registry entry".to_string())?;
@@ -648,9 +624,13 @@ pub async fn install_verified(
         repository: repository.map(Into::into),
         name: name.clone(),
         version: version.clone(),
-        archive_sha256: archive_sha256.into(),
-        package_key: expected.map(|entry| entry.package_key.clone()),
+        // Format the digest here, so that no string is allocated during the
+        // earlier steps, which need more memory.
+        archive_sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+        package_key: entry.map(|entry| entry.package_key.clone()),
     };
+    #[cfg(all(test, target_os = "linux"))]
+    crate::heap_probe::start_activation();
     match installation::activate(
         &mut session.storage,
         &LAYOUT,
@@ -752,20 +732,8 @@ pub async fn install_local(
         Some(path) => Some(read_public_key(vfs, task, path).await?),
         None => None,
     };
-    let digest = archive_sha256(vfs, task, archive).await?;
-    install_verified(
-        session,
-        vfs,
-        task,
-        archive,
-        key.as_ref(),
-        None,
-        None,
-        ArchiveDigest::Recorded(&digest),
-        mode,
-        &[],
-    )
-    .await
+    let source = Source::Local(key.as_ref());
+    install_verified(session, vfs, task, archive, source, mode, &[]).await
 }
 
 /// The manifest of the installed package `name`, or `None` when it is not
