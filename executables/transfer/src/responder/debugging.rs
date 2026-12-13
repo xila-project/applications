@@ -78,6 +78,7 @@ impl Session<'_> {
                 manager.inject_key(key(name)?, input_state(state)).await
             }
             Request::PressKey { key: name } => manager.inject_key_press(key(name)?).await,
+            // Not supported: https://github.com/xila-project/applications/issues/505
             Request::Diagnostics
             | Request::Capabilities
             | Request::UserInterfaceTree { .. }

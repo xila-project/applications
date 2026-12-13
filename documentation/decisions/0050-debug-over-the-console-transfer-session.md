@@ -4,7 +4,7 @@
 - Date: 2026-12-13
 - Source: Recorded ([Issue 494](https://github.com/xila-project/applications/issues/494))
 - Crates: xila-transfer-application, xila-key-names
-- Review trigger: A host client needs the user interface tree, selector clicks or diagnostics on a board.
+- Review trigger: A host client needs the user interface tree, selector clicks or diagnostics on a board ([Issue 505](https://github.com/xila-project/applications/issues/505)).
 
 ## Context
 
