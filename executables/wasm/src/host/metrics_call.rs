@@ -3,38 +3,27 @@
 //! The guest passes a header and two record buffers in its own memory. The host
 //! writes the fixed-size records of `xila_task_metrics` in little-endian order.
 //! Sampling is asynchronous, so the call suspends the guest.
+//!
+//! The sampler does not depend on an engine. An engine adapter starts the call,
+//! stops the guest, and completes the request before the guest resumes.
+//!
+//! Without the `task_metrics` feature, the Wasmi import returns
+//! `STATUS_UNAVAILABLE` and the WAMR host does not register the import.
 
 #[cfg(feature = "task_metrics")]
 mod sampling;
-
-use wasmi::Linker;
-
-use super::store::GlobalStore;
+#[cfg(all(
+    feature = "task_metrics",
+    feature = "engine_wamr",
+    not(target_arch = "wasm32")
+))]
+pub(super) mod wamr_adapter;
+#[cfg(feature = "engine_wasmi")]
+mod wasmi_adapter;
 
 #[cfg(feature = "task_metrics")]
 pub(super) use sampling::Request;
 #[cfg(feature = "task_metrics")]
-use sampling::call;
-#[cfg(feature = "task_metrics")]
 pub use sampling::{DEFAULT_TASK_METRICS_INTERVAL_MILLISECONDS, TaskMetricsState};
-
-#[cfg(not(feature = "task_metrics"))]
-fn call(
-    _: wasmi::Caller<'_, GlobalStore>,
-    _: super::translation::WasmUsize,
-    _: super::translation::WasmUsize,
-    _: super::translation::WasmUsize,
-    _: super::translation::WasmUsize,
-    _: super::translation::WasmUsize,
-) -> i32 {
-    xila_task_metrics::STATUS_UNAVAILABLE
-}
-
-/// Adds the task metrics import to `linker`. With sampling enabled,
-/// [`crate::execution::run`] serves the suspended call.
-pub fn add_task_metrics_to_linker(
-    linker: &mut Linker<GlobalStore>,
-) -> crate::host::error::Result<()> {
-    linker.func_wrap("host", "xila_task_metrics", call)?;
-    Ok(())
-}
+#[cfg(feature = "engine_wasmi")]
+pub use wasmi_adapter::add_task_metrics_to_linker;

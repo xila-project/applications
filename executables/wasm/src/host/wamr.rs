@@ -7,6 +7,9 @@ mod graphics;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
+#[cfg(feature = "task_metrics")]
+use super::metrics_call::{TaskMetricsState, wamr_adapter as task_metrics};
+
 use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
@@ -40,6 +43,8 @@ pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
             c"(iiiiiiiiii)i",
             graphics::call,
         ),
+        #[cfg(feature = "task_metrics")]
+        HostFunction::new(c"xila_task_metrics", c"(iiiii)i", task_metrics::call),
         HostFunction::new(c"hello", c"(i)", hello),
     ],
 };
@@ -51,6 +56,8 @@ pub struct State {
     pub(crate) wasi: WasiContext,
     /// The WASI call that waits, from its import until the resume.
     pub(crate) pending: Option<Pending>,
+    #[cfg(feature = "task_metrics")]
+    pub(crate) task_metrics: task_metrics::State,
     /// WAMR runs the start function of the module during the instantiation.
     /// That call cannot suspend, so a WASI call that must wait traps.
     pub(crate) in_start_function: bool,
@@ -71,6 +78,8 @@ impl State {
             control,
             wasi,
             pending: None,
+            #[cfg(feature = "task_metrics")]
+            task_metrics: Default::default(),
             in_start_function: true,
             #[cfg(feature = "graphics")]
             graphics: graphics::State::new(context.graphics_manager),
@@ -224,6 +233,8 @@ impl Engine for WamrEngine {
             settings,
             path,
             arguments,
+            #[cfg(feature = "task_metrics")]
+            options,
             ..
         } = launch;
         let stack_size = u32::try_from(settings.stack_size)
@@ -234,7 +245,12 @@ impl Engine for WamrEngine {
         let root_directory =
             DirectoryVariant::preopen(context.virtual_file_system, task, Path::from_str("/")).await;
         let wasi = WasiContext::new(context, task, standard, path, arguments, root_directory)?;
-        let state = State::new(context, task, control, wasi);
+        #[allow(unused_mut, reason = "The task metrics policy needs a mutable state")]
+        let mut state = State::new(context, task, control, wasi);
+        #[cfg(feature = "task_metrics")]
+        {
+            state.task_metrics.native = TaskMetricsState::new(options);
+        }
         state.stop().check()?;
         #[allow(unused_mut, reason = "The native stack boundary is set on Xtensa")]
         let mut instance = module
@@ -272,6 +288,11 @@ impl Engine for WamrEngine {
         let instance = &mut guest.instance;
         if let Some(pending) = instance.data_mut().pending.take() {
             let call = wamr_adapter::resume(instance, pending, guest.instruction_limit).await?;
+            return classify_call(instance.data(), call);
+        }
+        #[cfg(feature = "task_metrics")]
+        if let Some(request) = instance.data_mut().task_metrics.pending.take() {
+            let call = task_metrics::resume(instance, request, guest.instruction_limit).await?;
             return classify_call(instance.data(), call);
         }
         #[cfg(feature = "graphics")]

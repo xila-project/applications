@@ -2,7 +2,6 @@ use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, once_lock::OnceLock,
 };
 use embassy_time::{Duration, Instant};
-use wasmi::Caller;
 use xila::task::{
     Manager,
     metrics::{ExecutorMetrics, ExecutorMetricsSlot, MetricsError, MetricsSample, TaskMetrics},
@@ -15,9 +14,7 @@ use xila_task_metrics::{
 
 use crate::host::{
     LaunchOptions,
-    execution::{PendingCall, Suspend},
-    store::GlobalStore,
-    translation::{GuestMemory, GuestSlice, WasmUsize, borrow_memory, get_memory},
+    translation::{GuestMemory, GuestSlice, WasmUsize},
 };
 
 /// Default minimum interval between successful samples for one guest.
@@ -145,6 +142,28 @@ pub struct Request {
 }
 
 impl Request {
+    /// Starts a call with the five parameters of the import. `Err` is the status
+    /// of a call that ends at once: the guest does not stop for it.
+    pub(crate) fn start(
+        state: &TaskMetricsState,
+        memory: &GuestMemory<'_>,
+        [header, executors, executor_capacity, tasks, task_capacity]: [WasmUsize; 5],
+    ) -> Result<Self, i32> {
+        let request = Self::prepare(
+            memory,
+            header,
+            executors,
+            executor_capacity,
+            tasks,
+            task_capacity,
+        )
+        .ok_or(STATUS_INVALID_MEMORY)?;
+        if Instant::now() < state.next_sample {
+            return Err(STATUS_BUSY);
+        }
+        Ok(request)
+    }
+
     /// Checks every output range, so that a bad one fails before any work.
     fn prepare(
         memory: &GuestMemory<'_>,
@@ -268,11 +287,11 @@ impl Request {
 
         // A buffer of zero records has no bytes, and may have a null offset.
         if !self.executors.is_empty() {
-            let records = memory
+            let (records, _) = memory
                 .bytes_mut(self.executors)
                 .unwrap()
-                .chunks_exact_mut(size_of::<ExecutorRecord>());
-            for (record, executor) in records.zip(executors) {
+                .as_chunks_mut::<{ size_of::<ExecutorRecord>() }>();
+            for (record, executor) in records.iter_mut().zip(executors) {
                 let idle = executor.idle_nanoseconds.unwrap_or(IDLE_UNMEASURED);
                 let identifier = identifiers.identifier(executor.executor);
                 record[0..8].copy_from_slice(&identifier.to_le_bytes());
@@ -282,11 +301,11 @@ impl Request {
             }
         }
         if !tasks.is_empty() {
-            let records = memory
+            let (records, _) = memory
                 .bytes_mut(self.tasks)
                 .unwrap()
-                .chunks_exact_mut(size_of::<TaskRecord>());
-            for (record, task) in records.zip(tasks) {
+                .as_chunks_mut::<{ size_of::<TaskRecord>() }>();
+            for (record, task) in records.iter_mut().zip(tasks) {
                 let executor = task
                     .executor
                     .map_or(NO_EXECUTOR, |executor| identifiers.identifier(executor));
@@ -300,35 +319,6 @@ impl Request {
             }
         }
     }
-}
-
-pub(super) fn call(
-    mut caller: Caller<'_, GlobalStore>,
-    header: WasmUsize,
-    executors: WasmUsize,
-    executor_capacity: WasmUsize,
-    tasks: WasmUsize,
-    task_capacity: WasmUsize,
-) -> Result<i32, wasmi::Error> {
-    let Some(memory) = get_memory(&caller) else {
-        return Ok(STATUS_INVALID_MEMORY);
-    };
-    let Some(request) = Request::prepare(
-        &borrow_memory(&memory, &mut caller),
-        header,
-        executors,
-        executor_capacity,
-        tasks,
-        task_capacity,
-    ) else {
-        return Ok(STATUS_INVALID_MEMORY);
-    };
-    let data = caller.data();
-    if Instant::now() < data.task_metrics.next_sample {
-        return Ok(STATUS_BUSY);
-    }
-    caller.data_mut().pending = Some(PendingCall::TaskMetrics { request, memory });
-    Err(wasmi::Error::host(Suspend))
 }
 
 #[cfg(test)]

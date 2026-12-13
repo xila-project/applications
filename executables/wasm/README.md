@@ -149,9 +149,9 @@ Validators must enable the proposal too, for example
 ## Task metrics
 
 The host import `host.xila_task_metrics` gives every guest system executor
-totals. The Wasmi host serves this import; the WAMR host registers just
-`host.xila_graphics_call_retry` and `host.hello`, so a guest that imports it
-runs on Wasmi only ([applications#496](https://github.com/xila-project/applications/issues/496)).
+totals. Both engines serve it with the same sampler
+(`src/host/metrics_call/sampling.rs`). An engine adapter stops the guest,
+and completes the sample before the guest resumes.
 A trusted launcher can grant a guest access to per-task activity.
 Rust guests call `wasm::task_metrics::read` with the `guest` feature and
 compute loads with `executor_loads`, `total_load` and `task_shares`.
@@ -203,8 +203,11 @@ sets the runner options with `with_options`. The default runner leaves the grant
 and guest arguments, the guest environment and the module cannot grant access.
 
 Enable `xila-wasm/task_metrics` in the host build to include the sampler and
-enable Core task metrics. Without this feature, the import returns status 3
-without reading guest memory.
+enable Core task metrics. Without this feature, the engines differ:
+
+- The Wasmi import returns status 3 without reading guest memory.
+- The WAMR host does not register the import, so it adds no code or static
+  data. A guest that imports it does not start.
 
 ## WASI Preview 1
 
