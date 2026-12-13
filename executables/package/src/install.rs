@@ -600,6 +600,10 @@ pub enum Source<'a> {
     Local(Option<&'a SuitePublicKey>),
     /// The signed entry of `repository`. It pins the archive bytes, the
     /// manifest and the package key.
+    ///
+    /// The installer does not authenticate the entry again, and the type does
+    /// not prove it. Pass only an entry that `trust::check_listed` and
+    /// `TrustedRoot::verify_entry` accepted, as `repository::find` does.
     Registry {
         repository: &'a str,
         entry: &'a RegistryEntry,
