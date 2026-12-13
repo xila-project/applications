@@ -1,0 +1,73 @@
+name: Publish bundles on GitHub Pages
+
+# Recovery path for the "Publish | Signed bundles on GitHub Pages" step of the
+# release job in ci.yml. A rerun of that job finds the tags created and skips
+# the step. This workflow downloads the signed bundles from the GitHub releases
+# and publishes them again. Bundles that are already on gh-pages with the same
+# bytes are skipped. A bundle with different bytes fails the run
+# (package_manager#141).
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Release tags separated by spaces, for example xila.clock-v0.5.1. Empty: the latest release of each application."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: "Publish / Signed bundles on GitHub Pages"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - name: "Setup | Download signed bundles from the releases"
+        id: bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ inputs.tags }}
+          BUNDLES: ${{ runner.temp }}/bundles
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAGS" ]]; then
+            # The newest version of each application, from tags xila.<name>-v<version>.
+            TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
+              --json tagName --jq '.[].tagName' \
+              | grep -E '^xila\.[a-z0-9-]+-v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V \
+              | awk '{ name = $0; sub(/-v[0-9.]+$/, "", name); latest[name] = $0 } END { for (name in latest) print latest[name] }' \
+              | sort)"
+          fi
+          mkdir -p "$BUNDLES"
+          for tag in $TAGS; do
+            if [[ ! "$tag" =~ ^xila\.([a-z0-9-]+)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              echo "::error::invalid release tag $tag"
+              exit 1
+            fi
+            name="${BASH_REMATCH[1]}"
+            version="${BASH_REMATCH[2]}"
+            archive="dev.xila.$name-$version-wasm32-wasip1.xpk"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$BUNDLES" \
+              --pattern "$archive" --pattern "$archive.sha256"
+            (cd "$BUNDLES" && sha256sum --check --strict "$archive.sha256")
+            printf 'dev.xila.%s %s %s\n' "$name" "$version" "$BUNDLES/$archive" >> "$RUNNER_TEMP/pages-packages"
+          done
+          {
+            echo "packages<<XILA_PACKAGES"
+            cat "$RUNNER_TEMP/pages-packages"
+            echo "XILA_PACKAGES"
+          } >> "$GITHUB_OUTPUT"
+      - name: "Publish | Signed bundles on GitHub Pages"
+        uses: xila-project/package_manager/.github/actions/publish-pages@5c3c191616b2ebdd128d8fddc539e460c6daf04a
+        with:
+          packages: ${{ steps.bundles.outputs.packages }}
