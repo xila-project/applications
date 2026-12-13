@@ -31,7 +31,13 @@ Editable format 3 package manifests live in `packaging/`. They record the
 package identity and minimum Xila version (`xila_version`). The package
 workflow stages the WASI executable and its shortcuts, then builds and
 verifies a signed `.xpk` archive and its SHA-256 digest. Pull requests use a
-test signing key. Release jobs publish the signed archive and digest.
+test signing key. Release jobs publish the signed archive and digest in the
+GitHub release. They also commit the archive to the `gh-pages` branch, which
+GitHub Pages serves at
+`https://xila-project.github.io/applications/packages/<identifier>/<version>/<file name>`
+with CORS headers, so web pages can download it. Registry entries use that URL.
+A published archive is never replaced
+([package_manager#141](https://github.com/xila-project/package_manager/issues/141)).
 Before Xila 1.0, the package requires the same Xila minor version. From
 Xila 1.0 onward, the package requires the same major version and at least
 its declared minor version. See the
