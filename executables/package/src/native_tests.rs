@@ -799,6 +799,24 @@ async fn a_repository_refuses_a_download_that_differs_from_its_entry() {
     assert!(device.is_clean().await, "no download file remains");
 }
 
+/// Change the modification time in the TAR header of `name` and update the
+/// header checksum. No file content changes.
+fn touch_header(archive: &[u8], name: &str) -> Vec<u8> {
+    let mut archive = archive.to_vec();
+    let header = archive
+        .as_chunks_mut::<{ tar_no_std::BLOCKSIZE }>()
+        .0
+        .iter_mut()
+        .find(|block| block.starts_with(name.as_bytes()) && block[name.len()] == 0)
+        .unwrap();
+    // The last octal digit of the time, before its terminator.
+    header[146] ^= 1;
+    header[148..156].fill(b' ');
+    let checksum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    archive
+}
+
 /// A registry source checks the file that extraction reads. This holds for a
 /// downloaded file, also when it changes after the download verified it.
 #[task::test]
@@ -812,8 +830,10 @@ async fn a_registry_source_checks_the_archive_that_it_extracts() {
     other.program_bytes = b"\x7fELF another program";
     let path = format!("/temporary/{NAME}.xpk");
     let mut session = transaction::begin(device.vfs, device.task).await.unwrap();
+    // The same manifest, signature and payloads, at the same size.
+    let touched = touch_header(&archive, "executables/hello");
 
-    for (bytes, accepted) in [(other.archive(), false), (archive, true)] {
+    for (bytes, accepted) in [(other.archive(), false), (touched, false), (archive, true)] {
         write(device.vfs, device.task, &path, &bytes).await;
         let source = install::Source::Registry {
             repository: "xila",
