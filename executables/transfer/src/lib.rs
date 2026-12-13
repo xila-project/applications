@@ -20,6 +20,29 @@ use users::{GroupIdentifier, UserIdentifier};
 /// Marker file whose presence enables `transfer serve`.
 pub const MARKER_PATH: &str = "/configuration/system/device_transfer_enabled";
 
+/// Marker file whose presence, with [`MARKER_PATH`], enables console debugging.
+#[cfg(feature = "development_debugging")]
+pub const DEBUGGING_MARKER_PATH: &str = "/configuration/system/device_debugging_enabled";
+
+/// What a marker file enables. Without debugging, the type has one value and
+/// no size.
+#[derive(Clone, Copy)]
+enum Service {
+    Transfer,
+    #[cfg(feature = "development_debugging")]
+    Debugging,
+}
+
+impl Service {
+    fn marker_path(self) -> &'static &'static str {
+        match self {
+            Self::Transfer => &MARKER_PATH,
+            #[cfg(feature = "development_debugging")]
+            Self::Debugging => &DEBUGGING_MARKER_PATH,
+        }
+    }
+}
+
 pub struct TransferExecutable;
 
 impl ExecutableTrait for TransferExecutable {
@@ -34,16 +57,29 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
         .task_manager
         .get_current_task_identifier()
         .await;
-    let [command] = arguments.as_slice() else {
+    let words = arguments.as_slice();
+    #[cfg(not(feature = "development_debugging"))]
+    let service = Service::Transfer;
+    // `debugging` after a command other than `serve` selects its marker.
+    #[cfg(feature = "development_debugging")]
+    let (words, service) = match words {
+        [command, name] if name == "debugging" && command != "serve" => {
+            (&words[..1], Service::Debugging)
+        }
+        _ => (words, Service::Transfer),
+    };
+    let [command] = words else {
         return Err(usage_error(&mut standard));
     };
     let result = match command.as_str() {
-        "serve" if is_enabled(&standard, task).await => responder::serve(&mut standard, task).await,
+        "serve" if is_enabled(&standard, task, service).await => {
+            responder::serve(&mut standard, task).await
+        }
         "serve" => Err(String::from(t!("errors.disabled"))),
-        "enable" => set_enabled(&standard, task, true).await,
-        "disable" => set_enabled(&standard, task, false).await,
+        "enable" => set_enabled(&standard, task, service, true).await,
+        "disable" => set_enabled(&standard, task, service, false).await,
         "status" => {
-            let state = if is_enabled(&standard, task).await {
+            let state = if is_enabled(&standard, task, service).await {
                 t!("status.enabled")
             } else {
                 t!("status.disabled")
@@ -53,6 +89,8 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
         }
         "--help" | "-h" | "help" => {
             let _ = writeln!(standard.out(), "{}", t!("help.usage"));
+            #[cfg(feature = "development_debugging")]
+            let _ = writeln!(standard.out(), "{}", t!("help.debugging"));
             Ok(())
         }
         _ => return Err(usage_error(&mut standard)),
@@ -65,6 +103,8 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
 
 fn usage_error(standard: &mut Standard<'_>) -> NonZeroUsize {
     let _ = writeln!(standard.error(), "{}", t!("help.usage"));
+    #[cfg(feature = "development_debugging")]
+    let _ = writeln!(standard.error(), "{}", t!("help.debugging"));
     NonZeroUsize::new(2).unwrap()
 }
 
@@ -94,12 +134,12 @@ async fn check_marker_parent(standard: &Standard<'static>, task: TaskIdentifier)
     true
 }
 
-async fn is_enabled(standard: &Standard<'static>, task: TaskIdentifier) -> bool {
+async fn is_enabled(standard: &Standard<'static>, task: TaskIdentifier, service: Service) -> bool {
     check_marker_parent(standard, task).await
         && standard
             .context
             .virtual_file_system
-            .get_link_statistics_for_task(task, &MARKER_PATH)
+            .get_link_statistics_for_task(task, service.marker_path())
             .await
             .is_ok_and(|statistics| root_controls(statistics, Kind::File))
 }
@@ -107,6 +147,7 @@ async fn is_enabled(standard: &Standard<'static>, task: TaskIdentifier) -> bool 
 async fn set_enabled(
     standard: &Standard<'static>,
     task: TaskIdentifier,
+    service: Service,
     enabled: bool,
 ) -> Result<(), String> {
     if !matches!(
@@ -123,7 +164,7 @@ async fn set_enabled(
     let result = if enabled {
         match file_system
             .open_with_permissions(
-                &MARKER_PATH,
+                service.marker_path(),
                 Flags::new(
                     AccessFlags::Write,
                     Some(CreateFlags::CREATE_EXCLUSIVE),
@@ -135,11 +176,16 @@ async fn set_enabled(
             .await
         {
             Ok(file) => file.close(file_system).await,
-            Err(io_error::Kind::AlreadyExists) if is_enabled(standard, task).await => Ok(()),
+            Err(io_error::Kind::AlreadyExists) if is_enabled(standard, task, service).await => {
+                Ok(())
+            }
             Err(error) => Err(error),
         }
     } else {
-        match file_system.remove(task, Path::from_str(MARKER_PATH)).await {
+        match file_system
+            .remove(task, Path::from_str(service.marker_path()))
+            .await
+        {
             Err(io_error::Kind::NotFound) => Ok(()),
             result => result,
         }
@@ -147,7 +193,11 @@ async fn set_enabled(
     result.map_err(|error| {
         alloc::format!(
             "{}",
-            t!("errors.marker_update", path = MARKER_PATH, error = error)
+            t!(
+                "errors.marker_update",
+                path = *service.marker_path(),
+                error = error
+            )
         )
     })
 }

@@ -55,6 +55,7 @@ testing = { package = "xila-testing", git = "https://github.com/xila-project/cor
 ] }
 testing_support = { package = "xila-testing-support", git = "https://github.com/xila-project/core", branch = "main" }
 device = { package = "xila-device", git = "https://github.com/xila-project/core", branch = "main" }
+graphics = { package = "xila-graphics", git = "https://github.com/xila-project/core", branch = "main" }
 
 # - Drivers
 drivers_core = { package = "xila-drivers-core", git = "https://github.com/xila-project/core", branch = "main" }
@@ -66,6 +67,7 @@ wasm = { package = "xila-wasm", path = "executables/wasm", default-features = fa
 pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_painter" }
 
 # - Libraries
+key_names = { package = "xila-key-names", path = "libraries/key_names" }
 xila_task_metrics = { package = "xila-task-metrics", path = "libraries/task_metrics" }
 wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_response" }
 
@@ -118,6 +120,7 @@ members = [
   "executables/shortcuts",
   "executables/shell/command_line",
   "executables/shell/graphical",
+  "libraries/key_names",
   "libraries/task_metrics",
   "libraries/wasm_response",
   "tools/wasm_guest_build",

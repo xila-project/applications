@@ -24,6 +24,8 @@ use xila::{
 use installer::PackageExecutable as Executable;
 #[cfg(feature = "shell")]
 use shell::ShellExecutable as Executable;
+#[cfg(feature = "transfer")]
+use transfer::TransferExecutable as Executable;
 
 static HEAP: memory::RegionManager<1> = memory::RegionManager::new(
     [memory::RegionDescriptor::new(memory::CapabilityFlags::all())],
@@ -81,14 +83,27 @@ fn probe(
     standard: Standard<'static>,
     arguments: Vec<String>,
     heap: &'static mut [MaybeUninit<u8>],
+    #[cfg(feature = "graphics")] screen: &'static dyn xila::file_system::DirectCharacterDevice,
+    #[cfg(feature = "graphics")] time: &'static xila::time::Manager<'static>,
 ) {
     assert!(HEAP.init_region_from_slice(0, heap));
-    let mut future = pin!(Executable::main(standard, arguments));
+    #[cfg(feature = "graphics")]
+    let _ = black_box(drive(xila::graphics::initialize_with_input_devices(
+        time,
+        screen,
+        &[],
+        128,
+        false,
+    )));
+    let _ = black_box(drive(Executable::main(standard, arguments)));
+}
+
+fn drive<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
     let mut context = Context::from_waker(Waker::noop());
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            let _ = black_box(output);
-            return;
+            return output;
         }
     }
 }

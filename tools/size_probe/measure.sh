@@ -1,9 +1,10 @@
 #!/bin/sh
-# Usage: tools/size_probe/measure.sh installer|shell|shell_full
+# Usage: tools/size_probe/measure.sh FEATURES
+# FEATURES selects the probe features, for example `shell` or `transfer,graphics`.
 # Set CC_thumbv7em_none_eabihf or LLVM_SIZE to use other tools than clang and llvm-size.
 set -eu
 
-feature=${1:?usage: measure.sh installer|shell|shell_full}
+feature=${1:?usage: measure.sh FEATURES}
 directory=$(cd "$(dirname "$0")" && pwd)
 target=thumbv7em-none-eabihf
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$directory/target}"

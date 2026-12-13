@@ -10,7 +10,13 @@ rustup target add thumbv7em-none-eabihf
 mise run size:probe installer   # the `package` command
 mise run size:probe shell       # the shell without its default features
 mise run size:probe shell_full  # the shell with its default features
+mise run size:probe transfer    # the `transfer` command
+mise run size:probe transfer,graphics  # the same, in a firmware with graphics
+mise run size:probe transfer_debugging # with console debugging and graphics
 ```
+
+The cost of console debugging is the difference between `transfer_debugging`
+and `transfer,graphics`.
 
 The probe needs `clang`, to compile the C code, and `llvm-size`. It uses the
 dependency versions of the `Cargo.lock` of the repository. It reports `.text`,

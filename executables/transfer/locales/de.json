@@ -6,6 +6,7 @@
     "console_read": "Die Konsole kann nicht gelesen werden ({error})",
     "console_write": "Auf die Konsole kann nicht geschrieben werden ({error})",
     "create_temporary": "Die temporäre Datei kann nicht erstellt werden",
+    "debugging_unavailable": "Das Debugging über die Konsole ist deaktiviert oder nicht erlaubt. Führen Sie sudo transfer enable debugging aus.",
     "detail": "{operation} ({error})",
     "digest_mismatch": "Die SHA-256-Prüfsumme stimmt nicht überein",
     "disabled": "Die Geräteübertragung ist deaktiviert. Aktivieren Sie sie mit sudo transfer enable.",
@@ -34,9 +35,12 @@
     "terminal_attributes": "Das Konsolenterminal kann nicht konfiguriert werden ({error})",
     "too_many_bytes": "Mehr Byte als angekündigt empfangen",
     "unexpected_message": "Unerwartete Nachricht",
+    "unsupported_key": "Nicht unterstützte Taste",
+    "unsupported_operation": "Dieser Debugging-Vorgang wird nicht unterstützt",
     "write_file": "In die Datei kann nicht geschrieben werden"
   },
   "help": {
+    "debugging": "Mit debugging nach enable, disable oder status steuern Sie das Konsolen-Debugging (Bildschirmfotos und Eingabe).",
     "usage": "Aufruf: transfer serve | enable | disable | status\nserve    Eine Übertragungssitzung auf dieser Konsole starten.\nenable   Übertragungssitzungen zulassen (nur root).\ndisable  Neue Übertragungssitzungen sperren (nur root).\nstatus   Anzeigen, ob Übertragungssitzungen erlaubt sind."
   },
   "status": {

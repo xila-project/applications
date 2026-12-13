@@ -6,6 +6,7 @@
     "console_read": "Cannot read the console ({error})",
     "console_write": "Cannot write to the console ({error})",
     "create_temporary": "Cannot create the temporary file",
+    "debugging_unavailable": "Console debugging is disabled or not permitted. Run sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
     "digest_mismatch": "The SHA-256 digest does not match",
     "disabled": "Device transfer is disabled. Run sudo transfer enable to allow it.",
@@ -34,9 +35,12 @@
     "terminal_attributes": "Cannot configure the console terminal ({error})",
     "too_many_bytes": "Received more bytes than announced",
     "unexpected_message": "Unexpected message",
+    "unsupported_key": "Unsupported key",
+    "unsupported_operation": "This debugging operation is not supported",
     "write_file": "Cannot write to the file"
   },
   "help": {
+    "debugging": "Add debugging after enable, disable or status to control console debugging (screenshots and input).",
     "usage": "Usage: transfer serve | enable | disable | status\nserve    Start a transfer session on this console.\nenable   Allow transfer sessions (root only).\ndisable  Block new transfer sessions (root only).\nstatus   Show whether transfer sessions are allowed."
   },
   "status": {
