@@ -14,7 +14,8 @@ pub const STATUS_SUCCESS: i32 = 0;
 pub const STATUS_INVALID_MEMORY: i32 = 2;
 /// Host call status: this system does not collect task metrics.
 pub const STATUS_UNAVAILABLE: i32 = 3;
-/// Host call status: a rate limit or contention prevented a sample. No output changed.
+/// Host call status: a rate limit, contention or a full heap prevented a sample.
+/// No output changed.
 pub const STATUS_BUSY: i32 = 4;
 /// Maximum number of executor records the host writes per call.
 pub const EXECUTOR_RECORD_LIMIT: usize = 4;

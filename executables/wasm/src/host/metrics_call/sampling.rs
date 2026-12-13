@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, once_lock::OnceLock,
 };
@@ -115,10 +117,10 @@ impl ExecutorIdentifiers {
     }
 }
 
+/// The state that stays between samples. Every board keeps it in static RAM,
+/// so the sample buffers are not part of it.
 struct Sampler {
     next_attempt: Instant,
-    executors: [ExecutorMetricsSlot; EXECUTOR_RECORD_LIMIT],
-    tasks: [TaskMetrics; TASK_RECORD_LIMIT],
     identifiers: ExecutorIdentifiers,
 }
 
@@ -126,11 +128,18 @@ impl Default for Sampler {
     fn default() -> Self {
         Self {
             next_attempt: Instant::MIN,
-            executors: Default::default(),
-            tasks: Default::default(),
             identifiers: Default::default(),
         }
     }
+}
+
+/// A sample buffer of `length` empty records, or `None` if the heap cannot hold
+/// it. It lives for one call.
+fn buffer<T: Default>(length: usize) -> Option<Vec<T>> {
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(length).ok()?;
+    buffer.resize_with(length, T::default);
+    Some(buffer)
 }
 
 /// The checked output ranges of one call.
@@ -252,7 +261,13 @@ impl Request {
             0
         };
         sampler.next_attempt = now.saturating_add(BOARD_INTERVAL);
-        let mut sample = match read(&mut sampler.executors, &mut sampler.tasks[..task_capacity]) {
+        // Without the grant, the task buffer is empty and takes no heap.
+        let (Some(mut slots), Some(mut records)) =
+            (buffer(EXECUTOR_RECORD_LIMIT), buffer(task_capacity))
+        else {
+            return STATUS_BUSY;
+        };
+        let mut sample = match read(&mut slots, &mut records) {
             Ok(sample) => sample,
             Err(MetricsError::Busy) => return STATUS_BUSY,
             Err(MetricsError::Unavailable) => return STATUS_UNAVAILABLE,
@@ -260,11 +275,11 @@ impl Request {
         if !state.allow_per_task {
             sample.task_count = 0;
         }
-        let executors = sampler.executors[..sample.executor_count.min(sampler.executors.len())]
+        let executors = slots[..sample.executor_count.min(slots.len())]
             .iter()
             .filter_map(ExecutorMetricsSlot::metrics);
         sampler.identifiers.update(executors.clone());
-        let tasks = &sampler.tasks[..sample.task_count.min(task_capacity)];
+        let tasks = &records[..sample.task_count.min(task_capacity)];
         self.write(memory, &sampler.identifiers, sample, executors, tasks);
         state.next_sample = now.saturating_add(state.interval);
         STATUS_SUCCESS
