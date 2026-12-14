@@ -13,8 +13,10 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 /// Button indices of the action bar.
 const WRITE: u32 = 0;
 const STOP: u32 = 1;
-/// Longest prompt, in bytes.
-const PROMPT_LENGTH: u32 = 200;
+/// Longest prompt, in bytes. Each token covers at least one byte, so with the beginning of
+/// text token a prompt of at most 126 bytes never exceeds the 127 tokens that fit in the
+/// caches of the model. The text area counts characters, so `start` enforces the byte limit.
+const PROMPT_LENGTH: usize = 126;
 
 /// The files that the shortcut passes after `--`.
 struct Paths {
@@ -112,7 +114,7 @@ impl Interface {
             label_set_text(title, t!(c"app.title").as_ptr().cast_mut())?;
             let prompt = textarea_create(window)?;
             textarea_set_one_line(prompt, true)?;
-            textarea_set_max_length(prompt, PROMPT_LENGTH)?;
+            textarea_set_max_length(prompt, PROMPT_LENGTH as u32)?;
             textarea_set_text(prompt, t!(c"prompt.default").as_ptr())?;
             object_set_width(prompt, percentage(100)?)?;
             let actions = buttonmatrix_create(window)?;
@@ -185,12 +187,15 @@ impl Interface {
         if self.writing.is_some() {
             return Ok(());
         }
-        let prompt = read_graphics_string(&mut self.buffer, |output, capacity, required| unsafe {
-            textarea_get_text(self.prompt, output, capacity, required)
-        })?
-        .to_string_lossy()
-        .trim()
-        .to_owned();
+        let mut prompt =
+            read_graphics_string(&mut self.buffer, |output, capacity, required| unsafe {
+                textarea_get_text(self.prompt, output, capacity, required)
+            })?
+            .to_string_lossy()
+            .trim()
+            .to_owned();
+        // The text area limit counts characters, not bytes: cut at the byte limit.
+        prompt.truncate(prompt.floor_char_boundary(PROMPT_LENGTH));
         set_text(self.status, t!("status.loading"))?;
         if let Err(message) = self.load() {
             return set_text(self.status, message);
