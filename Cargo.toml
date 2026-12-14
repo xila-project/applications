@@ -109,6 +109,7 @@ members = [
   "executables/tile_merge",
   "executables/serpent",
   "executables/digits",
+  "executables/story_writer",
   "executables/settings",
   "executables/synth",
   "executables/terminal",

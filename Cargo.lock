@@ -3014,6 +3014,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-story-writer"
+version = "0.1.0"
+
+[[package]]
 name = "xila-synth"
 version = "0.5.1"
 dependencies = [
