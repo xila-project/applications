@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",
+  "name": "Story Writer",
+  "command": "/applications/executables/wasm",
+  "arguments": [
+    "@bundle/executables/story_writer.wasm",
+    "--",
+    "@bundle/data/stories260K.tflite",
+    "@bundle/data/tok512.bin"
+  ],
+  "terminal": false,
+  "icon_string": "St",
+  "icon_color": [171, 71, 188]
+}

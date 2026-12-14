@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Story Writer - ein winziges Modell schreibt eine Geschichte"
+  },
+  "controls": {
+    "write": "Schreiben",
+    "stop": "Stopp"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "Geschichtenmodell wird geladen...",
+    "ready": "Geben Sie den Anfang einer Geschichte auf Englisch ein und tippen Sie auf Schreiben",
+    "writing": "Schreibt...",
+    "finished": "Fertig: {tokens} Token, {milliseconds} ms pro Token",
+    "stopped": "Angehalten"
+  },
+  "errors": {
+    "loader_missing": "Der Ladeknoten für neuronale Netze fehlt",
+    "load_failed": "Das Geschichtenmodell konnte nicht geladen werden",
+    "files_missing": "Die Modell- oder Tokenizer-Datei fehlt",
+    "inference": "Schreiben fehlgeschlagen - erneut versuchen"
+  }
+}

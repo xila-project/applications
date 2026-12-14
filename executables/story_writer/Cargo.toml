@@ -9,5 +9,30 @@ description = "Writes short stories with a tiny language model through the Xila 
 [lints]
 workspace = true
 
+[build-dependencies]
+wasm_guest_build = { workspace = true }
+
+[dependencies]
+embedded-i18n = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+device = { workspace = true }
+file_system = { workspace = true }
+wasm = { workspace = true, default-features = false, features = [
+  "guest",
+  "graphics",
+  "memory_32",
+] }
+
+[[bin]]
+name = "story_writer"
+path = "src/main.rs"
+
 [lib]
 name = "story_writer"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

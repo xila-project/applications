@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Story Writer - malutki model pisze opowiadanie"
+  },
+  "controls": {
+    "write": "Pisz",
+    "stop": "Zatrzymaj"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "Wczytywanie modelu opowiadań...",
+    "ready": "Wpisz początek opowiadania po angielsku, a potem naciśnij Pisz",
+    "writing": "Pisanie...",
+    "finished": "Gotowe: tokeny: {tokens}, {milliseconds} ms na token",
+    "stopped": "Zatrzymano"
+  },
+  "errors": {
+    "loader_missing": "Brak węzła modułu ładującego sieci neuronowej",
+    "load_failed": "Nie udało się wczytać modelu opowiadań",
+    "files_missing": "Brak pliku modelu lub tokenizera",
+    "inference": "Pisanie nie powiodło się - spróbuj ponownie"
+  }
+}

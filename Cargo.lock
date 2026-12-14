@@ -3016,6 +3016,13 @@ dependencies = [
 [[package]]
 name = "xila-story-writer"
 version = "0.1.0"
+dependencies = [
+ "embedded-i18n",
+ "xila-device",
+ "xila-file-system",
+ "xila-wasm",
+ "xila-wasm-guest-build",
+]
 
 [[package]]
 name = "xila-synth"

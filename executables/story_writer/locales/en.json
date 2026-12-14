@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Story Writer - a tiny model writes a story"
+  },
+  "controls": {
+    "write": "Write",
+    "stop": "Stop"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "Loading the story model...",
+    "ready": "Type the start of a story in English, then press Write",
+    "writing": "Writing...",
+    "finished": "Finished: {tokens} tokens, {milliseconds} ms per token",
+    "stopped": "Stopped"
+  },
+  "errors": {
+    "loader_missing": "Neural network loader node is missing",
+    "load_failed": "Failed to load the story model",
+    "files_missing": "The model or the tokenizer file is missing",
+    "inference": "Writing failed - try again"
+  }
+}

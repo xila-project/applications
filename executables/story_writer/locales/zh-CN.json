@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Story Writer - 一个微型模型来写故事"
+  },
+  "controls": {
+    "write": "写作",
+    "stop": "停止"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "正在加载故事模型...",
+    "ready": "用英语输入故事的开头，然后按“写作”",
+    "writing": "正在写作...",
+    "finished": "完成：{tokens} 个词元，每个词元 {milliseconds} 毫秒",
+    "stopped": "已停止"
+  },
+  "errors": {
+    "loader_missing": "缺少神经网络加载器节点",
+    "load_failed": "无法加载故事模型",
+    "files_missing": "缺少模型或分词器文件",
+    "inference": "写作失败 - 请重试"
+  }
+}
