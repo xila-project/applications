@@ -91,7 +91,7 @@ Use a new disk path to avoid modifying an existing installation. The fresh
 disk has no account yet: the first login asks for a user name, a new password
 and its confirmation, and creates the first account in the `sudo` group. Then
 open System activity on the desktop.
-Use the Debug client as the same OS user:
+Run the Debug client as the same host OS user as the native runtime:
 
 ```sh
 cargo run -p xila-drivers-native --bin xila-debug -- ui-tree
