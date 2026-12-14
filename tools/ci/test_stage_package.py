@@ -54,6 +54,60 @@ class StagePackageTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 stage_package.stage(root, "clock", wasm_directory, Path(temporary) / "staged")
 
+    def test_rejects_data_symlink(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            wasm_directory = Path(temporary) / "wasm"
+            wasm_directory.mkdir()
+            (wasm_directory / "clock.wasm").write_bytes(b"\0asm")
+            write_fixture(root)
+            real = Path(temporary) / "real-data"
+            real.mkdir()
+            (real / "model.tflite").write_bytes(b"model")
+            (root / "executables" / "clock" / "data").symlink_to(real)
+            with self.assertRaises(SystemExit):
+                stage_package.stage(root, "clock", wasm_directory, Path(temporary) / "staged")
+
+    def test_rejects_data_regular_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            wasm_directory = Path(temporary) / "wasm"
+            wasm_directory.mkdir()
+            (wasm_directory / "clock.wasm").write_bytes(b"\0asm")
+            write_fixture(root)
+            (root / "executables" / "clock" / "data").write_bytes(b"not a directory")
+            with self.assertRaises(SystemExit):
+                stage_package.stage(root, "clock", wasm_directory, Path(temporary) / "staged")
+
+    def test_rejects_hidden_data_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            wasm_directory = Path(temporary) / "wasm"
+            wasm_directory.mkdir()
+            (wasm_directory / "clock.wasm").write_bytes(b"\0asm")
+            write_fixture(root)
+            data = root / "executables" / "clock" / "data"
+            data.mkdir()
+            (data / "model.tflite").write_bytes(b"model")
+            (data / ".DS_Store").write_bytes(b"junk")
+            with self.assertRaises(SystemExit):
+                stage_package.stage(root, "clock", wasm_directory, Path(temporary) / "staged")
+
+    def test_rejects_data_file_symlink(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            wasm_directory = Path(temporary) / "wasm"
+            wasm_directory.mkdir()
+            (wasm_directory / "clock.wasm").write_bytes(b"\0asm")
+            write_fixture(root)
+            data = root / "executables" / "clock" / "data"
+            data.mkdir()
+            target = Path(temporary) / "model.tflite"
+            target.write_bytes(b"model")
+            (data / "model.tflite").symlink_to(target)
+            with self.assertRaises(SystemExit):
+                stage_package.stage(root, "clock", wasm_directory, Path(temporary) / "staged")
+
     def test_rejects_invalid_shortcut(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "source"

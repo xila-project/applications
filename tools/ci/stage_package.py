@@ -10,6 +10,7 @@ so the checks that used to live in package_manager's package_wasm.py stay here.
 """
 import argparse
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -40,11 +41,17 @@ def stage(root: Path, application: str, wasm_directory: Path, output: Path) -> P
         for shortcut in shortcuts:
             shutil.copyfile(shortcut, directory / shortcut.name)
     data = root / "executables" / application / "data"
-    if data.exists():
+    if data.is_symlink():
+        raise SystemExit(f"data must not be a symbolic link: {data}")
+    if data.exists() and not data.is_dir():
+        raise SystemExit(f"data must be a directory: {data}")
+    if data.is_dir():
         files = sorted(data.iterdir())
         for path in files:
             if path.is_symlink() or not path.is_file():
                 raise SystemExit(f"data must hold regular files only: {path}")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", path.name):
+                raise SystemExit(f"invalid data filename for {application}: {path.name}")
         (output / "data").mkdir()
         for path in files:
             shutil.copyfile(path, output / "data" / path.name)
