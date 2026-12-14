@@ -50,6 +50,10 @@ impl Sampler {
                 .zip(0..)
                 .filter(|&(probability, _)| probability >= cutoff),
         );
+        if self.candidates.is_empty() {
+            // NaN or infinite logits leave no candidate above the cutoff.
+            return greedy(logits);
+        }
         self.candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let mut cumulative = 0.0;
         let mut last = self.candidates.len().saturating_sub(1);
@@ -75,7 +79,8 @@ impl Sampler {
     }
 }
 
-/// The token with the largest logit (the first one on a tie).
+/// The token with the largest logit (the first one on a tie). NaN never wins a comparison,
+/// so this returns a valid index even when every logit is NaN.
 pub fn greedy(logits: &[f32]) -> u32 {
     let mut best = (0, f32::NEG_INFINITY);
     for (token, &logit) in (0..).zip(logits) {

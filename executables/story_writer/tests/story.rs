@@ -94,6 +94,21 @@ fn top_p_sampler_stays_in_the_nucleus() {
 }
 
 #[test]
+fn sampler_falls_back_to_greedy_on_nan_or_infinite_logits() {
+    let mut sampler = Sampler::new(1.0, 0.9, 3);
+    for mut logits in [
+        [f32::NAN; 4],
+        [f32::NEG_INFINITY; 4],
+        [0.0, f32::INFINITY, 1.0, 2.0],
+    ] {
+        // The empty nucleus must not panic; the result is a valid token index.
+        assert!(sampler.sample(&mut logits) < 4);
+    }
+    assert_eq!(greedy(&[f32::NAN; 4]), 0);
+    assert_eq!(greedy(&[f32::NEG_INFINITY, 1.0]), 1);
+}
+
+#[test]
 fn layout_accepts_the_export_recipe_and_rejects_other_models() {
     let cache = [1, 128, 4, 8];
     let inputs = [
