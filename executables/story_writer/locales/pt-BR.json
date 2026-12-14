@@ -1,0 +1,26 @@
+{
+  "app": {
+    "title": "Story Writer - um modelo minúsculo escreve uma história"
+  },
+  "controls": {
+    "write": "Escrever",
+    "stop": "Parar"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "Carregando o modelo de histórias...",
+    "ready": "Digite o começo de uma história em inglês e toque em Escrever",
+    "writing": "Escrevendo...",
+    "finished": "Concluído: {tokens} tokens, {milliseconds} ms por token",
+    "stopped": "Parado"
+  },
+  "errors": {
+    "loader_missing": "O nó do carregador de rede neural está ausente",
+    "load_failed": "Falha ao carregar o modelo de histórias",
+    "out_of_memory": "Memória insuficiente para o modelo de histórias.",
+    "files_missing": "O arquivo do modelo ou do tokenizador está ausente",
+    "inference": "Falha ao escrever - tente novamente"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "app": {
+    "title": "Story Writer - 小さなモデルが物語を書きます"
+  },
+  "controls": {
+    "write": "書く",
+    "stop": "停止"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "物語モデルを読み込んでいます...",
+    "ready": "英語で物語の書き出しを入力し、「書く」を押してください",
+    "writing": "書いています...",
+    "finished": "完了: {tokens} トークン、1 トークンあたり {milliseconds} ms",
+    "stopped": "停止しました"
+  },
+  "errors": {
+    "loader_missing": "ニューラルネットワークのローダーノードがありません",
+    "load_failed": "物語モデルを読み込めませんでした",
+    "out_of_memory": "物語モデル用のメモリが不足しています。",
+    "files_missing": "モデルまたはトークナイザーのファイルがありません",
+    "inference": "書き込みに失敗しました - もう一度お試しください"
+  }
+}

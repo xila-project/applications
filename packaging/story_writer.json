@@ -1,0 +1,14 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.story-writer",
+  "version": "0.1.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Writes short stories from a prompt with a tiny language model.",
+    "license": "Apache-2.0 AND MIT",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/story_writer"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

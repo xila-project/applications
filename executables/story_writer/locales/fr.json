@@ -1,0 +1,26 @@
+{
+  "app": {
+    "title": "Story Writer - un tout petit modèle écrit une histoire"
+  },
+  "controls": {
+    "write": "Écrire",
+    "stop": "Arrêter"
+  },
+  "prompt": {
+    "default": "Once upon a time"
+  },
+  "status": {
+    "loading": "Chargement du modèle d’histoires...",
+    "ready": "Tapez le début d’une histoire en anglais, puis appuyez sur Écrire",
+    "writing": "Écriture...",
+    "finished": "Terminé : {tokens} jetons, {milliseconds} ms par jeton",
+    "stopped": "Arrêté"
+  },
+  "errors": {
+    "loader_missing": "Le nœud du chargeur de réseau de neurones est absent",
+    "load_failed": "Échec du chargement du modèle d’histoires",
+    "out_of_memory": "Mémoire insuffisante pour le modèle d’histoires.",
+    "files_missing": "Le fichier du modèle ou du tokenizer est absent",
+    "inference": "Échec de l’écriture - réessayez"
+  }
+}
