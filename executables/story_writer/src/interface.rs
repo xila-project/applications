@@ -13,10 +13,11 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 /// Button indices of the action bar.
 const WRITE: u32 = 0;
 const STOP: u32 = 1;
-/// Longest prompt, in bytes. Each token covers at least one byte, so with the beginning of
-/// text token a prompt of at most 126 bytes never exceeds the 127 tokens that fit in the
-/// caches of the model. The text area counts characters, so `start` enforces the byte limit.
-const PROMPT_LENGTH: usize = 126;
+/// Longest prompt, in bytes. Each token covers at least one byte. The encoder adds the
+/// beginning of text token and a leading space, so a prompt of at most 125 bytes gives at most
+/// 127 tokens, which fit in the caches of the model. The text area counts characters, so
+/// `start` enforces the byte limit.
+const PROMPT_LENGTH: usize = 125;
 
 /// The files that the shortcut passes after `--`.
 struct Paths {
