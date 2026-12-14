@@ -2,7 +2,9 @@
 """Stage one WASI application as the input directory of `xila-package bundle build`.
 
 The directory holds the developer manifest as xila-package.json, the built
-Wasm in executables/ and all application-owned shortcut descriptors.
+Wasm in executables/, all application-owned shortcut descriptors and the data
+files of the application (executables/<app>/data/, for example a model), which
+the guest opens at the `@bundle/data/` paths that its shortcut passes.
 The manifest and the shortcut are validated first with tools/validate_manifests.py,
 so the checks that used to live in package_manager's package_wasm.py stay here.
 """
@@ -37,6 +39,15 @@ def stage(root: Path, application: str, wasm_directory: Path, output: Path) -> P
         directory.mkdir()
         for shortcut in shortcuts:
             shutil.copyfile(shortcut, directory / shortcut.name)
+    data = root / "executables" / application / "data"
+    if data.exists():
+        files = sorted(data.iterdir())
+        for path in files:
+            if path.is_symlink() or not path.is_file():
+                raise SystemExit(f"data must hold regular files only: {path}")
+        (output / "data").mkdir()
+        for path in files:
+            shutil.copyfile(path, output / "data" / path.name)
     return output
 
 
