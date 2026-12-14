@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "缺少神经网络加载器节点",
     "load_failed": "无法加载故事模型",
+    "out_of_memory": "故事模型内存不足。",
     "files_missing": "缺少模型或分词器文件",
     "inference": "写作失败 - 请重试"
   }

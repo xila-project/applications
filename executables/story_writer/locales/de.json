@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Der Ladeknoten für neuronale Netze fehlt",
     "load_failed": "Das Geschichtenmodell konnte nicht geladen werden",
+    "out_of_memory": "Nicht genug Speicher für das Geschichtenmodell.",
     "files_missing": "Die Modell- oder Tokenizer-Datei fehlt",
     "inference": "Schreiben fehlgeschlagen - erneut versuchen"
   }

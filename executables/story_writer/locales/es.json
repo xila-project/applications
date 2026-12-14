@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Falta el nodo del cargador de redes neuronales",
     "load_failed": "No se pudo cargar el modelo de historias",
+    "out_of_memory": "No hay memoria suficiente para el modelo de historias.",
     "files_missing": "Falta el archivo del modelo o del tokenizador",
     "inference": "Error al escribir - inténtelo de nuevo"
   }

@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Brak węzła modułu ładującego sieci neuronowej",
     "load_failed": "Nie udało się wczytać modelu opowiadań",
+    "out_of_memory": "Za mało pamięci na model opowiadań.",
     "files_missing": "Brak pliku modelu lub tokenizera",
     "inference": "Pisanie nie powiodło się - spróbuj ponownie"
   }

@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Neural network loader node is missing",
     "load_failed": "Failed to load the story model",
+    "out_of_memory": "Not enough memory for the story model.",
     "files_missing": "The model or the tokenizer file is missing",
     "inference": "Writing failed - try again"
   }

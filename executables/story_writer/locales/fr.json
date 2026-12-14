@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Le nœud du chargeur de réseau de neurones est absent",
     "load_failed": "Échec du chargement du modèle d’histoires",
+    "out_of_memory": "Mémoire insuffisante pour le modèle d’histoires.",
     "files_missing": "Le fichier du modèle ou du tokenizer est absent",
     "inference": "Échec de l’écriture - réessayez"
   }

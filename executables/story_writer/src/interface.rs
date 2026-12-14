@@ -1,6 +1,6 @@
 use crate::device::{Model, OpenError};
 use embedded_i18n::t;
-use std::{ffi::CString, time::Instant};
+use std::{ffi::CString, io, time::Instant};
 use story_writer::{
     Generation, TEMPERATURE, TOP_P, VOCABULARY,
     sampler::Sampler,
@@ -175,6 +175,11 @@ impl Interface {
                 match error {
                     OpenError::FileMissing(_) => t!("errors.files_missing"),
                     OpenError::LoaderMissing(_) => t!("errors.loader_missing"),
+                    OpenError::LoadFailed(ref error)
+                        if error.kind() == io::ErrorKind::OutOfMemory =>
+                    {
+                        t!("errors.out_of_memory")
+                    }
                     OpenError::LoadFailed(_) => t!("errors.load_failed"),
                 }
             })?;

@@ -19,6 +19,7 @@
   "errors": {
     "loader_missing": "Il nodo di caricamento della rete neurale non è presente",
     "load_failed": "Impossibile caricare il modello di storie",
+    "out_of_memory": "Memoria insufficiente per il modello di storie.",
     "files_missing": "Il file del modello o del tokenizer non è presente",
     "inference": "Scrittura non riuscita - riprova"
   }
