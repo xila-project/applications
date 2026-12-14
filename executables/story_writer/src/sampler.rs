@@ -27,6 +27,8 @@ impl Sampler {
         if self.temperature <= 0.0 {
             return greedy(logits);
         }
+        // The fallback below needs the logits, which the next loops replace with probabilities.
+        let best = greedy(logits);
         let largest = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let mut sum = 0.0;
         for logit in logits.iter_mut() {
@@ -52,7 +54,7 @@ impl Sampler {
         );
         if self.candidates.is_empty() {
             // NaN or infinite logits leave no candidate above the cutoff.
-            return greedy(logits);
+            return best;
         }
         self.candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let mut cumulative = 0.0;

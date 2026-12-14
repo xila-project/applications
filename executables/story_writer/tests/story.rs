@@ -104,6 +104,9 @@ fn sampler_falls_back_to_greedy_on_nan_or_infinite_logits() {
         // The empty nucleus must not panic; the result is a valid token index.
         assert!(sampler.sample(&mut logits) < 4);
     }
+    // The fallback picks the largest original logit, not a probability.
+    assert_eq!(sampler.sample(&mut [0.0, f32::INFINITY, 1.0, 2.0]), 1);
+    assert_eq!(sampler.sample(&mut [1.0, f32::NAN, 5.0]), 2);
     assert_eq!(greedy(&[f32::NAN; 4]), 0);
     assert_eq!(greedy(&[f32::NEG_INFINITY, 1.0]), 1);
 }
