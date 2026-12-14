@@ -130,6 +130,11 @@ impl AudioOutput {
         // Already submitted PCM drains through the bounded device queue.
     }
 
+    /// Returns true while [`AudioOutput::pump`] has audio to submit.
+    pub fn is_sounding(&self) -> bool {
+        self.instrument.is_sounding()
+    }
+
     /// Fills the device queue for this turn; returns the blocks submitted.
     pub fn pump(&mut self) -> io::Result<usize> {
         self.instrument.fill(&mut self.file, |file| {
