@@ -66,7 +66,9 @@ Memory on the device, measured with `nanoglia check` on a 64-bit host:
 | Execution context, caches held in place as states | 263,392 |
 | Guest (`wasm-opt -Oz`) | 49,628 |
 
-The model and the execution context need a board with PSRAM.
+Loading the model needs about 1 MB (1,013,536 bytes): the loader holds the model twice
+while it streams in. While the model is open, it needs about 850 KB (847,568 bytes): the
+model, the graph block and the execution context. Both need a board with PSRAM.
 
 ## Model provenance and regeneration
 
