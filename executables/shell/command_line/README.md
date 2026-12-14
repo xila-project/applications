@@ -363,7 +363,7 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
 
 On platforms that enable `crash-command`, use `crash list` to find reports and `crash show latest` to read the latest report. You can give `show` or `export` a report name from the list.
 
-Use `crash export latest` to copy a Base64 report from the terminal. Use `crash export latest --raw > /temporary/report.xcr` to save a binary report. Root and members of the administrator group can read reports and run `crash clear`.
+Use `crash export latest` to copy a Base64 report from the terminal. Use `crash export latest --raw > /temporary/report.xcr` to save a binary report. Root and members of the `sudo` group can read reports: the report directory grants the group read and execute, and each report grants it read. Only root can run `crash clear`. A member of the `sudo` group runs it as `sudo crash clear`.
 
 ## Design decisions
 
