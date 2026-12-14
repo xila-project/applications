@@ -146,6 +146,13 @@ impl Instrument {
         self.synth.active_voices()
     }
 
+    /// Returns true while a voice sounds or a rendered block is not fully
+    /// submitted. Otherwise the output is silence, and the device plays
+    /// silence when its queue is empty, so nothing needs to be rendered.
+    pub fn is_sounding(&self) -> bool {
+        self.synth.active_voices() != 0 || self.pending != 0
+    }
+
     pub fn stop_all(&mut self) {
         self.synth.stop_all();
         self.pending = 0;
@@ -341,6 +348,29 @@ mod tests {
         for _ in 0..40 {
             let _ = instrument.write_once(BLOCK_BYTES, &mut release_sink);
         }
+        assert_eq!(instrument.active_voices(), 0);
+    }
+
+    #[test]
+    fn instrument_sounds_from_note_on_until_the_release_and_block_end() {
+        let mut instrument = instrument();
+        assert!(!instrument.is_sounding());
+
+        instrument.note_on(60);
+        assert!(instrument.is_sounding());
+        instrument.note_off(60);
+        let mut sink = Sink {
+            maximum: FRAME_BYTES * 3,
+            bytes: Vec::new(),
+        };
+        let mut writes = 0;
+        while instrument.is_sounding() {
+            let _ = instrument.write_once(BLOCK_BYTES, &mut sink).unwrap();
+            writes += 1;
+            assert!(writes < 10_000, "the release must end");
+        }
+        // Silence only follows the last whole block.
+        assert!(sink.bytes.len().is_multiple_of(BLOCK_BYTES));
         assert_eq!(instrument.active_voices(), 0);
     }
 

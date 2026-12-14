@@ -406,16 +406,20 @@ impl Interface {
                     self.changed(target)?;
                 }
             }
+            // Render only while a voice sounds. An idle instrument renders
+            // silence, and rendering it every 2 ms kept the processor busy
+            // while the window was open, even in the background.
             if self.audio.as_mut().is_some_and(|audio| {
-                audio
-                    .pump()
-                    .is_err_and(|error| error.kind() != std::io::ErrorKind::WouldBlock)
+                audio.is_sounding()
+                    && audio
+                        .pump()
+                        .is_err_and(|error| error.kind() != std::io::ErrorKind::WouldBlock)
             }) {
                 self.audio = None;
                 self.render_status()?;
             }
             if queue_empty {
-                let timeout = if self.audio.is_some() {
+                let timeout = if self.audio.as_ref().is_some_and(|audio| audio.is_sounding()) {
                     2
                 } else {
                     WAIT_WITHOUT_TIME_LIMIT
