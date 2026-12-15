@@ -2693,6 +2693,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-hardware-lab"
+version = "0.1.0"
+dependencies = [
+ "xila-device",
+ "xila-file-system",
+ "xila-wasm",
+ "xila-wasm-guest-build",
+]
+
+[[package]]
 name = "xila-hexdump"
 version = "0.1.0"
 dependencies = [
