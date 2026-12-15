@@ -6,10 +6,16 @@
 //! closes, so the application sends `RELEASE` before it closes a line that it
 //! configured.
 
-use device::gpio::{ABI_VERSION, CapabilitiesAbi, GET_CAPABILITIES, VersionAbi};
+use device::gpio::{
+    ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
+};
 use file_system::ControlCommand;
-use hardware_lab::{Capabilities, Failure, compare_names};
-use std::{fs::File, io, os::fd::AsRawFd};
+use hardware_lab::{Capabilities, Drive, Failure, Mode, Pull, compare_names};
+use std::{
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    os::fd::AsRawFd,
+};
 
 pub const DIRECTORY: &str = "/devices/gpio";
 
@@ -68,6 +74,14 @@ pub fn open_readable(name: &str) -> io::Result<File> {
     File::open(format!("{DIRECTORY}/{name}"))
 }
 
+/// Opens a line to configure and drive it.
+pub fn open(name: &str) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(format!("{DIRECTORY}/{name}"))
+}
+
 pub fn capabilities(file: &File) -> io::Result<Capabilities> {
     let reported: CapabilitiesAbi = control(file, GET_CAPABILITIES, VERSION)?;
     Ok(Capabilities {
@@ -77,4 +91,31 @@ pub fn capabilities(file: &File) -> io::Result<Capabilities> {
         pull_down: reported.pull_down != 0,
         open_drain: reported.open_drain != 0,
     })
+}
+
+pub fn configure(file: &File, mode: Mode, pull: Pull, drive: Drive) -> io::Result<()> {
+    let request = ConfigureAbi {
+        version: ABI_VERSION,
+        direction: u8::from(mode.is_output()),
+        pull: pull as u8,
+        drive_mode: if mode.is_output() { drive as u8 } else { 0 },
+        initial_level: u8::from(mode == Mode::OutputHigh),
+        reserved: 0,
+    };
+    control(file, CONFIGURE, request).map(drop)
+}
+
+pub fn release(file: &File) -> io::Result<()> {
+    control(file, RELEASE, VERSION).map(drop)
+}
+
+/// The observed level of an input, or the requested level of an output.
+pub fn level(mut file: &File) -> io::Result<bool> {
+    let mut level = [0];
+    file.read_exact(&mut level)?;
+    Ok(level[0] != 0)
+}
+
+pub fn set_level(mut file: &File, high: bool) -> io::Result<()> {
+    file.write_all(&[u8::from(high)])
 }
