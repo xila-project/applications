@@ -70,6 +70,13 @@ impl<T: Copy> Choices<T> {
     }
 }
 
+impl<T: Copy + PartialEq> Choices<T> {
+    /// The index of `choice` in the drop-down list.
+    pub fn position(&self, choice: T) -> Option<usize> {
+        self.iter().position(|item| item == choice)
+    }
+}
+
 impl Capabilities {
     pub fn modes(self) -> Choices<Mode> {
         Choices::new([
@@ -161,6 +168,17 @@ mod tests {
         assert_eq!(ALL.modes().get(2), Some(Mode::OutputHigh));
         assert_eq!(ALL.pulls().get(2), Some(Pull::Down));
         assert_eq!(ALL.drives().get(1), Some(Drive::OpenDrain));
+    }
+
+    #[test]
+    fn position_is_the_index_in_the_drop_down_list() {
+        assert_eq!(ALL.modes().position(Mode::OutputHigh), Some(2));
+        let line = Capabilities {
+            pull_up: false,
+            ..ALL
+        };
+        assert_eq!(line.pulls().position(Pull::Down), Some(1));
+        assert_eq!(line.pulls().position(Pull::Up), None);
     }
 
     #[test]

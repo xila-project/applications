@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "Refresh",
+    "apply": "Apply",
+    "release": "Release",
+    "toggle": "Toggle"
+  },
+  "capabilities": {
+    "title": "Supports",
+    "output": "Output"
+  },
+  "mode": {
+    "input": "Input",
+    "output_low": "Output, low",
+    "output_high": "Output, high"
+  },
+  "pull": {
+    "none": "No pull",
+    "up": "Pull up",
+    "down": "Pull down"
+  },
+  "drive": {
+    "push_pull": "Push-pull",
+    "open_drain": "Open drain"
+  },
+  "level": {
+    "free": "Not configured. Selecting a line does not change it.",
+    "input_low": "Input reads low",
+    "input_high": "Input reads high",
+    "output_low": "Output set low",
+    "output_high": "Output set high"
+  },
+  "status": {
+    "ready": "Select a line, then press Apply to configure it.",
+    "no_lines": "No GPIO line in /devices/gpio.",
+    "confirm_output": "This drives the pin. Press Apply again to confirm.",
+    "configured": "Line configured.",
+    "busy": "Another program uses this line.",
+    "permission": "Permission denied for this line.",
+    "refused": "The line refused this configuration.",
+    "missing": "The line is gone. Press Refresh.",
+    "failed": "The device reported an error."
+  }
+}
