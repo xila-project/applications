@@ -22,7 +22,16 @@ const INPUT_REFRESH: u64 = 250;
 struct Held {
     name: String,
     file: File,
-    output: bool,
+    /// The last accepted configuration, shown again when the line is selected.
+    mode: Mode,
+    pull: Pull,
+    drive: Drive,
+}
+
+impl Held {
+    fn is_output(&self) -> bool {
+        self.mode.is_output()
+    }
 }
 
 struct Lab {
@@ -49,6 +58,8 @@ struct Lab {
     confirm_output: bool,
     shown_level: Option<&'static CStr>,
     shown_output: Option<bool>,
+    /// The failure that the status label shows, if any.
+    shown_failure: Option<Failure>,
     next_read: u64,
 }
 
@@ -132,6 +143,7 @@ impl Lab {
                 confirm_output: false,
                 shown_level: None,
                 shown_output: None,
+                shown_failure: None,
                 next_read: 0,
             };
             lab.refresh_lines()?;
@@ -202,7 +214,7 @@ impl Lab {
                 set_hidden(self.controls, true)?;
                 label_set_text(self.capabilities, c"".as_ptr())?;
                 self.selected = None;
-                return label_set_text(self.status, t!(c"status.no_lines").as_ptr());
+                return self.set_status(t!(c"status.no_lines"));
             };
             let options = CString::new(self.names.join("\n")).map_err(|_| -1)?;
             dropdown_set_options(self.lines, options.as_ptr())?;
@@ -223,7 +235,9 @@ impl Lab {
             return Ok(());
         };
         self.confirm_output = false;
-        let reported = match self.held.iter().find(|held| held.name == name) {
+        let held = self.held.iter().find(|held| held.name == name);
+        let configuration = held.map(|held| (held.mode, held.pull, held.drive));
+        let reported = match held {
             Some(held) => line::capabilities(&held.file),
             None => line::open_readable(&name).and_then(|file| line::capabilities(&file)),
         };
@@ -231,13 +245,14 @@ impl Lab {
         unsafe {
             match reported {
                 Ok(capabilities) => {
-                    self.show_capabilities(capabilities)?;
+                    self.show_capabilities(capabilities, configuration)?;
                     set_hidden(self.controls, false)?;
-                    label_set_text(self.status, t!(c"status.ready").as_ptr())?;
+                    self.set_status(t!(c"status.ready"))?;
                 }
                 Err(error) => {
                     label_set_text(self.capabilities, c"".as_ptr())?;
-                    set_hidden(self.controls, true)?;
+                    // A held line keeps its Release and Toggle controls.
+                    set_hidden(self.controls, configuration.is_none())?;
                     self.show_failure(line::failure(&error))?;
                     // The line state is unknown: show no level next to the failure.
                     return self.show_level_text(c"");
@@ -247,7 +262,13 @@ impl Lab {
         }
     }
 
-    unsafe fn show_capabilities(&mut self, capabilities: Capabilities) -> wasm::Result<()> {
+    /// Shows the choices of a line. For a held line, `configuration` selects
+    /// the entries that the last Apply used.
+    unsafe fn show_capabilities(
+        &mut self,
+        capabilities: Capabilities,
+        configuration: Option<(Mode, Pull, Drive)>,
+    ) -> wasm::Result<()> {
         self.modes = capabilities.modes();
         self.pulls = capabilities.pulls();
         self.drives = capabilities.drives();
@@ -270,6 +291,11 @@ impl Lab {
             set_options(self.mode, self.modes.iter().map(mode_text))?;
             set_options(self.pull, self.pulls.iter().map(pull_text))?;
             set_options(self.drive, self.drives.iter().map(drive_text))?;
+            if let Some((mode, pull, drive)) = configuration {
+                select_choice(self.mode, self.modes.position(mode))?;
+                select_choice(self.pull, self.pulls.position(pull))?;
+                select_choice(self.drive, self.drives.position(drive))?;
+            }
             set_hidden(self.mode, self.modes.is_empty())?;
             self.show_drive()
         }
@@ -301,7 +327,7 @@ impl Lab {
             // Driving a pin can damage what is wired to it: ask twice.
             if mode.is_output() && !self.confirm_output {
                 self.confirm_output = true;
-                return label_set_text(self.status, t!(c"status.confirm_output").as_ptr());
+                return self.set_status(t!(c"status.confirm_output"));
             }
             self.confirm_output = false;
             let position = self.held.iter().position(|held| held.name == name);
@@ -309,7 +335,10 @@ impl Lab {
                 Some(index) => {
                     let result = line::configure(&self.held[index].file, mode, pull, drive);
                     match result {
-                        Ok(()) => self.held[index].output = mode.is_output(),
+                        Ok(()) => {
+                            let held = &mut self.held[index];
+                            (held.mode, held.pull, held.drive) = (mode, pull, drive);
+                        }
                         // CONFIGURE releases the line before it requests it
                         // again, so a refused request leaves the line free.
                         Err(_) => drop(self.held.swap_remove(index)),
@@ -321,13 +350,15 @@ impl Lab {
                     self.held.push(Held {
                         name,
                         file,
-                        output: mode.is_output(),
+                        mode,
+                        pull,
+                        drive,
                     });
                     Ok(())
                 }),
             };
             match result {
-                Ok(()) => label_set_text(self.status, t!(c"status.configured").as_ptr())?,
+                Ok(()) => self.set_status(t!(c"status.configured"))?,
                 Err(error) => self.show_failure(line::failure(&error))?,
             }
             self.show_level()
@@ -347,7 +378,7 @@ impl Lab {
                 Ok(()) => {
                     // Closing the descriptor gives the line to other programs.
                     self.held.swap_remove(index);
-                    label_set_text(self.status, t!(c"status.ready").as_ptr())?;
+                    self.set_status(t!(c"status.ready"))?;
                 }
                 // Keep the descriptor, so that the user can try again.
                 Err(error) => self.show_failure(line::failure(&error))?,
@@ -373,7 +404,7 @@ impl Lab {
         let held = self
             .held
             .iter()
-            .find(|held| held.name == name && held.output)
+            .find(|held| held.name == name && held.is_output())
             .ok_or(Failure::Unconfigured)?;
         line::level(&held.file)
             .and_then(|high| line::set_level(&held.file, !high))
@@ -386,7 +417,7 @@ impl Lab {
         self.held
             .iter()
             .find(|held| held.name == name)
-            .map(|held| held.output)
+            .map(Held::is_output)
     }
 
     /// Shows the level of the selected line and the controls of an output.
@@ -395,19 +426,26 @@ impl Lab {
     unsafe fn show_level(&mut self) -> wasm::Result<()> {
         let selected = self.selected.as_deref();
         let held = selected.and_then(|name| self.held.iter().find(|held| held.name == name));
-        let text = match held.map(|held| (held.output, line::level(&held.file))) {
+        let output = held.is_some_and(Held::is_output);
+        let mut failure = None;
+        let text = match held.map(|held| (held.is_output(), line::level(&held.file))) {
             None => t!(c"level.free"),
             Some((false, Ok(false))) => t!(c"level.input_low"),
             Some((false, Ok(true))) => t!(c"level.input_high"),
             Some((true, Ok(false))) => t!(c"level.output_low"),
             Some((true, Ok(true))) => t!(c"level.output_high"),
             Some((_, Err(error))) => {
-                unsafe { self.show_failure(line::failure(&error))? };
+                failure = Some(line::failure(&error));
                 c""
             }
         };
-        let output = held.is_some_and(|held| held.output);
         unsafe {
+            // A failing poll repeats every refresh: write the status once.
+            if let Some(failure) = failure
+                && self.shown_failure != Some(failure)
+            {
+                self.show_failure(failure)?;
+            }
             self.show_level_text(text)?;
             if self.shown_output != Some(output) {
                 set_hidden(self.output_controls, !output)?;
@@ -425,7 +463,12 @@ impl Lab {
         Ok(())
     }
 
-    unsafe fn show_failure(&self, failure: Failure) -> wasm::Result<()> {
+    unsafe fn set_status(&mut self, text: &'static CStr) -> wasm::Result<()> {
+        self.shown_failure = None;
+        unsafe { label_set_text(self.status, text.as_ptr()) }
+    }
+
+    unsafe fn show_failure(&mut self, failure: Failure) -> wasm::Result<()> {
         let text = match failure {
             Failure::Busy => t!(c"status.busy"),
             Failure::Permission => t!(c"status.permission"),
@@ -433,7 +476,9 @@ impl Lab {
             Failure::Missing => t!(c"status.missing"),
             Failure::Unconfigured | Failure::Other => t!(c"status.failed"),
         };
-        unsafe { label_set_text(self.status, text.as_ptr()) }
+        unsafe { self.set_status(text)? };
+        self.shown_failure = Some(failure);
+        Ok(())
     }
 
     unsafe fn close(&mut self) -> wasm::Result<()> {
@@ -486,6 +531,11 @@ unsafe fn set_options<'a>(
         dropdown_set_options(list, options.as_ptr())?;
         dropdown_set_selected(list, 0)
     }
+}
+
+/// Selects the entry at `index`, or the first one when the list lacks it.
+unsafe fn select_choice(list: ObjectHandle, index: Option<usize>) -> wasm::Result<()> {
+    unsafe { dropdown_set_selected(list, index.unwrap_or(0) as u32) }
 }
 
 unsafe fn set_hidden(object: ObjectHandle, hidden: bool) -> wasm::Result<()> {
