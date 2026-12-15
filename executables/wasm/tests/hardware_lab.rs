@@ -172,6 +172,16 @@ async fn choose(manager: &Manager, list: usize, index: u32) {
     task::sleep(Duration::from_millis(50)).await;
 }
 
+/// Waits until entry `index` of drop-down list `list` is selected.
+async fn selects(manager: &Manager, list: usize, index: u32) {
+    wait_for(manager, |root| unsafe {
+        let mut found = Vec::new();
+        dropdowns(root, &mut found);
+        (lvgl::lv_dropdown_get_selected(found[list]) == index).then_some(())
+    })
+    .await;
+}
+
 /// Waits until the mode list offers `count` entries and the drive list is
 /// `hidden` or shown.
 async fn shows_lists(manager: &Manager, count: u32, hidden: bool) {
@@ -240,6 +250,15 @@ async fn configures_drives_reads_and_releases_lines_through_device_nodes() {
     click(manager, "actions.apply").await;
     shows(manager, "status.configured").await;
     shows(manager, "level.output_high").await;
+    // Selecting another line and coming back shows the configuration again:
+    // the output mode (entry 2), its drive list and its controls.
+    choose(manager, 0, 1).await;
+    shows(manager, "level.free").await;
+    shows_lists(manager, 1, true).await;
+    choose(manager, 0, 0).await;
+    shows(manager, "level.output_high").await;
+    shows_lists(manager, 3, false).await;
+    selects(manager, 1, 2).await;
     click(manager, "actions.toggle").await;
     shows(manager, "level.output_low").await;
 
