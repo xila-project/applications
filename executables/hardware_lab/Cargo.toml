@@ -14,9 +14,11 @@ wasm_guest_build = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 device = { workspace = true }
+embedded-i18n = { workspace = true }
 file_system = { workspace = true }
 wasm = { workspace = true, default-features = false, features = [
   "guest",
+  "graphics",
   "memory_32",
 ] }
 
@@ -26,3 +28,9 @@ path = "src/main.rs"
 
 [lib]
 name = "hardware_lab"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = false

@@ -1,4 +1,9 @@
 #[cfg(target_arch = "wasm32")]
+embedded_i18n::i18n!("locales");
+
+#[cfg(target_arch = "wasm32")]
+mod interface;
+#[cfg(target_arch = "wasm32")]
 mod line;
 
 /// Prints one line per GPIO node: its name, then the capabilities that it
@@ -32,9 +37,16 @@ fn list() {
     }
 }
 
+/// `--list` prints the lines. Without arguments, the guest opens its window.
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    list();
+    if std::env::args().any(|argument| argument == "--list") {
+        return list();
+    }
+    if let Err(error) = interface::run() {
+        eprintln!("Hardware Lab graphics error: {error}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

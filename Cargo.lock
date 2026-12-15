@@ -2696,6 +2696,7 @@ dependencies = [
 name = "xila-hardware-lab"
 version = "0.1.0"
 dependencies = [
+ "embedded-i18n",
  "xila-device",
  "xila-file-system",
  "xila-wasm",
