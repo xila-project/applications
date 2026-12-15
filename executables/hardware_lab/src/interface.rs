@@ -224,7 +224,7 @@ impl Lab {
                 .is_some_and(|(_, blink)| blink.is_due(now))
             {
                 if let Some((name, _)) = &self.blink
-                    && let Err(failure) = self.blink_line(name)
+                    && let Err(failure) = self.invert(name)
                 {
                     self.blink = None;
                     self.show_failure(failure)?;
@@ -428,7 +428,7 @@ impl Lab {
             return Ok(());
         };
         unsafe {
-            if let Err(failure) = self.blink_line(&name) {
+            if let Err(failure) = self.invert(&name) {
                 self.blink = None;
                 self.show_failure(failure)?;
             }
@@ -437,7 +437,7 @@ impl Lab {
     }
 
     /// Inverts the level of a held output line.
-    fn blink_line(&self, name: &str) -> std::result::Result<(), Failure> {
+    fn invert(&self, name: &str) -> std::result::Result<(), Failure> {
         let held = self
             .held
             .iter()
