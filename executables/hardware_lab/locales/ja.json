@@ -3,7 +3,9 @@
     "refresh": "更新",
     "apply": "適用",
     "release": "解放",
-    "toggle": "反転"
+    "toggle": "反転",
+    "blink": "点滅",
+    "stop": "停止"
   },
   "capabilities": {
     "title": "対応",

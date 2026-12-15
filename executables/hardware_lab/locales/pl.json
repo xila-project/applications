@@ -3,7 +3,9 @@
     "refresh": "Odśwież",
     "apply": "Zastosuj",
     "release": "Zwolnij",
-    "toggle": "Przełącz"
+    "toggle": "Przełącz",
+    "blink": "Migaj",
+    "stop": "Zatrzymaj"
   },
   "capabilities": {
     "title": "Obsługuje",
