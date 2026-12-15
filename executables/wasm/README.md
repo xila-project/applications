@@ -260,7 +260,8 @@ the file access mode.
 
 `path_open` rejects unknown flag bits with `EINVAL` and unsupported
 synchronization flags with `ENOTSUP`. It applies append and nonblocking
-to files. Directory opens reject descriptor flags with `ENOTSUP`.
+to files. Directory opens accept and drop `NONBLOCK`, which wasi-libc `opendir`
+(and so `std::fs::read_dir`) passes, and reject `APPEND` with `ENOTSUP`.
 Truncation without creation requires an existing writable file. Exclusive
 open requires creation. A directory open cannot create or truncate.
 

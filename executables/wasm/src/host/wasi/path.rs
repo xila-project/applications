@@ -645,9 +645,16 @@ impl OpenRequest {
         if open & (oflags::CREATE | oflags::EXCLUSIVE) == oflags::EXCLUSIVE {
             return Err(Error::Inval);
         }
-        let state = fdflags::decode(descriptor)?;
-        if directory && !state.is_empty() {
-            return Err(Error::Notsup);
+        let mut state = fdflags::decode(descriptor)?;
+        if directory {
+            // wasi-libc `opendir`, and so `std::fs::read_dir`, opens the
+            // directory with `NONBLOCK`. A directory read never waits, so the
+            // flag has no effect and is dropped. `APPEND` has no meaning for a
+            // directory.
+            if state.contains(StateFlags::Append) {
+                return Err(Error::Notsup);
+            }
+            state = StateFlags::empty();
         }
         let mut create = CreateFlags::empty();
         if open & oflags::CREATE != 0 {

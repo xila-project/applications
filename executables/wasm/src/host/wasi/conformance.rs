@@ -2586,9 +2586,11 @@ async fn path_open_decodes_every_flag_before_opening() {
     }
     assert!(!guest.exists("new").await);
     assert_eq!(
-        open_flags(&mut guest, ".", DIRECTORY, 0, NONBLOCK),
+        open_flags(&mut guest, ".", DIRECTORY, 0, APPEND),
         Err(errno(Error::Notsup))
     );
+    // wasi-libc `opendir` (`std::fs::read_dir`) opens directories with `NONBLOCK`.
+    assert!(open_flags(&mut guest, ".", DIRECTORY, 0, NONBLOCK).is_ok());
 }
 
 #[task::test]
