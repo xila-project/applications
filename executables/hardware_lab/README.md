@@ -74,8 +74,8 @@ The library holds the device-independent logic: the choices that a line offers
 from its capabilities, the order of the names, the meaning of the error numbers
 and the blink schedule. Its unit tests run on the host.
 
-For a development launch, put the guest at
-`/applications/executables/hardware_lab` and run:
+The signed package identifier is `dev.xila.hardware-lab`. For a development
+launch, put the guest at `/applications/executables/hardware_lab` and run:
 
 ```sh
 /applications/executables/wasm --developer-mode /applications/executables/hardware_lab
