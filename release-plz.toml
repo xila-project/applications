@@ -109,3 +109,10 @@ release = true
 git_release_enable = true
 git_tag_name = "xila.tile-merge-v{{ version }}"
 git_release_name = "xila.tile-merge v{{ version }}"
+
+[[package]]
+name = "xila-hardware-lab"
+release = true
+git_release_enable = true
+git_tag_name = "xila.hardware-lab-v{{ version }}"
+git_release_name = "xila.hardware-lab v{{ version }}"
