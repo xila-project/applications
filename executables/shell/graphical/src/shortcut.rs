@@ -250,6 +250,11 @@ mod shortcut_tests {
                 "shortcuts",
                 include_str!("../../../shortcuts/shortcuts/main.json"),
             ),
+            (
+                "dev.xila.hardware-lab",
+                "hardware_lab",
+                include_str!("../../../hardware_lab/shortcuts/main.json"),
+            ),
         ] {
             let mut shortcut = Shortcut::from_str(source).unwrap();
             let path = alloc::format!("/applications/bundles/{identifier}");
