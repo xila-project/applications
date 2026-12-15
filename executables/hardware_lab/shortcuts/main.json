@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",
+  "name": "Hardware Lab",
+  "command": "/applications/executables/wasm",
+  "arguments": ["@bundle/executables/hardware_lab.wasm"],
+  "terminal": false,
+  "icon_string": "Hw",
+  "icon_color": [214, 120, 40]
+}

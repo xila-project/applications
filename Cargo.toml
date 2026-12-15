@@ -107,6 +107,7 @@ members = [
   "executables/file_manager",
   "executables/pixel_painter",
   "executables/tile_merge",
+  "executables/hardware_lab",
   "executables/serpent",
   "executables/digits",
   "executables/story_writer",

@@ -10,7 +10,7 @@ wasmtime_version = "48.0.11"
 
 [tasks."check:guest"]
 description = "Check all WASI guest applications"
-run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-story-writer -p xila-dashboard -p xila-home-assistant -p xila-shortcuts"
+run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-story-writer -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -p xila-hardware-lab"
 
 [tasks."build:applications"]
 description = "Build and size-optimize the WASI application artifacts"
