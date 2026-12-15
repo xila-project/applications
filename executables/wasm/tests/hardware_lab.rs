@@ -288,6 +288,17 @@ async fn configures_drives_reads_and_releases_lines_through_device_nodes() {
     task::sleep(Duration::from_millis(600)).await;
     assert_eq!(output_is_high(manager).await, stopped);
 
+    // Selecting another line stops a running blink.
+    click(manager, "actions.blink").await;
+    shows(manager, "actions.stop").await;
+    choose(manager, 0, 1).await;
+    shows(manager, "level.free").await;
+    choose(manager, 0, 0).await;
+    shows(manager, "actions.blink").await;
+    let stopped = output_is_high(manager).await;
+    task::sleep(Duration::from_millis(600)).await;
+    assert_eq!(output_is_high(manager).await, stopped);
+
     // The input-only line offers no output and follows its physical level.
     choose(manager, 0, 1).await;
     shows(manager, "level.free").await;
