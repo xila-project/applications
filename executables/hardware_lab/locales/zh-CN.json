@@ -3,7 +3,9 @@
     "refresh": "刷新",
     "apply": "应用",
     "release": "释放",
-    "toggle": "翻转"
+    "toggle": "翻转",
+    "blink": "闪烁",
+    "stop": "停止"
   },
   "capabilities": {
     "title": "支持",

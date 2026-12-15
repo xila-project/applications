@@ -3,7 +3,9 @@
     "refresh": "Actualiser",
     "apply": "Appliquer",
     "release": "Libérer",
-    "toggle": "Inverser"
+    "toggle": "Inverser",
+    "blink": "Clignoter",
+    "stop": "Arrêter"
   },
   "capabilities": {
     "title": "Prend en charge",

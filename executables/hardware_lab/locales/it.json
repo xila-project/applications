@@ -3,7 +3,9 @@
     "refresh": "Aggiorna",
     "apply": "Applica",
     "release": "Rilascia",
-    "toggle": "Inverti"
+    "toggle": "Inverti",
+    "blink": "Lampeggia",
+    "stop": "Ferma"
   },
   "capabilities": {
     "title": "Supporta",
