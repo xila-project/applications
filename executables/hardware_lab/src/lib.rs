@@ -171,7 +171,7 @@ impl Blink {
 
     /// Returns whether the level must change now, and plans the next change
     /// one half period after the planned one, so that the rate does not drift.
-    /// After a turn that is more than a half period late, the schedule starts
+    /// After a turn that is a half period or more late, the schedule starts
     /// again from `now`.
     pub fn is_due(&mut self, now: u64) -> bool {
         if now < self.next {
