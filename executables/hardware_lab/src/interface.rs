@@ -245,6 +245,7 @@ impl Lab {
             let Some(first) = self.names.first().cloned() else {
                 dropdown_set_options(self.lines, c"-".as_ptr())?;
                 set_hidden(self.controls, true)?;
+                self.blink = None;
                 label_set_text(self.capabilities, c"".as_ptr())?;
                 self.selected = None;
                 return self.set_status(t!(c"status.no_lines"));
@@ -268,6 +269,9 @@ impl Lab {
             return Ok(());
         };
         self.confirm_output = false;
+        // The blink has no control on another line: stop it. Refresh selects
+        // the same line again and keeps its blink.
+        self.blink.take_if(|(blinking, _)| *blinking != name);
         let held = self.held.iter().find(|held| held.name == name);
         let configuration = held.map(|held| (held.mode, held.pull, held.drive));
         let reported = match held {

@@ -22,7 +22,8 @@ supplies the lines.
    selection only asks for confirmation, because driving a pin can damage the
    circuit that is connected to it. Any other action cancels the confirmation.
 4. For an output, **Toggle** inverts the level. **Blink** inverts it every
-   500 ms until you select **Stop**, **Toggle**, **Apply** or **Release**.
+   500 ms until you select **Stop**, **Toggle**, **Apply**, **Release** or
+   another line.
 5. **Release** returns the line to high impedance and closes it. If the release
    fails, the application keeps the line, so that you can try again.
 
