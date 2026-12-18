@@ -25,6 +25,6 @@
     "stop": "Detener",
     "stopping": "Deteniendo la tarea {arg0}",
     "exited": "La tarea {arg0} terminó",
-    "kill_requested": "Se envió Kill a la tarea {arg0}. No se ha confirmado su cierre."
+    "kill_requested": "Se envió Kill a la tarea {arg0}. No se ha confirmado su cierre. Una tarea que no comprueba las señales solo se detiene cuando termina."
   }
 }

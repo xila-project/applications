@@ -25,6 +25,6 @@
     "stop": "Arrêter",
     "stopping": "Arrêt de la tâche {arg0}",
     "exited": "La tâche {arg0} s’est terminée",
-    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé."
+    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
   }
 }

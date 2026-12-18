@@ -25,6 +25,6 @@
     "stop": "Stoppen",
     "stopping": "Aufgabe {arg0} wird gestoppt",
     "exited": "Aufgabe {arg0} wurde beendet",
-    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt."
+    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt. Eine Aufgabe, die keine Signale prüft, stoppt erst, wenn sie beendet wird."
   }
 }

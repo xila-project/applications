@@ -25,6 +25,6 @@
     "stop": "Parar",
     "stopping": "Parando a tarefa {arg0}",
     "exited": "A tarefa {arg0} terminou",
-    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado."
+    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado. Uma tarefa que não verifica os sinais só para quando termina."
   }
 }
