@@ -47,6 +47,10 @@ including tasks that are idle or have no metrics. **Stop** sends Termination
 and waits one second. If the task is still registered, Activity sends Kill
 and reports that exit is unconfirmed. The task owner and root can use
 **Stop**. Both signals require the selected task to check for signals.
+Activity, Files, Settings and Terminal do not check for signals yet
+([#545](https://github.com/xila-project/applications/issues/545)), so
+**Stop** on one of them always reports that exit is unconfirmed, and the
+application stops only when it exits.
 
 ## Metric sources and limits
 

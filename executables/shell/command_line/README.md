@@ -282,8 +282,12 @@ The default `process-control` Cargo feature adds two built-in commands.
   not track live memory use by task.
 - `stop IDENTIFIER` sends Termination. If the task is still registered after
   one second, it sends Kill and reports that exit is unconfirmed. Only the
-  task owner and root can stop it. A task that never checks for signals can
-  keep running.
+  task owner and root can stop it. A task that does not check for signals
+  stops only when it exits. The native applications Activity, Files, Settings
+  and Terminal do not check for signals yet
+  ([#545](https://github.com/xila-project/applications/issues/545)), so
+  `stop` on one of them reports that exit is unconfirmed and the application
+  stops only when it exits.
 
 ## Running a command as root
 
