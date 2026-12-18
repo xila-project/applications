@@ -335,9 +335,14 @@ impl View {
 
     #[cfg(feature = "process-control")]
     pub async fn show_task_control(&mut self, value: &str, can_stop: bool) {
-        let _guard = self.graphics.lock().await;
-        // The labels and buttons belong to this window.
-        unsafe { self.task_controls.show(value, can_stop) };
+        let mut guard = self.graphics.lock().await;
+        let _ = guard.with_lvgl(|lvgl| {
+            // A queued click applies to the task that was visible at the time.
+            self.window
+                .discard_events_for_target(lvgl, self.task_controls.stop);
+            // The label and button belong to this window.
+            unsafe { self.task_controls.show(value, can_stop) };
+        });
     }
 
     pub async fn refresh(
@@ -887,4 +892,10 @@ async fn task_controls_route_clicks_only_when_available() {
     view.show_task_control("#1 Example", true).await;
     send_click(view.task_controls.stop).await;
     assert!(matches!(view.action().await, Some(Action::StopTask)));
+
+    send_click(view.task_controls.next).await;
+    send_click(view.task_controls.stop).await;
+    assert!(matches!(view.action().await, Some(Action::NextTask)));
+    view.show_task_control("#2 Another task", true).await;
+    assert!(view.action().await.is_none());
 }
