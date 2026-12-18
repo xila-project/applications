@@ -29,15 +29,15 @@ pub(super) struct LogArguments {
     /// Print only this level and more severe ones: error, warning, information, debug or trace.
     #[arg(short = 'l', long = "level")]
     level: Option<Level>,
-    /// Print the levels of the console and of the kept lines.
+    /// Print the console level and the ring level.
     #[arg(long = "levels")]
     levels: bool,
     /// Set the console level, as root: off, error, warning, information, debug or trace.
     #[arg(long = "console-level")]
     console_level: Option<LevelFilter>,
-    /// Set the level of the kept lines, as root. It takes the same values.
-    #[arg(long = "keep-level")]
-    keep_level: Option<LevelFilter>,
+    /// Set the ring level, as root. It takes the same values.
+    #[arg(long = "ring-level")]
+    ring_level: Option<LevelFilter>,
     /// Remove the kept lines, as root.
     #[arg(long = "clear")]
     clear: bool,
@@ -57,7 +57,7 @@ impl UserCommand for LogCommand {
         let arguments = LogArguments::parse(options)?;
         let prints = arguments.follow || arguments.level.is_some();
         let changes =
-            arguments.console_level.is_some() || arguments.keep_level.is_some() || arguments.clear;
+            arguments.console_level.is_some() || arguments.ring_level.is_some() || arguments.clear;
 
         if (changes || arguments.levels) && prints {
             return Err(Error::InvalidOption);
@@ -76,7 +76,7 @@ impl UserCommand for LogCommand {
                     .await
                     .map_err(Error::FailedToControlDevice)?;
             }
-            if let Some(level) = arguments.keep_level {
+            if let Some(level) = arguments.ring_level {
                 file.control(SET_RING_LEVEL, &(level as u8))
                     .await
                     .map_err(Error::FailedToControlDevice)?;
@@ -100,7 +100,7 @@ impl UserCommand for LogCommand {
             };
             context
                 .write_out_fmt(format_args!(
-                    "console: {}\nkeep: {}\n",
+                    "console: {}\nring: {}\n",
                     name(levels.console),
                     name(levels.ring)
                 ))

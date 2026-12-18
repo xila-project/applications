@@ -31,9 +31,9 @@ The optional `log-command` Cargo feature adds `log`. It reads the device node
 | `log` | Prints the kept lines. |
 | `log --follow` | Prints the kept lines, then new ones. Press Enter to stop. |
 | `log --level warning` | Prints warnings and errors only. |
-| `log --levels` | Prints the console level and the level of the kept lines. |
+| `log --levels` | Prints the console level and the ring level. |
 | `log --console-level debug` | Sets the console level. |
-| `log --keep-level debug` | Sets the level of the kept lines. |
+| `log --ring-level debug` | Sets the ring level. |
 | `log --clear` | Removes the kept lines. |
 
 Members of the `sudo` group can read the lines. Only `root` can set a level or

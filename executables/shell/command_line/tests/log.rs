@@ -95,11 +95,11 @@ async fn log_prints_filters_and_controls_the_kept_lines() {
     assert!(text.contains("on fire"), "{text}");
     assert!(!text.contains("calm"), "{text}");
 
-    let arguments = ["log", "--console-level", "error", "--keep-level", "warning"];
+    let arguments = ["log", "--console-level", "error", "--ring-level", "warning"];
     assert!(run(context, &arguments).await.0);
     let (succeeded, text) = run(context, &["log", "--levels"]).await;
     assert!(succeeded);
-    assert_eq!(text, "console: error\nkeep: warning\n");
+    assert_eq!(text, "console: error\nring: warning\n");
 
     assert!(run(context, &["log", "--clear"]).await.0);
     let (_, text) = run(context, &["log"]).await;
