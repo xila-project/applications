@@ -100,7 +100,7 @@ pub fn configure(file: &File, mode: Mode, pull: Pull, drive: Drive) -> io::Resul
         pull: pull as u8,
         drive_mode: if mode.is_output() { drive as u8 } else { 0 },
         initial_level: u8::from(mode == Mode::OutputHigh),
-        reserved: 0,
+        ..Default::default()
     };
     control(file, CONFIGURE, request).map(drop)
 }
