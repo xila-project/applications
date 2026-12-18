@@ -10,6 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
+activity = { package = "xila-activity", path = "../../executables/activity", default-features = false, optional = true }
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
 embassy-time-driver = "0.2"
 installer = { package = "xila-package-application", path = "../../executables/package", optional = true }
@@ -19,6 +20,7 @@ xila = { git = "https://github.com/xila-project/core", branch = "main", default-
 
 [features]
 # Select one entry point. `shell_full` enables the default features of the shell.
+activity = ["dep:activity", "graphics"]
 installer = ["dep:installer"]
 shell = ["dep:shell"]
 shell_full = ["shell", "shell/default"]

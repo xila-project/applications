@@ -1,4 +1,4 @@
-use xila::task::{Manager, TaskIdentifier, signal::Signal};
+use xila::task::{Manager, TaskIdentifier};
 
 use super::{
     Error, ExecutionControl, GuestMemoryAccess, Limit, Result, wasi_error::Error as WasiError,
@@ -16,10 +16,7 @@ impl Stop<'_> {
     pub fn requested(self) -> bool {
         self.control.is_stopped()
             || super::shutdown_requested()
-            || matches!(
-                self.manager.peek_signal(self.task),
-                Ok(Some(Signal::Termination | Signal::Interrupt))
-            )
+            || self.manager.termination_requested(self.task)
     }
 
     #[inline]

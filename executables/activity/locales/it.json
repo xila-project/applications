@@ -18,5 +18,13 @@
     "memory": "Memoria",
     "memory_share": "{arg0} % di {arg1}",
     "history": "Cronologia della memoria"
+  },
+  "task_control": {
+    "select": "Seleziona un'attività",
+    "next": "Attività successiva",
+    "stop": "Arresta",
+    "stopping": "Arresto dell'attività {arg0}",
+    "exited": "L'attività {arg0} è terminata",
+    "kill_requested": "Segnale Kill inviato all'attività {arg0}. Arresto non confermato. Un'attività che non controlla i segnali si ferma solo quando termina."
   }
 }
