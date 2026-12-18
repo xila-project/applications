@@ -18,5 +18,13 @@
     "memory": "Pamięć",
     "memory_share": "{arg0} % z {arg1}",
     "history": "Historia pamięci"
+  },
+  "task_control": {
+    "select": "Wybierz zadanie",
+    "next": "Następne zadanie",
+    "stop": "Zatrzymaj",
+    "stopping": "Zatrzymywanie zadania {arg0}",
+    "exited": "Zadanie {arg0} zakończyło się",
+    "kill_requested": "Wysłano sygnał Kill do zadania {arg0}. Zakończenie nie zostało potwierdzone."
   }
 }

@@ -18,5 +18,13 @@
     "memory": "Memória",
     "memory_share": "{arg0} % de {arg1}",
     "history": "Histórico de memória"
+  },
+  "task_control": {
+    "select": "Selecione uma tarefa",
+    "next": "Próxima tarefa",
+    "stop": "Parar",
+    "stopping": "Parando a tarefa {arg0}",
+    "exited": "A tarefa {arg0} terminou",
+    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado."
   }
 }

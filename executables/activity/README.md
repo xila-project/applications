@@ -39,6 +39,15 @@ as `#` and the task identifier. Names are cut at 24 bytes.
 
 Windows smaller than 560×360 use a denser layout and scroll.
 
+## Stop a task
+
+The default `process-control` Cargo feature adds the **Next task** and
+**Stop** buttons. **Next task** selects a registered task by identifier,
+including tasks that are idle or have no metrics. **Stop** sends Termination
+and waits one second. If the task is still registered, Activity sends Kill
+and reports that exit is unconfirmed. The task owner and root can use
+**Stop**. Both signals require the selected task to check for signals.
+
 ## Metric sources and limits
 
 | Metric | Source | Meaning |

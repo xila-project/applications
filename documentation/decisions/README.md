@@ -54,4 +54,5 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0048](0048-box-the-interactive-shell-command-line.md) | Box the command line of the interactive shell | Accepted | 2026-12-12 |
 | [0049](0049-serve-task-metrics-on-both-engines.md) | Serve the task metrics import on both engines | Accepted | 2026-12-13 |
 | [0050](0050-debug-over-the-console-transfer-session.md) | Debug over the console transfer session | Accepted | 2026-12-13 |
+| [0051](0051-offer-cooperative-task-stop-controls.md) | Offer cooperative task stop controls | Accepted | 2026-12-18 |
 | [0052](0052-run-a-first-boot-assistant-after-the-first-account.md) | Run a first boot assistant after the first account | Accepted | 2026-12-18 |

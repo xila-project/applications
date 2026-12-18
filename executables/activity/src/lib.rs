@@ -16,12 +16,19 @@ mod task_list;
 #[cfg(all(test, target_os = "linux"))]
 testing_support::instantiate_global_allocator!();
 
+#[cfg(feature = "process-control")]
+use alloc::format;
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, time::Duration};
 use interface::{Action, View};
 use model::{Config, MemorySample};
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
+#[cfg(feature = "process-control")]
+use xila::{
+    internationalization::t,
+    task::{StopOutcome, TaskAuthority},
+};
 
 pub struct ActivityExecutable;
 impl ExecutableTrait for ActivityExecutable {
@@ -41,6 +48,8 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
     let task = context.task_manager.get_current_task_identifier().await;
     let mut devices = None;
     let mut next_devices = Duration::ZERO;
+    #[cfg(feature = "process-control")]
+    let mut selected: Option<TaskAuthority<'_>> = None;
     loop {
         if let Some(action) = view.action().await {
             match action {
@@ -50,6 +59,46 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
                 Action::Interval(interval) => {
                     config.interval_ms = interval;
                     next_sample = Duration::ZERO;
+                }
+                #[cfg(feature = "process-control")]
+                Action::NextTask => {
+                    let manager = context.task_manager;
+                    let after = selected.as_ref().map(TaskAuthority::identifier);
+                    selected = manager.next_task(after).or_else(|| manager.next_task(None));
+                    match selected.and_then(|target| {
+                        target
+                            .owner_and_name()
+                            .ok()
+                            .map(|(_, name)| (target.identifier(), name))
+                    }) {
+                        Some((identifier, name)) => {
+                            view.show_task_control(&format!("#{identifier} {name}"), true)
+                                .await;
+                        }
+                        None => {
+                            view.show_task_control(t!("task_control.select"), false)
+                                .await
+                        }
+                    }
+                }
+                #[cfg(feature = "process-control")]
+                Action::StopTask => {
+                    if let Some(target) = selected {
+                        let identifier = target.identifier();
+                        let progress =
+                            format!("{}", t!("task_control.stopping", arg0 = identifier));
+                        view.show_task_control(&progress, false).await;
+                        let status = match target.stop().await {
+                            Ok(StopOutcome::Exited) => {
+                                format!("{}", t!("task_control.exited", arg0 = identifier))
+                            }
+                            Ok(StopOutcome::KillRequested) => {
+                                format!("{}", t!("task_control.kill_requested", arg0 = identifier))
+                            }
+                            Err(error) => format!("{error}"),
+                        };
+                        view.show_task_control(&status, false).await;
+                    }
                 }
             }
         }

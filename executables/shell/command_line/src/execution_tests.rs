@@ -3695,3 +3695,91 @@ async fn factory_reset_keeps_data_if_restart_is_unavailable() {
     assert_eq!(contents(&shell, personal_file).await, "keep");
     assert!(shell.running);
 }
+
+#[cfg(feature = "process-control")]
+#[task::test]
+async fn processes_lists_tasks_and_stop_escalates_only_if_needed() {
+    use task::signal::Signal;
+    let mut shell = shell().await;
+    let manager = shell.context.task_manager;
+    let (cooperative, cooperative_id) = manager
+        .spawn(
+            shell.task,
+            "Cooperative test program",
+            None,
+            async move |task| {
+                while !manager.termination_requested(task) {
+                    xila::task::wait_for_wake(None).await;
+                }
+                manager.pop_signal(task).unwrap()
+            },
+        )
+        .await
+        .unwrap();
+    let (stubborn, stubborn_id) = manager
+        .spawn(
+            shell.task,
+            "Stubborn test program",
+            None,
+            async move |task| {
+                loop {
+                    if manager.peek_signal(task) == Ok(Some(Signal::Kill)) {
+                        return;
+                    }
+                    xila::task::wait_for_wake(None).await;
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(shell.execute_line("processes").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.starts_with("ID\tUSER\tMEMORY\tNAME\n"));
+    assert!(output.contains(&format!(
+        "{cooperative_id}\troot\t-\t\"Cooperative test program\""
+    )));
+
+    assert_eq!(
+        shell
+            .execute_line(&format!("stop {cooperative_id}"))
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(cooperative.join().await, Some(Signal::Termination));
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains(&format!("Task {cooperative_id} exited."))
+    );
+
+    assert_eq!(
+        shell
+            .execute_line(&format!("stop {stubborn_id}"))
+            .await
+            .unwrap(),
+        0
+    );
+    stubborn.join().await;
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains(&format!("Kill sent to task {stubborn_id}."))
+    );
+    assert_ne!(
+        shell
+            .execute_line(&format!("stop {stubborn_id}"))
+            .await
+            .unwrap(),
+        0
+    );
+    assert_ne!(shell.execute_line("stop 4294967296").await.unwrap(), 0);
+}
+
+#[cfg(not(feature = "process-control"))]
+#[test]
+fn process_commands_are_absent_when_disabled() {
+    assert!(crate::commands::resolve_user_command("processes").is_none());
+    assert!(crate::commands::resolve_user_command("stop").is_none());
+}
