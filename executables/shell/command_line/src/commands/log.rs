@@ -189,8 +189,9 @@ async fn follow<C: CommandContext>(
     file: &mut File<'static>,
     maximum: Option<Level>,
 ) -> Result<()> {
-    // Takes the line that stops the command, so the Shell does not run it.
-    let mut input = [0; 64];
+    // Takes the line that stops the command, so the Shell does not run it. One
+    // byte at a time leaves the lines after it in the input.
+    let mut input = [0; 1];
     let mut watch_input = true;
     while !termination_requested(context).await {
         if watch_input {
@@ -203,7 +204,9 @@ async fn follow<C: CommandContext>(
                 Either::First(Ok(0)) => watch_input = false,
                 Either::First(result) => {
                     result.map_err(Error::FailedToReadFile)?;
-                    return Ok(());
+                    if matches!(input, [b'\n' | b'\r']) {
+                        return Ok(());
+                    }
                 }
                 Either::Second(()) => {}
             }
