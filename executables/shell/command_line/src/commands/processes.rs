@@ -1,5 +1,6 @@
 use getargs::Options;
 use getargs_derive::GetArgs;
+use xila::internationalization::t;
 use xila::task::{Error as TaskError, StopOutcome, TaskIdentifier};
 
 use super::CommandContext;
@@ -71,13 +72,17 @@ pub(super) async fn stop<'a, I: Iterator<Item = &'a str>, C: CommandContext>(
     match task.stop().await.map_err(Error::FailedToStopTask)? {
         StopOutcome::Exited => {
             context
-                .write_out_fmt(format_args!("Task {identifier} exited.\n"))
+                .write_out_fmt(format_args!(
+                    "{}\n",
+                    t!("processes.exited", arg0 = identifier)
+                ))
                 .await?
         }
         StopOutcome::KillRequested => {
             context
                 .write_out_fmt(format_args!(
-                    "Kill sent to task {identifier}. Exit is unconfirmed.\n"
+                    "{}\n",
+                    t!("processes.kill_requested", arg0 = identifier)
                 ))
                 .await?;
         }

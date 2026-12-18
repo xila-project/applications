@@ -233,5 +233,9 @@
       "last_error": "直前のエラー: {arg0}。",
       "radio_off": "Wi-Fi はオフです。"
     }
+  },
+  "processes": {
+    "exited": "タスク {arg0} は終了しました。",
+    "kill_requested": "タスク {arg0} に Kill を送信しました。終了は未確認です。シグナルを確認しないタスクは、終了したときにだけ停止します。"
   }
 }
