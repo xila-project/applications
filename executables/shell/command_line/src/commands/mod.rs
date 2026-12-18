@@ -25,6 +25,8 @@ mod help;
 mod ip;
 mod list;
 mod ln;
+#[cfg(feature = "log-command")]
+mod log;
 mod mv;
 #[cfg(feature = "network")]
 mod ping;
@@ -175,6 +177,8 @@ pub enum UserCommandKind {
     Link,
     ReadLink,
     Find,
+    #[cfg(feature = "log-command")]
+    Log,
     #[cfg(feature = "time-commands")]
     Date,
     #[cfg(feature = "time-commands")]
@@ -329,6 +333,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     ("cp", UserCommandKind::Copy, cp::CopyArguments::HELP),
     ("sleep", UserCommandKind::Sleep, sleep::SleepArguments::HELP),
     ("chmod", UserCommandKind::Chmod, chmod::ChmodArguments::HELP),
+    #[cfg(feature = "log-command")]
+    ("log", UserCommandKind::Log, log::LogArguments::HELP),
     (
         "touch",
         UserCommandKind::Touch,
@@ -463,6 +469,8 @@ where
         UserCommandKind::Copy => CopyCommand.execute(context, options, paths).await,
         UserCommandKind::Link => ln::LinkCommand.execute(context, options, paths).await,
         UserCommandKind::ReadLink => ln::ReadLinkCommand.execute(context, options, paths).await,
+        #[cfg(feature = "log-command")]
+        UserCommandKind::Log => log::LogCommand.execute(context, options, paths).await,
         #[cfg(feature = "time-commands")]
         UserCommandKind::Date => DateCommand.execute(context, options, paths).await,
         #[cfg(feature = "time-commands")]

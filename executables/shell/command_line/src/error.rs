@@ -116,7 +116,7 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     InvalidSubcommand(&'static str),
     /// A control command on a device node failed.
-    #[cfg(feature = "time-commands")]
+    #[cfg(any(feature = "time-commands", feature = "log-command"))]
     FailedToControlDevice(xila::io_error::Kind),
     /// The time manager could not serve the request.
     #[cfg(feature = "time-commands")]
@@ -556,7 +556,7 @@ impl Display for Error<'_> {
                 "{}",
                 t!("errors.invalid_subcommand", arg0 = command)
             ),
-            #[cfg(feature = "time-commands")]
+            #[cfg(any(feature = "time-commands", feature = "log-command"))]
             Error::FailedToControlDevice(error) => write!(
                 formatter,
                 "{}",
