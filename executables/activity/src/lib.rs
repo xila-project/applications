@@ -72,6 +72,8 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
                             .map(|(_, name)| (target.identifier(), name))
                     }) {
                         Some((identifier, name)) => {
+                            // An LVGL label cannot contain a NUL.
+                            let name = name.split('\0').next().unwrap_or_default();
                             view.show_task_control(&format!("#{identifier} {name}"), true)
                                 .await;
                         }
