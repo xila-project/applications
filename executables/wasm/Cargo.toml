@@ -102,6 +102,9 @@ testing = { workspace = true }
 testing_support = { workspace = true }
 audio = { workspace = true }
 device = { workspace = true }
+# The Hardware Lab test mounts mock GPIO lines.
+drivers_peripherals = { workspace = true, features = ["gpio"] }
+peripherals = { workspace = true, features = ["gpio", "mock"] }
 wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
