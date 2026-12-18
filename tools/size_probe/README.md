@@ -7,6 +7,8 @@ is only measured, never run.
 
 ```sh
 rustup target add thumbv7em-none-eabihf
+mise run size:probe graphical_shell
+mise run size:probe graphical_shell,graphical_shell/application-failures
 mise run size:probe installer   # the `package` command
 mise run size:probe shell       # the shell without its default features
 mise run size:probe shell_full  # the shell with its default features

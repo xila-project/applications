@@ -2640,10 +2640,12 @@ name = "xila-graphical-shell"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "embedded-i18n",
  "getargs",
  "getargs-derive",
  "miniserde",
+ "portable-atomic-util",
  "xila",
  "xila-device",
  "xila-drivers-core",
