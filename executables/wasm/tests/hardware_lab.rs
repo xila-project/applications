@@ -195,6 +195,20 @@ async fn shows_lists(manager: &Manager, count: u32, hidden: bool) {
     .await;
 }
 
+/// Whether the level line shows a high output. The guest reads the level from
+/// the line at each blink step.
+async fn output_is_high(manager: &Manager) -> bool {
+    let (high, low) = (text("level.output_high"), text("level.output_low"));
+    wait_for(manager, |root| unsafe {
+        match (find_label(root, &high), find_label(root, &low)) {
+            (Some(_), None) => Some(true),
+            (None, Some(_)) => Some(false),
+            _ => None,
+        }
+    })
+    .await
+}
+
 fn line_is_free(line: u16) -> bool {
     // The handle drops at once and releases the line again.
     CONTROLLER
@@ -261,6 +275,29 @@ async fn configures_drives_reads_and_releases_lines_through_device_nodes() {
     selects(manager, 1, 2).await;
     click(manager, "actions.toggle").await;
     shows(manager, "level.output_low").await;
+
+    // The blink inverts the output every half period until Stop cancels it.
+    click(manager, "actions.blink").await;
+    shows(manager, "actions.stop").await;
+    shows(manager, "level.output_high").await;
+    shows(manager, "level.output_low").await;
+    click(manager, "actions.stop").await;
+    shows(manager, "actions.blink").await;
+    // After Stop, the output keeps its level for more than a half period.
+    let stopped = output_is_high(manager).await;
+    task::sleep(Duration::from_millis(600)).await;
+    assert_eq!(output_is_high(manager).await, stopped);
+
+    // Selecting another line stops a running blink.
+    click(manager, "actions.blink").await;
+    shows(manager, "actions.stop").await;
+    choose(manager, 0, 1).await;
+    shows(manager, "level.free").await;
+    choose(manager, 0, 0).await;
+    shows(manager, "actions.blink").await;
+    let stopped = output_is_high(manager).await;
+    task::sleep(Duration::from_millis(600)).await;
+    assert_eq!(output_is_high(manager).await, stopped);
 
     // The input-only line offers no output and follows its physical level.
     choose(manager, 0, 1).await;

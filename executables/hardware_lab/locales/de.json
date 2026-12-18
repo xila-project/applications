@@ -3,7 +3,9 @@
     "refresh": "Aktualisieren",
     "apply": "Anwenden",
     "release": "Freigeben",
-    "toggle": "Umschalten"
+    "toggle": "Umschalten",
+    "blink": "Blinken",
+    "stop": "Stopp"
   },
   "capabilities": {
     "title": "Unterstützt",
