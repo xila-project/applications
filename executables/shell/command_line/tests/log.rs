@@ -7,24 +7,40 @@
 
 extern crate alloc;
 
-use alloc::string::String;
+use alloc::{format, string::String};
 use core::time::Duration;
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
 use xila::{
     executable::{ExecutableContext, Standard},
     file_system::{AccessFlags, CreateFlags, Flags},
     log::{self, ring::RingBuffer},
     task,
+    users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER},
     virtual_file_system::File,
 };
 
 static RING: RingBuffer<2048> = RingBuffer::new();
 
-/// Runs one command in a new Shell, with an empty standard input. Returns
-/// whether the command succeeded and its standard output. A command that does
-/// not end within the time limit counts as not successful.
+/// Runs one command in a new Shell, as `root`, with an empty standard input.
+/// Returns whether the command succeeded and its standard output.
 async fn run(context: &'static ExecutableContext, arguments: &[&str]) -> (bool, String) {
+    let (succeeded, output, _) = run_shell(context, UserIdentifier::ROOT, "", arguments).await;
+    (succeeded, output)
+}
+
+/// Runs a new Shell as `user`, with `input` as its standard input. Returns
+/// whether it succeeded, its standard output and its standard error. A Shell
+/// that does not end within the time limit counts as not successful.
+async fn run_shell(
+    context: &'static ExecutableContext,
+    user: UserIdentifier,
+    input: &str,
+    arguments: &[&str],
+) -> (bool, String, String) {
     let filesystem = &context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let flags = Flags::new(
@@ -38,8 +54,15 @@ async fn run(context: &'static ExecutableContext, arguments: &[&str]) -> (bool, 
     let errors = File::open(filesystem, task, "/errors", flags)
         .await
         .unwrap();
-    let input = File::open(filesystem, task, "/input", flags).await.unwrap();
+    let mut writer = File::open(filesystem, task, "/input", flags).await.unwrap();
+    assert_eq!(writer.write(input.as_bytes()).await.unwrap(), input.len());
+    writer.close(filesystem).await.unwrap();
+    let input = File::open(filesystem, task, "/input", AccessFlags::Read.into())
+        .await
+        .unwrap();
     let standard = Standard::new(context, input, output, errors);
+
+    context.task_manager.set_user(task, user).unwrap();
     let mut shell = command_line_shell::Shell::new(standard).await;
     let arguments = arguments.iter().map(|&value| String::from(value)).collect();
     let limit = task::Manager::sleep(Duration::from_millis(600));
@@ -48,16 +71,28 @@ async fn run(context: &'static ExecutableContext, arguments: &[&str]) -> (bool, 
         Either::First(Ok(()))
     );
     drop(shell);
+    context
+        .task_manager
+        .set_user(task, UserIdentifier::ROOT)
+        .unwrap();
 
-    let mut reader = File::open(filesystem, task, "/output", AccessFlags::Read.into())
+    let output = read_to_string(context, "/output").await;
+    let errors = read_to_string(context, "/errors").await;
+    (succeeded, output, errors)
+}
+
+async fn read_to_string(context: &'static ExecutableContext, path: &str) -> String {
+    let filesystem = &context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let mut file = File::open(filesystem, task, path, AccessFlags::Read.into())
         .await
         .unwrap();
     let mut text = String::new();
     let mut buffer = [0; 256];
     loop {
-        let count = reader.read(&mut buffer).await.unwrap();
+        let count = file.read(&mut buffer).await.unwrap();
         if count == 0 {
-            return (succeeded, text);
+            return text;
         }
         text.push_str(core::str::from_utf8(&buffer[..count]).unwrap());
     }
@@ -111,5 +146,40 @@ async fn log_prints_filters_and_controls_the_kept_lines() {
     assert!(!ended);
     assert!(text.contains("one more line"), "{text}");
 
+    // `--follow` prints the lines that come while it runs.
+    let later = async {
+        task::Manager::sleep(Duration::from_millis(200)).await;
+        log::warning!(target: "sample", "a later line");
+    };
+    let ((ended, text), ()) = join(run(context, &["log", "--follow"]), later).await;
+    assert!(!ended);
+    assert!(text.contains("a later line"), "{text}");
+
+    // The whole line that stops `--follow` stays out of the Shell.
+    let input = format!("log --follow\n{}\necho survived\nexit\n", "x".repeat(200));
+    let (succeeded, text, errors) = run_shell(context, UserIdentifier::ROOT, &input, &[]).await;
+    assert!(succeeded, "{errors}");
+    assert!(text.contains("survived"), "{text}");
+    assert!(!errors.contains('x'), "{errors}");
+
     assert!(!run(context, &["log", "--clear", "--follow"]).await.0);
+
+    // A member of the `sudo` group reads the lines but cannot remove them.
+    let member = UserIdentifier::new(1000);
+    context
+        .users_manager
+        .add_user(member, "member", GroupIdentifier::ROOT, "/")
+        .await
+        .unwrap();
+    context
+        .users_manager
+        .add_to_group(member, SUDO_GROUP_IDENTIFIER)
+        .await
+        .unwrap();
+    let (succeeded, text, errors) = run_shell(context, member, "", &["log"]).await;
+    assert!(succeeded, "{errors}");
+    assert!(text.contains("a later line"), "{text}");
+    assert!(!run_shell(context, member, "", &["log", "--clear"]).await.0);
+    let (_, text) = run(context, &["log"]).await;
+    assert!(text.contains("a later line"), "{text}");
 }
