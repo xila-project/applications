@@ -25,6 +25,9 @@ The feature needs no new permanent state in Core.
 
 The shell reports per-task memory as unavailable until Core can attribute
 live allocations by task. WebAssembly checks stop signals at host checks
-and interpreter suspension points. A native task that does not check
-signals can keep running. [Core #484](https://github.com/xila-project/core/issues/484)
-tracks preemption.
+and interpreter suspension points. A task that does not check signals stops
+only when it exits. The shells and the WebAssembly host check; the native
+applications Activity, Files, Settings and Terminal do not check yet
+([Applications #545](https://github.com/xila-project/applications/issues/545)).
+[Core #484](https://github.com/xila-project/core/issues/484) tracks
+preemption.
