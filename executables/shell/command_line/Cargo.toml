@@ -56,6 +56,10 @@ time-commands = [
   "xila/time_services",
   "xila/time_zone",
 ]
+# The `log` command: print the recent log lines of `/devices/log` and set the
+# log levels. It needs that device node, which the firmware mounts with the log
+# ring buffer. Off by default, so that boards without the ring leave it out.
+log-command = ["dep:device"]
 # The `time_zone` command: show and set the system time zone. It links the
 # time zone code of Core (about 11 KB on Cortex-M); boards with little flash
 # leave it out.
@@ -67,7 +71,7 @@ wifi-command = ["network", "dep:device"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }
-drivers_core = { workspace = true, features = ["wifi_mock"] }
+drivers_core = { workspace = true, features = ["log_device", "wifi_mock"] }
 drivers_peripherals = { workspace = true, features = [
   "power",
   "real-time-clock",
@@ -79,6 +83,8 @@ testing = { workspace = true }
 testing_support = { workspace = true }
 xila-package-application = { path = "../../package" }
 critical-section = { workspace = true, features = ["std"] }
+embassy-futures = { workspace = true }
+xila = { workspace = true, default-features = false, features = ["log_ring_buffer"] }
 
 [[test]]
 name = "integration_test"

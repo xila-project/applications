@@ -21,6 +21,24 @@ restart the device manually.
 Enable this feature only in firmware that never mounts a file system after
 boot and supports restart. Use firmware recovery at boot on other boards.
 
+## Log command
+
+The optional `log-command` Cargo feature adds `log`. It reads the device node
+`/devices/log`, which the firmware mounts when it keeps a log ring buffer.
+
+| Command | Effect |
+|---|---|
+| `log` | Prints the kept lines. |
+| `log --follow` | Prints the kept lines, then new ones. Press Enter to stop. |
+| `log --level warning` | Prints warnings and errors only. |
+| `log --levels` | Prints the console level and the level of the kept lines. |
+| `log --console-level debug` | Sets the console level. |
+| `log --keep-level debug` | Sets the level of the kept lines. |
+| `log --clear` | Removes the kept lines. |
+
+Members of the `sudo` group can read the lines. Only `root` can set a level or
+remove the lines. `--follow` reads the node four times each second.
+
 ## Interactive editing
 
 The `line-editing`, `history` and `completion` Cargo features are enabled by
