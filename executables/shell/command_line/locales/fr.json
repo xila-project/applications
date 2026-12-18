@@ -236,5 +236,9 @@
       "last_error": "Dernière erreur : {arg0}.",
       "radio_off": "Le Wi-Fi est désactivé."
     }
+  },
+  "processes": {
+    "exited": "La tâche {arg0} s’est terminée.",
+    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
   }
 }
