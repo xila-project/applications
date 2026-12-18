@@ -125,6 +125,7 @@ cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-feat
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features line-editing
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features factory-reset -E "test(factory_reset)"
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
+cargo nextest run --locked -p xila-graphical-shell --features application-failures,xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:localization"]

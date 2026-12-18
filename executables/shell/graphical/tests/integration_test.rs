@@ -23,9 +23,19 @@ static METER_LAUNCHES: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::ne
 struct Meter;
 
 impl ExecutableTrait for Meter {
-    fn main(_: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async {
+    fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
+        Box::pin(async move {
+            let fail = arguments
+                .first()
+                .is_some_and(|path| path.ends_with("/alternate"));
             METER_LAUNCHES.lock().unwrap().push(arguments);
+            let mut standard = standard;
+            standard.error().write(b"meter output").await.unwrap();
+            if fail {
+                standard.error().write(&[b'x'; 1024]).await.unwrap();
+                standard.error().write(b"\xffbroken\0meter").await.unwrap();
+                return Err(core::num::NonZeroUsize::new(37).unwrap());
+            }
             Ok(())
         })
     }
@@ -312,6 +322,46 @@ async fn desktop_pages_open_windows_and_close_requests() {
         manager.inject_pointer_click(point).await.unwrap();
         settle().await;
         assert_eq!(METER_LAUNCHES.lock().unwrap().last().unwrap(), &[argument]);
+        #[cfg(feature = "application-failures")]
+        {
+            settle_motion().await;
+            manager
+                .lock_function_sync(|| {
+                    // SAFETY: the lock protects the screen, the dialog and its labels.
+                    unsafe {
+                        let screen = lvgl::lv_screen_active();
+                        let backdrop = lvgl::lv_obj_get_child_by_type(
+                            screen,
+                            0,
+                            &raw const lvgl::lv_msgbox_backdrop_class,
+                        );
+                        if index < 2 {
+                            assert!(backdrop.is_null(), "A successful exit opened a dialog");
+                            return Ok(());
+                        }
+                        assert!(!backdrop.is_null());
+                        let dialog = lvgl::lv_obj_get_child(backdrop, 0);
+                        let title = lvgl::lv_msgbox_get_title(dialog);
+                        let label = lvgl::lv_obj_get_child(lvgl::lv_msgbox_get_content(dialog), 0);
+                        assert_eq!(
+                            core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title)),
+                            c"Alternate meter"
+                        );
+                        let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
+                            .to_str()
+                            .unwrap();
+                        assert!(text.contains("-37"));
+                        assert!(text.ends_with("�brokenmeter"));
+                        assert!(!text.contains("meter output"));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            if index == 2 {
+                manager.inject_key_press(Key::Enter).await.unwrap();
+                settle_motion().await;
+            }
+        }
     }
     METER_LAUNCHES.lock().unwrap().clear();
 

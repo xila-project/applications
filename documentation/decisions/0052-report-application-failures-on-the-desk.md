@@ -1,0 +1,44 @@
+# 0052. Report application failures on the desk
+
+- Status: Proposed
+- Date: 2026-12-18
+- Source: [Issue 533](https://github.com/xila-project/applications/issues/533)
+- Crate: xila-graphical-shell
+- Review trigger: Core provides a file that captures a bounded stream without a device node.
+
+## Context
+
+The desk connected all three standard streams to the null device. It dropped
+the task handle after launch. A failed application could exit before it
+opened a window, with no explanation on the screen.
+
+## Decision
+
+The optional `application-failures` feature gives each launch a separate
+1,024-byte ring for standard error. The desk keeps the reader and the task
+handle. The application and its descendants get weak references to the ring.
+Their writes discard the oldest bytes. After the desk releases the reader,
+writes still succeed and discard the data.
+
+The first launch mounts a stateless character device at
+`/devices/desk_standard_error`. Each open has a private context. The desk
+refuses a final symbolic link and checks the capture command on the open
+file before it gives the writer to the application. If capture fails, the
+desk uses the null device and still checks the exit status.
+
+The desk checks for completed tasks on each pass through its existing loop.
+It reads the signed result outside the graphics lock. It discards the ring
+on success and queues failures for one modal dialog at a time. It replaces
+invalid UTF-8 and removes null characters before it displays text.
+
+## Alternatives
+
+A full pipe can block a synchronous writer on the executor that must also
+drain the pipe. A nonblocking pipe loses the most recent bytes when full.
+The system log alone gives the user no explanation on the desk.
+
+## Consequences
+
+The feature is off by default. Standard input and output still use the null
+device. Opening terminal shortcuts in Terminal remains separate work in
+[issue 533](https://github.com/xila-project/applications/issues/533).

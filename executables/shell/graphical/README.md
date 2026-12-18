@@ -7,6 +7,20 @@ first account. The Shell starts the session after the account is created.
 Devices seeded with an account without a password keep the first-password form
 until the account receives a password.
 
+## Application failures
+
+Enable the `application-failures` Cargo feature to show errors from desk
+shortcuts. The feature is off by default. A failed launch opens a dialog.
+If an application exits with a nonzero status, the dialog shows its name,
+the signed exit status and up to the last 1,024 bytes of standard error.
+A successful exit discards the captured text. Standard output still goes
+to the null device.
+
+Each launch uses a separate ring buffer. If the shell cannot open the
+capture device, the application can still run. The dialog then shows
+only the name and exit status.
+
 ## Design decisions
 
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
+- [0052. Report application failures on the desk](../../../documentation/decisions/0052-report-application-failures-on-the-desk.md)
