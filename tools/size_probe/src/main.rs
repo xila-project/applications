@@ -20,6 +20,8 @@ use xila::{
     memory,
 };
 
+#[cfg(feature = "activity")]
+use activity::ActivityExecutable as Executable;
 #[cfg(feature = "installer")]
 use installer::PackageExecutable as Executable;
 #[cfg(feature = "shell")]

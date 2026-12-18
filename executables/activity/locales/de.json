@@ -18,5 +18,13 @@
     "memory": "Speicher",
     "memory_share": "{arg0} % von {arg1}",
     "history": "Speicherverlauf"
+  },
+  "task_control": {
+    "select": "Aufgabe auswählen",
+    "next": "Nächste Aufgabe",
+    "stop": "Stoppen",
+    "stopping": "Aufgabe {arg0} wird gestoppt",
+    "exited": "Aufgabe {arg0} wurde beendet",
+    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt."
   }
 }
