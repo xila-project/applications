@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "Atualizar",
+    "apply": "Aplicar",
+    "release": "Liberar",
+    "toggle": "Inverter"
+  },
+  "capabilities": {
+    "title": "Suporta",
+    "output": "Saída"
+  },
+  "mode": {
+    "input": "Entrada",
+    "output_low": "Saída, baixo",
+    "output_high": "Saída, alto"
+  },
+  "pull": {
+    "none": "Sem pull",
+    "up": "Pull-up",
+    "down": "Pull-down"
+  },
+  "drive": {
+    "push_pull": "Push-pull",
+    "open_drain": "Dreno aberto"
+  },
+  "level": {
+    "free": "Não configurada. Selecionar uma linha não a altera.",
+    "input_low": "A entrada lê baixo",
+    "input_high": "A entrada lê alto",
+    "output_low": "Saída em baixo",
+    "output_high": "Saída em alto"
+  },
+  "status": {
+    "ready": "Selecione uma linha e toque em Aplicar para configurá-la.",
+    "no_lines": "Nenhuma linha GPIO em /devices/gpio.",
+    "confirm_output": "Isto aciona o pino. Toque em Aplicar novamente para confirmar.",
+    "configured": "Linha configurada.",
+    "busy": "Outro programa usa esta linha.",
+    "permission": "Permissão negada para esta linha.",
+    "refused": "A linha recusa esta configuração.",
+    "missing": "A linha não existe mais. Toque em Atualizar.",
+    "failed": "O dispositivo relatou um erro."
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "Actualizar",
+    "apply": "Aplicar",
+    "release": "Liberar",
+    "toggle": "Invertir"
+  },
+  "capabilities": {
+    "title": "Admite",
+    "output": "Salida"
+  },
+  "mode": {
+    "input": "Entrada",
+    "output_low": "Salida, bajo",
+    "output_high": "Salida, alto"
+  },
+  "pull": {
+    "none": "Sin pull",
+    "up": "Pull-up",
+    "down": "Pull-down"
+  },
+  "drive": {
+    "push_pull": "Push-pull",
+    "open_drain": "Drenador abierto"
+  },
+  "level": {
+    "free": "Sin configurar. Seleccionar una línea no la cambia.",
+    "input_low": "La entrada lee bajo",
+    "input_high": "La entrada lee alto",
+    "output_low": "Salida en bajo",
+    "output_high": "Salida en alto"
+  },
+  "status": {
+    "ready": "Seleccione una línea y pulse Aplicar para configurarla.",
+    "no_lines": "No hay líneas GPIO en /devices/gpio.",
+    "confirm_output": "Esto controla el pin. Pulse Aplicar otra vez para confirmar.",
+    "configured": "Línea configurada.",
+    "busy": "Otro programa usa esta línea.",
+    "permission": "Permiso denegado para esta línea.",
+    "refused": "La línea rechaza esta configuración.",
+    "missing": "La línea ya no existe. Pulse Actualizar.",
+    "failed": "El dispositivo informó de un error."
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "刷新",
+    "apply": "应用",
+    "release": "释放",
+    "toggle": "翻转"
+  },
+  "capabilities": {
+    "title": "支持",
+    "output": "输出"
+  },
+  "mode": {
+    "input": "输入",
+    "output_low": "输出，低",
+    "output_high": "输出，高"
+  },
+  "pull": {
+    "none": "无上下拉",
+    "up": "上拉",
+    "down": "下拉"
+  },
+  "drive": {
+    "push_pull": "推挽",
+    "open_drain": "开漏"
+  },
+  "level": {
+    "free": "未配置。选择线路不会更改它。",
+    "input_low": "输入读取为低",
+    "input_high": "输入读取为高",
+    "output_low": "输出设为低",
+    "output_high": "输出设为高"
+  },
+  "status": {
+    "ready": "选择一条线路，然后按应用进行配置。",
+    "no_lines": "/devices/gpio 中没有 GPIO 线路。",
+    "confirm_output": "这将驱动引脚。再次按应用以确认。",
+    "configured": "线路已配置。",
+    "busy": "另一个程序正在使用此线路。",
+    "permission": "无权访问此线路。",
+    "refused": "线路拒绝此配置。",
+    "missing": "线路已不存在。请按刷新。",
+    "failed": "设备报告了错误。"
+  }
+}

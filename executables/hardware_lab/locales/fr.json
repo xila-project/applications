@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "Actualiser",
+    "apply": "Appliquer",
+    "release": "Libérer",
+    "toggle": "Inverser"
+  },
+  "capabilities": {
+    "title": "Prend en charge",
+    "output": "Sortie"
+  },
+  "mode": {
+    "input": "Entrée",
+    "output_low": "Sortie, bas",
+    "output_high": "Sortie, haut"
+  },
+  "pull": {
+    "none": "Sans tirage",
+    "up": "Tirage haut",
+    "down": "Tirage bas"
+  },
+  "drive": {
+    "push_pull": "Push-pull",
+    "open_drain": "Drain ouvert"
+  },
+  "level": {
+    "free": "Non configurée. Sélectionner une ligne ne la modifie pas.",
+    "input_low": "L’entrée lit bas",
+    "input_high": "L’entrée lit haut",
+    "output_low": "Sortie mise à bas",
+    "output_high": "Sortie mise à haut"
+  },
+  "status": {
+    "ready": "Sélectionnez une ligne, puis appuyez sur Appliquer pour la configurer.",
+    "no_lines": "Aucune ligne GPIO dans /devices/gpio.",
+    "confirm_output": "Cela pilote la broche. Appuyez encore sur Appliquer pour confirmer.",
+    "configured": "Ligne configurée.",
+    "busy": "Un autre programme utilise cette ligne.",
+    "permission": "Permission refusée pour cette ligne.",
+    "refused": "La ligne refuse cette configuration.",
+    "missing": "La ligne n’existe plus. Appuyez sur Actualiser.",
+    "failed": "Le périphérique a signalé une erreur."
+  }
+}

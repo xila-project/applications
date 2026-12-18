@@ -1,0 +1,44 @@
+{
+  "actions": {
+    "refresh": "更新",
+    "apply": "適用",
+    "release": "解放",
+    "toggle": "反転"
+  },
+  "capabilities": {
+    "title": "対応",
+    "output": "出力"
+  },
+  "mode": {
+    "input": "入力",
+    "output_low": "出力、Low",
+    "output_high": "出力、High"
+  },
+  "pull": {
+    "none": "プルなし",
+    "up": "プルアップ",
+    "down": "プルダウン"
+  },
+  "drive": {
+    "push_pull": "プッシュプル",
+    "open_drain": "オープンドレイン"
+  },
+  "level": {
+    "free": "未設定です。選択しただけでは変更されません。",
+    "input_low": "入力は Low",
+    "input_high": "入力は High",
+    "output_low": "出力は Low",
+    "output_high": "出力は High"
+  },
+  "status": {
+    "ready": "ラインを選択し、適用を押して設定します。",
+    "no_lines": "/devices/gpio に GPIO ラインがありません。",
+    "confirm_output": "ピンを駆動します。もう一度適用を押して確定します。",
+    "configured": "ラインを設定しました。",
+    "busy": "別のプログラムがこのラインを使用中です。",
+    "permission": "このラインへのアクセスが拒否されました。",
+    "refused": "ラインがこの設定を拒否しました。",
+    "missing": "ラインがなくなりました。更新を押してください。",
+    "failed": "デバイスがエラーを報告しました。"
+  }
+}

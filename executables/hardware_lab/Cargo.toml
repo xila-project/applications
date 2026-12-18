@@ -33,4 +33,4 @@ name = "hardware_lab"
 load-path = "locales"
 default-locale = "en"
 fallback = ["en"]
-strict = false
+strict = true
