@@ -64,6 +64,7 @@ drivers_peripherals = { package = "xila-drivers-peripherals", git = "https://git
 # - Executables
 command_line_shell = { package = "xila-command-line-shell", path = "executables/shell/command_line" }
 wasm = { package = "xila-wasm", path = "executables/wasm", default-features = false }
+settings = { package = "xila-settings", path = "executables/settings", default-features = false }
 pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_painter" }
 
 # - Libraries

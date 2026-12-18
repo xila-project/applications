@@ -184,5 +184,11 @@
     "restart_unavailable": "No se puede reiniciar el dispositivo. El restablecimiento no ha comenzado.",
     "failed": "El restablecimiento se ha interrumpido. Vuelva a iniciarlo para terminar.",
     "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
+  },
+  "first_boot": {
+    "title": "Configura tu dispositivo",
+    "skip": "Omitir",
+    "next": "Siguiente",
+    "finish": "Finalizar"
   }
 }

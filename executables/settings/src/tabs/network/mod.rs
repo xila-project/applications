@@ -70,7 +70,7 @@ impl NetworkTab {
         file.close(virtual_file_system).await?;
         Ok(status?)
     }
-    async fn read_interfaces(&self) -> Result<Vec<(String, InterfaceKind, bool)>> {
+    pub(crate) async fn read_interfaces(&self) -> Result<Vec<(String, InterfaceKind, bool)>> {
         let virtual_file_system = &self.context.virtual_file_system;
 
         let task_manager = &self.context.task_manager;

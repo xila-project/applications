@@ -10,6 +10,8 @@ xila::internationalization::i18n!("locales");
 #[cfg(test)]
 mod appearance;
 mod error;
+#[cfg(feature = "first-boot-assistant")]
+mod first_boot;
 mod settings;
 mod tabs;
 
@@ -18,6 +20,8 @@ testing_support::instantiate_global_allocator!();
 
 use alloc::boxed::Box;
 pub use error::*;
+#[cfg(feature = "first-boot-assistant")]
+pub use first_boot::*;
 pub use settings::*;
 
 use alloc::string::String;
