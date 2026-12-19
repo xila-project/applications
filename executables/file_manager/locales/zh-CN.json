@@ -3,11 +3,13 @@
     "choose_destination": "请选择操作，然后选择目标文件夹。",
     "confirm_delete": "将删除此项目及其内容。此操作无法恢复。",
     "copy": "复制",
+    "copy_remains": "复制失败。部分内容仍留在目标位置。",
     "delete": "删除",
     "failed": "文件操作失败",
     "move": "移动",
     "new_name": "新名称",
     "rename": "重命名",
+    "source_remains": "复制已完成，但源项目未完全删除。",
     "transfer": "传输"
   }
 }

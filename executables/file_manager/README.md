@@ -11,10 +11,16 @@ hold the select button.
   existing item at the destination prevents the operation.
 
 A copy keeps the permissions of files and directories, and reproduces
-symbolic links. The copies belong to the current user. A failed copy is
-removed. A move within one file system uses rename. A move across file
-systems copies, then removes the source. If source removal fails, the
-copy remains at the destination.
+symbolic links. The copies belong to the current user.
+
+The File Manager removes a failed copy. If it cannot remove all of it,
+for example below a read-only directory, a dialog tells you that part of
+the copy remains.
+
+A move within one file system uses rename. A move across file systems
+copies, then removes the source. If the source cannot be removed
+completely, a dialog tells you that the copy is complete. A directory
+that contains a mount point cannot be moved.
 
 ## Limitations
 

@@ -3,11 +3,13 @@
     "choose_destination": "Wählen Sie eine Aktion und dann einen Zielordner.",
     "confirm_delete": "Dieses Element und seinen Inhalt endgültig löschen?",
     "copy": "Kopieren",
+    "copy_remains": "Das Kopieren ist fehlgeschlagen. Ein Teil bleibt am Ziel zurück.",
     "delete": "Löschen",
     "failed": "Dateiaktion fehlgeschlagen",
     "move": "Verschieben",
     "new_name": "Neuer Name",
     "rename": "Umbenennen",
+    "source_remains": "Die Kopie ist vollständig, aber die Quelle wurde nicht vollständig entfernt.",
     "transfer": "Übertragen"
   }
 }

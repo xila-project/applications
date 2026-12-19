@@ -7,6 +7,8 @@ use xila::{
     virtual_file_system::VirtualFileSystem,
 };
 
+use crate::Error;
+
 const MAX_PATH: usize = 1023;
 const COPY_BUFFER_SIZE: usize = 1024;
 const PRIVATE_DIRECTORY: Permissions = match Permissions::from_octal(0o700) {
@@ -71,7 +73,12 @@ impl Files<'_> {
         }
     }
 
-    pub async fn transfer(&self, source: &str, target: &str, move_entry: bool) -> Result<()> {
+    pub async fn transfer(
+        &self,
+        source: &str,
+        target: &str,
+        move_entry: bool,
+    ) -> crate::Result<()> {
         let (parent, name) = split(source);
         let mut source = self
             .0
@@ -91,35 +98,42 @@ impl Files<'_> {
             return if move_entry {
                 Ok(())
             } else {
-                Err(io_error::Kind::AlreadyExists)
+                Err(io_error::Kind::AlreadyExists.into())
             };
         }
         if destination
             .strip_prefix(&source)
             .is_some_and(|suffix| suffix.starts_with('/'))
         {
-            return Err(io_error::Kind::InvalidArgument);
+            return Err(io_error::Kind::InvalidArgument.into());
         }
 
         if move_entry {
+            // The rename also refuses a source that holds a mount point, so
+            // that such a source is never copied.
             match self
                 .0
-                .rename_exclusive(self.1, &source.as_str(), &destination.as_str())
+                .rename_exclusive(
+                    self.1,
+                    &Path::from_str(&source),
+                    &Path::from_str(&destination),
+                )
                 .await
             {
                 Err(io_error::Kind::CrossDevice) => {}
-                result => return result,
+                result => return Ok(result?),
             }
         }
 
         let mut created = false;
-        let result = self.copy_tree(&source, &destination, &mut created).await;
-        if result.is_err() && created {
-            let _ = self.delete(destination).await;
+        if let Err(error) = self.copy_tree(&source, &destination, &mut created).await {
+            if created && self.delete(destination).await.is_err() {
+                return Err(Error::CopyRemains(error));
+            }
+            return Err(error.into());
         }
-        result?;
         if move_entry {
-            self.delete(source).await?;
+            self.delete(source).await.map_err(Error::SourceRemains)?;
         }
         Ok(())
     }
@@ -299,16 +313,16 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(
+        assert!(matches!(
             files.transfer("/tree", "/tree/branch", false).await,
-            Err(io_error::Kind::InvalidArgument)
-        );
+            Err(Error::FileSystem(io_error::Kind::InvalidArgument))
+        ));
         let mut actual = Vec::new();
         files.transfer("/tree", "/target", false).await.unwrap();
-        assert_eq!(
+        assert!(matches!(
             files.transfer("/tree", "/target", false).await,
-            Err(io_error::Kind::AlreadyExists)
-        );
+            Err(Error::FileSystem(io_error::Kind::AlreadyExists))
+        ));
         File::read_from_path(vfs, task, "/target/tree/branch/data", &mut actual)
             .await
             .unwrap();
@@ -346,6 +360,28 @@ mod tests {
         vfs.mount_file_system(external, "/external", task)
             .await
             .unwrap();
+        // A move to another file system does not copy the content of a mount.
+        vfs.create_directory(task, &"/renamed/mounted")
+            .await
+            .unwrap();
+        let mounted = little_fs::FileSystem::new_format(
+            MemoryDevice::<512>::new_static(1024 * 512),
+            little_fs::Options::new(256),
+        )
+        .unwrap();
+        vfs.mount_file_system(mounted, "/renamed/mounted", task)
+            .await
+            .unwrap();
+        assert!(matches!(
+            files.transfer("/renamed", "/external", true).await,
+            Err(Error::FileSystem(io_error::Kind::ResourceBusy))
+        ));
+        assert_eq!(
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/external/renamed"))
+                .await,
+            Err(io_error::Kind::NotFound)
+        );
+        vfs.unmount("/renamed/mounted", false).await.unwrap();
         files.transfer("/renamed", "/external", true).await.unwrap();
         assert_eq!(
             vfs.get_link_statistics_for_task(task, &Path::from_str("/renamed"))
@@ -373,15 +409,30 @@ mod tests {
         let context = testing::initialize(false, false).await.context;
         let vfs = context.virtual_file_system;
         let task = context.task_manager.get_current_task_identifier().await;
-        for path in ["/tree", "/target"] {
+        for path in ["/tree", "/target", "/locked", "/locked/branch"] {
             vfs.create_directory(task, &path).await.unwrap();
         }
-        for path in ["/tree/readable", "/tree/secret"] {
+        for path in [
+            "/tree/readable",
+            "/tree/secret",
+            "/locked/branch/data",
+            "/locked/secret",
+        ] {
             File::write_to_path(vfs, task, path, b"data").await.unwrap();
         }
-        vfs.set_permissions(task, "/tree/secret", Permissions::from_octal(0).unwrap())
-            .await
-            .unwrap();
+        for path in ["/tree/secret", "/locked/secret"] {
+            vfs.set_permissions(task, path, Permissions::from_octal(0).unwrap())
+                .await
+                .unwrap();
+        }
+        // The copy of a read-only directory cannot be emptied again.
+        vfs.set_permissions(
+            task,
+            "/locked/branch",
+            Permissions::from_octal(0o555).unwrap(),
+        )
+        .await
+        .unwrap();
         vfs.set_permissions(task, "/target", Permissions::from_octal(0o777).unwrap())
             .await
             .unwrap();
@@ -392,15 +443,22 @@ mod tests {
             .unwrap();
         context.task_manager.set_user(task, user).unwrap();
 
-        assert_eq!(
+        assert!(matches!(
             Files(vfs, task).transfer("/tree", "/target", false).await,
-            Err(io_error::Kind::PermissionDenied)
-        );
+            Err(Error::FileSystem(io_error::Kind::PermissionDenied))
+        ));
         assert_eq!(
             vfs.get_link_statistics_for_task(task, &Path::from_str("/target/tree"))
                 .await,
             Err(io_error::Kind::NotFound)
         );
+        assert!(matches!(
+            Files(vfs, task).transfer("/locked", "/target", false).await,
+            Err(Error::CopyRemains(io_error::Kind::PermissionDenied))
+        ));
+        vfs.get_link_statistics_for_task(task, &Path::from_str("/target/locked/branch/data"))
+            .await
+            .unwrap();
     }
 
     #[task::test]
@@ -416,6 +474,18 @@ mod tests {
         .await
         .unwrap();
         File::write_to_path(vfs, task, "/protected/item", b"data")
+            .await
+            .unwrap();
+        vfs.create_directory(task, &"/external").await.unwrap();
+        let external = little_fs::FileSystem::new_format(
+            MemoryDevice::<512>::new_static(1024 * 512),
+            little_fs::Options::new(256),
+        )
+        .unwrap();
+        vfs.mount_file_system(external, "/external", task)
+            .await
+            .unwrap();
+        vfs.set_permissions(task, "/external", Permissions::from_octal(0o777).unwrap())
             .await
             .unwrap();
         let user = context
@@ -434,5 +504,14 @@ mod tests {
             files.rename("/protected/item", "other").await,
             Err(io_error::Kind::PermissionDenied)
         );
+        assert!(matches!(
+            files.transfer("/protected/item", "/external", true).await,
+            Err(Error::SourceRemains(io_error::Kind::PermissionDenied))
+        ));
+        for path in ["/protected/item", "/external/item"] {
+            vfs.get_link_statistics_for_task(task, &Path::from_str(path))
+                .await
+                .unwrap();
+        }
     }
 }

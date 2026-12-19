@@ -21,6 +21,12 @@ pub enum Error {
     FailedToOpenStandardFile(xila::io_error::Kind),
     NullCharacterInString(alloc::ffi::NulError),
     MissingArguments,
+    /// A move across file systems copied the item, then could not remove the source.
+    #[cfg(feature = "file-actions")]
+    SourceRemains(xila::io_error::Kind),
+    /// A failed copy could not be removed completely from the destination.
+    #[cfg(feature = "file-actions")]
+    CopyRemains(xila::io_error::Kind),
 }
 
 impl Error {
@@ -92,6 +98,10 @@ impl Display for Error {
                 write!(formatter, "Null character in string: {error}")
             }
             Error::MissingArguments => write!(formatter, "Missing arguments"),
+            #[cfg(feature = "file-actions")]
+            Error::SourceRemains(error) => write!(formatter, "Source not removed: {error}"),
+            #[cfg(feature = "file-actions")]
+            Error::CopyRemains(error) => write!(formatter, "Partial copy not removed: {error}"),
         }
     }
 }

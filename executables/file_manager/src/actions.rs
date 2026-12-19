@@ -158,11 +158,7 @@ impl FileManager {
             };
             match selected {
                 Some(Some(destination)) => {
-                    return self
-                        .files()
-                        .transfer(path, &destination, move_entry)
-                        .await
-                        .map_err(Into::into);
+                    return self.files().transfer(path, &destination, move_entry).await;
                 }
                 Some(None) => return Ok(()),
                 None => self.wait_for_window_event().await,
@@ -171,10 +167,16 @@ impl FileManager {
     }
 
     async fn show_error(&mut self, error: crate::Error) {
-        let message = match error {
-            crate::Error::FileSystem(kind) => CString::new(alloc::format!("{kind}")).ok(),
-            _ => None,
+        let (remaining, kind) = match error {
+            crate::Error::FileSystem(kind) => ("", Some(kind)),
+            crate::Error::SourceRemains(kind) => (t!("actions.source_remains"), Some(kind)),
+            crate::Error::CopyRemains(kind) => (t!("actions.copy_remains"), Some(kind)),
+            _ => ("", None),
         };
+        let message = kind.and_then(|kind| {
+            let separator = if remaining.is_empty() { "" } else { "\n" };
+            CString::new(alloc::format!("{remaining}{separator}{kind}")).ok()
+        });
         let _ = self
             .dialog(DialogOptions {
                 title: t!(c"actions.failed"),
