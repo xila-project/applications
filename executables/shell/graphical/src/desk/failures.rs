@@ -52,19 +52,20 @@ impl Failures {
             let application = self.running.swap_remove(index);
             let status = application.handle.join().await;
             if status != 0 {
+                // The command line shell shows the same code as a positive number.
+                let line = t!("errors.exit_status", status = status.unsigned_abs()).to_string();
+                // The spare bytes hold the line break, the status line and the
+                // end of the C string, so that the dialog takes this buffer.
                 let mut message = application
                     .error
-                    .map(capture::read_tail)
+                    .map(|file| capture::read_tail(file, line.len() + 2))
                     .unwrap_or_default();
                 // A final newline would add a blank line to the dialog.
                 message.truncate(message.trim_end_matches(['\n', '\r']).len());
                 if !message.is_empty() {
                     message.push('\n');
                 }
-                // The command line shell shows the same code as a positive number.
-                message.push_str(
-                    &t!("errors.exit_status", status = status.unsigned_abs()).to_string(),
-                );
+                message.push_str(&line);
                 self.report(application.name, message);
             }
         }
@@ -206,9 +207,15 @@ mod tests {
                             lvgl::lv_obj_get_coords(label, &mut area);
                             let bottom = area.y2;
                             assert!(lvgl::lv_obj_area_is_visible(label, &mut area));
+                            let font = lvgl::lv_obj_get_style_text_font(
+                                label,
+                                lvgl::lv_part_t_LV_PART_MAIN,
+                            );
                             // The last two lines: the output and the exit status.
                             assert!(
-                                area.y2 == bottom && area.y2 - area.y1 >= 32,
+                                area.y2 == bottom
+                                    && area.y2 - area.y1 + 1
+                                        >= 2 * lvgl::lv_font_get_line_height(font),
                                 "{width}x{height}: the end of {output:?} is hidden"
                             );
                         }

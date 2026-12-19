@@ -362,7 +362,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
                         let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
                             .to_str()
                             .unwrap();
-                        assert!(text.ends_with("�brokenmeter\nExit status: 37"));
+                        assert!(text.ends_with("?brokenmeter\nExit status: 37"));
                         assert!(lvgl::lv_obj_get_scroll_bottom(content) <= 0);
                         assert!(!text.contains("meter output"));
                     }

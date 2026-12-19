@@ -12,9 +12,11 @@ until the account receives a password.
 Enable the `application-failures` Cargo feature to show errors from desk
 shortcuts. The feature is off by default. A failed launch opens a dialog.
 If an application exits with a nonzero status, the dialog shows its name,
-the end of its standard error (at most 1,024 bytes) and, on the last line,
+the end of its standard error (at most 256 bytes) and, on the last line,
 the exit status (a positive number, like the command line shell). The
-dialog opens at its end. Scroll up to read the earlier output.
+dialog opens at its end. Scroll up to read the earlier output. The scroll
+depends on the object tree of the Core modal dialog. A test in
+`src/desk/failures.rs` fails if that tree changes.
 A successful exit discards the captured text. Standard output still goes
 to the null device.
 

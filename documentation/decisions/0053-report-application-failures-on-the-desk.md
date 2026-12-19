@@ -15,7 +15,7 @@ opened a window, with no explanation on the screen.
 ## Decision
 
 The optional `application-failures` feature gives each launch a separate
-1,024-byte ring for standard error. The desk keeps the reader and the task
+256-byte ring for standard error. The desk keeps the reader and the task
 handle. The application and its descendants get weak references to the ring.
 Their writes discard the oldest bytes. After the desk releases the reader,
 writes still succeed and discard the data.
@@ -30,7 +30,13 @@ The desk checks for completed tasks on each pass through its existing loop.
 It reads the result outside the graphics lock and shows the exit code as a
 positive number, like the command line shell. It discards the ring on
 success and queues failures for one modal dialog at a time. It replaces
-invalid UTF-8 and removes null characters before it displays text.
+invalid UTF-8 with question marks and removes null characters before it
+displays text.
+
+The ring holds 256 bytes, about what the dialog shows. A larger ring costs
+heap for each running application, and again for each copy of its text when
+the application fails. The desk reads the ring into the buffer that becomes
+the dialog message, so only that buffer and the LVGL label hold the text.
 
 The dialog shows the captured tail, then the exit status. The desk removes
 final newlines and scrolls the dialog content to its end. The newest output
