@@ -366,7 +366,7 @@ Run the headless Wasm app acceptance and ABI boundary tests with:
 ```sh
 cargo test -p xila-wasm --features graphics,xila/graphics_rendering_xrgb8888 \
   --test graphics_canvas --test pixel_painter --test tile_merge \
-  --test serpent --test serpent_memory
+  --test serpent --test serpent_memory --test hardware_lab
 ```
 
 - `subsystems/graphics/bindings_generator` discovers and orders one shared LVGL ABI

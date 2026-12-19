@@ -1,4 +1,4 @@
-use super::wifi::WifiPanel;
+use super::wifi::{WifiPanel, station_capabilities};
 use crate::{Error, Result, tabs::network::open_interface};
 use alloc::{boxed::Box, string::String};
 use core::fmt::Write;
@@ -400,28 +400,20 @@ impl InterfacePanel {
         let _general_tab = Self::create_general_tab(general_tab, &mut file, hardware_address)?;
 
         let mut unused = None;
-        let wifi =
-            if xila::network::InterfaceKind::try_from(
-                file.as_synchronous_file_mut()
-                    .control(xila::network::GET_KIND, &())?,
-            )? == xila::network::InterfaceKind::WiFi
-            {
-                match file
-                    .as_synchronous_file_mut()
-                    .control(device::wifi::GET_WIFI_CAPABILITIES, &())
-                {
-                    Ok(capabilities) if capabilities.station != 0 => Some(Box::new(
-                        WifiPanel::new(config_tabview, file, capabilities)?,
-                    )),
-                    _ => {
-                        unused = Some(file);
-                        None
-                    }
+        let wifi = match station_capabilities(&mut file)? {
+            Some(capabilities) => {
+                let page =
+                    unsafe { lvgl::lv_tabview_add_tab(config_tabview, t!(c"wifi.title").as_ptr()) };
+                if page.is_null() {
+                    return Err(Error::FailedToCreateObject);
                 }
-            } else {
+                Some(Box::new(WifiPanel::new(page, file, capabilities)?))
+            }
+            None => {
                 unused = Some(file);
                 None
-            };
+            }
+        };
 
         // Create IPv4 tab
         let _ipv4_tab = Self::create_ip_configuration_tab(config_tabview, false, b"IPv4\0")?;

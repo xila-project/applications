@@ -156,6 +156,10 @@ pub(crate) mod tests {
         #[cfg(feature = "network-settings")]
         crate::tabs::network::wifi::tests::exercise_ui(context, graphics).await;
         crate::tabs::time_zone::tests::exercise_ui(context, graphics).await;
+        // After the two calls above: it uses their Wi-Fi interface, and the
+        // time zone test expects that no setting is stored.
+        #[cfg(feature = "first-boot-assistant")]
+        crate::first_boot::tests::exercise_ui(context, graphics).await;
         crate::settings::tests::exercise_suspended_password_change(context, graphics).await;
         // Run last because the lifecycle controller accepts one restart per process.
         #[cfg(feature = "factory-reset")]

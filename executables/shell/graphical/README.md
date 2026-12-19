@@ -25,7 +25,16 @@ Each launch uses a separate ring buffer. If the shell cannot open the
 capture device, the application can still run. The dialog then shows
 only the name and exit status.
 
+## First boot assistant
+
+With the `first-boot-assistant` Cargo feature, the Shell opens an assistant for
+Wi-Fi and the time zone at the login of an account in the `sudo` group, until
+the assistant closes once. The first account is in that group. The session
+starts when the assistant closes. See the
+[Settings README](../../settings/README.md#first-boot-assistant).
+
 ## Design decisions
 
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
+- [0052. Run a first boot assistant after the first account](../../../documentation/decisions/0052-run-a-first-boot-assistant-after-the-first-account.md)
 - [0053. Report application failures on the desk](../../../documentation/decisions/0053-report-application-failures-on-the-desk.md)

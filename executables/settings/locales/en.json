@@ -184,5 +184,11 @@
     "restart_unavailable": "Restart is unavailable. Reset did not start.",
     "failed": "Reset stopped. Run it again to finish.",
     "restart_manually": "Data erased. Restart the device manually."
+  },
+  "first_boot": {
+    "title": "Set up your device",
+    "skip": "Skip",
+    "next": "Next",
+    "finish": "Finish"
   }
 }

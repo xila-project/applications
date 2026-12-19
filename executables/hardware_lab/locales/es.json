@@ -3,7 +3,9 @@
     "refresh": "Actualizar",
     "apply": "Aplicar",
     "release": "Liberar",
-    "toggle": "Invertir"
+    "toggle": "Invertir",
+    "blink": "Parpadear",
+    "stop": "Detener"
   },
   "capabilities": {
     "title": "Admite",
