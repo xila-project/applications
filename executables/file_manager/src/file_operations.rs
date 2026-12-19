@@ -113,11 +113,7 @@ impl Files<'_> {
             // that such a source is never copied.
             match self
                 .0
-                .rename_exclusive(
-                    self.1,
-                    &Path::from_str(&source),
-                    &Path::from_str(&destination),
-                )
+                .rename_exclusive(self.1, &source.as_str(), &destination.as_str())
                 .await
             {
                 Err(io_error::Kind::CrossDevice) => {}
@@ -182,14 +178,7 @@ impl Files<'_> {
                     self.copy_file(from, to, statistics.permissions, &mut buffer, created)
                         .await?
                 }
-                Kind::SymbolicLink => {
-                    let length = self.0.read_symlink(self.1, from, &mut buffer).await?;
-                    let target = core::str::from_utf8(&buffer[..length])
-                        .map_err(|_| io_error::Kind::InvalidData)?;
-                    self.0
-                        .create_symlink(self.1, Path::from_str(target), to)
-                        .await?;
-                }
+                // Symbolic links are not copied: the code costs 4.7 kB of flash.
                 _ => return Err(io_error::Kind::Unsupported),
             }
 
@@ -305,14 +294,6 @@ mod tests {
         File::write_to_path(vfs, task, "/tree/other", b"second entry")
             .await
             .unwrap();
-        vfs.create_symlink(
-            task,
-            Path::from_str("branch/data"),
-            Path::from_str("/tree/reference"),
-        )
-        .await
-        .unwrap();
-
         assert!(matches!(
             files.transfer("/tree", "/tree/branch", false).await,
             Err(Error::FileSystem(io_error::Kind::InvalidArgument))
@@ -338,14 +319,14 @@ mod tests {
                 .permissions,
             shared
         );
-        assert_eq!(
-            vfs.get_link_statistics_for_task(task, &Path::from_str("/target/tree/reference"))
-                .await
-                .unwrap()
-                .kind,
-            Kind::SymbolicLink
-        );
-
+        // A rename keeps a symbolic link.
+        vfs.create_symlink(
+            task,
+            Path::from_str("branch/data"),
+            Path::from_str("/target/tree/reference"),
+        )
+        .await
+        .unwrap();
         files.rename("/target/tree", "renamed").await.unwrap();
         assert_eq!(
             files.rename("/target/renamed", "../escape").await,
@@ -382,13 +363,27 @@ mod tests {
             Err(io_error::Kind::NotFound)
         );
         vfs.unmount("/renamed/mounted", false).await.unwrap();
+        // A copy to another file system refuses the link and leaves nothing.
+        assert!(matches!(
+            files.transfer("/renamed", "/external", true).await,
+            Err(Error::FileSystem(io_error::Kind::Unsupported))
+        ));
+        assert_eq!(
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/external/renamed"))
+                .await,
+            Err(io_error::Kind::NotFound)
+        );
+        files
+            .delete(String::from("/renamed/reference"))
+            .await
+            .unwrap();
         files.transfer("/renamed", "/external", true).await.unwrap();
         assert_eq!(
             vfs.get_link_statistics_for_task(task, &Path::from_str("/renamed"))
                 .await,
             Err(io_error::Kind::NotFound)
         );
-        File::read_from_path(vfs, task, "/external/renamed/reference", &mut actual)
+        File::read_from_path(vfs, task, "/external/renamed/branch/data", &mut actual)
             .await
             .unwrap();
         assert_eq!(actual, bytes);

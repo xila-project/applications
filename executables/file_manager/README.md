@@ -10,8 +10,13 @@ hold the select button.
 - Transfer opens the destination picker for a copy or a move. An
   existing item at the destination prevents the operation.
 
-A copy keeps the permissions of files and directories, and reproduces
-symbolic links. The copies belong to the current user.
+A copy keeps the permissions of files and directories. The copies belong
+to the current user.
+
+The File Manager does not copy symbolic links, to save flash memory. A
+copy, or a move to another file system, of an item that contains a link
+fails with an unsupported operation error. A move within one file system
+keeps links.
 
 The File Manager removes a failed copy. If it cannot remove all of it,
 for example below a read-only directory, a dialog tells you that part of
