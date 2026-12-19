@@ -211,7 +211,8 @@ mod tests {
                                 label,
                                 lvgl::lv_part_t_LV_PART_MAIN,
                             );
-                            // The last two lines: the output and the exit status.
+                            // The bottom of the label is not clipped, and at least two
+                            // lines, the output and the exit status, are visible.
                             assert!(
                                 area.y2 == bottom
                                     && area.y2 - area.y1 + 1

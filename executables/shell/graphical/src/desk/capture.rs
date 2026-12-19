@@ -177,4 +177,22 @@ mod tests {
         assert_eq!(inherited.write(b"late").await.unwrap(), 4);
         assert_eq!(read_tail(second_reader, 0), "oth?er?");
     }
+
+    #[task::test]
+    async fn tail_replaces_a_character_cut_at_the_start() {
+        let standard = testing::initialize(false, false).await;
+        let context = standard.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        let (mut writer, reader) = open(context.virtual_file_system, task).await.unwrap();
+
+        // The ring keeps the newest bytes, so it cuts the two-byte "é" after its first byte.
+        writer.write("é".as_bytes()).await.unwrap();
+        let filler = vec![b'y'; CAPACITY - 3];
+        writer.write(&filler).await.unwrap();
+        writer.write("é".as_bytes()).await.unwrap();
+        assert_eq!(
+            read_tail(reader, 0),
+            alloc::format!("?{}é", "y".repeat(CAPACITY - 3))
+        );
+    }
 }

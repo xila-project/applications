@@ -16,7 +16,8 @@ the end of its standard error (at most 256 bytes) and, on the last line,
 the exit status (a positive number, like the command line shell). The
 dialog opens at its end. Scroll up to read the earlier output. The scroll
 depends on the object tree of the Core modal dialog. A test in
-`src/desk/failures.rs` fails if that tree changes.
+`src/desk/failures.rs` fails if a change in that tree hides the end of
+the message.
 A successful exit discards the captured text. Standard output still goes
 to the null device.
 
