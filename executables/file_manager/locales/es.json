@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "Elija una acción y después una carpeta de destino.",
     "confirm_delete": "El elemento y su contenido se eliminarán de forma permanente.",
+    "copy": "Copiar",
     "delete": "Eliminar",
     "failed": "Error en la operación de archivo",
+    "move": "Mover",
     "new_name": "Nuevo nombre",
-    "rename": "Cambiar nombre"
+    "rename": "Cambiar nombre",
+    "transfer": "Transferir"
   }
 }

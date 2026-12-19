@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "Choose an action, then select a destination folder.",
     "confirm_delete": "Permanently delete this item and its contents?",
+    "copy": "Copy",
     "delete": "Delete",
     "failed": "File action failed",
+    "move": "Move",
     "new_name": "New name",
-    "rename": "Rename"
+    "rename": "Rename",
+    "transfer": "Transfer"
   }
 }

@@ -1,8 +1,9 @@
 use alloc::{boxed::Box, ffi::CString, string::String};
+use core::ffi::CStr;
 use embassy_futures::select::{Either, select};
 use embedded_i18n::t;
 use xila::graphics::{
-    EventKind, FileBrowserMode, GraphicsGuard,
+    EventKind, FileBrowserMode, FileBrowserStatus, GraphicsGuard,
     file_browser::BrowseAction,
     modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
 };
@@ -31,8 +32,12 @@ impl FileManager {
             .dialog(DialogOptions {
                 title: &name,
                 message: c"",
-                buttons: &[t!(c"actions.rename"), t!(c"actions.delete")],
-                destructive: true,
+                buttons: &[
+                    t!(c"actions.rename"),
+                    t!(c"actions.delete"),
+                    t!(c"actions.transfer"),
+                ],
+                destructive: false,
             })
             .await?
         {
@@ -74,6 +79,7 @@ impl FileManager {
                     .await
                     .map_err(Into::into)
             }
+            DialogStatus::Button(2) => self.transfer(path, &name).await,
             _ => return Ok(()),
         };
         self.graphics_manager
@@ -101,6 +107,67 @@ impl FileManager {
 
     fn files(&self) -> Files<'static> {
         Files(self.context().virtual_file_system, self.task)
+    }
+
+    async fn transfer(&mut self, path: &str, name: &CStr) -> Result<()> {
+        let move_entry = match self
+            .dialog(DialogOptions {
+                title: name,
+                message: t!(c"actions.choose_destination"),
+                buttons: &[
+                    DefaultButton::Cancel.label(),
+                    t!(c"actions.copy"),
+                    t!(c"actions.move"),
+                ],
+                destructive: false,
+            })
+            .await?
+        {
+            DialogStatus::Button(1) => false,
+            DialogStatus::Button(2) => true,
+            _ => return Ok(()),
+        };
+        let original = self
+            .graphics_manager
+            .with_lvgl(|lvgl| {
+                // SAFETY: the graphics lock protects the browser. The owned
+                // original directory survives reset and the picker events.
+                let browser = unsafe { self.browser.as_ref() };
+                let original = String::from(unsafe { browser.directory() }.unwrap_or("/"));
+                unsafe { browser.reset(lvgl, FileBrowserMode::Directory, &original) }?;
+                Ok(original)
+            })
+            .await?;
+        loop {
+            // The block releases the graphics lock before the next await.
+            let selected = {
+                let mut guard = self.graphics_manager.lock().await;
+                if !self.process_window_events(&mut guard) {
+                    return Ok(());
+                }
+                guard.with_lvgl(|lvgl| -> xila::graphics::Result<_> {
+                    // SAFETY: the browser is live under its owning window.
+                    let browser = unsafe { self.browser.as_ref() };
+                    if browser.status() == FileBrowserStatus::Pending {
+                        return Ok(None);
+                    }
+                    let destination = unsafe { browser.selected_path() }.map(String::from);
+                    unsafe { browser.reset(lvgl, FileBrowserMode::Browse, &original) }?;
+                    Ok(Some(destination))
+                })??
+            };
+            match selected {
+                Some(Some(destination)) => {
+                    return self
+                        .files()
+                        .transfer(path, &destination, move_entry)
+                        .await
+                        .map_err(Into::into);
+                }
+                Some(None) => return Ok(()),
+                None => self.wait_for_window_event().await,
+            }
+        }
     }
 
     async fn show_error(&mut self, error: crate::Error) {

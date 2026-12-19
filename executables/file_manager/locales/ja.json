@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "操作を選び、移動先またはコピー先のフォルダーを選択してください。",
     "confirm_delete": "この項目とその内容を完全に削除しますか。",
+    "copy": "コピー",
     "delete": "削除",
     "failed": "ファイル操作に失敗しました",
+    "move": "移動",
     "new_name": "新しい名前",
-    "rename": "名前を変更"
+    "rename": "名前を変更",
+    "transfer": "転送"
   }
 }

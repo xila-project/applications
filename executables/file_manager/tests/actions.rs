@@ -147,7 +147,7 @@ async fn wait_for(vfs: &VirtualFileSystem, task: task::TaskIdentifier, path: &st
 }
 
 #[task::test]
-async fn long_press_renames_and_deletes() {
+async fn long_press_renames_transfers_and_deletes() {
     let context = testing::initialize(true, false).await.context;
     let graphics = context.graphics_manager.unwrap();
     let vfs = context.virtual_file_system;
@@ -174,6 +174,30 @@ async fn long_press_renames_and_deletes() {
         screen.send(BAR, 1, lv_event_code_t_LV_EVENT_CLICKED).await;
         wait_for(vfs, task, "/test/note", true).await;
         wait_for(vfs, task, "/test/item", false).await;
+
+        // Copy into the folder through the directory picker.
+        screen.long_press(ITEM).await;
+        screen.dialog(2).await;
+        screen.dialog(1).await;
+        screen.bar().await;
+        screen
+            .send(LIST, FOLDER, lv_event_code_t_LV_EVENT_CLICKED)
+            .await;
+        screen.send(BAR, 1, lv_event_code_t_LV_EVENT_CLICKED).await;
+        wait_for(vfs, task, "/test/folder/note", true).await;
+        wait_for(vfs, task, "/test/note", true).await;
+
+        // A move onto the existing copy reports an error and keeps the source.
+        screen.long_press(ITEM).await;
+        screen.dialog(2).await;
+        screen.dialog(2).await;
+        screen.bar().await;
+        screen
+            .send(LIST, FOLDER, lv_event_code_t_LV_EVENT_CLICKED)
+            .await;
+        screen.send(BAR, 1, lv_event_code_t_LV_EVENT_CLICKED).await;
+        screen.dialog(0).await;
+        wait_for(vfs, task, "/test/note", true).await;
 
         // A rename onto an existing entry reports an error and keeps the source.
         screen.long_press(ITEM).await;

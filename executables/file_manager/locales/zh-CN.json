@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "请选择操作，然后选择目标文件夹。",
     "confirm_delete": "将删除此项目及其内容。此操作无法恢复。",
+    "copy": "复制",
     "delete": "删除",
     "failed": "文件操作失败",
+    "move": "移动",
     "new_name": "新名称",
-    "rename": "重命名"
+    "rename": "重命名",
+    "transfer": "传输"
   }
 }

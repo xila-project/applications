@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "Escolha uma ação e depois uma pasta de destino.",
     "confirm_delete": "Excluir permanentemente este item e seu conteúdo?",
+    "copy": "Copiar",
     "delete": "Excluir",
     "failed": "Falha na operação de arquivo",
+    "move": "Mover",
     "new_name": "Novo nome",
-    "rename": "Renomear"
+    "rename": "Renomear",
+    "transfer": "Transferir"
   }
 }

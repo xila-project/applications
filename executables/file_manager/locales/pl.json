@@ -1,9 +1,13 @@
 {
   "actions": {
+    "choose_destination": "Wybierz działanie, a następnie folder docelowy.",
     "confirm_delete": "Trwale usunąć ten element i jego zawartość?",
+    "copy": "Kopiuj",
     "delete": "Usuń",
     "failed": "Operacja na pliku nie powiodła się",
+    "move": "Przenieś",
     "new_name": "Nowa nazwa",
-    "rename": "Zmień nazwę"
+    "rename": "Zmień nazwę",
+    "transfer": "Przenieś lub skopiuj"
   }
 }

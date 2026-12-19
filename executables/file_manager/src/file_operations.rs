@@ -1,13 +1,18 @@
-use alloc::string::String;
+use alloc::{string::String, vec, vec::Vec};
 use embassy_futures::yield_now;
 use xila::{
-    file_system::{Path, Size},
+    file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Size},
     io_error::{self, Result},
     task::TaskIdentifier,
     virtual_file_system::VirtualFileSystem,
 };
 
 const MAX_PATH: usize = 1023;
+const COPY_BUFFER_SIZE: usize = 1024;
+const PRIVATE_DIRECTORY: Permissions = match Permissions::from_octal(0o700) {
+    Some(permissions) => permissions,
+    None => unreachable!(),
+};
 
 pub(super) struct Files<'a>(pub &'a VirtualFileSystem, pub TaskIdentifier);
 
@@ -66,6 +71,59 @@ impl Files<'_> {
         }
     }
 
+    pub async fn transfer(&self, source: &str, target: &str, move_entry: bool) -> Result<()> {
+        let (parent, name) = split(source);
+        let mut source = self
+            .0
+            .resolve_directory_root(self.1, Path::from_str(parent))
+            .await?
+            .as_str()
+            .into();
+        append(&mut source, name)?;
+        let directory = self
+            .0
+            .resolve_directory_root(self.1, Path::from_str(target))
+            .await?;
+        let mut destination = String::from(directory.as_str());
+        append(&mut destination, name)?;
+        // Checked before the copy, which must not remove an existing destination.
+        if source == destination {
+            return if move_entry {
+                Ok(())
+            } else {
+                Err(io_error::Kind::AlreadyExists)
+            };
+        }
+        if destination
+            .strip_prefix(&source)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+        {
+            return Err(io_error::Kind::InvalidArgument);
+        }
+
+        if move_entry {
+            match self
+                .0
+                .rename_exclusive(self.1, &source.as_str(), &destination.as_str())
+                .await
+            {
+                Err(io_error::Kind::CrossDevice) => {}
+                result => return result,
+            }
+        }
+
+        let mut created = false;
+        let result = self.copy_tree(&source, &destination, &mut created).await;
+        if result.is_err() && created {
+            let _ = self.delete(destination).await;
+        }
+        result?;
+        if move_entry {
+            self.delete(source).await?;
+        }
+        Ok(())
+    }
+
     async fn read_child(&self, path: &str, position: &mut Size) -> Result<Option<String>> {
         let mut directory = self
             .0
@@ -87,6 +145,121 @@ impl Files<'_> {
         closed?;
         Ok(child)
     }
+
+    async fn copy_tree(&self, source: &str, destination: &str, created: &mut bool) -> Result<()> {
+        let mut source = String::from(source);
+        let mut destination = String::from(destination);
+        let mut positions = Vec::new();
+        let mut buffer = vec![0; COPY_BUFFER_SIZE];
+
+        loop {
+            yield_now().await;
+            let from = Path::from_str(&source);
+            let to = Path::from_str(&destination);
+            let statistics = self.0.get_link_statistics_for_task(self.1, &from).await?;
+            match statistics.kind {
+                Kind::Directory => {
+                    self.0
+                        .create_directory_with_permissions(self.1, &to, PRIVATE_DIRECTORY)
+                        .await?;
+                    positions.push(0);
+                }
+                Kind::File => {
+                    self.copy_file(from, to, statistics.permissions, &mut buffer, created)
+                        .await?
+                }
+                Kind::SymbolicLink => {
+                    let length = self.0.read_symlink(self.1, from, &mut buffer).await?;
+                    let target = core::str::from_utf8(&buffer[..length])
+                        .map_err(|_| io_error::Kind::InvalidData)?;
+                    self.0
+                        .create_symlink(self.1, Path::from_str(target), to)
+                        .await?;
+                }
+                _ => return Err(io_error::Kind::Unsupported),
+            }
+
+            *created = true;
+
+            // Keep one directory cursor per ancestor and one open directory.
+            // MAX_PATH bounds the depth, independent of the number of entries.
+            if statistics.kind != Kind::Directory && !positions.is_empty() {
+                source.truncate(split(&source).0.len());
+                destination.truncate(split(&destination).0.len());
+            }
+            loop {
+                let Some(position) = positions.last_mut() else {
+                    return Ok(());
+                };
+                if let Some(name) = self.read_child(&source, position).await? {
+                    append(&mut source, &name)?;
+                    append(&mut destination, &name)?;
+                    break;
+                }
+                positions.pop();
+                // A new directory is private until its content is complete.
+                let permissions = self
+                    .0
+                    .get_link_statistics_for_task(self.1, &source.as_str())
+                    .await?
+                    .permissions;
+                self.0
+                    .set_permissions(self.1, destination.as_str(), permissions)
+                    .await?;
+                source.truncate(split(&source).0.len());
+                destination.truncate(split(&destination).0.len());
+            }
+        }
+    }
+
+    async fn copy_file(
+        &self,
+        source: &Path,
+        destination: &Path,
+        permissions: Permissions,
+        buffer: &mut [u8],
+        created: &mut bool,
+    ) -> Result<()> {
+        let mut input = self
+            .0
+            .open_with_lookup(&source, AccessFlags::Read.into(), self.1, false)
+            .await?;
+        if input.get_statistics().await?.kind != Kind::File {
+            return Err(io_error::Kind::Unsupported);
+        }
+        let mut output = self
+            .0
+            .open_with_permissions(
+                &destination,
+                Flags::new(
+                    AccessFlags::Write,
+                    Some(CreateFlags::CREATE_EXCLUSIVE),
+                    None,
+                ),
+                self.1,
+                permissions,
+            )
+            .await?;
+        *created = true;
+        loop {
+            yield_now().await;
+            let size = input.read(buffer).await?;
+            if size == 0 {
+                break;
+            }
+            let mut remaining = &buffer[..size];
+            while !remaining.is_empty() {
+                let written = output.write(remaining).await?;
+                if written == 0 {
+                    return Err(io_error::Kind::WriteZero);
+                }
+                remaining = &remaining[written..];
+            }
+        }
+        output.flush().await?;
+        output.close(self.0).await?;
+        input.close(self.0).await
+    }
 }
 
 #[cfg(all(
@@ -95,19 +268,24 @@ impl Files<'_> {
 ))]
 mod tests {
     use super::*;
-    use xila::file_system::{MemoryDevice, Permissions};
+    use xila::file_system::MemoryDevice;
     use xila::{task, virtual_file_system::File};
 
     #[task::test]
-    async fn renames_and_removes_nested_entries() {
+    async fn copies_moves_and_removes_nested_entries() {
         let context = testing::initialize(false, false).await.context;
         let vfs = context.virtual_file_system;
         let task = context.task_manager.get_current_task_identifier().await;
         let files = Files(vfs, task);
-        for path in ["/tree", "/tree/branch", "/external"] {
+        for path in ["/tree", "/tree/branch", "/target", "/external"] {
             vfs.create_directory(task, &path).await.unwrap();
         }
-        File::write_to_path(vfs, task, "/tree/branch/data", b"first entry")
+        let shared = Permissions::from_octal(0o755).unwrap();
+        vfs.set_permissions(task, "/tree/branch", shared)
+            .await
+            .unwrap();
+        let bytes = vec![63; COPY_BUFFER_SIZE * 3 + 17];
+        File::write_to_path(vfs, task, "/tree/branch/data", &bytes)
             .await
             .unwrap();
         File::write_to_path(vfs, task, "/tree/other", b"second entry")
@@ -115,11 +293,51 @@ mod tests {
             .unwrap();
         vfs.create_symlink(
             task,
-            Path::from_str("/external"),
+            Path::from_str("branch/data"),
             Path::from_str("/tree/reference"),
         )
         .await
         .unwrap();
+
+        assert_eq!(
+            files.transfer("/tree", "/tree/branch", false).await,
+            Err(io_error::Kind::InvalidArgument)
+        );
+        let mut actual = Vec::new();
+        files.transfer("/tree", "/target", false).await.unwrap();
+        assert_eq!(
+            files.transfer("/tree", "/target", false).await,
+            Err(io_error::Kind::AlreadyExists)
+        );
+        File::read_from_path(vfs, task, "/target/tree/branch/data", &mut actual)
+            .await
+            .unwrap();
+        assert_eq!(actual, bytes);
+        File::read_from_path(vfs, task, "/target/tree/other", &mut actual)
+            .await
+            .unwrap();
+        assert_eq!(actual, b"second entry");
+        assert_eq!(
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/target/tree/branch"))
+                .await
+                .unwrap()
+                .permissions,
+            shared
+        );
+        assert_eq!(
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/target/tree/reference"))
+                .await
+                .unwrap()
+                .kind,
+            Kind::SymbolicLink
+        );
+
+        files.rename("/target/tree", "renamed").await.unwrap();
+        assert_eq!(
+            files.rename("/target/renamed", "../escape").await,
+            Err(io_error::Kind::InvalidPath)
+        );
+        files.transfer("/target/renamed", "/", true).await.unwrap();
         let external = little_fs::FileSystem::new_format(
             MemoryDevice::<512>::new_static(1024 * 512),
             little_fs::Options::new(256),
@@ -128,28 +346,61 @@ mod tests {
         vfs.mount_file_system(external, "/external", task)
             .await
             .unwrap();
-
+        files.transfer("/renamed", "/external", true).await.unwrap();
         assert_eq!(
-            files.rename("/tree/other", "branch").await,
-            Err(io_error::Kind::AlreadyExists)
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/renamed"))
+                .await,
+            Err(io_error::Kind::NotFound)
         );
-        assert_eq!(
-            files.rename("/tree/other", "../escape").await,
-            Err(io_error::Kind::InvalidPath)
-        );
-        files.rename("/tree", "renamed").await.unwrap();
+        File::read_from_path(vfs, task, "/external/renamed/reference", &mut actual)
+            .await
+            .unwrap();
+        assert_eq!(actual, bytes);
 
         assert_eq!(
             files.delete(String::from("/external")).await,
             Err(io_error::Kind::ResourceBusy)
         );
-        files.delete(String::from("/renamed")).await.unwrap();
-        for (path, exists) in [("/renamed", false), ("/external", true)] {
-            let result = vfs
-                .get_link_statistics_for_task(task, &Path::from_str(path))
-                .await;
-            assert_eq!(result.is_ok(), exists, "{path}");
+        files
+            .delete(String::from("/external/renamed"))
+            .await
+            .unwrap();
+        files.delete(String::from("/tree")).await.unwrap();
+    }
+
+    #[task::test]
+    async fn removes_a_partial_copy_after_an_error() {
+        let context = testing::initialize(false, false).await.context;
+        let vfs = context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
+        for path in ["/tree", "/target"] {
+            vfs.create_directory(task, &path).await.unwrap();
         }
+        for path in ["/tree/readable", "/tree/secret"] {
+            File::write_to_path(vfs, task, path, b"data").await.unwrap();
+        }
+        vfs.set_permissions(task, "/tree/secret", Permissions::from_octal(0).unwrap())
+            .await
+            .unwrap();
+        vfs.set_permissions(task, "/target", Permissions::from_octal(0o777).unwrap())
+            .await
+            .unwrap();
+        let user = context
+            .users_manager
+            .get_user_identifier("administrator")
+            .await
+            .unwrap();
+        context.task_manager.set_user(task, user).unwrap();
+
+        assert_eq!(
+            Files(vfs, task).transfer("/tree", "/target", false).await,
+            Err(io_error::Kind::PermissionDenied)
+        );
+        assert_eq!(
+            vfs.get_link_statistics_for_task(task, &Path::from_str("/target/tree"))
+                .await,
+            Err(io_error::Kind::NotFound)
+        );
     }
 
     #[task::test]
