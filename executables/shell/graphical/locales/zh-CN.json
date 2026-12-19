@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "身份验证失败：{arg0}",
+    "exit_status": "退出状态：{status}",
     "failed_to_add_shortcut": "添加快捷方式失败：{arg0}",
     "failed_to_create_object": "创建对象失败",
     "failed_to_deserialize_shortcut": "反序列化快捷方式失败：{arg0}",

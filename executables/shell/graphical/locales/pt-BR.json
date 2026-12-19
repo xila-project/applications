@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "Falha na autenticação: {arg0}",
+    "exit_status": "Código de saída: {status}",
     "failed_to_add_shortcut": "Não foi possível adicionar o atalho: {arg0}",
     "failed_to_create_object": "Não foi possível criar o objeto",
     "failed_to_deserialize_shortcut": "Não foi possível desserializar o atalho: {arg0}",

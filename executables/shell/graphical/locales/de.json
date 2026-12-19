@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
+    "exit_status": "Exit-Status: {status}",
     "failed_to_add_shortcut": "Verknüpfung konnte nicht hinzugefügt werden: {arg0}",
     "failed_to_create_object": "Objekt konnte nicht erstellt werden",
     "failed_to_deserialize_shortcut": "Verknüpfung konnte nicht deserialisiert werden: {arg0}",

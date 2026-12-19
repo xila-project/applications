@@ -55,3 +55,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0049](0049-serve-task-metrics-on-both-engines.md) | Serve the task metrics import on both engines | Accepted | 2026-12-13 |
 | [0050](0050-debug-over-the-console-transfer-session.md) | Debug over the console transfer session | Accepted | 2026-12-13 |
 | [0052](0052-run-a-first-boot-assistant-after-the-first-account.md) | Run a first boot assistant after the first account | Accepted | 2026-12-18 |
+| [0053](0053-report-application-failures-on-the-desk.md) | Report application failures on the desk | Proposed | 2026-12-18 |

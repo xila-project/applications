@@ -23,9 +23,19 @@ static METER_LAUNCHES: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::ne
 struct Meter;
 
 impl ExecutableTrait for Meter {
-    fn main(_: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(async {
+    fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
+        Box::pin(async move {
+            let fail = arguments
+                .first()
+                .is_some_and(|path| path.ends_with("/alternate"));
             METER_LAUNCHES.lock().unwrap().push(arguments);
+            let mut standard = standard;
+            standard.error().write(b"meter output").await.unwrap();
+            if fail {
+                standard.error().write(&[b'x'; 1024]).await.unwrap();
+                standard.error().write(b"\xffbroken\0meter").await.unwrap();
+                return Err(core::num::NonZeroUsize::new(37).unwrap());
+            }
             Ok(())
         })
     }
@@ -163,7 +173,6 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .await
         .unwrap();
     }
-
     for directory in [
         "/applications/bundles",
         "/applications/bundles/example.tools.first",
@@ -206,6 +215,18 @@ async fn desktop_pages_open_windows_and_close_requests() {
             .await
             .unwrap();
     }
+
+    // A bundle shortcut whose command does not exist: the launch itself fails.
+    // Its short name sorts after "Alternate meter", so the buttons 0..2 that
+    // the loop above clicks stay unchanged.
+    File::write_to_path(
+        file_system,
+        current_task,
+        "/applications/bundles/example.tools.first/shortcuts/missing.json",
+        br#"{"name":"B miss","command":"/applications/executables/missing","arguments":["@bundle/missing"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}"#,
+    )
+    .await
+    .unwrap();
 
     let manager = graphics::ffi_manager();
     manager
@@ -326,8 +347,126 @@ async fn desktop_pages_open_windows_and_close_requests() {
         manager.inject_pointer_click(point).await.unwrap();
         settle().await;
         assert_eq!(METER_LAUNCHES.lock().unwrap().last().unwrap(), &[argument]);
+        #[cfg(feature = "application-failures")]
+        {
+            settle_motion().await;
+            manager
+                .lock_function_sync(|| {
+                    // SAFETY: the lock protects the screen, the dialog and its labels.
+                    unsafe {
+                        let screen = lvgl::lv_screen_active();
+                        let backdrop = lvgl::lv_obj_get_child_by_type(
+                            screen,
+                            0,
+                            &raw const lvgl::lv_msgbox_backdrop_class,
+                        );
+                        if index < 2 {
+                            assert!(backdrop.is_null(), "A successful exit opened a dialog");
+                            return Ok(());
+                        }
+                        assert!(!backdrop.is_null());
+                        let dialog = lvgl::lv_obj_get_child(backdrop, 0);
+                        let title = lvgl::lv_msgbox_get_title(dialog);
+                        let content = lvgl::lv_msgbox_get_content(dialog);
+                        let label = lvgl::lv_obj_get_child(content, 0);
+                        assert_eq!(
+                            core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title)),
+                            c"Alternate meter"
+                        );
+                        let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
+                            .to_str()
+                            .unwrap();
+                        assert!(text.ends_with("?brokenmeter\nExit status: 37"));
+                        assert!(lvgl::lv_obj_get_scroll_bottom(content) <= 0);
+                        assert!(!text.contains("meter output"));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            if index == 2 {
+                manager.inject_key_press(Key::Enter).await.unwrap();
+                settle_motion().await;
+            }
+        }
     }
     METER_LAUNCHES.lock().unwrap().clear();
+
+    #[cfg(feature = "application-failures")]
+    {
+        // A launch that fails before the application starts opens a dialog,
+        // and Enter closes it.
+        let point = manager
+            .lock_function_sync(|| {
+                // SAFETY: the lock protects the desk pages, their buttons and labels.
+                unsafe {
+                    let pages = carousel(lvgl::lv_obj_get_child(desk, 0));
+                    for page_index in 0..lvgl::lv_obj_get_child_count(pages) as i32 {
+                        let page = lvgl::lv_obj_get_child(pages, page_index);
+                        for button_index in 0..lvgl::lv_obj_get_child_count(page) as i32 {
+                            let button = lvgl::lv_obj_get_child(page, button_index);
+                            for child_index in 0..lvgl::lv_obj_get_child_count(button) as i32 {
+                                let child = lvgl::lv_obj_get_child(button, child_index);
+                                if lvgl::lv_obj_check_type(child, &raw const lvgl::lv_label_class)
+                                    && core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(child))
+                                        == c"B miss"
+                                {
+                                    let mut area = lvgl::lv_area_t::default();
+                                    lvgl::lv_obj_get_coords(button, &mut area);
+                                    return Ok(Point::new(
+                                        ((area.x1 + area.x2) / 2) as i16,
+                                        ((area.y1 + area.y2) / 2) as i16,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    panic!("the missing meter shortcut has no button");
+                }
+            })
+            .unwrap();
+        manager.inject_pointer_click(point).await.unwrap();
+        settle().await;
+        // The launch fails after the action, so the dialog appears on the
+        // next pass of the desk loop.
+        settle_motion().await;
+        settle_motion().await;
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the lock protects the screen, the dialog and its labels.
+                unsafe {
+                    let backdrop = lvgl::lv_obj_get_child_by_type(
+                        lvgl::lv_screen_active(),
+                        0,
+                        &raw const lvgl::lv_msgbox_backdrop_class,
+                    );
+                    assert!(!backdrop.is_null(), "A failed launch opened no dialog");
+                    let dialog = lvgl::lv_obj_get_child(backdrop, 0);
+                    let title = lvgl::lv_msgbox_get_title(dialog);
+                    assert_eq!(
+                        core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title)),
+                        c"B miss"
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
+        manager.inject_key_press(Key::Enter).await.unwrap();
+        settle_motion().await;
+        manager
+            .lock_function_sync(|| {
+                // SAFETY: the lock protects the screen.
+                unsafe {
+                    let backdrop = lvgl::lv_obj_get_child_by_type(
+                        lvgl::lv_screen_active(),
+                        0,
+                        &raw const lvgl::lv_msgbox_backdrop_class,
+                    );
+                    assert!(backdrop.is_null(), "Enter did not close the dialog");
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
 
     swipe(manager, Point::new(290, 100), Point::new(36, 100)).await;
     task::sleep(Duration::from_millis(350)).await;

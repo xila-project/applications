@@ -1,3 +1,8 @@
+#[cfg(feature = "application-failures")]
+mod capture;
+#[cfg(feature = "application-failures")]
+mod failures;
+
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{cmp::Ordering, ffi::c_void, ptr::null_mut};
 
@@ -405,6 +410,8 @@ pub(crate) struct Desk {
     grid: Option<Grid>,
     overview_size: (i32, i32),
     shortcuts: Vec<String>,
+    #[cfg(feature = "application-failures")]
+    failures: failures::Failures,
     reported_failure: Option<ShortcutDirectoryFailure>,
 }
 
@@ -455,6 +462,8 @@ impl Desk {
             grid: None,
             overview_size: (0, 0),
             shortcuts: Vec::new(),
+            #[cfg(feature = "application-failures")]
+            failures: failures::Failures::default(),
             reported_failure: None,
         };
         desk.load_desk().await;
@@ -467,8 +476,12 @@ impl Desk {
 
     #[inline(never)]
     pub(crate) async fn run(&mut self, home: &mut Home) {
+        #[cfg(feature = "application-failures")]
+        self.failures.collect().await;
         let (launch, refresh) = {
             let mut guard = self.manager.lock().await;
+            #[cfg(feature = "application-failures")]
+            self.failures.update(&mut guard);
             let launch = home
                 .take_action(&mut guard)
                 .and_then(|action| self.apply(&mut guard, action));
@@ -482,6 +495,8 @@ impl Desk {
             && let Err(error) = self.execute_shortcut(&path).await
         {
             error!("Failed to launch shortcut {path}: {error:?}");
+            #[cfg(feature = "application-failures")]
+            self.failures.report(path, alloc::format!("{error}"));
         }
         if refresh {
             self.load_desk().await;
@@ -779,7 +794,7 @@ impl Desk {
         entries
     }
 
-    async fn execute_shortcut(&self, shortcut_name: &str) -> Result<()> {
+    async fn execute_shortcut(&mut self, shortcut_name: &str) -> Result<()> {
         let task = self
             .context
             .task_manager
@@ -814,7 +829,23 @@ impl Desk {
         .await
         .map_err(Error::FailedToOpenStandardFile)?;
 
-        executable::execute(
+        #[cfg(feature = "application-failures")]
+        let (standard, error) = {
+            let mut standard = standard;
+            let error = match capture::open(self.context.virtual_file_system, task).await {
+                Ok((writer, reader)) => {
+                    standard.standard_error = writer;
+                    Some(reader)
+                }
+                Err(error) => {
+                    warning!("Cannot capture standard error: {error:?}");
+                    None
+                }
+            };
+            (standard, error)
+        };
+
+        let result = executable::execute(
             self.context,
             &*shortcut.command,
             shortcut.arguments,
@@ -822,7 +853,23 @@ impl Desk {
             None,
         )
         .await
-        .map_err(Error::FailedToExecuteShortcut)?;
+        .map_err(Error::FailedToExecuteShortcut);
+
+        #[cfg(not(feature = "application-failures"))]
+        result?;
+        #[cfg(feature = "application-failures")]
+        match result {
+            Ok(handle) => self.failures.running.push(failures::Application {
+                name: shortcut.name,
+                handle,
+                error,
+            }),
+            Err(error) => {
+                error!("Failed to launch shortcut {shortcut_name}: {error:?}");
+                self.failures
+                    .report(shortcut.name, alloc::format!("{error}"));
+            }
+        }
 
         Ok(())
     }
@@ -831,6 +878,8 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         let mut guard = self.manager.synchronous_lock();
+        #[cfg(feature = "application-failures")]
+        self.failures.close(&mut guard);
         // SAFETY: the lock excludes the callbacks. Layout keeps parent
         // alive until it moves the surviving windows back to the screen.
         unsafe {
