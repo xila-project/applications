@@ -34,6 +34,6 @@ After the first account is created at login, the device has no network and the d
 
 ## Consequences
 
-If the device loses power while the assistant is open, the marker is absent, so the assistant opens again at the next login of an account in the `sudo` group. A device that had an account before it got the feature opens the assistant once in the same way. The command line shell does not run the assistant.
+If the device loses power while the assistant is open, the marker is absent, so the assistant opens again at the next login of an account in the `sudo` group. A device that had an account before it got the feature opens the assistant once in the same way. If the write of the marker fails, the session starts, and the assistant opens again at the next such login. The command line shell does not run the assistant.
 
-A skip is final: the assistant writes the marker. Settings shows the time zone read-only to a user that is not root ([Issue 302](https://github.com/xila-project/applications/issues/302)). On a board without the `time_zone` shell command, as both WT32-SC01 boards, the time zone then stays UTC until a factory reset.
+A skip is final: the assistant writes the marker. Settings shows the time zone read-only to a user that is not root ([Issue 302](https://github.com/xila-project/applications/issues/302)). On a board without the `time_zone` shell command, as both WT32-SC01 boards, the time zone then stays UTC. A factory reset does not set the time zone. It removes the marker, so the assistant opens again after the creation of the first account.
