@@ -17,7 +17,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-pub(super) struct WifiPanel {
+pub(crate) struct WifiPanel {
     file: File<'static>,
     capabilities: WifiCapabilities,
     radio: *mut lvgl::lv_obj_t,
@@ -32,9 +32,26 @@ pub(super) struct WifiPanel {
     count: u16,
     message: Option<&'static CStr>,
 }
+/// The capabilities of a Wi-Fi interface that can join a network, or `None`
+/// for any other interface.
+pub(crate) fn station_capabilities(
+    file: &mut File<'_>,
+) -> xila::io_error::Result<Option<WifiCapabilities>> {
+    let file = file.as_synchronous_file_mut();
+    let kind = file.control(xila::network::GET_KIND, &())?;
+    if xila::network::InterfaceKind::try_from(kind)? != xila::network::InterfaceKind::WiFi {
+        return Ok(None);
+    }
+    Ok(file
+        .control(device::wifi::GET_WIFI_CAPABILITIES, &())
+        .ok()
+        .filter(|capabilities| capabilities.station != 0))
+}
+
 impl WifiPanel {
+    /// Fill `page` with the panel. `page` is live and empty.
     pub fn new(
-        parent: *mut lvgl::lv_obj_t,
+        page: *mut lvgl::lv_obj_t,
         file: File<'static>,
         capabilities: WifiCapabilities,
     ) -> Result<Self> {
@@ -54,7 +71,7 @@ impl WifiPanel {
             message: None,
         };
         unsafe {
-            let tab = check(lvgl::lv_tabview_add_tab(parent, t!(c"wifi.title").as_ptr()))?;
+            let tab = page;
             lvgl::lv_obj_set_flex_flow(tab, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
             lvgl::lv_obj_set_style_pad_row(tab, 10, 0);
             let row = check(lvgl::lv_obj_create(tab))?;
@@ -86,6 +103,18 @@ impl WifiPanel {
         }
         panel.refresh();
         Ok(panel)
+    }
+    /// Start a scan when the radio is on. A later refresh shows the result.
+    #[cfg(feature = "first-boot-assistant")]
+    pub fn scan_if_radio_on(&mut self) {
+        if self.control(GET_WIFI_RADIO_STATE, &()) == Ok(WifiRadioState::ON) {
+            let _ = self.control(START_WIFI_SCAN, &WifiScanConfiguration::default());
+            self.refresh();
+        }
+    }
+    #[cfg(feature = "first-boot-assistant")]
+    pub fn is_connected(&mut self) -> bool {
+        self.control(GET_WIFI_CONNECTION_STATE, &()) == Ok(WifiConnectionState::CONNECTED)
     }
     fn control<C: ControlCommand>(
         &mut self,
@@ -434,7 +463,8 @@ pub(crate) mod tests {
                 authentication_mask: 15,
                 maximum_scan_results: 16,
             };
-            let mut panel = WifiPanel::new(tabview, file, capabilities).unwrap();
+            let page = unsafe { lvgl::lv_tabview_add_tab(tabview, c"Wi-Fi".as_ptr()) };
+            let mut panel = WifiPanel::new(page, file, capabilities).unwrap();
             panel.handle_event(&Event::new(EventKind::Clicked, panel.scan, None));
             assert_eq!(
                 panel.control(GET_WIFI_SCAN_STATE, &()).unwrap().phase,

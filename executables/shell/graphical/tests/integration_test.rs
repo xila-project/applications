@@ -107,6 +107,20 @@ async fn wait_for_windows(
 #[task::test]
 async fn desktop_pages_open_windows_and_close_requests() {
     let standard = testing::initialize(true, false).await;
+    // The first boot assistant has its own tests: mark it as closed.
+    #[cfg(feature = "first-boot-assistant")]
+    xila::virtual_file_system::File::write_to_path(
+        standard.context.virtual_file_system,
+        standard
+            .context
+            .task_manager
+            .get_current_task_identifier()
+            .await,
+        settings::FIRST_BOOT_MARKER_PATH,
+        b"done",
+    )
+    .await
+    .unwrap();
     let context = standard.context;
     let current_task = context.task_manager.get_current_task_identifier().await;
     let file_system = context.virtual_file_system;

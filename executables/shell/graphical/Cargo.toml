@@ -18,6 +18,7 @@ xila = { workspace = true, default-features = true, features = [
 miniserde = { workspace = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
+settings = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }
@@ -32,6 +33,11 @@ xila = { workspace = true, features = [
   "modal_dialog",
 ] }
 critical-section = { workspace = true, features = ["std"] }
+
+[features]
+# Open the first boot assistant of Settings after the login screen creates the
+# first account. The features of `xila-settings` choose its steps.
+first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
 
 [[test]]
 name = "integration_test"

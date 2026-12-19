@@ -346,7 +346,7 @@ impl TimeZoneSection {
     /// Record a setting to store, if it is valid. The caller holds the
     /// graphics lock; [`Self::save_pending`] stores it after the lock is
     /// released.
-    fn request_save(&mut self, name: Option<&'static str>, time_zone: String) {
+    pub(crate) fn request_save(&mut self, name: Option<&'static str>, time_zone: String) {
         match Setting::new(name, &time_zone) {
             Ok(_) => self.pending = Some(PendingSave { name, time_zone }),
             Err(error) => self.show_error(SaveError::Invalid(error)),
@@ -360,12 +360,13 @@ impl TimeZoneSection {
 
     /// Store the recorded setting, then show the result. The caller must not
     /// hold the graphics lock: the write runs without it, and the result is
-    /// shown under it.
-    pub async fn save_pending(&mut self, graphics_manager: &'static graphics::Manager) {
+    /// shown under it. Return true when the setting is stored.
+    pub async fn save_pending(&mut self, graphics_manager: &'static graphics::Manager) -> bool {
         let Some(pending) = self.pending.take() else {
-            return;
+            return false;
         };
         let result = save(self.context, pending.name, &pending.time_zone).await;
+        let saved = result.is_ok();
         graphics::lock!(graphics_manager, {
             match result {
                 Ok(setting) => {
@@ -379,6 +380,7 @@ impl TimeZoneSection {
                 Err(error) => self.show_error(error),
             }
         });
+        saved
     }
 
     /// Handle an event of the section. The caller holds the graphics lock.

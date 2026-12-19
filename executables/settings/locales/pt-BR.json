@@ -184,5 +184,11 @@
     "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
     "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
     "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
+  },
+  "first_boot": {
+    "title": "Configure seu dispositivo",
+    "skip": "Pular",
+    "next": "Avançar",
+    "finish": "Concluir"
   }
 }

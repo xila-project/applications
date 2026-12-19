@@ -114,6 +114,22 @@ selector keeps the regions as 2-byte name indexes (12 groups with all
 regions) and LVGL holds the zone list of the selected region (at most 1,581
 bytes, for the 144 names of America).
 
+## First boot assistant
+
+The optional `first-boot-assistant` Cargo feature adds `FirstBootAssistant`,
+which the graphical shell opens at the login of an account in the `sudo` group,
+so first after it creates the first account. Enable it with the feature of the
+same name of `xila-graphical-shell`. The assistant
+shows the Wi-Fi panel, when the device has a Wi-Fi station interface, then the
+time zone section. It starts one network scan when the radio is on. **Skip**
+leaves a step. The button reads **Next** when Wi-Fi is connected and **Finish**
+when the time zone is saved.
+
+When it closes, the assistant writes
+`/configuration/applications/first_boot_assistant`. It does not open while
+that file exists. A factory reset removes the file. If the device loses power
+before the assistant closes, it opens again at the next such login.
+
 ## Factory reset
 
 The optional `factory-reset` Cargo feature enables Core's `recovery` feature
@@ -137,3 +153,4 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
 - [0034. Release the graphics lock before an await that can suspend](../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
+- [0052. Run a first boot assistant after the first account](../../documentation/decisions/0052-run-a-first-boot-assistant-after-the-first-account.md)
