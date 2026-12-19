@@ -1,7 +1,7 @@
 //! Each open has its own ring. A duplicate shares only that opening's ring.
 //! A full pipe could block a synchronous writer on the desk's own executor.
 
-use alloc::{boxed::Box, collections::VecDeque, vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::{
     cell::RefCell,
     task::{Context as TaskContext, Poll},
@@ -22,7 +22,7 @@ use xila::{
 const CAPACITY: usize = 1024;
 const PATH: &str = "/devices/desk_standard_error";
 
-type Ring = Mutex<CriticalSectionRawMutex, RefCell<VecDeque<u8>>>;
+type Ring = Mutex<CriticalSectionRawMutex, RefCell<Vec<u8>>>;
 
 struct Capture;
 
@@ -51,7 +51,7 @@ impl BaseOperations for Capture {
         if command != START_CAPTURE::IDENTIFIER || context.get_private_data().is_some() {
             return Poll::Ready(Err(Kind::Unsupported));
         }
-        let mut buffer = VecDeque::new();
+        let mut buffer = Vec::new();
         buffer
             .try_reserve_exact(CAPACITY)
             .map_err(|_| Kind::OutOfMemory)?;
@@ -84,7 +84,7 @@ impl BaseOperations for Capture {
             let mut buffer = buffer.borrow_mut();
             let discard = (buffer.len() + tail.len()).saturating_sub(CAPACITY);
             buffer.drain(..discard);
-            buffer.extend(tail);
+            buffer.extend_from_slice(tail);
         });
         Poll::Ready(Ok(bytes.len()))
     }
@@ -102,7 +102,7 @@ impl BaseOperations for Capture {
         let count = ring.lock(|buffer| {
             let mut buffer = buffer.borrow_mut();
             let count = bytes.len().min(buffer.len());
-            bytes[..count].copy_from_slice(&buffer.make_contiguous()[..count]);
+            bytes[..count].copy_from_slice(&buffer[..count]);
             buffer.drain(..count);
             count
         });
@@ -128,13 +128,13 @@ pub(super) async fn open(
     Ok((file.duplicate().await?, file))
 }
 
-pub(super) fn append(mut file: File<'static>, message: &mut alloc::string::String) {
+/// Read the captured tail of standard error. Invalid UTF-8 becomes
+/// replacement characters.
+pub(super) fn read_tail(mut file: File<'static>) -> alloc::string::String {
     let mut bytes = vec![0; CAPACITY];
-    if let Ok(count) = file.as_synchronous_file_mut().read(&mut bytes)
-        && count != 0
-    {
-        message.push('\n');
-        message.push_str(&alloc::string::String::from_utf8_lossy(&bytes[..count]));
+    match file.as_synchronous_file_mut().read(&mut bytes) {
+        Ok(count) => alloc::string::String::from_utf8_lossy(&bytes[..count]).into_owned(),
+        Err(_) => alloc::string::String::new(),
     }
 }
 
@@ -144,7 +144,6 @@ pub(super) fn append(mut file: File<'static>, message: &mut alloc::string::Strin
 ))]
 mod tests {
     use super::*;
-    use alloc::string::String;
 
     #[task::test]
     async fn concurrent_launches_keep_independent_tails() {
@@ -159,12 +158,11 @@ mod tests {
         assert_eq!(first.write(&oversized).await.unwrap(), oversized.len());
         second.write(b"other").await.unwrap();
         inherited.write(b"end").await.unwrap();
-        let mut message = String::new();
-        append(first_reader, &mut message);
-        assert_eq!(message, alloc::format!("\n{}end", "x".repeat(CAPACITY - 3)));
+        assert_eq!(
+            read_tail(first_reader),
+            alloc::format!("{}end", "x".repeat(CAPACITY - 3))
+        );
         assert_eq!(inherited.write(b"late").await.unwrap(), 4);
-        message.clear();
-        append(second_reader, &mut message);
-        assert_eq!(message, "\nother");
+        assert_eq!(read_tail(second_reader), "other");
     }
 }

@@ -52,9 +52,15 @@ impl Failures {
             let application = self.running.swap_remove(index);
             let status = application.handle.join().await;
             if status != 0 {
-                let mut message = t!("errors.exit_status", status = status).to_string();
+                // The command line shell shows the same code as a positive number.
+                let mut message =
+                    t!("errors.exit_status", status = status.unsigned_abs()).to_string();
                 if let Some(file) = application.error {
-                    capture::append(file, &mut message);
+                    let tail = capture::read_tail(file);
+                    if !tail.is_empty() {
+                        message.push('\n');
+                        message.push_str(&visible_tail(&tail));
+                    }
                 }
                 self.report(application.name, message);
             }
@@ -105,5 +111,75 @@ impl Failures {
         if let Some(dialog) = self.dialog.take() {
             let _ = guard.with_lvgl(|session| dialog.delete(session));
         }
+    }
+}
+
+/// Lines and bytes of an error tail that fit in the dialog. On a 320x240
+/// display the dialog shows about four lines; the newest output, usually the
+/// cause of the failure, must stay visible.
+const MAX_VISIBLE_LINES: usize = 4;
+const MAX_VISIBLE_BYTES: usize = 200;
+
+/// Keep the last lines that fit. A line longer than the byte budget is cut to
+/// its end, at a character boundary.
+fn visible_tail(text: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut used = 0;
+    for line in text.split('\n').rev() {
+        if kept.len() == MAX_VISIBLE_LINES {
+            break;
+        }
+        let needed = line.len() + usize::from(!kept.is_empty());
+        if used + needed > MAX_VISIBLE_BYTES {
+            if kept.is_empty() {
+                let mut start = line.len().saturating_sub(MAX_VISIBLE_BYTES);
+                while !line.is_char_boundary(start) {
+                    start += 1;
+                }
+                kept.push(&line[start..]);
+            }
+            break;
+        }
+        used += needed;
+        kept.push(line);
+    }
+    kept.reverse();
+    kept.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_VISIBLE_BYTES, visible_tail};
+    use alloc::{format, vec::Vec};
+
+    #[test]
+    fn short_text_is_kept_whole() {
+        assert_eq!(visible_tail("one\ntwo"), "one\ntwo");
+        assert_eq!(visible_tail(""), "");
+    }
+
+    #[test]
+    fn only_the_last_lines_are_kept() {
+        let text = (0..10)
+            .map(|index| format!("line{index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(visible_tail(&text), "line6\nline7\nline8\nline9");
+    }
+
+    #[test]
+    fn a_long_line_is_cut_to_its_end() {
+        let tail = visible_tail(&"x".repeat(500));
+        assert_eq!(tail.len(), MAX_VISIBLE_BYTES);
+        assert!(tail.chars().all(|character| character == 'x'));
+    }
+
+    #[test]
+    fn the_cut_stays_on_a_character_boundary() {
+        let text = format!("{}x", "é".repeat(101));
+        let tail = visible_tail(&text);
+        assert!(tail.len() <= MAX_VISIBLE_BYTES);
+        assert!(tail.ends_with('x'));
+        assert!(tail.is_char_boundary(tail.len()));
     }
 }

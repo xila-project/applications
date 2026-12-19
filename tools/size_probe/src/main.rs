@@ -90,13 +90,18 @@ fn probe(
 ) {
     assert!(HEAP.init_region_from_slice(0, heap));
     #[cfg(feature = "graphics")]
-    let _ = black_box(drive(xila::graphics::initialize_with_input_devices(
-        time,
-        screen,
-        &[],
-        128,
-        false,
-    )));
+    {
+        // Register the manager, so that code which resolves it at an FFI
+        // callback boundary (the modal dialog) is linked into the binary.
+        let manager = drive(xila::graphics::initialize_with_input_devices(
+            time,
+            screen,
+            &[],
+            128,
+            false,
+        ));
+        xila::graphics::set_ffi_manager(alloc::boxed::Box::leak(alloc::boxed::Box::new(manager)));
+    }
     let _ = black_box(drive(Executable::main(standard, arguments)));
 }
 

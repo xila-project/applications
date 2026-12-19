@@ -12,7 +12,9 @@ until the account receives a password.
 Enable the `application-failures` Cargo feature to show errors from desk
 shortcuts. The feature is off by default. A failed launch opens a dialog.
 If an application exits with a nonzero status, the dialog shows its name,
-the signed exit status and up to the last 1,024 bytes of standard error.
+the exit status (a positive number, like the command line shell) and the
+last lines of the standard error tail that fit in the dialog (at most
+1,024 bytes captured).
 A successful exit discards the captured text. Standard output still goes
 to the null device.
 
@@ -23,4 +25,4 @@ only the name and exit status.
 ## Design decisions
 
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
-- [0052. Report application failures on the desk](../../../documentation/decisions/0052-report-application-failures-on-the-desk.md)
+- [0053. Report application failures on the desk](../../../documentation/decisions/0053-report-application-failures-on-the-desk.md)

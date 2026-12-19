@@ -1,4 +1,4 @@
-# 0052. Report application failures on the desk
+# 0053. Report application failures on the desk
 
 - Status: Proposed
 - Date: 2026-12-18
@@ -27,9 +27,12 @@ file before it gives the writer to the application. If capture fails, the
 desk uses the null device and still checks the exit status.
 
 The desk checks for completed tasks on each pass through its existing loop.
-It reads the signed result outside the graphics lock. It discards the ring
-on success and queues failures for one modal dialog at a time. It replaces
-invalid UTF-8 and removes null characters before it displays text.
+It reads the result outside the graphics lock and shows the exit code as a
+positive number, like the command line shell. It discards the ring on
+success and queues failures for one modal dialog at a time. It replaces
+invalid UTF-8 and removes null characters before it displays text. Only the
+last lines that fit in the dialog are shown, so the newest output stays
+visible.
 
 ## Alternatives
 
@@ -41,4 +44,4 @@ The system log alone gives the user no explanation on the desk.
 
 The feature is off by default. Standard input and output still use the null
 device. Opening terminal shortcuts in Terminal remains separate work in
-[issue 533](https://github.com/xila-project/applications/issues/533).
+[issue 544](https://github.com/xila-project/applications/issues/544).
