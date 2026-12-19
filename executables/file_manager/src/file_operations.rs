@@ -40,11 +40,7 @@ impl Files<'_> {
         let mut destination = String::from(parent);
         append(&mut destination, name)?;
         self.0
-            .rename_exclusive(
-                self.1,
-                &Path::from_str(source),
-                &Path::from_str(&destination),
-            )
+            .rename_exclusive(self.1, &source, &destination.as_str())
             .await
     }
 
