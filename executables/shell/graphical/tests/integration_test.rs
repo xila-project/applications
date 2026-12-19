@@ -353,7 +353,8 @@ async fn desktop_pages_open_windows_and_close_requests() {
                         assert!(!backdrop.is_null());
                         let dialog = lvgl::lv_obj_get_child(backdrop, 0);
                         let title = lvgl::lv_msgbox_get_title(dialog);
-                        let label = lvgl::lv_obj_get_child(lvgl::lv_msgbox_get_content(dialog), 0);
+                        let content = lvgl::lv_msgbox_get_content(dialog);
+                        let label = lvgl::lv_obj_get_child(content, 0);
                         assert_eq!(
                             core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title)),
                             c"Alternate meter"
@@ -361,8 +362,8 @@ async fn desktop_pages_open_windows_and_close_requests() {
                         let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label))
                             .to_str()
                             .unwrap();
-                        assert!(text.contains("Exit status: 37"));
-                        assert!(text.ends_with("�brokenmeter"));
+                        assert!(text.ends_with("�brokenmeter\nExit status: 37"));
+                        assert!(lvgl::lv_obj_get_scroll_bottom(content) <= 0);
                         assert!(!text.contains("meter output"));
                     }
                     Ok(())

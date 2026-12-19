@@ -30,9 +30,15 @@ The desk checks for completed tasks on each pass through its existing loop.
 It reads the result outside the graphics lock and shows the exit code as a
 positive number, like the command line shell. It discards the ring on
 success and queues failures for one modal dialog at a time. It replaces
-invalid UTF-8 and removes null characters before it displays text. Only the
-last lines that fit in the dialog are shown, so the newest output stays
-visible.
+invalid UTF-8 and removes null characters before it displays text.
+
+The dialog shows the captured tail, then the exit status. The desk removes
+final newlines and scrolls the dialog content to its end. The newest output
+and the exit status are then visible on a small display, also for a user who
+has only a keypad and cannot scroll. The desk does not count lines or bytes,
+because the number of wrapped lines depends on the display and the font.
+To scroll, the desk relies on the object tree of the Core modal dialog. A
+test on two display sizes fails if that tree changes.
 
 ## Alternatives
 

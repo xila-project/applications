@@ -6,7 +6,7 @@ use alloc::{
 };
 use xila::{
     graphics::{
-        self,
+        self, lvgl,
         modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
     },
     internationalization::t,
@@ -52,16 +52,19 @@ impl Failures {
             let application = self.running.swap_remove(index);
             let status = application.handle.join().await;
             if status != 0 {
-                // The command line shell shows the same code as a positive number.
-                let mut message =
-                    t!("errors.exit_status", status = status.unsigned_abs()).to_string();
-                if let Some(file) = application.error {
-                    let tail = capture::read_tail(file);
-                    if !tail.is_empty() {
-                        message.push('\n');
-                        message.push_str(&visible_tail(&tail));
-                    }
+                let mut message = application
+                    .error
+                    .map(capture::read_tail)
+                    .unwrap_or_default();
+                // A final newline would add a blank line to the dialog.
+                message.truncate(message.trim_end_matches(['\n', '\r']).len());
+                if !message.is_empty() {
+                    message.push('\n');
                 }
+                // The command line shell shows the same code as a positive number.
+                message.push_str(
+                    &t!("errors.exit_status", status = status.unsigned_abs()).to_string(),
+                );
                 self.report(application.name, message);
             }
         }
@@ -99,6 +102,15 @@ impl Failures {
                         },
                     )?
                 });
+                // Open the dialog at its end: the newest output and the exit
+                // status are there, and keypad users cannot scroll.
+                // SAFETY: the session protects the screen. The new dialog is its
+                // last child, and its first child is the message box.
+                unsafe {
+                    let message_box = lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(screen, -1), 0);
+                    let content = lvgl::lv_msgbox_get_content(message_box);
+                    lvgl::lv_obj_scroll_to_y(content, i32::MAX, false);
+                }
             }
             Ok(())
         });
@@ -114,72 +126,96 @@ impl Failures {
     }
 }
 
-/// Lines and bytes of an error tail that fit in the dialog. On a 320x240
-/// display the dialog shows about four lines; the newest output, usually the
-/// cause of the failure, must stay visible.
-const MAX_VISIBLE_LINES: usize = 4;
-const MAX_VISIBLE_BYTES: usize = 200;
-
-/// Keep the last lines that fit. A line longer than the byte budget is cut to
-/// its end, at a character boundary.
-fn visible_tail(text: &str) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut used = 0;
-    for line in text.split('\n').rev() {
-        if kept.len() == MAX_VISIBLE_LINES {
-            break;
-        }
-        let needed = line.len() + usize::from(!kept.is_empty());
-        if used + needed > MAX_VISIBLE_BYTES {
-            if kept.is_empty() {
-                let mut start = line.len().saturating_sub(MAX_VISIBLE_BYTES);
-                while !line.is_char_boundary(start) {
-                    start += 1;
-                }
-                kept.push(&line[start..]);
-            }
-            break;
-        }
-        used += needed;
-        kept.push(line);
-    }
-    kept.reverse();
-    kept.join("\n")
-}
-
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 mod tests {
-    use super::{MAX_VISIBLE_BYTES, visible_tail};
-    use alloc::{format, vec::Vec};
+    use super::*;
+    use alloc::format;
+    use core::time::Duration;
 
-    #[test]
-    fn short_text_is_kept_whole() {
-        assert_eq!(visible_tail("one\ntwo"), "one\ntwo");
-        assert_eq!(visible_tail(""), "");
-    }
+    const PANIC: &str = "thread 'main' panicked at src/main.rs:12:5:\n\
+        index out of bounds: the len is 3 but the index is 7\n\
+        note: run with `RUST_BACKTRACE=1` environment variable\n\
+        to display a backtrace\n";
 
-    #[test]
-    fn only_the_last_lines_are_kept() {
-        let text = (0..10)
-            .map(|index| format!("line{index}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert_eq!(visible_tail(&text), "line6\nline7\nline8\nline9");
-    }
+    #[task::test]
+    async fn the_dialog_shows_the_end_of_the_error_output() {
+        let standard = testing::initialize(true, false).await;
+        let context = standard.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        let manager = graphics::ffi_manager();
+        let mut failures = Failures::default();
 
-    #[test]
-    fn a_long_line_is_cut_to_its_end() {
-        let tail = visible_tail(&"x".repeat(500));
-        assert_eq!(tail.len(), MAX_VISIBLE_BYTES);
-        assert!(tail.chars().all(|character| character == 'x'));
-    }
+        for (width, height) in [(320, 240), (480, 320)] {
+            for (output, last_line) in [
+                ("one\ntwo\nthree\nlast\n", "last"),
+                (PANIC, "to display a backtrace"),
+            ] {
+                let (mut writer, reader) = capture::open(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                writer.write(output.as_bytes()).await.unwrap();
+                let (handle, _) = context
+                    .task_manager
+                    .spawn(task, "failing", None, |_| async { 101_isize })
+                    .await
+                    .unwrap();
+                failures.running.push(Application {
+                    name: "Meter".into(),
+                    handle,
+                    error: Some(reader),
+                });
+                while !failures.running.is_empty() {
+                    task::sleep(Duration::from_millis(5)).await;
+                    failures.collect().await;
+                }
 
-    #[test]
-    fn the_cut_stays_on_a_character_boundary() {
-        let text = format!("{}x", "é".repeat(101));
-        let tail = visible_tail(&text);
-        assert!(tail.len() <= MAX_VISIBLE_BYTES);
-        assert!(tail.ends_with('x'));
-        assert!(tail.is_char_boundary(tail.len()));
+                let mut guard = manager.lock().await;
+                guard
+                    .with_lvgl(|_| {
+                        // SAFETY: the session protects the display.
+                        unsafe {
+                            lvgl::lv_display_set_resolution(
+                                lvgl::lv_display_get_default(),
+                                width,
+                                height,
+                            );
+                        }
+                    })
+                    .unwrap();
+                failures.update(&mut guard);
+                guard
+                    .with_lvgl(|_| {
+                        // SAFETY: the session protects the screen and the dialog.
+                        unsafe {
+                            let backdrop = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), -1);
+                            let message_box = lvgl::lv_obj_get_child(backdrop, 0);
+                            let content = lvgl::lv_msgbox_get_content(message_box);
+                            let label = lvgl::lv_obj_get_child(content, 0);
+                            let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(label));
+                            assert!(
+                                text.to_str()
+                                    .unwrap()
+                                    .ends_with(&format!("{last_line}\nExit status: 101"))
+                            );
+
+                            lvgl::lv_obj_update_layout(label);
+                            let mut area = lvgl::lv_area_t::default();
+                            lvgl::lv_obj_get_coords(label, &mut area);
+                            let bottom = area.y2;
+                            assert!(lvgl::lv_obj_area_is_visible(label, &mut area));
+                            // The last two lines: the output and the exit status.
+                            assert!(
+                                area.y2 == bottom && area.y2 - area.y1 >= 32,
+                                "{width}x{height}: the end of {output:?} is hidden"
+                            );
+                        }
+                    })
+                    .unwrap();
+                failures.close(&mut guard);
+            }
+        }
     }
 }

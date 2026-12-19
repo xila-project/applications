@@ -12,9 +12,9 @@ until the account receives a password.
 Enable the `application-failures` Cargo feature to show errors from desk
 shortcuts. The feature is off by default. A failed launch opens a dialog.
 If an application exits with a nonzero status, the dialog shows its name,
-the exit status (a positive number, like the command line shell) and the
-last lines of the standard error tail that fit in the dialog (at most
-1,024 bytes captured).
+the end of its standard error (at most 1,024 bytes) and, on the last line,
+the exit status (a positive number, like the command line shell). The
+dialog opens at its end. Scroll up to read the earlier output.
 A successful exit discards the captured text. Standard output still goes
 to the null device.
 
