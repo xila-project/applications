@@ -56,3 +56,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0050](0050-debug-over-the-console-transfer-session.md) | Debug over the console transfer session | Accepted | 2026-12-13 |
 | [0051](0051-offer-cooperative-task-stop-controls.md) | Offer cooperative task stop controls | Accepted | 2026-12-18 |
 | [0052](0052-run-a-first-boot-assistant-after-the-first-account.md) | Run a first boot assistant after the first account | Accepted | 2026-12-18 |
+| [0053](0053-report-application-failures-on-the-desk.md) | Report application failures on the desk | Proposed | 2026-12-18 |
