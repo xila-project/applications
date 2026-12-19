@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "confirm_delete": "Excluir permanentemente este item e seu conteúdo?",
+    "delete": "Excluir",
+    "failed": "Falha na operação de arquivo",
+    "new_name": "Novo nome",
+    "rename": "Renomear"
+  }
+}

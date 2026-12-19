@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
 embassy-time-driver = "0.2"
+file_manager = { package = "xila-file-manager", path = "../../executables/file_manager", optional = true }
 installer = { package = "xila-package-application", path = "../../executables/package", optional = true }
 shell = { package = "xila-command-line-shell", path = "../../executables/shell/command_line", default-features = false, optional = true }
 transfer = { package = "xila-transfer-application", path = "../../executables/transfer", optional = true }
@@ -20,6 +21,8 @@ xila = { git = "https://github.com/xila-project/core", branch = "main", default-
 [features]
 # Select one entry point. `shell_full` enables the default features of the shell.
 installer = ["dep:installer"]
+file_manager = ["dep:file_manager", "graphics"]
+file_manager_actions = ["file_manager", "file_manager/file-actions"]
 shell = ["dep:shell"]
 shell_full = ["shell", "shell/default"]
 # `graphics` links graphics without an entry point, as a board with a screen does.

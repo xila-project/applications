@@ -78,7 +78,12 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant -- -D warnings"
+run = """
+set -eu
+cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-settings/factory-reset,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions -- -D warnings
+# The workspace command enables the file actions. This one builds without them.
+cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
+"""
 
 [tasks."ci:clippy-wamr"]
 extends = "ci:rust-wasi"

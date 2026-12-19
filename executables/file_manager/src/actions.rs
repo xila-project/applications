@@ -1,0 +1,168 @@
+use alloc::{boxed::Box, ffi::CString, string::String};
+use embassy_futures::select::{Either, select};
+use embedded_i18n::t;
+use xila::graphics::{
+    EventKind, GraphicsGuard,
+    file_browser::BrowseAction,
+    modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
+};
+
+use crate::{
+    FileManager, Result,
+    file_operations::{Files, split},
+};
+
+impl FileManager {
+    pub(super) async fn handle_action(&mut self) {
+        if let Some(BrowseAction::Entry(path)) = self.take_action().await {
+            // The action state is large. Allocate it only while an action runs.
+            Box::pin(async {
+                if let Err(error) = self.choose_action(&path).await {
+                    self.show_error(error).await;
+                }
+            })
+            .await;
+        }
+    }
+
+    async fn choose_action(&mut self, path: &str) -> Result<()> {
+        let name = CString::new(split(path).1)?;
+        let result = match self
+            .dialog(DialogOptions {
+                title: &name,
+                message: c"",
+                buttons: &[t!(c"actions.rename"), t!(c"actions.delete")],
+                destructive: true,
+            })
+            .await?
+        {
+            DialogStatus::Button(0) => {
+                self.graphics_manager
+                    .with_lvgl(|lvgl| {
+                        // SAFETY: the graphics lock protects the window-owned browser.
+                        unsafe { self.browser.as_ref() }.request_name(
+                            lvgl,
+                            &name,
+                            t!(c"actions.new_name"),
+                        )
+                    })
+                    .await?;
+                let Some(BrowseAction::Name(Some(name))) = self.next_browser_action().await else {
+                    return Ok(());
+                };
+                self.files().rename(path, &name).await.map_err(Into::into)
+            }
+            DialogStatus::Button(1) => {
+                if self
+                    .dialog(DialogOptions {
+                        title: &name,
+                        message: t!(c"actions.confirm_delete"),
+                        buttons: &[DefaultButton::Cancel.label(), t!(c"actions.delete")],
+                        destructive: true,
+                    })
+                    .await?
+                    != DialogStatus::Button(1)
+                {
+                    return Ok(());
+                }
+                self.files()
+                    .delete(String::from(path))
+                    .await
+                    .map_err(Into::into)
+            }
+            _ => return Ok(()),
+        };
+        self.graphics_manager
+            .with_lvgl(|lvgl| {
+                // SAFETY: the graphics lock protects the window-owned browser.
+                unsafe { self.browser.as_ref() }.refresh(lvgl);
+                Ok(())
+            })
+            .await?;
+        result
+    }
+
+    fn files(&self) -> Files<'static> {
+        Files(self.context().virtual_file_system, self.task)
+    }
+
+    async fn show_error(&mut self, error: crate::Error) {
+        let message = match error {
+            crate::Error::FileSystem(kind) => CString::new(alloc::format!("{kind}")).ok(),
+            _ => None,
+        };
+        let _ = self
+            .dialog(DialogOptions {
+                title: t!(c"actions.failed"),
+                message: message.as_deref().unwrap_or(c""),
+                buttons: &[DefaultButton::Ok.label()],
+                destructive: false,
+            })
+            .await;
+    }
+
+    async fn dialog(&mut self, options: DialogOptions<'_>) -> Result<DialogStatus> {
+        if !self.running {
+            return Ok(DialogStatus::Cancelled);
+        }
+        let mut dialog = self
+            .graphics_manager
+            .with_lvgl(|lvgl| {
+                // SAFETY: the window owns the new dialog and stays live.
+                unsafe { Dialog::create(lvgl, self.window.as_object(), options) }
+            })
+            .await?;
+        let result = loop {
+            if let Either::First(result) = select(dialog.wait(), self.wait_for_window_event()).await
+            {
+                break result;
+            }
+            let mut guard = self.graphics_manager.lock().await;
+            if !self.process_window_events(&mut guard) {
+                break DialogStatus::Cancelled;
+            }
+        };
+        let mut guard = self.graphics_manager.lock().await;
+        guard.with_lvgl(|lvgl| dialog.delete(lvgl))?;
+        if self.process_window_events(&mut guard) {
+            Ok(result)
+        } else {
+            Ok(DialogStatus::Cancelled)
+        }
+    }
+
+    /// Drain the window events. Returns whether the window stays open.
+    fn process_window_events(&mut self, guard: &mut GraphicsGuard<'_>) -> bool {
+        while let Ok(Some(event)) = guard.with_lvgl(|lvgl| self.window.pop_event(lvgl)) {
+            if matches!(event.code, EventKind::Delete | EventKind::CloseRequested) {
+                self.running = false;
+            }
+        }
+        self.running
+    }
+
+    async fn take_action(&mut self) -> Option<BrowseAction> {
+        if !self.running {
+            return None;
+        }
+        self.graphics_manager
+            .with_lvgl(|lvgl| {
+                // SAFETY: the graphics lock protects the window-owned browser.
+                Ok(unsafe { self.browser.as_ref() }.take_action(lvgl))
+            })
+            .await
+            .ok()?
+    }
+
+    async fn next_browser_action(&mut self) -> Option<BrowseAction> {
+        while self.running {
+            if let Some(action) = self.take_action().await {
+                return Some(action);
+            }
+            self.wait_for_window_event().await;
+            let mut guard = self.graphics_manager.lock().await;
+            self.process_window_events(&mut guard);
+        }
+        None
+    }
+}

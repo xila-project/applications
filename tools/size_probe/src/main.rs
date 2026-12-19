@@ -20,6 +20,8 @@ use xila::{
     memory,
 };
 
+#[cfg(feature = "file_manager")]
+use file_manager::FileManagerExecutable as Executable;
 #[cfg(feature = "installer")]
 use installer::PackageExecutable as Executable;
 #[cfg(feature = "shell")]

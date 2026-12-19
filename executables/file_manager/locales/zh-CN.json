@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "confirm_delete": "将删除此项目及其内容。此操作无法恢复。",
+    "delete": "删除",
+    "failed": "文件操作失败",
+    "new_name": "新名称",
+    "rename": "重命名"
+  }
+}

@@ -2605,6 +2605,8 @@ name = "xila-file-manager"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-futures",
+ "embedded-i18n",
  "xila",
  "xila-device",
  "xila-drivers-core",

@@ -7,10 +7,12 @@ use xila::task;
 /// The native file manager hosts the shared graphics file browser.
 pub struct FileManager {
     context: &'static xila::executable::ExecutableContext,
-    graphics_manager: &'static graphics::Manager,
-    window: OwnedWindow,
-    browser: NonNull<FileBrowser>,
-    running: bool,
+    pub(super) graphics_manager: &'static graphics::Manager,
+    pub(super) window: OwnedWindow,
+    pub(super) browser: NonNull<FileBrowser>,
+    pub(super) running: bool,
+    #[cfg(feature = "file-actions")]
+    pub(super) task: task::TaskIdentifier,
 }
 
 impl FileManager {
@@ -55,15 +57,23 @@ impl FileManager {
                 return Err(error.into());
             }
         };
+        #[cfg(feature = "file-actions")]
+        guard.with_lvgl(|lvgl| {
+            // SAFETY: the browser is live under its owning window.
+            unsafe { browser.as_ref() }.enable_actions(lvgl)
+        })?;
         Ok(Self {
             context,
             graphics_manager,
             window,
             browser,
             running: true,
+            #[cfg(feature = "file-actions")]
+            task,
         })
     }
 
+    /// Handle the queued events, then wait for the next one.
     pub async fn handle_events(&mut self) -> bool {
         {
             let mut guard = self.graphics_manager.lock().await;
@@ -73,7 +83,15 @@ impl FileManager {
                 }
             }
         }
-        task::suspend(|ctx| {
+        #[cfg(feature = "file-actions")]
+        self.handle_action().await;
+        self.wait_for_window_event().await;
+        self.running
+    }
+
+    /// Not an `async fn`: a nested future costs flash in the build without actions.
+    pub(super) fn wait_for_window_event(&self) -> impl Future<Output = ()> + '_ {
+        task::suspend(move |ctx| {
             self.window.register_waker(ctx.waker());
             if let Some(mut guard) = self.graphics_manager.try_lock()
                 && guard
@@ -83,8 +101,6 @@ impl FileManager {
                 ctx.waker().wake_by_ref();
             }
         })
-        .await;
-        self.running
     }
 
     pub fn browser(&self) -> NonNull<FileBrowser> {
