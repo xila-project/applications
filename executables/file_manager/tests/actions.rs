@@ -56,8 +56,13 @@ impl Screen {
 
     /// Wait for a dialog, then click its button `index`.
     async fn dialog(&self, index: i32) {
+        self.wait_dialog(Some(index)).await;
+    }
+
+    /// Wait for a dialog, then click its button `click`, if any.
+    async fn wait_dialog(&self, click: Option<i32>) {
         for _ in 0..100 {
-            let clicked = self
+            let found = self
                 .access(|root| {
                     // SAFETY: the graphics lock protects the window and the dialog.
                     unsafe {
@@ -67,14 +72,16 @@ impl Screen {
                         {
                             return false;
                         }
-                        let message = lv_obj_get_child(backdrop, 0);
-                        let button = lv_obj_get_child(lv_msgbox_get_footer(message), index);
-                        lv_obj_send_event(button, lv_event_code_t_LV_EVENT_CLICKED, null_mut());
+                        if let Some(index) = click {
+                            let message = lv_obj_get_child(backdrop, 0);
+                            let button = lv_obj_get_child(lv_msgbox_get_footer(message), index);
+                            lv_obj_send_event(button, lv_event_code_t_LV_EVENT_CLICKED, null_mut());
+                        }
                         true
                     }
                 })
                 .await;
-            if clicked {
+            if found {
                 return;
             }
             sleep().await;
@@ -82,25 +89,27 @@ impl Screen {
         panic!("expected a visible dialog");
     }
 
-    /// Wait until the bar of the browser shows for a name.
+    /// Wait until the bar of the browser shows, for a name or a destination.
     async fn bar(&self) {
         for _ in 0..100 {
-            let visible = self
-                .access(|root| {
-                    // SAFETY: the graphics lock protects the browser and its bar.
-                    unsafe {
-                        let bar = lv_obj_get_child(root, BAR);
-                        !lv_obj_has_flag(root, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
-                            && !lv_obj_has_flag(bar, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
-                    }
-                })
-                .await;
-            if visible {
+            if self.bar_visible().await {
                 return;
             }
             sleep().await;
         }
         panic!("expected a visible bar");
+    }
+
+    async fn bar_visible(&self) -> bool {
+        self.access(|root| {
+            // SAFETY: the graphics lock protects the browser and its bar.
+            unsafe {
+                let bar = lv_obj_get_child(root, BAR);
+                !lv_obj_has_flag(root, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+                    && !lv_obj_has_flag(bar, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+            }
+        })
+        .await
     }
 
     async fn type_name(&self, name: &core::ffi::CStr) {
@@ -174,6 +183,16 @@ async fn long_press_renames_and_deletes() {
         screen.send(BAR, 1, lv_event_code_t_LV_EVENT_CLICKED).await;
         screen.dialog(0).await;
         wait_for(vfs, task, "/test/note", true).await;
+
+        // A long press that arrives before the name field opens closes the field.
+        screen.long_press(ITEM).await;
+        screen.wait_dialog(None).await;
+        screen.long_press(FOLDER).await;
+        screen.dialog(0).await;
+        for _ in 0..20 {
+            sleep().await;
+        }
+        assert!(!screen.bar_visible().await);
 
         // A cancelled deletion keeps the file. A confirmed one removes it.
         screen.long_press(ITEM).await;

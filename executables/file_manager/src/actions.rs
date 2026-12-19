@@ -2,7 +2,7 @@ use alloc::{boxed::Box, ffi::CString, string::String};
 use embassy_futures::select::{Either, select};
 use embedded_i18n::t;
 use xila::graphics::{
-    EventKind, GraphicsGuard,
+    EventKind, FileBrowserMode, GraphicsGuard,
     file_browser::BrowseAction,
     modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
 };
@@ -47,10 +47,14 @@ impl FileManager {
                         )
                     })
                     .await?;
-                let Some(BrowseAction::Name(Some(name))) = self.next_browser_action().await else {
-                    return Ok(());
-                };
-                self.files().rename(path, &name).await.map_err(Into::into)
+                match self.next_browser_action().await {
+                    Some(BrowseAction::Name(Some(name))) => {
+                        self.files().rename(path, &name).await.map_err(Into::into)
+                    }
+                    // A long press before the name field opened. Close the field.
+                    Some(BrowseAction::Entry(_)) => return self.close_name_field().await,
+                    _ => return Ok(()),
+                }
             }
             DialogStatus::Button(1) => {
                 if self
@@ -80,6 +84,19 @@ impl FileManager {
             })
             .await?;
         result
+    }
+
+    async fn close_name_field(&mut self) -> Result<()> {
+        self.graphics_manager
+            .with_lvgl(|lvgl| {
+                // SAFETY: the graphics lock protects the browser. The owned
+                // directory survives the reset.
+                let browser = unsafe { self.browser.as_ref() };
+                let directory = String::from(unsafe { browser.directory() }.unwrap_or("/"));
+                unsafe { browser.reset(lvgl, FileBrowserMode::Browse, &directory) }
+            })
+            .await?;
+        Ok(())
     }
 
     fn files(&self) -> Files<'static> {
