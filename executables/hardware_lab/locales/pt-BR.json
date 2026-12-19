@@ -3,7 +3,9 @@
     "refresh": "Atualizar",
     "apply": "Aplicar",
     "release": "Liberar",
-    "toggle": "Inverter"
+    "toggle": "Inverter",
+    "blink": "Piscar",
+    "stop": "Parar"
   },
   "capabilities": {
     "title": "Suporta",

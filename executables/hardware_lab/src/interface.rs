@@ -1,10 +1,10 @@
 //! The GPIO Lab window. It shows one line at a time and changes a line only
-//! after a deliberate action: Apply or Toggle. Selecting a line only
+//! after a deliberate action: Apply, Toggle or Blink. Selecting a line only
 //! reads its capabilities.
 
 use crate::line;
 use embedded_i18n::t;
-use hardware_lab::{Capabilities, Choices, Drive, Failure, Mode, Pull};
+use hardware_lab::{Blink, Capabilities, Choices, Drive, Failure, Mode, Pull};
 use std::{
     ffi::{CStr, CString},
     fs::File,
@@ -48,6 +48,8 @@ struct Lab {
     level: ObjectHandle,
     output_controls: ObjectHandle,
     toggle: ObjectHandle,
+    blink_button: ObjectHandle,
+    blink_label: ObjectHandle,
     status: ObjectHandle,
     names: Vec<String>,
     selected: Option<String>,
@@ -55,11 +57,13 @@ struct Lab {
     pulls: Choices<Pull>,
     drives: Choices<Drive>,
     held: Vec<Held>,
+    blink: Option<(String, Blink)>,
     confirm_output: bool,
     shown_level: Option<&'static CStr>,
     shown_output: Option<bool>,
     /// The failure that the status label shows, if any.
     shown_failure: Option<Failure>,
+    shown_blink: Option<&'static CStr>,
     next_read: u64,
 }
 
@@ -79,7 +83,7 @@ fn event_loop(lab: &mut Lab) -> wasm::Result<()> {
         let now = epoch.elapsed().as_millis() as u64;
         unsafe { lab.tick(now)? };
         if let Some(event) = wait_for_window_event(lab.window, lab.timeout(now))?
-            && !unsafe { lab.handle_event(event)? }
+            && !unsafe { lab.handle_event(event, epoch.elapsed().as_millis() as u64)? }
         {
             return Ok(());
         }
@@ -117,6 +121,7 @@ impl Lab {
             let level = label(controls, c"")?;
             let output_controls = container(controls, FlexFlow::Row)?;
             let (toggle, _) = button(output_controls, t!(c"actions.toggle"))?;
+            let (blink_button, blink_label) = button(output_controls, t!(c"actions.blink"))?;
             let status = label(window, t!(c"status.ready"))?;
 
             let mut lab = Self {
@@ -133,6 +138,8 @@ impl Lab {
                 level,
                 output_controls,
                 toggle,
+                blink_button,
+                blink_label,
                 status,
                 names: Vec::new(),
                 selected: None,
@@ -140,10 +147,12 @@ impl Lab {
                 pulls: Capabilities::default().pulls(),
                 drives: Capabilities::default().drives(),
                 held: Vec::new(),
+                blink: None,
                 confirm_output: false,
                 shown_level: None,
                 shown_output: None,
                 shown_failure: None,
+                shown_blink: None,
                 next_read: 0,
             };
             lab.refresh_lines()?;
@@ -152,15 +161,23 @@ impl Lab {
     }
 
     fn timeout(&self, now: u64) -> u32 {
-        if self.held_output(self.selected.as_deref()) == Some(false) {
-            // Never wait for nothing: a zero timeout only checks the queue.
-            self.next_read.saturating_sub(now).clamp(1, INPUT_REFRESH) as u32
+        let read = if self.held_output(self.selected.as_deref()) == Some(false) {
+            self.next_read.saturating_sub(now)
         } else {
-            WAIT_WITHOUT_TIME_LIMIT
+            u64::MAX
+        };
+        let blink = self
+            .blink
+            .as_ref()
+            .map_or(u64::MAX, |(_, blink)| blink.remaining(now));
+        match read.min(blink) {
+            u64::MAX => WAIT_WITHOUT_TIME_LIMIT,
+            // Never wait for nothing: a zero timeout only checks the queue.
+            remaining => remaining.clamp(1, u64::from(u32::MAX - 1)) as u32,
         }
     }
 
-    unsafe fn handle_event(&mut self, event: EventRecord) -> wasm::Result<bool> {
+    unsafe fn handle_event(&mut self, event: EventRecord, now: u64) -> wasm::Result<bool> {
         let code = event.kind;
         let target = event.target;
         unsafe {
@@ -189,7 +206,10 @@ impl Lab {
                 } else if target == self.release {
                     self.release()?;
                 } else if target == self.toggle {
+                    self.blink = None;
                     self.toggle()?;
+                } else if target == self.blink_button {
+                    self.switch_blink(now)?;
                 }
             }
             Ok(true)
@@ -198,6 +218,19 @@ impl Lab {
 
     unsafe fn tick(&mut self, now: u64) -> wasm::Result<()> {
         unsafe {
+            if self
+                .blink
+                .as_mut()
+                .is_some_and(|(_, blink)| blink.is_due(now))
+            {
+                if let Some((name, _)) = &self.blink
+                    && let Err(failure) = self.invert(name)
+                {
+                    self.blink = None;
+                    self.show_failure(failure)?;
+                }
+                self.show_level()?;
+            }
             if self.held_output(self.selected.as_deref()) == Some(false) && now >= self.next_read {
                 self.next_read = now + INPUT_REFRESH;
                 self.show_level()?;
@@ -212,6 +245,7 @@ impl Lab {
             let Some(first) = self.names.first().cloned() else {
                 dropdown_set_options(self.lines, c"-".as_ptr())?;
                 set_hidden(self.controls, true)?;
+                self.blink = None;
                 label_set_text(self.capabilities, c"".as_ptr())?;
                 self.selected = None;
                 return self.set_status(t!(c"status.no_lines"));
@@ -235,6 +269,9 @@ impl Lab {
             return Ok(());
         };
         self.confirm_output = false;
+        // The blink has no control on another line: stop it. Refresh selects
+        // the same line again and keeps its blink.
+        self.blink.take_if(|(blinking, _)| *blinking != name);
         let held = self.held.iter().find(|held| held.name == name);
         let configuration = held.map(|held| (held.mode, held.pull, held.drive));
         let reported = match held {
@@ -330,6 +367,7 @@ impl Lab {
                 return self.set_status(t!(c"status.confirm_output"));
             }
             self.confirm_output = false;
+            self.blink.take_if(|(blinking, _)| *blinking == name);
             let position = self.held.iter().position(|held| held.name == name);
             let result = match position {
                 Some(index) => {
@@ -373,6 +411,8 @@ impl Lab {
         else {
             return Ok(());
         };
+        self.blink
+            .take_if(|(blinking, _)| *blinking == self.held[index].name);
         unsafe {
             match line::release(&self.held[index].file) {
                 Ok(()) => {
@@ -393,6 +433,7 @@ impl Lab {
         };
         unsafe {
             if let Err(failure) = self.invert(&name) {
+                self.blink = None;
                 self.show_failure(failure)?;
             }
             self.show_level()
@@ -409,6 +450,21 @@ impl Lab {
         line::level(&held.file)
             .and_then(|high| line::set_level(&held.file, !high))
             .map_err(|error| line::failure(&error))
+    }
+
+    unsafe fn switch_blink(&mut self, now: u64) -> wasm::Result<()> {
+        let Some(name) = self.selected.clone() else {
+            return Ok(());
+        };
+        if self
+            .blink
+            .take_if(|(blinking, _)| *blinking == name)
+            .is_none()
+            && self.held_output(Some(&name)) == Some(true)
+        {
+            self.blink = Some((name, Blink::start(now)));
+        }
+        unsafe { self.show_level() }
     }
 
     /// `Some(true)` for a held output, `Some(false)` for a held input.
@@ -439,6 +495,16 @@ impl Lab {
                 c""
             }
         };
+        let blinking = output
+            && self
+                .blink
+                .as_ref()
+                .is_some_and(|(blinking, _)| Some(blinking.as_str()) == selected);
+        let blink_text = if blinking {
+            t!(c"actions.stop")
+        } else {
+            t!(c"actions.blink")
+        };
         unsafe {
             // A failing poll repeats every refresh: write the status once.
             if let Some(failure) = failure
@@ -450,6 +516,10 @@ impl Lab {
             if self.shown_output != Some(output) {
                 set_hidden(self.output_controls, !output)?;
                 self.shown_output = Some(output);
+            }
+            if self.shown_blink != Some(blink_text) {
+                label_set_text(self.blink_label, blink_text.as_ptr())?;
+                self.shown_blink = Some(blink_text);
             }
             Ok(())
         }
@@ -486,9 +556,11 @@ impl Lab {
         unsafe { object_delete(self.window) }
     }
 
-    /// Releases every line that the application configured. Nothing can show
-    /// an error any more, so a failed release does not stop the others.
+    /// Stops the blink and releases every line that the application
+    /// configured. Nothing can show an error any more, so a failed release
+    /// does not stop the others.
     fn release_all(&mut self) {
+        self.blink = None;
         for held in self.held.drain(..) {
             let _ = line::release(&held.file);
         }

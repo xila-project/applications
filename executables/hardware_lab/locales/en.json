@@ -3,7 +3,9 @@
     "refresh": "Refresh",
     "apply": "Apply",
     "release": "Release",
-    "toggle": "Toggle"
+    "toggle": "Toggle",
+    "blink": "Blink",
+    "stop": "Stop"
   },
   "capabilities": {
     "title": "Supports",

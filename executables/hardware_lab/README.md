@@ -21,7 +21,9 @@ supplies the lines.
 3. Select **Apply**. For an output, select **Apply** a second time: the first
    selection only asks for confirmation, because driving a pin can damage the
    circuit that is connected to it. Any other action cancels the confirmation.
-4. For an output, **Toggle** inverts the level.
+4. For an output, **Toggle** inverts the level. **Blink** inverts it every
+   500 ms until you select **Stop**, **Toggle**, **Apply**, **Release** or
+   another line.
 5. **Release** returns the line to high impedance and closes it. If the release
    fails, the application keeps the line, so that you can try again.
 
@@ -33,10 +35,11 @@ new configuration of a configured line, the line is released.
 The level line shows the input level, read every 250 ms, or the output level.
 
 A line keeps its configuration after its descriptor closes, so the application
-sends `RELEASE` for every configured line when its window closes or its event
-loop stops with an error. A guest panic (`mise run build:applications` builds
-with `-Cpanic=immediate-abort`) or a stop of the application by another program
-leaves the lines configured until xila-project/core#1254 is fixed.
+stops the blink and sends `RELEASE` for every configured line when its window
+closes or its event loop stops with an error. A guest panic (`mise run
+build:applications` builds with `-Cpanic=immediate-abort`) or a stop of the
+application by another program leaves the lines configured until
+xila-project/core#1254 is fixed.
 
 ## Line list
 
@@ -68,8 +71,8 @@ cargo clippy --locked --target wasm32-wasip1 -p xila-hardware-lab -- -D warnings
 ```
 
 The library holds the device-independent logic: the choices that a line offers
-from its capabilities, the order of the names and the meaning of the error
-numbers. Its unit tests run on the host.
+from its capabilities, the order of the names, the meaning of the error numbers
+and the blink schedule. Its unit tests run on the host.
 
 For a development launch, put the guest at
 `/applications/executables/hardware_lab` and run:
