@@ -12,18 +12,18 @@ After the first account is created at login, the device has no network and the d
 
 ## Decision
 
-1. The graphical shell opens the assistant once, after the login screen creates the first account. The assistant has a Wi-Fi step and a time zone step. A button skips each step. A device without a Wi-Fi station interface has the time zone step only.
+1. The graphical shell opens the assistant at the login of an account in the `sudo` group while the marker is absent. The first account is in that group, so the assistant first opens after the login screen creates it. The assistant has a Wi-Fi step and a time zone step. A button skips each step. A device without a Wi-Fi station interface has the time zone step only.
 2. `xila-settings` holds the assistant. It builds the Wi-Fi panel and the time zone section of Settings, so the firmware has one copy of their code.
 3. The Cargo feature `first-boot-assistant` of `xila-graphical-shell` adds it. The feature is off by default. Board crates choose it.
-4. The assistant runs before the session of the new account starts. The login task is still root, which the time zone needs.
+4. The assistant runs before the session of the account starts. The login task is still root, which the time zone needs.
 5. The marker file `/configuration/applications/first_boot_assistant` records that the assistant closed. A factory reset empties `/configuration/applications`, so Core does not need a change. An account reset keeps the file, because the network and time zone settings stay.
 
 ## Impact on the design priorities
 
 - RAM: the assistant allocates only while it is open. The login structure grows by two words.
-- Flash memory: the feature adds 12,512 bytes to the WT32-SC01 Plus application image and 16 bytes of static RAM (measured on 2026-12-18 with the Espressif Rust 1.100.0 toolchain, profile `release-embedded`, against the same build without the feature). The issue estimated 4 to 8 KB.
+- Flash memory: the feature adds 12,656 bytes to the WT32-SC01 Plus application image and 16 bytes of static RAM (measured on 2026-12-18 with the Espressif Rust 1.100.0 toolchain, profile `release-embedded`, against the same build without the feature). The issue estimated 4 to 8 KB.
 - CPU time: while the assistant is open, the shell loop reads the Wi-Fi state each 250 ms, as Settings does.
-- Security and stability: the person who just created the administrator account changes system settings as root, as that account can with `sudo`.
+- Security and stability: a person who just logged in with an account of the `sudo` group changes system settings as root, as that account can with `sudo`.
 - Maintainability: the login screen has one more state.
 
 ## Alternatives that were rejected
@@ -34,4 +34,6 @@ After the first account is created at login, the device has no network and the d
 
 ## Consequences
 
-If the device loses power while the assistant is open, the account exists, so the assistant does not open again. The user can change both settings in Settings. The command line shell does not run the assistant.
+If the device loses power while the assistant is open, the marker is absent, so the assistant opens again at the next login of an account in the `sudo` group. A device that had an account before it got the feature opens the assistant once in the same way. The command line shell does not run the assistant.
+
+A skip is final: the assistant writes the marker. Settings shows the time zone read-only to a user that is not root ([Issue 302](https://github.com/xila-project/applications/issues/302)). On a board without the `time_zone` shell command, as both WT32-SC01 boards, the time zone then stays UTC until a factory reset.

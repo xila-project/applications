@@ -1,7 +1,7 @@
 //! The first boot assistant (Cargo feature `first-boot-assistant`).
 //!
-//! The graphical shell opens it after the login screen creates the first
-//! account. It shows the Wi-Fi panel of the Network tab, then the time zone
+//! The graphical shell opens it at the login of an account in the `sudo`
+//! group, so first after the creation of the first account. It shows the Wi-Fi panel of the Network tab, then the time zone
 //! section of the General tab. A button skips each step. A marker file records
 //! that the assistant closed (decision record 0052).
 
@@ -58,6 +58,7 @@ impl FirstBootAssistant {
     /// The task must be root, to store the time zone and the marker. The
     /// caller must not hold the graphics lock.
     pub async fn open(context: &'static ExecutableContext) -> Result<Option<Self>> {
+        // Any error counts as "no marker": the assistant then shows again.
         if context
             .virtual_file_system
             .get_statistics(&FIRST_BOOT_MARKER_PATH)

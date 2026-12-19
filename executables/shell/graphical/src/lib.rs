@@ -1129,6 +1129,69 @@ mod tests {
             assert!(login.get_logged_user().is_some());
         }
 
+        /// The assistant opens at each login of a `sudo` account until it
+        /// closes once, so a power loss does not lose it. Another account does
+        /// not open it.
+        #[cfg(feature = "first-boot-assistant")]
+        #[task::test]
+        async fn login_opens_the_first_boot_assistant_until_it_closes() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let become_root = || {
+                context
+                    .task_manager
+                    .set_user(task, xila::users::UserIdentifier::ROOT)
+                    .unwrap();
+            };
+            become_root();
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+            let authentication_context = xila::authentication::Context {
+                virtual_file_system: context.virtual_file_system,
+                task_manager: context.task_manager,
+                users_manager: context.users_manager,
+                task,
+            };
+            xila::authentication::user::create_user(
+                &authentication_context,
+                "bob",
+                testing::administrator_password(),
+                None,
+            )
+            .await
+            .unwrap();
+
+            let mut login = Login::new(context).await.unwrap();
+            login.set_fields(c"bob", &password, c"").await;
+            login.authenticate().await.unwrap();
+            assert!(!login.has_assistant());
+            assert!(login.get_logged_user().is_some());
+            drop(login);
+
+            // The first login stops while the assistant is open, as at a power
+            // loss. The second one closes it.
+            for close in [false, true] {
+                become_root();
+                let mut login = Login::new(context).await.unwrap();
+                login.set_fields(c"administrator", &password, c"").await;
+                login.authenticate().await.unwrap();
+                assert!(login.has_assistant());
+                assert_eq!(login.get_logged_user(), None);
+                if close {
+                    skip_first_boot_assistant(&mut login, manager).await;
+                    assert!(login.get_logged_user().is_some());
+                }
+            }
+
+            become_root();
+            let mut login = Login::new(context).await.unwrap();
+            login.set_fields(c"administrator", &password, c"").await;
+            login.authenticate().await.unwrap();
+            assert!(!login.has_assistant());
+            assert!(login.get_logged_user().is_some());
+        }
+
         #[task::test]
         async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_first_account()
         {
@@ -1184,13 +1247,16 @@ mod tests {
             let empty = alloc::ffi::CString::default();
             login.set_fields(c"bob", &other_password, &empty).await;
             login.authenticate().await.unwrap();
+            #[cfg(feature = "first-boot-assistant")]
+            skip_first_boot_assistant(&mut login, manager).await;
             assert_eq!(login.get_logged_user(), Some(other));
         }
 
         #[task::test]
         async fn login_sets_a_first_password_before_the_session_starts() {
             let standard = testing::initialize(false, false).await;
-            headless_graphics_manager().await;
+            #[cfg_attr(not(feature = "first-boot-assistant"), allow(unused_variables))]
+            let manager = headless_graphics_manager().await;
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
@@ -1246,6 +1312,8 @@ mod tests {
 
             login.set_fields(c"administrator", &chosen, &chosen).await;
             login.authenticate().await.unwrap();
+            #[cfg(feature = "first-boot-assistant")]
+            skip_first_boot_assistant(&mut login, manager).await;
             assert_eq!(login.get_logged_user(), Some(administrator));
             assert_eq!(context.task_manager.get_user(task).unwrap(), administrator);
             drop(login);

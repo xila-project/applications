@@ -186,7 +186,7 @@
     "restart_manually": "Datos borrados. Reinicie el dispositivo manualmente."
   },
   "first_boot": {
-    "title": "Configura tu dispositivo",
+    "title": "Configure su dispositivo",
     "skip": "Omitir",
     "next": "Siguiente",
     "finish": "Finalizar"

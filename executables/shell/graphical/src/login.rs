@@ -15,6 +15,8 @@ use alloc::boxed::Box;
 use settings::FirstBootAssistant;
 #[cfg(feature = "first-boot-assistant")]
 use xila::log;
+#[cfg(feature = "first-boot-assistant")]
+use xila::users::names::SUDO_GROUP_IDENTIFIER;
 
 /// Overwrite every byte of the allocation of `text` with zeros and empty it.
 fn wipe(text: &mut String) {
@@ -573,9 +575,16 @@ impl Login {
         };
 
         // The assistant runs before the session starts, while the task still
-        // has the privileges to store system settings.
+        // has the privileges to store system settings. It opens for an account
+        // that may change them, until it closes once: a power loss does not
+        // lose it.
         #[cfg(feature = "first-boot-assistant")]
-        if self.creating_first_account && self.open_assistant(user_identifier).await {
+        if self
+            .context
+            .users_manager
+            .is_in_group(user_identifier, SUDO_GROUP_IDENTIFIER)
+            && self.open_assistant(user_identifier).await
+        {
             return Ok(());
         }
 
@@ -615,7 +624,7 @@ impl Login {
         }
     }
 
-    /// Run the open assistant. When it closes, start the session of the new
+    /// Run the open assistant. When it closes, start the session of the
     /// account.
     #[cfg(feature = "first-boot-assistant")]
     async fn run_assistant(&mut self) {
