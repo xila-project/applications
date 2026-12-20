@@ -4,6 +4,8 @@ A Wasm drawing app for Xila, built for `wasm32-wasip1` and launched through
 `/applications/executables/wasm /applications/executables/pixel_painter`. It uses the checked guest graphics ABI
 and WASI file I/O, and is bundled in the native and browser demonstrations.
 
+![Pixel Painter with a drawing of a house and a sun](screenshots/main.png)
+
 Draw with a mouse or touch. The palette buttons are white (W, eraser), ink (K),
 red (R), blue (B), green (G), yellow (Y), violet (V), and brown (Br). Choose a
 1, 3, or 5 pixel square brush. Undo restores the previous stroke or Clear action.

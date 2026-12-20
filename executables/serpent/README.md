@@ -5,6 +5,8 @@ A snake-style game for Xila, built for `wasm32-wasip1` and launched through
 growing line on a grid of 32 by 20 cells and collects food. The game ends when the line
 hits a wall or itself.
 
+![Serpent during a game](screenshots/main.png)
+
 ## Play
 
 - Steer with the arrow keys or the keys W, A, S and D, with a swipe on the field, or with

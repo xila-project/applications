@@ -5,6 +5,8 @@ Matching tiles that meet merge once per move. The merged value adds to your
 score. A move that changes the board adds a new tile. The game ends when
 there are no empty cells and no adjacent matching tiles.
 
+![Tile Merge during a game](screenshots/main.png)
+
 Select **Restart** twice to start over during a game. A swipe, arrow key or
 Escape cancels the confirmation. After the game ends, select **Restart** once.
 
