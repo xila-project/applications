@@ -13,6 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 /// Button indices of the action bar.
 const WRITE: u32 = 0;
 const STOP: u32 = 1;
+/// Font identifier of the guest graphics interface for the small font.
+const FONT_SMALL: u32 = 0;
 /// Longest prompt, in bytes. Each token covers at least one byte. The encoder adds the
 /// beginning of text token and a leading space, so a prompt of at most 125 bytes gives at most
 /// 127 tokens, which fit in the caches of the model. The text area counts characters, so
@@ -133,7 +135,7 @@ impl Interface {
             object_set_width(story, percentage(100)?)?;
             label_set_text(story, c"".as_ptr())?;
             let status = label_create(window)?;
-            object_set_font(status, 0, 0)?;
+            object_set_font(status, FONT_SMALL, 0)?;
             object_set_width(status, percentage(100)?)?;
             object_add_flag(actions, ObjectFlag::EventBubble)?;
             let seed = std::time::SystemTime::now()

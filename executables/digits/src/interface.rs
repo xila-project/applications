@@ -6,8 +6,18 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
-/// Background of the drawing, also used around it.
-const BACKGROUND: u32 = 0x101216;
+/// Background of the drawing, also used around it: the `card` color of the
+/// zinc dark theme palette, like the result card beside it. The canvas
+/// palette and the canvas object use the same value, so that the space
+/// around the scaled drawing has the color of the drawing.
+const BACKGROUND: u32 = 0x18181b;
+/// Ink of the drawing: white, the `background` color of the zinc light theme
+/// palette.
+const INK: u32 = 0xffffff;
+/// Font identifiers of the guest graphics interface.
+const FONT_SMALL: u32 = 0;
+const FONT_MEDIUM: u32 = 1;
+const FONT_EXTRA_LARGE: u32 = 3;
 
 struct Interface {
     window: ObjectHandle,
@@ -170,7 +180,7 @@ impl Interface {
             )?;
             let prediction = layout::group(panel, FlexFlow::Column, 0)?;
             let digit = label_create(prediction)?;
-            object_set_font(digit, 3, 0)?;
+            object_set_font(digit, FONT_EXTRA_LARGE, 0)?;
             let mut scores = [(0, 0, 0); 3];
             for score in &mut scores {
                 let row = layout::group(prediction, FlexFlow::Row, layout::GAP)?;
@@ -211,7 +221,7 @@ impl Interface {
                 scores,
                 drawing: Drawing::new(),
                 classifier,
-                palette: [BACKGROUND, 0xffffff],
+                palette: [BACKGROUND, INK],
                 _actions: action_map,
             };
             ui.upload()?;
@@ -223,7 +233,7 @@ impl Interface {
     fn status(&self, text: &str) -> wasm::Result<()> {
         unsafe {
             object_add_flag(self.prediction, ObjectFlag::Hidden)?;
-            object_set_font(self.result, 1, 0)?;
+            object_set_font(self.result, FONT_MEDIUM, 0)?;
             set_label(self.result, text)
         }
     }
@@ -300,7 +310,7 @@ impl Interface {
                         set_label(percent, &format!("{value}%"))?;
                     }
                     object_remove_flag(self.prediction, ObjectFlag::Hidden)?;
-                    object_set_font(self.result, 0, 0)?;
+                    object_set_font(self.result, FONT_SMALL, 0)?;
                 }
                 set_label(self.result, &text)
             }
