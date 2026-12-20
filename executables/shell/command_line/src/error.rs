@@ -147,6 +147,8 @@ pub enum Error<'a> {
     /// A crash report command failed.
     #[cfg(feature = "crash-command")]
     CrashReports(xila::io_error::Kind),
+    #[cfg(feature = "process-control")]
+    FailedToStopTask(task::Error),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -320,6 +322,8 @@ impl Display for Error<'_> {
             Error::FailedToExecuteCommand => {
                 write!(formatter, "{}", t!("errors.failed_to_execute_command"))
             }
+            #[cfg(feature = "process-control")]
+            Error::FailedToStopTask(error) => Display::fmt(error, formatter),
             Error::FailedToJoinTask => {
                 write!(formatter, "{}", t!("errors.failed_to_join_task"))
             }

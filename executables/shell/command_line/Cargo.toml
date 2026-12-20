@@ -29,7 +29,9 @@ default = [
   "line-editing",
   "history",
   "completion",
+  "process-control",
 ]
+process-control = ["xila/process_control"]
 # These three features are off with default-features = false unless the
 # target enables them.
 
