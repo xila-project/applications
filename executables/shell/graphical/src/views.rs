@@ -70,7 +70,8 @@ const PILL_REST: i32 = 4;
 
 /// Height of the home indicator area below the application windows, in
 /// display pixels: the pill and its rest distance above and below it.
-pub(crate) fn navigation_height() -> i32 {
+/// The caller holds the graphics lock with a default display.
+pub fn navigation_height() -> i32 {
     Metrics::pixels(PILL_HEIGHT + 2 * PILL_REST)
 }
 
