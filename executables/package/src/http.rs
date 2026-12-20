@@ -1,7 +1,9 @@
 //! Minimal HTTPS GET over the `/devices/network/https_client` device.
 //!
-//! The device does not authenticate the server (no certificate validation), so
-//! nothing fetched here is trusted on its own: registry metadata is verified
+//! Firmware mounts this device only when it is built with verified HTTPS: the
+//! `transport_layer_security` feature and a trust anchor publisher key. The
+//! device then checks the server certificate against the signed trust store.
+//! Nothing fetched here is trusted on its own: registry metadata is verified
 //! from the repository's root key and archives by their SHA-256.
 
 use alloc::{
