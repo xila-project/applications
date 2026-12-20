@@ -86,9 +86,9 @@
     "url": "Grafana-URL"
   },
   "tile": {
-    "more": "+{count} weitere",
+    "more": "{count} ausgeblendet",
     "no_data": "Keine Daten",
-    "range": "{minimum} bis {maximum}"
+    "range": "Bereich {minimum} - {maximum}"
   },
   "units": {
     "bytes": "Bytes",

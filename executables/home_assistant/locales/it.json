@@ -5,7 +5,6 @@
     "seconds": "{count} s"
   },
   "controls": {
-    "toggle": "Commuta",
     "turn_on": "Attiva"
   },
   "errors": {
@@ -29,7 +28,6 @@
   },
   "header": {
     "loading": "Caricamento...",
-    "title": "Home Assistant",
     "updated": "Aggiornato {age} fa"
   },
   "invalid": {

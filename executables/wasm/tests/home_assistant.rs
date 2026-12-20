@@ -240,6 +240,25 @@ unsafe fn find_button(root: *mut lvgl::lv_obj_t, caption: &str) -> *mut lvgl::lv
     }
 }
 
+/// First visible switch in the subtree of `object`.
+unsafe fn first_switch(object: *mut lvgl::lv_obj_t) -> *mut lvgl::lv_obj_t {
+    unsafe {
+        if lvgl::lv_obj_has_flag(object, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) {
+            return core::ptr::null_mut();
+        }
+        if lvgl::lv_obj_has_class(object, &lvgl::lv_switch_class) {
+            return object;
+        }
+        for index in 0..lvgl::lv_obj_get_child_count(object) {
+            let found = first_switch(lvgl::lv_obj_get_child(object, index as i32));
+            if !found.is_null() {
+                return found;
+            }
+        }
+        core::ptr::null_mut()
+    }
+}
+
 /// First text field in the subtree of `object`.
 unsafe fn find_textarea(object: *mut lvgl::lv_obj_t) -> *mut lvgl::lv_obj_t {
     unsafe {
@@ -444,6 +463,50 @@ async fn tap(manager: &Manager, caption: &str) {
             core::ptr::null_mut(),
         );
     }
+}
+
+/// Taps the first switch, which belongs to the first toggle card.
+async fn tap_switch(manager: &Manager) {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        let switch = first_switch(root);
+        assert!(!switch.is_null(), "no switch");
+        lvgl::lv_obj_send_event(
+            switch,
+            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+            core::ptr::null_mut(),
+        );
+    }
+}
+
+/// Waits until the first switch shows `checked` and accepts input.
+async fn wait_switch(manager: &Manager, checked: bool) {
+    for _ in 0..1000 {
+        let root = manager
+            .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+            .await
+            .unwrap() as *mut lvgl::lv_obj_t;
+        let state = {
+            let _lock = manager.synchronous_lock();
+            unsafe {
+                let switch = first_switch(root);
+                assert!(!switch.is_null(), "no switch");
+                (
+                    lvgl::lv_obj_has_state(switch, lvgl::LV_STATE_CHECKED as lvgl::lv_state_t),
+                    lvgl::lv_obj_has_state(switch, lvgl::lv_state_t_LV_STATE_DISABLED),
+                )
+            }
+        };
+        if state == (checked, false) {
+            return;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the switch did not show checked = {checked}");
 }
 
 /// Types `value` into the field that follows the caption `caption`. The text
@@ -793,11 +856,11 @@ async fn imports_token_and_displays_configured_entities() {
         "Television",
         "Channel One - The News",
         "playing, 40 %",
-        &text("controls.toggle"),
         &text("errors.not_found"),
     ] {
         wait_label(manager, label).await;
     }
+    wait_switch(manager, true).await;
     wait_refresh_finished(manager).await;
     assert_media_glyphs(manager).await;
     assert_eq!(fixture.read_file(TOKEN_PATH).await, b"imported-token");
@@ -824,7 +887,7 @@ async fn toggle_calls_service_then_refreshes() {
     let guest = fixture.launch_configured(b"imported-token").await;
 
     fixture.server.hold_next_response();
-    tap(manager, &text("controls.toggle")).await;
+    tap_switch(manager).await;
     fixture.finish_refresh(SERVICE_REQUEST).await;
     close_and_join(manager, guest).await;
 
@@ -851,7 +914,7 @@ async fn failed_service_shows_error_after_refresh() {
     let guest = fixture.launch_configured(b"imported-token").await;
 
     fixture.server.hold_next_response();
-    tap(manager, &text("controls.toggle")).await;
+    tap_switch(manager).await;
     fixture.finish_refresh(SERVICE_REQUEST).await;
     wait_label(manager, &text("errors.http").replace("{status}", "500")).await;
     close_and_join(manager, guest).await;
@@ -897,7 +960,7 @@ async fn ignores_toggle_during_refresh() {
     fixture.server.hold_next_response();
     let guest = fixture.launch().await;
     fixture.server.wait_for_held_response(STATE_REQUEST).await;
-    tap(manager, &text("controls.toggle")).await;
+    tap_switch(manager).await;
     fixture.server.release_response();
     wait_label(manager, "Living room").await;
     wait_refresh_finished(manager).await;

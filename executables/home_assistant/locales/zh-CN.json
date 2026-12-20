@@ -5,7 +5,6 @@
     "seconds": "{count}秒"
   },
   "controls": {
-    "toggle": "切换",
     "turn_on": "打开"
   },
   "errors": {
@@ -29,7 +28,6 @@
   },
   "header": {
     "loading": "加载中...",
-    "title": "Home Assistant",
     "updated": "更新于{age}前"
   },
   "invalid": {

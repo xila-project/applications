@@ -63,6 +63,7 @@ struct Chart {
     object: ObjectHandle,
     slots: [u32; 3],
     legend: [ObjectHandle; 3],
+    legend_items: [ObjectHandle; 3],
 }
 
 struct Tile {
@@ -118,15 +119,19 @@ impl Interface {
             };
             object_set_padding(window, 4)?;
 
-            let header = flex(window, FlexFlow::Row)?;
-            object_set_padding(header, 2)?;
+            // The title is the name of the imported dashboard.
+            let header = layout::bar(window)?;
             let title = label(header, t!("header.title"), FONT_LARGE)?;
             object_set_width(title, 0)?;
             object_set_flex_grow(title, 1)?;
             let status = label(header, "", FONT_SMALL)?;
             object_set_text_color(status, MUTED_COLOR, 0)?;
-            let reload_button = button(header, SYMBOL_REFRESH, GHOST)?;
-            let settings_button = button(header, SYMBOL_SETTINGS, GHOST)?;
+            let reload_button = button(header, SYMBOL_REFRESH, OUTLINE)?;
+            let settings_button = button(header, SYMBOL_SETTINGS, OUTLINE)?;
+            for action in [reload_button, settings_button] {
+                object_set_size(action, layout::ACTION, layout::ACTION)?;
+                object_set_padding(action, 0)?;
+            }
 
             let notice = paragraph(window, "", FONT_SMALL)?;
             object_set_text_color(notice, ERROR_COLOR, 0)?;
@@ -164,7 +169,7 @@ impl Interface {
             let grid = container(window)?;
             object_set_width(grid, percentage(100)?)?;
             object_set_flex_grow(grid, 1)?;
-            object_set_flex_flow(grid, FlexFlow::RowWrap)?;
+            object_set_flex_flow(grid, FlexFlow::Column)?;
             object_set_flex_align(grid, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
             object_add_flag(grid, ObjectFlag::Scrollable)?;
             Ok(grid)
@@ -274,45 +279,54 @@ impl Interface {
                 .cloned()
                 .collect();
         }
+        let mut grid = layout::CardGrid::new(self.grid, self.columns);
         for index in 0..self.panels.len() {
-            let tile = unsafe { self.create_tile(index)? };
+            let tile = unsafe { self.create_tile(index, &mut grid)? };
             self.tiles.push(tile);
         }
         self.show_notice()
     }
 
-    unsafe fn create_tile(&self, index: usize) -> wasm::Result<Tile> {
+    unsafe fn create_tile(&self, index: usize, grid: &mut layout::CardGrid) -> wasm::Result<Tile> {
         let panel = &self.panels[index];
         let chart = panel.kind() == Kind::Chart;
         unsafe {
-            let card = card_create(self.grid)?;
-            let width = match (self.columns, chart) {
-                (3, false) => 31,
-                (3, true) => 63,
-                (_, false) => 48,
-                (_, true) => 97,
-            };
-            object_set_size(card, percentage(width)?, size_content())?;
-            object_set_flex_flow(card, FlexFlow::Column)?;
-            object_set_padding(card, 6)?;
-            object_remove_flag(card, ObjectFlag::Scrollable)?;
-            object_set_min_max_size(card, 0, 16_384, 84, 16_384, 0)?;
-            paragraph(card, &panel.title, FONT_SMALL)?;
+            let card = grid.card(
+                if chart { 2 } else { 1 },
+                if self.columns == 3 { 208 } else { 140 },
+            )?;
+            object_set_flex_align(
+                card,
+                FlexAlign::SpaceBetween,
+                FlexAlign::Start,
+                FlexAlign::Start,
+            )?;
+            paragraph(card, &panel.title, FONT_MEDIUM)?;
             let value = paragraph(card, "-", if chart { FONT_LARGE } else { FONT_EXTRA_LARGE })?;
             let rows_container = flex(card, FlexFlow::Column)?;
             let chart = if chart {
-                let legend = flex(card, FlexFlow::Row)?;
+                let legend = flex(card, FlexFlow::RowWrap)?;
+                object_set_padding(legend, layout::GAP)?;
                 let mut labels = [0; 3];
-                for (label_slot, color) in labels.iter_mut().zip(CHART_COLORS) {
-                    *label_slot = label(legend, "", FONT_SMALL)?;
-                    object_set_text_color(*label_slot, color, 0)?;
-                    set_hidden(*label_slot, true)?;
+                let mut legend_items = [0; 3];
+                for (position, (label_slot, color)) in
+                    labels.iter_mut().zip(CHART_COLORS).enumerate()
+                {
+                    let item = flex(legend, FlexFlow::Row)?;
+                    object_set_width(item, size_content())?;
+                    object_set_padding(item, 3)?;
+                    let swatch = container(item)?;
+                    object_set_size(swatch, 10, 10)?;
+                    object_set_background(swatch, color, 255, 0)?;
+                    *label_slot = label(item, "", FONT_SMALL)?;
+                    legend_items[position] = item;
+                    set_hidden(item, true)?;
                 }
                 let object = chart_create(card)?;
                 object_set_size(
                     object,
                     percentage(100)?,
-                    if self.columns == 3 { 72 } else { 56 },
+                    if self.columns == 3 { 78 } else { 72 },
                 )?;
                 chart_set_type(object, ChartType::Line)?;
                 chart_set_point_count(object, CHART_POINTS)?;
@@ -325,6 +339,7 @@ impl Interface {
                     object,
                     slots,
                     legend: labels,
+                    legend_items,
                 })
             } else {
                 None
@@ -422,10 +437,11 @@ impl Interface {
                     set_hidden(tile.value, true)?;
                     while tile.rows.len() < data.series.len() {
                         let container = flex(tile.rows_container, FlexFlow::Row)?;
-                        let name = label(container, "", FONT_SMALL)?;
+                        object_set_height(container, 36)?;
+                        let name = label(container, "", FONT_MEDIUM)?;
                         object_set_width(name, 0)?;
                         object_set_flex_grow(name, 1)?;
-                        let value = label(container, "", FONT_LARGE)?;
+                        let value = label(container, "", FONT_MEDIUM)?;
                         tile.rows.push(Row {
                             container,
                             name,
@@ -462,7 +478,7 @@ impl Interface {
                         || data.series.iter().any(|series| !series.name.is_empty());
                     for (position, legend) in chart.legend.iter().enumerate() {
                         let series = data.series.get(position).filter(|_| named);
-                        set_hidden(*legend, series.is_none())?;
+                        set_hidden(chart.legend_items[position], series.is_none())?;
                         if let Some(series) = series {
                             set_text(*legend, &series.name)?;
                         }
@@ -479,7 +495,7 @@ impl Interface {
             }
             if data.more > 0 {
                 if !footer.is_empty() {
-                    footer.push_str("  ");
+                    footer.push_str("    |    ");
                 }
                 footer.push_str(&t!("tile.more", count = data.more).to_string());
             }
@@ -511,15 +527,25 @@ impl Interface {
             for (position, slot) in chart.slots.iter().enumerate() {
                 values.fill(POINT_NONE);
                 if let (Some(series), Some((low, high))) = (series.get(position), range) {
-                    let offset = points - series.points.len();
+                    // Each range query covers the same time interval. Distribute
+                    // its samples across the plot. A single value is the latest.
+                    let count = series.points.len();
                     let span = high - low;
-                    for (index, value) in series.points.iter().enumerate() {
+                    for (index, output) in values.iter_mut().enumerate() {
+                        if count == 0 || (count == 1 && index + 1 != points) {
+                            continue;
+                        }
+                        let position = (index * (count - 1)) as f32 / (points - 1) as f32;
+                        let left = position as usize;
+                        let start = series.points[left];
+                        let end = series.points[(left + 1).min(count - 1)];
+                        let value = start + (end - start) * (position - left as f32);
                         let fraction = if span > 0.0 {
                             (value - low) / span
                         } else {
                             0.5
                         };
-                        values[offset + index] = CHART_MARGIN
+                        *output = CHART_MARGIN
                             + (fraction * (CHART_TOP - 2 * CHART_MARGIN) as f32) as i32;
                     }
                 }

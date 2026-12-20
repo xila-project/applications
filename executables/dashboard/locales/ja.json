@@ -86,9 +86,9 @@
     "url": "Grafana の URL"
   },
   "tile": {
-    "more": "ほか {count} 件",
+    "more": "{count} 件非表示",
     "no_data": "データなし",
-    "range": "{minimum} から {maximum}"
+    "range": "範囲 {minimum} - {maximum}"
   },
   "units": {
     "bytes": "バイト",

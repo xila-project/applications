@@ -86,9 +86,9 @@
     "url": "Grafana URL"
   },
   "tile": {
-    "more": "另外 {count} 个",
+    "more": "已隐藏 {count} 个",
     "no_data": "无数据",
-    "range": "{minimum} 至 {maximum}"
+    "range": "范围 {minimum} - {maximum}"
   },
   "units": {
     "bytes": "字节",

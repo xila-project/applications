@@ -5,7 +5,6 @@
     "seconds": "{count} Sek."
   },
   "controls": {
-    "toggle": "Umschalten",
     "turn_on": "Einschalten"
   },
   "errors": {
@@ -29,7 +28,6 @@
   },
   "header": {
     "loading": "Laden...",
-    "title": "Home Assistant",
     "updated": "Vor {age} aktualisiert"
   },
   "invalid": {

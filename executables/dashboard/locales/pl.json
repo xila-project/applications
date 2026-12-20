@@ -86,9 +86,9 @@
     "url": "Adres URL Grafany"
   },
   "tile": {
-    "more": "+{count} więcej",
+    "more": "Ukryte: {count}",
     "no_data": "Brak danych",
-    "range": "od {minimum} do {maximum}"
+    "range": "Zakres {minimum} - {maximum}"
   },
   "units": {
     "bytes": "Bajty",
