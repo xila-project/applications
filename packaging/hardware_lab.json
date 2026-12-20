@@ -1,0 +1,14 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.hardware-lab",
+  "version": "0.1.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Inspects, configures and drives the GPIO lines of /devices/gpio.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/hardware_lab"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

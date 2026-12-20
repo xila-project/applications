@@ -19,9 +19,10 @@ if [[ "${SIGN_WITH_SECRET:-false}" == true ]]; then
   python3 tools/ci/check_signing_key.py "$manifest" packaging/public-keys.json "$public_key"
 else
   # Sign with a throwaway key of the pinned suite, so that pull requests
-  # exercise the same signature algorithm as the release.
+  # exercise the same signature algorithm as the release. A package without a
+  # pinned key yet uses the hybrid suite of the release keys.
   suite="$(jq -er --arg name "$(jq -er .name "$manifest")" \
-    '.[$name] // "ed25519:" | split(":")[0]' packaging/public-keys.json)"
+    '.[$name] // "ed25519+slh-dsa-sha2-128s:" | split(":")[0]' packaging/public-keys.json)"
   echo "Throwaway key suite: $suite"
   "$builder" key generate "$seed" "$public_key" --suite "$suite"
 fi
