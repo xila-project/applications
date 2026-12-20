@@ -11,7 +11,7 @@ until the account receives a password.
 
 With the `first-boot-assistant` Cargo feature, the Shell opens an assistant for
 Wi-Fi and the time zone at the login of an account in the `sudo` group, until
-the assistant closes once. The first account is in that group. The session
+the user closes the assistant once. The first account is in that group. The session
 starts when the assistant closes. See the
 [Settings README](../../settings/README.md#first-boot-assistant).
 

@@ -1129,8 +1129,8 @@ mod tests {
             assert!(login.get_logged_user().is_some());
         }
 
-        /// The assistant opens at each login of a `sudo` account until it
-        /// closes once, so a power loss does not lose it. Another account does
+        /// The assistant opens at each login of a `sudo` account until the
+        /// user closes it once, so a power loss does not lose it. Another account does
         /// not open it.
         #[cfg(feature = "first-boot-assistant")]
         #[task::test]

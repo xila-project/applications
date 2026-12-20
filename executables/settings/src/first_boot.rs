@@ -1,7 +1,7 @@
 //! The first boot assistant (Cargo feature `first-boot-assistant`).
 //!
 //! The graphical shell opens it at the login of an account in the `sudo`
-//! group until it closes once. The first account is in that group. The
+//! group until the user closes it once. The first account is in that group. The
 //! assistant shows the Wi-Fi panel of the Network tab, then the time zone
 //! section of the General tab. A button skips each step. A marker file records
 //! that the assistant closed (decision record 0052).
