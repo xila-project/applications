@@ -273,6 +273,22 @@ is available. A POSIX TZ string such as `JST-9` also works.
 `sudo` checks the `time_zone` arguments before it asks for the password. It
 also refuses to set the time zone with `-u USER` when `USER` is not root.
 
+## Process control
+
+The default `process-control` Cargo feature adds two built-in commands.
+
+- `processes` lists registered tasks in identifier order. Each row has an
+  identifier, user and name. The memory column shows `-` because Core does
+  not track live memory use by task.
+- `stop IDENTIFIER` sends Termination. If the task is still registered after
+  one second, it sends Kill and reports that exit is unconfirmed. Only the
+  task owner and root can stop it. A task that does not check for signals
+  stops only when it exits. The native applications Activity, Files, Settings
+  and Terminal do not check for signals yet
+  ([#545](https://github.com/xila-project/applications/issues/545)), so
+  `stop` on one of them reports that exit is unconfirmed and the application
+  stops only when it exits.
+
 ## Running a command as root
 
 When the device has no account, login first prints an account setup prompt.

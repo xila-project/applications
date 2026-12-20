@@ -67,7 +67,7 @@ description = "Measure the peak heap of a package installation on the host"
 run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
 
 [tasks."size:probe"]
-description = "Measure the flash and static RAM of an executable: installer, shell, shell_full or transfer"
+description = "Measure the flash and static RAM of an executable: activity, graphical_shell, installer, shell, shell_full or transfer"
 run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]

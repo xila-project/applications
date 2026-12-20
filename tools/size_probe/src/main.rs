@@ -20,6 +20,8 @@ use xila::{
     memory,
 };
 
+#[cfg(feature = "activity")]
+use activity::ActivityExecutable as Executable;
 #[cfg(feature = "graphical_shell")]
 use graphical_shell::ShellExecutable as Executable;
 #[cfg(feature = "installer")]

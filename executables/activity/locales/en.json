@@ -18,5 +18,13 @@
     "memory": "Memory",
     "memory_share": "{arg0} % of {arg1}",
     "history": "Memory history"
+  },
+  "task_control": {
+    "select": "Select a task",
+    "next": "Next task",
+    "stop": "Stop",
+    "stopping": "Stopping task {arg0}",
+    "exited": "Task {arg0} exited",
+    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
   }
 }

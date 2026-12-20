@@ -236,5 +236,9 @@
       "last_error": "Ultimo errore: {arg0}.",
       "radio_off": "Il Wi-Fi è spento."
     }
+  },
+  "processes": {
+    "exited": "L'attività {arg0} è terminata.",
+    "kill_requested": "Segnale Kill inviato all'attività {arg0}. Arresto non confermato. Un'attività che non controlla i segnali si ferma solo quando termina."
   }
 }

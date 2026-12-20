@@ -167,7 +167,7 @@ fn looping_guest(
 }
 
 #[task::test]
-async fn termination_signal_or_control_token_stops_only_that_guest() {
+async fn kill_signal_or_control_token_stops_only_that_guest() {
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
     let manager = context.task_manager;
@@ -194,9 +194,9 @@ async fn termination_signal_or_control_token_stops_only_that_guest() {
     }
     assert!(!signaled.is_finished() && !tokened.is_finished());
 
-    manager
-        .send_signal(signaled_task, xila::task::signal::Signal::Termination)
-        .unwrap();
+    use task::signal::Signal;
+    manager.send_signal(signaled_task, Signal::Hangup).unwrap();
+    manager.send_signal(signaled_task, Signal::Kill).unwrap();
     assert!(signaled.join().await, "signaled guest was not interrupted");
     // The signal targeted one task: the other guest is still running.
     for _ in 0..10 {
