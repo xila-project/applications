@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "Échec de l’authentification : {arg0}",
+    "exit_status": "Code de sortie : {status}",
     "failed_to_add_shortcut": "Échec de l’ajout du raccourci : {arg0}",
     "failed_to_create_object": "Échec de la création de l’objet",
     "failed_to_deserialize_shortcut": "Échec de la désérialisation du raccourci : {arg0}",

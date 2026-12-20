@@ -236,5 +236,9 @@
       "last_error": "Last error: {arg0}.",
       "radio_off": "Wi-Fi is off."
     }
+  },
+  "processes": {
+    "exited": "Task {arg0} exited.",
+    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
   }
 }

@@ -12,6 +12,10 @@ use xila::internationalization::t;
 pub enum Action {
     Close,
     Interval(u64),
+    #[cfg(feature = "process-control")]
+    NextTask,
+    #[cfg(feature = "process-control")]
+    StopTask,
 }
 
 /// Refresh periods offered by the segmented control, in milliseconds.
@@ -58,6 +62,8 @@ pub struct View {
     series: *mut lvgl::lv_chart_series_t,
     range: *mut lvgl::lv_obj_t,
     interval: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "process-control")]
+    task_controls: TaskControls,
     history: VecDeque<usize>,
 }
 
@@ -232,6 +238,9 @@ impl View {
                 (ptr::null_mut(), ptr::null_mut())
             };
 
+            #[cfg(feature = "process-control")]
+            let task_controls = TaskControls::new(root, compact)?;
+
             // Recent allocator usage, scaled to the visible samples.
             let history = card(root, compact)?;
             lvgl::lv_obj_set_flex_grow(history, 1);
@@ -276,6 +285,8 @@ impl View {
                 series,
                 range,
                 interval,
+                #[cfg(feature = "process-control")]
+                task_controls,
                 history: VecDeque::with_capacity(HISTORY),
             })
         }
@@ -291,6 +302,22 @@ impl View {
                     {
                         return Some(Action::Close);
                     }
+                    #[cfg(feature = "process-control")]
+                    if event.code == EventKind::Clicked {
+                        if event.is_target(self.task_controls.next) {
+                            return Some(Action::NextTask);
+                        }
+                        if event.is_target(self.task_controls.stop)
+                            && !unsafe {
+                                lvgl::lv_obj_has_state(
+                                    self.task_controls.stop,
+                                    lvgl::lv_state_t_LV_STATE_DISABLED,
+                                )
+                            }
+                        {
+                            return Some(Action::StopTask);
+                        }
+                    }
                     if event.code == EventKind::ValueChanged && event.is_target(self.interval) {
                         // SAFETY: the session holds the graphics lock and the
                         // widget pointer stays live in the window.
@@ -304,6 +331,18 @@ impl View {
                 None
             })
             .unwrap_or(None)
+    }
+
+    #[cfg(feature = "process-control")]
+    pub async fn show_task_control(&mut self, value: &str, can_stop: bool) {
+        let mut guard = self.graphics.lock().await;
+        let _ = guard.with_lvgl(|lvgl| {
+            // A queued click applies to the task that was visible at the time.
+            self.window
+                .discard_events_for_target(lvgl, self.task_controls.stop);
+            // The label and button belong to this window.
+            unsafe { self.task_controls.show(value, can_stop) };
+        });
     }
 
     pub async fn refresh(
@@ -501,6 +540,57 @@ impl View {
             xila::task::sleep(duration),
         )
         .await;
+    }
+}
+
+#[cfg(feature = "process-control")]
+struct TaskControls {
+    task: *mut lvgl::lv_obj_t,
+    next: *mut lvgl::lv_obj_t,
+    stop: *mut lvgl::lv_obj_t,
+}
+
+#[cfg(feature = "process-control")]
+impl TaskControls {
+    /// The caller holds the graphics lock and `root` is live.
+    unsafe fn new(root: *mut lvgl::lv_obj_t, compact: bool) -> Result<Self, NonZeroUsize> {
+        unsafe {
+            let card = card(root, compact)?;
+            lvgl::lv_obj_add_flag(card, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+            let task = caption(card, t!("task_control.select"))?;
+            let buttons = plain(card)?;
+            lvgl::lv_obj_add_flag(buttons, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+            lvgl::lv_obj_set_flex_flow(buttons, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+            lvgl::lv_obj_set_style_pad_column(buttons, 8, 0);
+            let next = Self::button(buttons, t!("task_control.next"))?;
+            let stop = Self::button(buttons, t!("task_control.stop"))?;
+            lvgl::lv_obj_add_state(stop, lvgl::lv_state_t_LV_STATE_DISABLED);
+            Ok(Self { task, next, stop })
+        }
+    }
+
+    unsafe fn button(
+        parent: *mut lvgl::lv_obj_t,
+        title: &str,
+    ) -> Result<*mut lvgl::lv_obj_t, NonZeroUsize> {
+        unsafe {
+            let button = lvgl::lv_button_create(parent);
+            if button.is_null() {
+                return Err(crate::code(1));
+            }
+            lvgl::lv_obj_add_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_EVENT_BUBBLE);
+            let title = label(button, title)?;
+            lvgl::lv_obj_set_width(title, lvgl::LV_SIZE_CONTENT);
+            lvgl::lv_obj_center(title);
+            Ok(button)
+        }
+    }
+
+    unsafe fn show(&self, value: &str, can_stop: bool) {
+        unsafe {
+            text(self.task, value);
+            lvgl::lv_obj_set_state(self.stop, lvgl::lv_state_t_LV_STATE_DISABLED, !can_stop);
+        }
     }
 }
 
@@ -774,4 +864,38 @@ fn processor_samples_stay_one_column_inside_the_chart() {
 fn window_icon_matches_platform_shortcut() {
     // Keep this in sync with Platforms' tools/fs_image/shortcuts/activity.json.
     assert_eq!(WINDOW_ICON_COLOR, graphics::color::Color::new(0, 150, 136));
+}
+
+#[cfg(all(test, feature = "process-control", target_os = "linux"))]
+#[xila::task::test(task_path = xila::task)]
+async fn task_controls_route_clicks_only_when_available() {
+    let standard = testing::initialize(true, false).await;
+    let graphics = standard.context.graphics_manager.unwrap();
+    let mut view = View::new(graphics).await.unwrap();
+    let send_click = async |target| {
+        let mut guard = graphics.lock().await;
+        guard
+            .with_lvgl(|_| unsafe {
+                lvgl::lv_obj_send_event(
+                    target,
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    ptr::null_mut(),
+                )
+            })
+            .unwrap();
+    };
+    send_click(view.task_controls.next).await;
+    assert!(matches!(view.action().await, Some(Action::NextTask)));
+
+    send_click(view.task_controls.stop).await;
+    assert!(view.action().await.is_none());
+    view.show_task_control("#1 Example", true).await;
+    send_click(view.task_controls.stop).await;
+    assert!(matches!(view.action().await, Some(Action::StopTask)));
+
+    send_click(view.task_controls.next).await;
+    send_click(view.task_controls.stop).await;
+    assert!(matches!(view.action().await, Some(Action::NextTask)));
+    view.show_task_control("#2 Another task", true).await;
+    assert!(view.action().await.is_none());
 }

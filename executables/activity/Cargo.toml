@@ -14,6 +14,10 @@ xila = { workspace = true, default-features = true, features = ["graphics"] }
 embassy-futures = { workspace = true }
 xila_task_metrics = { workspace = true }
 
+[features]
+default = ["process-control"]
+process-control = ["xila/process_control"]
+
 [dev-dependencies]
 testing_support = { workspace = true }
 testing = { workspace = true }
