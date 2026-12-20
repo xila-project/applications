@@ -287,7 +287,7 @@ class ValidateManifestsTests(unittest.TestCase):
             (b"", "1 to"),
             (b"#" * (validate_manifests.MAX_README_BYTES + 1), "1 to"),
             (b"\xff", "UTF-8"),
-            (b"![Remote](https://example.com/clock.png)", "relative link"),
+            (b"![Remote](https://example.com/clock.png)", "the form"),
             (b"![Root](/clock.png)", "relative link"),
             (b"![Parent](../other/clock.png)", "relative link"),
             (b"![Text](notes.txt)", "relative link"),
@@ -305,6 +305,11 @@ class ValidateManifestsTests(unittest.TestCase):
             (b"![a](https&#58;//example.com/a.png)", "the form"),
             (b"![a](<my file.png>)", "the form"),
             (b'![a](main.png "Title")', "the form"),
+            (b"![a`](screenshots/main.png) and `](https://example.com/a.png)", "the form"),
+            (b"![a<](screenshots/main.png) and >](https://example.com/a.png)", "the form"),
+            (b"![a](%2e%2e/icon.png)", "the form"),
+            (b"![a](./screenshots/main.png)", "relative link"),
+            (b"![a](screenshots//main.png)", "relative link"),
         )
         for content, message in cases:
             with self.subTest(content=content[:40]), tempfile.TemporaryDirectory() as temporary_directory:
@@ -323,6 +328,18 @@ class ValidateManifestsTests(unittest.TestCase):
             content = b"![Limit](limit.png)\n"
             (directory / "README.md").write_bytes(content + b"#" * (validate_manifests.MAX_README_BYTES - len(content)))
             validate_manifests.validate_application(root, "clock")
+
+    def test_rejects_symbolic_link_in_readme_image(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            write_fixture(root)
+            directory = root / "executables/clock"
+            (directory / "sub/deep").mkdir(parents=True)
+            (directory / "sub/deep/main.png").write_bytes(b"\0")
+            (directory / "link").symlink_to("sub/deep")
+            (directory / "README.md").write_text("![Link](link/main.png)\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "symbolic link"):
+                validate_manifests.validate_application(root, "clock")
 
     def test_rejects_large_readme_image(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

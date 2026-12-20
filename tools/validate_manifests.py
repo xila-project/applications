@@ -33,12 +33,14 @@ MAX_README_BYTES = 32 * 1024
 MAX_README_IMAGE_BYTES = 64 * 1024
 README_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # A README image has exactly this form: `![text](relative/path.png)`. The text
-# has no brackets or backslashes, and the target has no spaces, angle
-# brackets, entities, escapes or title. Every other `![` is refused, which
+# has no brackets, backslashes, backticks or angle brackets (a code span or an
+# autolink could hide the end of the image). The target uses only ASCII
+# letters, digits, `_`, `-`, `.` and `/`, so it has no escape, entity,
+# percent-encoding or title. Every other `![` is refused, which
 # also refuses reference-style images: their link reference definitions can
 # be anywhere in the document, so a pattern cannot resolve them safely.
 README_IMAGE_START = "!["
-README_IMAGE = re.compile(r"!\[[^\[\]\\]*\]\(([^()\s<>&\\]+)\)")
+README_IMAGE = re.compile(r"!\[[^\[\]\\`<]*\]\(([A-Za-z0-9_./-]+)\)")
 # Raw HTML that shows an image. Catalogs render no raw HTML, but a README must
 # not depend on that.
 README_HTML_IMAGE = re.compile(r"<\s*(img|image|picture|source|svg|video|object|embed|iframe)\b", re.IGNORECASE)
@@ -204,15 +206,18 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
         targets.append(image.group(1))
         position = text.find(README_IMAGE_START, image.end())
     for target in targets:
-        path = (directory / target).resolve()
-        if (
-            ":" in target
-            or target.startswith("/")
-            or not path.is_relative_to(directory.resolve())
-            or path.suffix.lower() not in README_IMAGE_SUFFIXES
-        ):
+        segments = target.split("/")
+        if any(segment in ("", ".", "..") for segment in segments) or Path(target).suffix.lower() not in README_IMAGE_SUFFIXES:
             raise SystemExit(f"README image must be a relative link to an image of {application}: {target}")
-        if (directory / target).is_symlink() or not path.is_file():
+        # A symbolic link in the path would make the file on disk differ from
+        # the file that a catalog resolves from the URL.
+        component = directory
+        for segment in segments:
+            component = component / segment
+            if component.is_symlink():
+                raise SystemExit(f"README image must not use a symbolic link for {application}: {target}")
+        path = directory / target
+        if not path.is_file():
             raise SystemExit(f"missing README image for {application}: {target}")
         if path.stat().st_size > MAX_README_IMAGE_BYTES:
             raise SystemExit(f"README image exceeds {MAX_README_IMAGE_BYTES} bytes for {application}: {target}")
