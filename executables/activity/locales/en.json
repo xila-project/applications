@@ -1,6 +1,5 @@
 {
   "app": {
-    "title": "System activity",
     "sources": "Xila time, task registry, devices and allocator"
   },
   "metrics": {

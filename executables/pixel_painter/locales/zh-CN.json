@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "像素画板"
-  },
   "controls": {
     "clear": "清空",
     "open": "打开",

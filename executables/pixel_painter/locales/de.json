@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Pixel-Editor"
-  },
   "controls": {
     "undo": "Rückgängig",
     "clear": "Löschen",

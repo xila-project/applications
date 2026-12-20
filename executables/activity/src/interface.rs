@@ -92,7 +92,7 @@ impl View {
             lvgl::lv_obj_set_style_pad_all(root, if compact { 8 } else { 16 }, 0);
             lvgl::lv_obj_set_style_pad_row(root, gap, 0);
 
-            // Title on the left, refresh period on the right.
+            // Data sources on the left, refresh period on the right.
             let header = plain(root)?;
             lvgl::lv_obj_set_flex_flow(header, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
             lvgl::lv_obj_set_flex_align(
@@ -106,8 +106,6 @@ impl View {
             lvgl::lv_obj_set_flex_grow(titles, 1);
             lvgl::lv_obj_set_flex_flow(titles, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
             lvgl::lv_obj_set_style_pad_row(titles, 2, 0);
-            let title = label(titles, t!("app.title"))?;
-            lvgl::lv_obj_set_style_text_font(title, fonts::get_font_large(), 0);
             if !compact {
                 caption(titles, t!("app.sources"))?;
             }

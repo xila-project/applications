@@ -24,9 +24,6 @@
     "storage": "Impossibile leggere la configurazione",
     "too_large": "Il file di configurazione è troppo grande"
   },
-  "header": {
-    "title": "Scorciatoie"
-  },
   "mouse": {
     "left_click": "Clic sinistro",
     "pad_hint": "Trascina sul pad per muovere il puntatore",

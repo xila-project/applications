@@ -123,6 +123,8 @@ impl Lab {
             let (toggle, _) = button(output_controls, t!(c"actions.toggle"))?;
             let (blink_button, blink_label) = button(output_controls, t!(c"actions.blink"))?;
             let status = label(window, t!(c"status.ready"))?;
+            object_set_font(status, 0, 0)?;
+            object_set_font(capabilities, 0, 0)?;
 
             let mut lab = Self {
                 window,
@@ -625,7 +627,7 @@ unsafe fn container(parent: ObjectHandle, flow: FlexFlow) -> wasm::Result<Object
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
         object_set_border(object, 0, 0, 0, 0)?;
-        object_set_padding(object, 0)?;
+        object_set_padding(object, layout::GAP)?;
         object_remove_flag(object, ObjectFlag::Clickable)?;
         object_remove_flag(object, ObjectFlag::Scrollable)?;
         object_set_size(object, percentage(100)?, size_content())?;
