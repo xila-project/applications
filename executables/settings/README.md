@@ -117,9 +117,9 @@ bytes, for the 144 names of America).
 ## First boot assistant
 
 The optional `first-boot-assistant` Cargo feature adds `FirstBootAssistant`,
-which the graphical shell opens at the login of an account in the `sudo` group,
-so first after it creates the first account. Enable it with the feature of the
-same name of `xila-graphical-shell`. The assistant
+which the graphical shell opens at the login of an account in the `sudo` group
+until the user closes it once. The first account is in that group. Enable the assistant
+with the feature of the same name of `xila-graphical-shell`. The assistant
 shows the Wi-Fi panel, when the device has a Wi-Fi station interface, then the
 time zone section. It starts one network scan when the radio is on. **Skip**
 leaves a step. The button reads **Next** when Wi-Fi is connected and **Finish**
@@ -127,8 +127,10 @@ when the time zone is saved.
 
 When it closes, the assistant writes
 `/configuration/applications/first_boot_assistant`. It does not open while
-that file exists. A factory reset removes the file. If the device loses power
-before the assistant closes, it opens again at the next such login.
+that file exists. If the device loses power before the assistant closes, or if
+the write of the file fails, it opens again at the next such login. A factory
+reset keeps the time zone. It removes the file, so the assistant opens
+again after the creation of the first account.
 
 ## Factory reset
 

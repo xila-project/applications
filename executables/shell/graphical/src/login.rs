@@ -576,7 +576,7 @@ impl Login {
 
         // The assistant runs before the session starts, while the task still
         // has the privileges to store system settings. It opens for an account
-        // that may change them, until it closes once: a power loss does not
+        // that may change them, until the user closes it once: a power loss does not
         // lose it.
         #[cfg(feature = "first-boot-assistant")]
         if self

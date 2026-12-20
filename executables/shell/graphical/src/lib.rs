@@ -1129,8 +1129,8 @@ mod tests {
             assert!(login.get_logged_user().is_some());
         }
 
-        /// The assistant opens at each login of a `sudo` account until it
-        /// closes once, so a power loss does not lose it. Another account does
+        /// The assistant opens at each login of a `sudo` account until the
+        /// user closes it once, so a power loss does not lose it. Another account does
         /// not open it.
         #[cfg(feature = "first-boot-assistant")]
         #[task::test]
@@ -1190,6 +1190,40 @@ mod tests {
             login.authenticate().await.unwrap();
             assert!(!login.has_assistant());
             assert!(login.get_logged_user().is_some());
+        }
+
+        /// A marker that cannot be written does not stop the login. The
+        /// assistant then opens again.
+        #[cfg(feature = "first-boot-assistant")]
+        #[task::test]
+        async fn login_continues_when_the_first_boot_marker_cannot_be_written() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let become_root = || {
+                context
+                    .task_manager
+                    .set_user(task, xila::users::UserIdentifier::ROOT)
+                    .unwrap();
+            };
+            become_root();
+            // Without its directory, the marker cannot be written.
+            context
+                .virtual_file_system
+                .remove(task, "/configuration/applications")
+                .await
+                .unwrap();
+            let password = alloc::ffi::CString::new(testing::administrator_password()).unwrap();
+
+            for _ in 0..2 {
+                become_root();
+                let mut login = Login::new(context).await.unwrap();
+                login.set_fields(c"administrator", &password, c"").await;
+                login.authenticate().await.unwrap();
+                skip_first_boot_assistant(&mut login, manager).await;
+                assert!(login.get_logged_user().is_some());
+            }
         }
 
         #[task::test]
