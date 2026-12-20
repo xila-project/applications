@@ -18,6 +18,10 @@
     "memory_share": "{arg0} % von {arg1}",
     "history": "Speicherverlauf"
   },
+  "heap": {
+    "regions": "Heap-Regionen",
+    "region": "Region {arg0}: {arg1} B frei, größter Block {arg2} B, Blöcke {arg3}"
+  },
   "task_control": {
     "select": "Aufgabe auswählen",
     "next": "Nächste Aufgabe",

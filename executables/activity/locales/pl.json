@@ -18,6 +18,10 @@
     "memory_share": "{arg0} % z {arg1}",
     "history": "Historia pamięci"
   },
+  "heap": {
+    "regions": "Regiony sterty",
+    "region": "Region {arg0}: {arg1} B wolne, największy blok {arg2} B, bloki {arg3}"
+  },
   "task_control": {
     "select": "Wybierz zadanie",
     "next": "Następne zadanie",

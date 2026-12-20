@@ -18,6 +18,10 @@
     "memory_share": "{arg0} % de {arg1}",
     "history": "Historique de la mémoire"
   },
+  "heap": {
+    "regions": "Régions du tas",
+    "region": "Région {arg0} : {arg1} octets libres, plus grand bloc {arg2} octets, blocs {arg3}"
+  },
   "task_control": {
     "select": "Sélectionnez une tâche",
     "next": "Tâche suivante",
