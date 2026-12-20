@@ -627,6 +627,8 @@ unsafe fn container(parent: ObjectHandle, flow: FlexFlow) -> wasm::Result<Object
         let object = object_create(parent)?;
         object_set_background(object, 0, 0, 0)?;
         object_set_border(object, 0, 0, 0, 0)?;
+        // The guest padding call also sets both gaps: without it, the
+        // buttons and lists of a row touch each other.
         object_set_padding(object, layout::GAP)?;
         object_remove_flag(object, ObjectFlag::Clickable)?;
         object_remove_flag(object, ObjectFlag::Scrollable)?;

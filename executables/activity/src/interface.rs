@@ -92,21 +92,22 @@ impl View {
             lvgl::lv_obj_set_style_pad_all(root, if compact { 8 } else { 16 }, 0);
             lvgl::lv_obj_set_style_pad_row(root, gap, 0);
 
-            // Data sources on the left, refresh period on the right.
+            // Data sources on the left, refresh period on the right. Compact
+            // displays show the refresh period only.
             let header = plain(root)?;
             lvgl::lv_obj_set_flex_flow(header, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
             lvgl::lv_obj_set_flex_align(
                 header,
-                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_END,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
             lvgl::lv_obj_set_style_pad_column(header, gap, 0);
-            let titles = plain(header)?;
-            lvgl::lv_obj_set_flex_grow(titles, 1);
-            lvgl::lv_obj_set_flex_flow(titles, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
-            lvgl::lv_obj_set_style_pad_row(titles, 2, 0);
             if !compact {
+                let titles = plain(header)?;
+                lvgl::lv_obj_set_flex_grow(titles, 1);
+                lvgl::lv_obj_set_flex_flow(titles, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
+                lvgl::lv_obj_set_style_pad_row(titles, 2, 0);
                 caption(titles, t!("app.sources"))?;
             }
             let interval = lvgl::lv_buttonmatrix_create(header);

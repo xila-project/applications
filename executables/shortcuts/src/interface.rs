@@ -1,5 +1,6 @@
-//! Main screen: the connection state of the emulation device, then tabs for the media keys, the shortcut buttons of
-//! the active profile, the optional mouse pad and the settings.
+//! Main screen: the connection state of the emulation device, then tabs for
+//! the media keys, the shortcut buttons of the active profile, the optional
+//! mouse pad and the settings.
 //!
 //! The buttons are disabled while no computer listens, and a clear message
 //! shows when this device has no emulation device node at all.

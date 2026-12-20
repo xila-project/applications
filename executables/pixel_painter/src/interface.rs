@@ -142,6 +142,8 @@ impl Interface {
             object_set_font(window, 1, 0)?;
             let header = Self::container(window, FlexFlow::Row, 4)?;
             object_set_height(header, 40)?;
+            // Wide displays show the undo button at the right edge.
+            object_set_flex_align(header, FlexAlign::End, FlexAlign::Center, FlexAlign::Center)?;
             let mut controls = Vec::new();
             let mut navigation = Vec::new();
             if compact {
@@ -158,11 +160,6 @@ impl Interface {
                     controls.push((button, 10 + index as u32));
                     navigation.push(button);
                 }
-            } else {
-                // Push the undo button to the right edge.
-                let spacer = Self::container(header, FlexFlow::Row, 0)?;
-                object_set_width(spacer, 0)?;
-                object_set_flex_grow(spacer, 1)?;
             }
             let undo = Self::button(header, t!(c"controls.undo"), 2)?;
             controls.push((undo, 0));
