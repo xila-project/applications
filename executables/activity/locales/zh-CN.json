@@ -20,7 +20,7 @@
   },
   "heap": {
     "regions": "内存区域",
-    "region": "区域 {arg0}：可用 {arg1} 字节，最大连续空间 {arg2} 字节，块数 {arg3}"
+    "region": "区域 {arg0}：可用 {arg1} 字节，最大空闲块 {arg2} 字节，空闲块数 {arg3}"
   },
   "task_control": {
     "select": "请选择任务",

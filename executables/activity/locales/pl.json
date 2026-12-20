@@ -20,7 +20,7 @@
   },
   "heap": {
     "regions": "Regiony sterty",
-    "region": "Region {arg0}: {arg1} B wolne, największy blok {arg2} B, bloki {arg3}"
+    "region": "Region {arg0}: {arg1} B wolne, największy wolny blok {arg2} B, wolne bloki {arg3}"
   },
   "task_control": {
     "select": "Wybierz zadanie",

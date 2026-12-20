@@ -20,7 +20,7 @@
   },
   "heap": {
     "regions": "Regiones del montón",
-    "region": "Región {arg0}: {arg1} B libres, bloque mayor {arg2} B, bloques {arg3}"
+    "region": "Región {arg0}: {arg1} B libres, mayor bloque libre {arg2} B, bloques libres {arg3}"
   },
   "task_control": {
     "select": "Selecciona una tarea",

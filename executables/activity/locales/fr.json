@@ -20,7 +20,7 @@
   },
   "heap": {
     "regions": "Régions du tas",
-    "region": "Région {arg0} : {arg1} octets libres, plus grand bloc {arg2} octets, blocs {arg3}"
+    "region": "Région {arg0} : {arg1} octets libres, plus grand bloc libre {arg2} octets, blocs libres {arg3}"
   },
   "task_control": {
     "select": "Sélectionnez une tâche",

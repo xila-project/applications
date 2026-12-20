@@ -19,8 +19,8 @@
     "history": "メモリ履歴"
   },
   "heap": {
-    "regions": "メモリ範囲",
-    "region": "範囲 {arg0}: 空き {arg1} バイト、最大ブロック {arg2} バイト、ブロック数 {arg3}"
+    "regions": "メモリ領域",
+    "region": "領域 {arg0}: 空き {arg1} バイト、最大空きブロック {arg2} バイト、空きブロック数 {arg3}"
   },
   "task_control": {
     "select": "タスクを選択",
