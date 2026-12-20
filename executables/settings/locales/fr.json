@@ -184,5 +184,11 @@
     "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
     "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
     "restart_manually": "Données effacées. Redémarrez l’appareil manuellement."
+  },
+  "first_boot": {
+    "title": "Configurez votre appareil",
+    "skip": "Ignorer",
+    "next": "Suivant",
+    "finish": "Terminer"
   }
 }

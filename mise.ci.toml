@@ -78,7 +78,7 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-command-line-shell/log-command,xila-settings/factory-reset,xila-settings/screen_idle -- -D warnings"
+run = "cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-command-line-shell/log-command,xila-settings/factory-reset,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant -- -D warnings"
 
 [tasks."ci:clippy-wamr"]
 extends = "ci:rust-wasi"
@@ -127,6 +127,8 @@ cargo nextest run --locked -p xila-command-line-shell --no-default-features --fe
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features log-command -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features log-command
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
+cargo clippy --locked -p xila-graphical-shell --all-targets --features application-failures,xila/graphics_rendering_xrgb8888 -- -D warnings
+cargo nextest run --locked -p xila-graphical-shell --features application-failures,xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:localization"]

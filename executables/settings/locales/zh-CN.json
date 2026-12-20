@@ -184,5 +184,11 @@
     "restart_unavailable": "无法重新启动设备。重置尚未开始。",
     "failed": "重置已中断。请再次运行以完成重置。",
     "restart_manually": "数据已清除。请手动重启设备。"
+  },
+  "first_boot": {
+    "title": "设置您的设备",
+    "skip": "跳过",
+    "next": "下一步",
+    "finish": "完成"
   }
 }

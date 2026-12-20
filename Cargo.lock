@@ -2549,6 +2549,7 @@ version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#04a17ecae8a874ad6b6b8ab6cfe6c7ecef97312f"
 dependencies = [
  "embassy-sync",
+ "embedded-hal 1.0.0",
  "portable-atomic",
  "xila-device",
  "xila-file-system",
@@ -2640,14 +2641,17 @@ name = "xila-graphical-shell"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-sync",
  "embedded-i18n",
  "getargs",
  "getargs-derive",
  "miniserde",
+ "portable-atomic-util",
  "xila",
  "xila-device",
  "xila-drivers-core",
  "xila-little-fs",
+ "xila-settings",
  "xila-task",
  "xila-testing",
  "xila-testing-support",
@@ -3264,10 +3268,12 @@ dependencies = [
  "xila-command-line-shell",
  "xila-device",
  "xila-drivers-core",
+ "xila-drivers-peripherals",
  "xila-executable",
  "xila-graphics-bindgen",
  "xila-package-manifest",
  "xila-package-verification",
+ "xila-peripherals",
  "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",

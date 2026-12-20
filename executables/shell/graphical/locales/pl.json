@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
+    "exit_status": "Kod zakończenia: {status}",
     "failed_to_add_shortcut": "Nie udało się dodać skrótu: {arg0}",
     "failed_to_create_object": "Nie udało się utworzyć obiektu",
     "failed_to_deserialize_shortcut": "Nie udało się zdeserializować skrótu: {arg0}",

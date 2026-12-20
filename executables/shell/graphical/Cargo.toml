@@ -8,7 +8,19 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+application-failures = [
+  "dep:embassy-sync",
+  "dep:portable-atomic-util",
+  "xila/modal_dialog",
+]
+# Open the first boot assistant of Settings after the login screen creates the
+# first account. The features of `xila-settings` choose its steps.
+first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
+
 [dependencies]
+embassy-sync = { workspace = true, optional = true }
+portable-atomic-util = { workspace = true, optional = true }
 device = { workspace = true }
 embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true, features = [
@@ -18,6 +30,7 @@ xila = { workspace = true, default-features = true, features = [
 miniserde = { workspace = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
+settings = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }

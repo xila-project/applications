@@ -184,5 +184,11 @@
     "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
     "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
     "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
+  },
+  "first_boot": {
+    "title": "Skonfiguruj urządzenie",
+    "skip": "Pomiń",
+    "next": "Dalej",
+    "finish": "Zakończ"
   }
 }

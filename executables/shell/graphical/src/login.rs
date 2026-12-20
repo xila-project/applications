@@ -9,6 +9,14 @@ use xila::internationalization::t;
 use xila::users::UserIdentifier;
 
 use crate::error::{Error, Result};
+#[cfg(feature = "first-boot-assistant")]
+use alloc::boxed::Box;
+#[cfg(feature = "first-boot-assistant")]
+use settings::FirstBootAssistant;
+#[cfg(feature = "first-boot-assistant")]
+use xila::log;
+#[cfg(feature = "first-boot-assistant")]
+use xila::users::names::SUDO_GROUP_IDENTIFIER;
 
 /// Overwrite every byte of the allocation of `text` with zeros and empty it.
 fn wipe(text: &mut String) {
@@ -49,6 +57,10 @@ pub struct Login {
     /// The device has no account and this form creates the first one.
     creating_first_account: bool,
     user: Option<UserIdentifier>,
+    /// The first boot assistant and the new account that logs in when it
+    /// closes.
+    #[cfg(feature = "first-boot-assistant")]
+    assistant: Option<(Box<FirstBootAssistant>, UserIdentifier)>,
 }
 
 /// A copy of the form. The text areas can change while the graphics lock is
@@ -120,6 +132,8 @@ impl Login {
             setting_first_password: false,
             creating_first_account: false,
             user: None,
+            #[cfg(feature = "first-boot-assistant")]
+            assistant: None,
         };
         if creating_first_account {
             login.start_first_account();
@@ -560,6 +574,91 @@ impl Login {
             }
         };
 
+        // The assistant runs before the session starts, while the task still
+        // has the privileges to store system settings. It opens for an account
+        // that may change them, until it closes once: a power loss does not
+        // lose it.
+        #[cfg(feature = "first-boot-assistant")]
+        if self
+            .context
+            .users_manager
+            .is_in_group(user_identifier, SUDO_GROUP_IDENTIFIER)
+            && self.open_assistant(user_identifier).await
+        {
+            return Ok(());
+        }
+
+        self.start_session(user_identifier).await
+    }
+
+    /// Open the assistant and hide the form. Return false when there is no
+    /// assistant to show: the session then starts at once.
+    #[cfg(feature = "first-boot-assistant")]
+    async fn open_assistant(&mut self, user_identifier: UserIdentifier) -> bool {
+        match FirstBootAssistant::open(self.context).await {
+            Ok(Some(assistant)) => {
+                self.set_hidden(true).await;
+                self.assistant = Some((Box::new(assistant), user_identifier));
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                log::error!("Failed to open the first boot assistant: {error:?}");
+                false
+            }
+        }
+    }
+
+    /// Hide or show the form. A hidden form does not take the keypad focus.
+    #[cfg(feature = "first-boot-assistant")]
+    async fn set_hidden(&mut self, hidden: bool) {
+        let _guard = self.graphics_manager.lock().await;
+        let flag = lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN;
+        // SAFETY: the window is live and the lock is held.
+        unsafe {
+            if hidden {
+                lvgl::lv_obj_add_flag(self.window.as_object(), flag);
+            } else {
+                lvgl::lv_obj_remove_flag(self.window.as_object(), flag);
+            }
+        }
+    }
+
+    /// Run the open assistant. When it closes, start the session of the
+    /// account.
+    #[cfg(feature = "first-boot-assistant")]
+    async fn run_assistant(&mut self) {
+        let Some((assistant, user_identifier)) = &mut self.assistant else {
+            return;
+        };
+        let user_identifier = *user_identifier;
+        if assistant.run().await {
+            return;
+        }
+        self.assistant = None;
+        if let Err(error) = self.start_session(user_identifier).await {
+            // The account exists: show the normal login with the error.
+            self.set_hidden(false).await;
+            let _guard = self.graphics_manager.lock().await;
+            self.stop_first_account();
+            self.print_error(&error);
+        }
+    }
+
+    #[cfg(feature = "first-boot-assistant")]
+    pub(crate) fn has_assistant(&self) -> bool {
+        self.assistant.is_some()
+    }
+
+    #[cfg(not(feature = "first-boot-assistant"))]
+    fn has_assistant(&self) -> bool {
+        false
+    }
+
+    /// Give the task to `user_identifier`: home directory, `HOME` and user.
+    async fn start_session(&mut self, user_identifier: UserIdentifier) -> Result<()> {
+        let task_manager = &self.context.task_manager;
+        let task = task_manager.get_current_task_identifier().await;
         let home = self
             .context
             .virtual_file_system
@@ -581,12 +680,17 @@ impl Login {
     }
 
     pub async fn event_handler(&mut self) {
+        #[cfg(feature = "first-boot-assistant")]
+        if self.has_assistant() {
+            self.run_assistant().await;
+            return;
+        }
         while self.handle_events_until_submit().await {
             // The check can suspend: it runs without the graphics lock.
             // `authenticate` shows its error.
             let _ = self.authenticate().await;
             // The session starts: a queued click must not check again.
-            if self.user.is_some() {
+            if self.user.is_some() || self.has_assistant() {
                 break;
             }
         }
