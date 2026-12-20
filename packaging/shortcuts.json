@@ -10,5 +10,9 @@
     "license": "Apache-2.0",
     "source": "https://github.com/xila-project/applications/tree/main/executables/shortcuts"
   },
+  "presentation": {
+    "readme": "README.md",
+    "icon": "shortcuts/main.json"
+  },
   "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
 }

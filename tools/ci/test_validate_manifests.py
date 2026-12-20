@@ -43,6 +43,7 @@ def write_fixture(
         ),
         encoding="utf-8",
     )
+    (crate_directory / "README.md").write_text("# Clock\n\nShows the time.\n", encoding="utf-8")
     packaging_directory = root / "packaging"
     packaging_directory.mkdir(parents=True, exist_ok=True)
     manifest_path = packaging_directory / f"{application}.json"
@@ -60,6 +61,7 @@ def write_fixture(
                     "license": "Apache-2.0",
                     "source": f"{validate_manifests.SOURCE_PREFIX}{application}",
                 },
+                "presentation": {"readme": "README.md", "icon": "shortcuts/main.json"},
                 "$schema": validate_manifests.SCHEMA,
             }
         ),
@@ -244,6 +246,69 @@ class ValidateManifestsTests(unittest.TestCase):
             root = Path(temporary_directory)
             write_fixture(root, crate_license="license = { workspace = false }")
             with self.assertRaises(SystemExit):
+                validate_manifests.validate_application(root, "clock")
+
+    def test_accepts_relative_readme_images(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            write_fixture(root)
+            directory = root / "executables/clock"
+            (directory / "screenshots").mkdir()
+            (directory / "screenshots/main.png").write_bytes(b"\x89PNG")
+            (directory / "README.md").write_text(
+                "# Clock\n\n![Clock (24-hour)](screenshots/main.png)\n", encoding="utf-8"
+            )
+            validate_manifests.validate_application(root, "clock")
+
+    def test_rejects_missing_or_invalid_presentation(self):
+        cases = (
+            None,
+            {"readme": "README.md"},
+            {"readme": "../README.md", "icon": "shortcuts/main.json"},
+            {"readme": "README.md", "icon": "shortcuts/other.json"},
+            {"readme": "README.md", "icon": "../clock/shortcuts/main.json"},
+            {"readme": "README.md", "icon": "shortcuts/main.json", "screenshots": []},
+        )
+        for presentation in cases:
+            with self.subTest(presentation=presentation), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                manifest_path, _ = write_fixture(root)
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if presentation is None:
+                    del manifest["presentation"]
+                else:
+                    manifest["presentation"] = presentation
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "presentation"):
+                    validate_manifests.validate_application(root, "clock")
+
+    def test_rejects_invalid_readme(self):
+        cases = (
+            (b"", "1 to"),
+            (b"#" * (validate_manifests.MAX_README_BYTES + 1), "1 to"),
+            (b"\xff", "UTF-8"),
+            (b"![Remote](https://example.com/clock.png)", "relative link"),
+            (b"![Root](/clock.png)", "relative link"),
+            (b"![Parent](../other/clock.png)", "relative link"),
+            (b"![Text](notes.txt)", "relative link"),
+            (b"![Missing](screenshots/main.png)", "missing README image"),
+        )
+        for content, message in cases:
+            with self.subTest(content=content[:40]), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                write_fixture(root)
+                (root / "executables/clock/README.md").write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, message):
+                    validate_manifests.validate_application(root, "clock")
+
+    def test_rejects_large_readme_image(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            write_fixture(root)
+            directory = root / "executables/clock"
+            (directory / "large.png").write_bytes(b"\0" * (validate_manifests.MAX_README_IMAGE_BYTES + 1))
+            (directory / "README.md").write_text("![Large](large.png)\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "exceeds"):
                 validate_manifests.validate_application(root, "clock")
 
 

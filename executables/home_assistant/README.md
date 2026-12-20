@@ -6,6 +6,8 @@ for a wall screen in a smart home. It is a WebAssembly application: it is
 updated through the storage image or a package, without rebuilding the
 firmware.
 
+![Home Assistant settings with the server and token fields](screenshots/main.png)
+
 The device talks to the Home Assistant REST API over the network with a
 long-lived access token. It is set up from its own settings screen: the URL
 of the server, the token, and the entities to show.

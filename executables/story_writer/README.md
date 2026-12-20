@@ -6,6 +6,8 @@ appears token by token. **Stop** ends it early. The model has 260,000
 parameters and was trained on TinyStories, so it writes simple stories for
 small children and nothing else.
 
+![Story Writer after it wrote a story from Once upon a time](screenshots/main.png)
+
 The model runs on the platform's neural network device. The tokenizer (byte
 pair encoding) and the sampler (temperature 1.0, top-p 0.9) are Rust code in
 the application.

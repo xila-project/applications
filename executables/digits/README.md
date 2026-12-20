@@ -6,6 +6,8 @@ stroke ends, or with **Recognize**. **Undo** removes the last stroke; **Clear**
 starts a new drawing. The three displayed scores are model probabilities, not
 calibrated measures of correctness.
 
+![Digits after it recognized a hand-drawn 3](screenshots/main.png)
+
 The canvas, bounded pixel storage, continuous strokes and viewport mapping reuse
 Pixel Painter. Ink is cropped, area-resized into a 20×20 box, and centered in a
 28×28 black frame. Empty drawings produce no prediction. The app uses one small

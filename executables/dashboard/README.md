@@ -6,6 +6,8 @@ WT32-SC01 Plus (480 × 320, Wi-Fi). It is a WebAssembly application: it is
 updated through the storage image or a package, without rebuilding the
 firmware.
 
+![Dashboard settings with the Grafana connection fields](screenshots/main.png)
+
 Queries run through Grafana's query endpoint (`POST /api/ds/query`), so the
 data source itself (Prometheus or a compatible one)
 stays private behind Grafana. The device only needs Grafana's URL and a

@@ -25,7 +25,14 @@ ALLOWED_MANIFEST_KEYS = {
     "xila_version",
     "capabilities",
     "metadata",
+    "presentation",
 }
+# Limits of the package presentation document (package_manager decision record 0027).
+MAX_README_BYTES = 32 * 1024
+# Largest image that a README may link. Catalogs download each image they show.
+MAX_README_IMAGE_BYTES = 64 * 1024
+README_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+README_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)")
 
 
 def is_valid_xila_version(value: object) -> bool:
@@ -143,7 +150,50 @@ def validate_application(root: Path, application: str, sync: bool = False) -> li
             raise SystemExit(f"duplicate shortcut filename for {application}: {path.name}")
         names.add(path.name.lower())
         validate_shortcut(path, application)
+    validate_presentation(root, application, metadata.get("presentation"), shortcuts)
     return shortcuts
+
+
+def validate_presentation(root: Path, application: str, presentation: object, shortcuts: list[Path]) -> None:
+    """Validate the host-only presentation section of a developer manifest.
+
+    xila-package builds the presentation document of a release from this
+    section: the README and the shortcut that gives the desk icon. Catalogs
+    resolve relative images against the README at the released commit, so
+    every image must be a relative link to a file of the application
+    directory. An absolute image URL could change after the release.
+    """
+    directory = root / "executables" / application
+    if not isinstance(presentation, dict) or presentation.keys() != {"readme", "icon"}:
+        raise SystemExit(f"presentation must name the readme and the icon for {application}")
+    if presentation["readme"] != "README.md":
+        raise SystemExit(f"presentation readme must be README.md for {application}")
+    readme = directory / "README.md"
+    if readme.is_symlink() or not readme.is_file():
+        raise SystemExit(f"missing README.md for {application}")
+    data = readme.read_bytes()
+    if not 1 <= len(data) <= MAX_README_BYTES:
+        raise SystemExit(f"README.md must have 1 to {MAX_README_BYTES} bytes for {application}")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit(f"README.md must be UTF-8 for {application}") from None
+    icon = presentation["icon"]
+    if not isinstance(icon, str) or not icon.startswith("shortcuts/") or directory / icon not in shortcuts:
+        raise SystemExit(f"presentation icon must name a shortcut of {application}")
+    for target in README_IMAGE.findall(text):
+        path = (directory / target).resolve()
+        if (
+            ":" in target
+            or target.startswith("/")
+            or not path.is_relative_to(directory.resolve())
+            or path.suffix.lower() not in README_IMAGE_SUFFIXES
+        ):
+            raise SystemExit(f"README image must be a relative link to an image of {application}: {target}")
+        if (directory / target).is_symlink() or not path.is_file():
+            raise SystemExit(f"missing README image for {application}: {target}")
+        if path.stat().st_size > MAX_README_IMAGE_BYTES:
+            raise SystemExit(f"README image exceeds {MAX_README_IMAGE_BYTES} bytes for {application}: {target}")
 
 
 def validate_shortcut(shortcut_file: Path, application: str) -> None:

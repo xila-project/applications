@@ -9,6 +9,8 @@ open **Synth** from the desk, or run:
 /applications/executables/wasm /applications/executables/synth
 ```
 
+![Synth with its one-octave keyboard and sine waveform](screenshots/main.png)
+
 Hold a note to play; release it or move the pointer away to release the voice.
 The key label gains `*` while held. Octave controls cover octaves 2 through 6;
 changing octave stops held voices. **Sound** cycles sine, square and triangle
