@@ -518,10 +518,10 @@ async fn desktop_pages_open_windows_and_close_requests() {
                         // must not stay above the screen.
                         assert_eq!(lvgl::lv_obj_get_y(object), 0, "{phase}: window {object:p}");
                         assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
-                        assert_eq!(
-                            lvgl::lv_obj_get_height(object),
-                            lvgl::lv_obj_get_height(body)
-                        );
+                        // The home indicator area stays below the window.
+                        let reserve =
+                            lvgl::lv_obj_get_height(body) - lvgl::lv_obj_get_height(object);
+                        assert!((1..32).contains(&reserve), "{phase}: reserve {reserve}");
                     }
                 }
                 Ok(())
