@@ -1,6 +1,9 @@
 #![no_std]
 
 extern crate alloc;
+
+#[cfg(feature = "file-actions")]
+embedded_i18n::i18n!("locales");
 #[cfg(test)]
 extern crate std;
 
@@ -10,8 +13,12 @@ extern crate std;
 ))]
 testing_support::instantiate_global_allocator!();
 
+#[cfg(feature = "file-actions")]
+mod actions;
 mod error;
 mod file_manager;
+#[cfg(feature = "file-actions")]
+mod file_operations;
 
 use alloc::string::String;
 use alloc::{boxed::Box, vec::Vec};

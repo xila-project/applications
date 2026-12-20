@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "confirm_delete": "Trwale usunąć ten element i jego zawartość?",
+    "delete": "Usuń",
+    "failed": "Operacja na pliku nie powiodła się",
+    "new_name": "Nowa nazwa",
+    "rename": "Zmień nazwę"
+  }
+}

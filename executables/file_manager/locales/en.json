@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "confirm_delete": "Permanently delete this item and its contents?",
+    "delete": "Delete",
+    "failed": "File action failed",
+    "new_name": "New name",
+    "rename": "Rename"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "actions": {
+    "confirm_delete": "El elemento y su contenido se eliminarán de forma permanente.",
+    "delete": "Eliminar",
+    "failed": "Error en la operación de archivo",
+    "new_name": "Nuevo nombre",
+    "rename": "Cambiar nombre"
+  }
+}

@@ -8,7 +8,18 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Rename, delete, copy and move from a long press on a row.
+file-actions = [
+  "dep:embassy-futures",
+  "dep:embedded-i18n",
+  "xila/file_browser_actions",
+  "xila/modal_dialog",
+]
+
 [dependencies]
+embassy-futures = { workspace = true, optional = true }
+embedded-i18n = { workspace = true, optional = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics",
   "file_browser",
@@ -34,3 +45,9 @@ path = "tests/setup_failure.rs"
 
 [lib]
 name = "file_manager"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true
