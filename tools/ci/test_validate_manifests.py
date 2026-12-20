@@ -292,10 +292,19 @@ class ValidateManifestsTests(unittest.TestCase):
             (b"![Parent](../other/clock.png)", "relative link"),
             (b"![Text](notes.txt)", "relative link"),
             (b"![Missing](screenshots/main.png)", "missing README image"),
-            (b'<img src="https://example.com/clock.png">', "HTML img tag"),
-            (b"![Remote][clock]\n\n[clock]: https://example.com/clock.png", "relative link"),
-            (b"![clock]\n\n[Clock]: <https://example.com/clock.png>", "relative link"),
-            (b"![Undefined][clock]", "no link reference definition"),
+            (b'<img src="https://example.com/clock.png">', "not HTML"),
+            (b'<svg><image href="https://example.com/clock.png"/></svg>', "not HTML"),
+            (b'<video poster="https://example.com/clock.png"></video>', "not HTML"),
+            (b"![Remote][clock]\n\n[clock]: https://example.com/clock.png", "the form"),
+            (b"![clock]\n\n[Clock]: <https://example.com/clock.png>", "the form"),
+            (b"![a][x]\n\n[x]: https://example.com/a.png\n[x]: limit.png", "the form"),
+            (b"![a][x]\n\n> [x]: https://example.com/a.png", "the form"),
+            (b"![a\\]](https://example.com/a.png)", "the form"),
+            (b"![Screenshot [main]](https://example.com/a.png)", "the form"),
+            ("![a][\u017f]\n\n[s]: https://example.com/a.png".encode(), "the form"),
+            (b"![a](https&#58;//example.com/a.png)", "the form"),
+            (b"![a](<my file.png>)", "the form"),
+            (b'![a](main.png "Title")', "the form"),
         )
         for content, message in cases:
             with self.subTest(content=content[:40]), tempfile.TemporaryDirectory() as temporary_directory:
@@ -311,7 +320,7 @@ class ValidateManifestsTests(unittest.TestCase):
             write_fixture(root)
             directory = root / "executables/clock"
             (directory / "limit.png").write_bytes(b"\0" * validate_manifests.MAX_README_IMAGE_BYTES)
-            content = b"![Limit][limit]\n\n[limit]: limit.png\n"
+            content = b"![Limit](limit.png)\n"
             (directory / "README.md").write_bytes(content + b"#" * (validate_manifests.MAX_README_BYTES - len(content)))
             validate_manifests.validate_application(root, "clock")
 

@@ -32,13 +32,16 @@ MAX_README_BYTES = 32 * 1024
 # Largest image that a README may link. Catalogs download each image they show.
 MAX_README_IMAGE_BYTES = 64 * 1024
 README_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-README_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)")
-# Reference-style images (`![text][label]`, `![label][]` and `![label]`) and
-# the link reference definitions (`[label]: target`) that give their targets.
-README_IMAGE_REFERENCE = re.compile(r"!\[([^\]]*)\](?!\()(?:\[([^\]]*)\])?")
-README_REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)", re.MULTILINE)
-# Raw HTML images. Catalogs render no raw HTML, so a README must not use them.
-README_HTML_IMAGE = re.compile(r"<img\b", re.IGNORECASE)
+# A README image has exactly this form: `![text](relative/path.png)`. The text
+# has no brackets or backslashes, and the target has no spaces, angle
+# brackets, entities, escapes or title. Every other `![` is refused, which
+# also refuses reference-style images: their link reference definitions can
+# be anywhere in the document, so a pattern cannot resolve them safely.
+README_IMAGE_START = "!["
+README_IMAGE = re.compile(r"!\[[^\[\]\\]*\]\(([^()\s<>&\\]+)\)")
+# Raw HTML that shows an image. Catalogs render no raw HTML, but a README must
+# not depend on that.
+README_HTML_IMAGE = re.compile(r"<\s*(img|image|picture|source|svg|video|object|embed|iframe)\b", re.IGNORECASE)
 
 
 def is_valid_xila_version(value: object) -> bool:
@@ -188,16 +191,18 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
     if not isinstance(icon, str) or not icon.startswith("shortcuts/") or directory / icon not in shortcuts:
         raise SystemExit(f"presentation icon must name a shortcut of {application}")
     if README_HTML_IMAGE.search(text):
-        raise SystemExit(f"README image must use Markdown, not an HTML img tag, for {application}")
-    definitions = {
-        " ".join(label.lower().split()): target for label, target in README_REFERENCE_DEFINITION.findall(text)
-    }
-    targets = README_IMAGE.findall(text)
-    for text_label, reference_label in README_IMAGE_REFERENCE.findall(text):
-        label = " ".join((reference_label or text_label).lower().split())
-        if label not in definitions:
-            raise SystemExit(f"README image has no link reference definition for {application}: {label}")
-        targets.append(definitions[label])
+        raise SystemExit(f"README image must use Markdown, not HTML, for {application}")
+    targets = []
+    position = text.find(README_IMAGE_START)
+    while position != -1:
+        image = README_IMAGE.match(text, position)
+        if image is None:
+            line = text.count("\n", 0, position) + 1
+            raise SystemExit(
+                f"README image must have the form ![text](relative/path.png) for {application}: line {line}"
+            )
+        targets.append(image.group(1))
+        position = text.find(README_IMAGE_START, image.end())
     for target in targets:
         path = (directory / target).resolve()
         if (
