@@ -1,9 +1,15 @@
 {
   "actions": {
+    "choose_destination": "Scegli un’azione e poi una cartella di destinazione.",
     "confirm_delete": "Eliminare definitivamente questo elemento e il suo contenuto?",
+    "copy": "Copia",
+    "copy_remains": "Copia non riuscita. Una parte rimane nella destinazione.",
     "delete": "Elimina",
     "failed": "Operazione sul file non riuscita",
+    "move": "Sposta",
     "new_name": "Nuovo nome",
-    "rename": "Rinomina"
+    "rename": "Rinomina",
+    "source_remains": "La copia è completa, ma l’origine non è stata rimossa del tutto.",
+    "transfer": "Trasferisci"
   }
 }

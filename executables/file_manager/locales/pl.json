@@ -1,9 +1,15 @@
 {
   "actions": {
+    "choose_destination": "Wybierz działanie, a następnie folder docelowy.",
     "confirm_delete": "Trwale usunąć ten element i jego zawartość?",
+    "copy": "Kopiuj",
+    "copy_remains": "Kopiowanie nie powiodło się. Część pozostała w miejscu docelowym.",
     "delete": "Usuń",
     "failed": "Operacja na pliku nie powiodła się",
+    "move": "Przenieś",
     "new_name": "Nowa nazwa",
-    "rename": "Zmień nazwę"
+    "rename": "Zmień nazwę",
+    "source_remains": "Kopia jest kompletna, ale źródło nie zostało w pełni usunięte.",
+    "transfer": "Przenieś lub skopiuj"
   }
 }

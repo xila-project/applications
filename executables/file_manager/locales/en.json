@@ -1,9 +1,15 @@
 {
   "actions": {
+    "choose_destination": "Choose an action, then select a destination folder.",
     "confirm_delete": "Permanently delete this item and its contents?",
+    "copy": "Copy",
+    "copy_remains": "The copy failed. Part of it remains at the destination.",
     "delete": "Delete",
     "failed": "File action failed",
+    "move": "Move",
     "new_name": "New name",
-    "rename": "Rename"
+    "rename": "Rename",
+    "source_remains": "The copy is complete, but the source was not removed completely.",
+    "transfer": "Transfer"
   }
 }
