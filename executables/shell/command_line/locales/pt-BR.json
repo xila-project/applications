@@ -236,5 +236,9 @@
       "last_error": "Último erro: {arg0}.",
       "radio_off": "O Wi-Fi está desligado."
     }
+  },
+  "processes": {
+    "exited": "A tarefa {arg0} terminou.",
+    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado. Uma tarefa que não verifica os sinais só para quando termina."
   }
 }

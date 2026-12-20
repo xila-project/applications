@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "Authentication failed: {arg0}",
+    "exit_status": "Exit status: {status}",
     "failed_to_add_shortcut": "Failed to add shortcut: {arg0}",
     "failed_to_create_object": "Failed to create object",
     "failed_to_deserialize_shortcut": "Failed to deserialize shortcut: {arg0}",

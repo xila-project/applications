@@ -116,7 +116,7 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     InvalidSubcommand(&'static str),
     /// A control command on a device node failed.
-    #[cfg(feature = "time-commands")]
+    #[cfg(any(feature = "time-commands", feature = "log-command"))]
     FailedToControlDevice(xila::io_error::Kind),
     /// The time manager could not serve the request.
     #[cfg(feature = "time-commands")]
@@ -147,6 +147,8 @@ pub enum Error<'a> {
     /// A crash report command failed.
     #[cfg(feature = "crash-command")]
     CrashReports(xila::io_error::Kind),
+    #[cfg(feature = "process-control")]
+    FailedToStopTask(task::Error),
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -320,6 +322,8 @@ impl Display for Error<'_> {
             Error::FailedToExecuteCommand => {
                 write!(formatter, "{}", t!("errors.failed_to_execute_command"))
             }
+            #[cfg(feature = "process-control")]
+            Error::FailedToStopTask(error) => Display::fmt(error, formatter),
             Error::FailedToJoinTask => {
                 write!(formatter, "{}", t!("errors.failed_to_join_task"))
             }
@@ -556,7 +560,7 @@ impl Display for Error<'_> {
                 "{}",
                 t!("errors.invalid_subcommand", arg0 = command)
             ),
-            #[cfg(feature = "time-commands")]
+            #[cfg(any(feature = "time-commands", feature = "log-command"))]
             Error::FailedToControlDevice(error) => write!(
                 formatter,
                 "{}",

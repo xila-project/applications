@@ -236,5 +236,9 @@
       "last_error": "Letzter Fehler: {arg0}.",
       "radio_off": "WLAN ist ausgeschaltet."
     }
+  },
+  "processes": {
+    "exited": "Aufgabe {arg0} wurde beendet.",
+    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt. Eine Aufgabe, die keine Signale prüft, stoppt erst, wenn sie beendet wird."
   }
 }

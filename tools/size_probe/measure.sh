@@ -9,6 +9,7 @@ directory=$(cd "$(dirname "$0")" && pwd)
 target=thumbv7em-none-eabihf
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$directory/target}"
 export CC_thumbv7em_none_eabihf="${CC_thumbv7em_none_eabihf:-clang}"
+export BINDGEN_EXTRA_CLANG_ARGS_thumbv7em_none_eabihf="${BINDGEN_EXTRA_CLANG_ARGS_thumbv7em_none_eabihf:--ffreestanding}"
 
 # Measure with the dependency versions of the repository.
 cp "$directory/../../Cargo.lock" "$directory/Cargo.lock"

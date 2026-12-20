@@ -1,6 +1,7 @@
 {
   "errors": {
     "authentication_failed": "認証に失敗しました: {arg0}",
+    "exit_status": "終了ステータス: {status}",
     "failed_to_add_shortcut": "ショートカットの追加に失敗しました: {arg0}",
     "failed_to_create_object": "オブジェクトの作成に失敗しました",
     "failed_to_deserialize_shortcut": "ショートカットのデシリアライズに失敗しました: {arg0}",

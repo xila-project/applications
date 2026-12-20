@@ -242,5 +242,9 @@
       "last_error": "Ostatni błąd: {arg0}.",
       "radio_off": "Wi-Fi jest wyłączone."
     }
+  },
+  "processes": {
+    "exited": "Zadanie {arg0} zakończyło się.",
+    "kill_requested": "Wysłano sygnał Kill do zadania {arg0}. Zakończenie nie zostało potwierdzone. Zadanie, które nie sprawdza sygnałów, zatrzymuje się tylko po zakończeniu."
   }
 }

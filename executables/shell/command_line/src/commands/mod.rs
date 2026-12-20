@@ -25,11 +25,15 @@ mod help;
 mod ip;
 mod list;
 mod ln;
+#[cfg(feature = "log-command")]
+mod log;
 mod mv;
 #[cfg(feature = "network")]
 mod ping;
 mod power;
 mod print_working_directory;
+#[cfg(feature = "process-control")]
+mod processes;
 #[cfg(feature = "time-commands")]
 mod real_time_clock;
 mod realpath;
@@ -142,6 +146,10 @@ pub enum UserCommandKind {
     Crash,
     Grep,
     Statistics,
+    #[cfg(feature = "process-control")]
+    Processes,
+    #[cfg(feature = "process-control")]
+    Stop,
     CreateDirectory,
     SetEnvironmentVariable,
     RemoveEnvironmentVariable,
@@ -175,6 +183,8 @@ pub enum UserCommandKind {
     Link,
     ReadLink,
     Find,
+    #[cfg(feature = "log-command")]
+    Log,
     #[cfg(feature = "time-commands")]
     Date,
     #[cfg(feature = "time-commands")]
@@ -249,6 +259,18 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         "stat",
         UserCommandKind::Statistics,
         statistics::StatisticsArguments::HELP,
+    ),
+    #[cfg(feature = "process-control")]
+    (
+        "processes",
+        UserCommandKind::Processes,
+        processes::ListArguments::HELP,
+    ),
+    #[cfg(feature = "process-control")]
+    (
+        "stop",
+        UserCommandKind::Stop,
+        processes::StopArguments::HELP,
     ),
     (
         "mkdir",
@@ -329,6 +351,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     ("cp", UserCommandKind::Copy, cp::CopyArguments::HELP),
     ("sleep", UserCommandKind::Sleep, sleep::SleepArguments::HELP),
     ("chmod", UserCommandKind::Chmod, chmod::ChmodArguments::HELP),
+    #[cfg(feature = "log-command")]
+    ("log", UserCommandKind::Log, log::LogArguments::HELP),
     (
         "touch",
         UserCommandKind::Touch,
@@ -398,6 +422,10 @@ where
         UserCommandKind::Concatenate => ConcatenateCommand.execute(context, options, paths).await,
         UserCommandKind::Grep => grep::GrepCommand.execute(context, options, paths).await,
         UserCommandKind::Statistics => StatisticsCommand.execute(context, options, paths).await,
+        #[cfg(feature = "process-control")]
+        UserCommandKind::Processes => processes::list(context, options).await,
+        #[cfg(feature = "process-control")]
+        UserCommandKind::Stop => processes::stop(context, options).await,
         UserCommandKind::CreateDirectory => {
             CreateDirectoryCommand
                 .execute(context, options, paths)
@@ -463,6 +491,8 @@ where
         UserCommandKind::Copy => CopyCommand.execute(context, options, paths).await,
         UserCommandKind::Link => ln::LinkCommand.execute(context, options, paths).await,
         UserCommandKind::ReadLink => ln::ReadLinkCommand.execute(context, options, paths).await,
+        #[cfg(feature = "log-command")]
+        UserCommandKind::Log => log::LogCommand.execute(context, options, paths).await,
         #[cfg(feature = "time-commands")]
         UserCommandKind::Date => DateCommand.execute(context, options, paths).await,
         #[cfg(feature = "time-commands")]

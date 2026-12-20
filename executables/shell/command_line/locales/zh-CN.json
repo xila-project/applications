@@ -233,5 +233,9 @@
       "last_error": "上一个错误：{arg0}。",
       "radio_off": "Wi-Fi 已关闭。"
     }
+  },
+  "processes": {
+    "exited": "任务 {arg0} 已退出。",
+    "kill_requested": "已向任务 {arg0} 发送 Kill 信号。尚未确认任务退出。不检查信号的任务只会在退出时停止。"
   }
 }
