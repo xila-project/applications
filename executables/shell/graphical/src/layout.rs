@@ -553,6 +553,9 @@ impl Layout {
             // Edge-to-edge window area: the theme container would inset every
             // child window with card padding, border and radius.
             lvgl::lv_obj_set_style_pad_all(body, 0, lvgl::LV_STATE_DEFAULT);
+            // The home indicator area below the application windows shows
+            // the screen background.
+            theme::set_surface(body, theme::Surface::Background);
             lvgl::lv_obj_set_style_border_width(body, 0, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_radius(body, 0, lvgl::LV_STATE_DEFAULT);
         }

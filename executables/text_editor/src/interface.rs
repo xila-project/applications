@@ -8,12 +8,6 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
-/// Height reserved below the content for the shell's bottom-edge home swipe:
-/// its 24 dp band, 20 px at LVGL's default 130 dpi. Guests cannot read the
-/// display density, so this mirrors `Metrics::band` in
-/// `shell/graphical/src/home.rs`; keep them in sync.
-const HOME_BAND: i32 = 20;
-
 struct Interface {
     window: ObjectHandle,
     actions: [ObjectHandle; 7],
@@ -236,8 +230,6 @@ impl Interface {
             label_set_text(status, c"".as_ptr())?;
             object_set_font(status, 0, 0)?;
             object_set_width(status, percentage(100)?)?;
-            // Leave room for the shell's home swipe band below the status.
-            row(window, HOME_BAND)?;
             for object in actions.into_iter().chain([more, text]) {
                 object_add_flag(object, ObjectFlag::EventBubble)?;
             }

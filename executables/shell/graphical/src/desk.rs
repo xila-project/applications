@@ -281,8 +281,15 @@ impl Stack {
                 return;
             }
             let stack = &mut *lvgl::lv_event_get_user_data(event).cast::<Self>();
+            let code = lvgl::lv_event_get_code(event);
+            if code == lvgl::lv_event_code_t_LV_EVENT_SIZE_CHANGED {
+                for window in stack.windows() {
+                    prepare_window(window);
+                }
+                return;
+            }
             stack.changed = true;
-            if lvgl::lv_event_get_code(event) == lvgl::lv_event_code_t_LV_EVENT_CHILD_CREATED {
+            if code == lvgl::lv_event_code_t_LV_EVENT_CHILD_CREATED {
                 let object = lvgl::lv_obj_get_child(stack.parent, -1);
                 if graphics::Window::from_raw(object).is_some() {
                     prepare_window(object);
@@ -317,7 +324,11 @@ unsafe fn prepare_window(window: Object) {
     unsafe {
         lvgl::lv_obj_set_align(window, lvgl::lv_align_t_LV_ALIGN_TOP_LEFT);
         lvgl::lv_obj_set_pos(window, 0, 0);
-        lvgl::lv_obj_set_size(window, lvgl::lv_pct(100), lvgl::lv_pct(100));
+        // Applications end above the home indicator, so that the pill never
+        // covers their last line. The desk keeps the full height.
+        let height = lvgl::lv_obj_get_content_height(lvgl::lv_obj_get_parent(window))
+            - views::navigation_height();
+        lvgl::lv_obj_set_size(window, lvgl::lv_pct(100), height.max(0));
     }
 }
 
@@ -443,6 +454,7 @@ impl Desk {
                 for code in [
                     lvgl::lv_event_code_t_LV_EVENT_CHILD_CREATED,
                     lvgl::lv_event_code_t_LV_EVENT_CHILD_DELETED,
+                    lvgl::lv_event_code_t_LV_EVENT_SIZE_CHANGED,
                 ] {
                     lvgl::lv_obj_add_event_cb(
                         parent,
