@@ -33,7 +33,6 @@
   "header": {
     "importing": "Cargando el panel de control...",
     "loading": "Cargando...",
-    "title": "Panel de control",
     "updated": "Actualizado hace {age}"
   },
   "invalid": {

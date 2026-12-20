@@ -72,7 +72,11 @@ struct Tile {
     rows_container: ObjectHandle,
     rows: Vec<Row>,
     chart: Option<Chart>,
+    /// Row with the range at the left and the hidden series count at the right.
+    footer_row: ObjectHandle,
     footer: ObjectHandle,
+    /// Number of series that the tile does not show.
+    more: ObjectHandle,
     error: ObjectHandle,
 }
 
@@ -119,9 +123,10 @@ impl Interface {
             };
             object_set_padding(window, 4)?;
 
-            // The title is the name of the imported dashboard.
+            // The title is the name of the imported dashboard. It stays empty
+            // until a dashboard is imported.
             let header = layout::bar(window)?;
-            let title = label(header, t!("header.title"), FONT_LARGE)?;
+            let title = label(header, "", FONT_LARGE)?;
             object_set_width(title, 0)?;
             object_set_flex_grow(title, 1)?;
             let status = label(header, "", FONT_SMALL)?;
@@ -260,11 +265,10 @@ impl Interface {
             .configuration
             .as_ref()
             .and_then(|configuration| configuration.current_import())
-            .map(|imported| imported.title.clone())
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| String::from(t!("header.title")));
+            .map(|imported| imported.title.as_str())
+            .unwrap_or_default();
         unsafe {
-            set_text(self.title, &title)?;
+            set_text(self.title, title)?;
             set_hidden(
                 self.reload_button,
                 self.configuration
@@ -344,9 +348,18 @@ impl Interface {
             } else {
                 None
             };
-            let footer = paragraph(card, "", FONT_SMALL)?;
+            let footer_row = layout::group(card, FlexFlow::Row, 0)?;
+            object_set_flex_align(
+                footer_row,
+                FlexAlign::SpaceBetween,
+                FlexAlign::Center,
+                FlexAlign::Center,
+            )?;
+            set_hidden(footer_row, true)?;
+            let footer = label(footer_row, "", FONT_SMALL)?;
             object_set_text_color(footer, MUTED_COLOR, 0)?;
-            set_hidden(footer, true)?;
+            let more = label(footer_row, "", FONT_SMALL)?;
+            object_set_text_color(more, MUTED_COLOR, 0)?;
             let error = paragraph(card, "", FONT_SMALL)?;
             object_set_text_color(error, ERROR_COLOR, 0)?;
             set_hidden(error, true)?;
@@ -355,7 +368,9 @@ impl Interface {
                 rows_container,
                 rows: Vec::new(),
                 chart,
+                footer_row,
                 footer,
+                more,
                 error,
             })
         }
@@ -493,14 +508,13 @@ impl Interface {
                     }
                 }
             }
-            if data.more > 0 {
-                if !footer.is_empty() {
-                    footer.push_str("    |    ");
-                }
-                footer.push_str(&t!("tile.more", count = data.more).to_string());
-            }
-            set_hidden(tile.footer, footer.is_empty())?;
+            set_hidden(tile.footer_row, footer.is_empty() && data.more == 0)?;
             set_text(tile.footer, &footer)?;
+            if data.more > 0 {
+                set_text(tile.more, &t!("tile.more", count = data.more).to_string())?;
+            } else {
+                set_text(tile.more, "")?;
+            }
         }
         Ok(())
     }
@@ -527,25 +541,15 @@ impl Interface {
             for (position, slot) in chart.slots.iter().enumerate() {
                 values.fill(POINT_NONE);
                 if let (Some(series), Some((low, high))) = (series.get(position), range) {
-                    // Each range query covers the same time interval. Distribute
-                    // its samples across the plot. A single value is the latest.
-                    let count = series.points.len();
+                    let offset = points - series.points.len();
                     let span = high - low;
-                    for (index, output) in values.iter_mut().enumerate() {
-                        if count == 0 || (count == 1 && index + 1 != points) {
-                            continue;
-                        }
-                        let position = (index * (count - 1)) as f32 / (points - 1) as f32;
-                        let left = position as usize;
-                        let start = series.points[left];
-                        let end = series.points[(left + 1).min(count - 1)];
-                        let value = start + (end - start) * (position - left as f32);
+                    for (index, value) in series.points.iter().enumerate() {
                         let fraction = if span > 0.0 {
                             (value - low) / span
                         } else {
                             0.5
                         };
-                        *output = CHART_MARGIN
+                        values[offset + index] = CHART_MARGIN
                             + (fraction * (CHART_TOP - 2 * CHART_MARGIN) as f32) as i32;
                     }
                 }

@@ -33,7 +33,6 @@
   "header": {
     "importing": "Chargement du tableau de bord…",
     "loading": "Chargement…",
-    "title": "Tableau de bord",
     "updated": "Mis à jour il y a {age}"
   },
   "invalid": {

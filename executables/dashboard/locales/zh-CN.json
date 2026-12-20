@@ -33,7 +33,6 @@
   "header": {
     "importing": "正在加载仪表板...",
     "loading": "正在加载...",
-    "title": "仪表板",
     "updated": "{age}前更新"
   },
   "invalid": {

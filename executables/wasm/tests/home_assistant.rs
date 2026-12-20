@@ -560,7 +560,7 @@ async fn assert_media_glyphs(manager: &Manager) {
         let caption = lvgl::lv_obj_get_child(button, 0);
         let font = lvgl::lv_obj_get_style_text_font(caption, 0);
         assert!(!font.is_null(), "the caption has no font");
-        for codepoint in [0xF048u32, 0xF04B, 0xF04C, 0xF051] {
+        for codepoint in [0xF027u32, 0xF028, 0xF048, 0xF04B, 0xF04C, 0xF051] {
             let mut descriptor: lvgl::lv_font_glyph_dsc_t = core::mem::zeroed();
             assert!(
                 lvgl::lv_font_get_glyph_dsc(font, &mut descriptor, codepoint, 0),
@@ -917,6 +917,8 @@ async fn failed_service_shows_error_after_refresh() {
     tap_switch(manager).await;
     fixture.finish_refresh(SERVICE_REQUEST).await;
     wait_label(manager, &text("errors.http").replace("{status}", "500")).await;
+    // The switch stays enabled, so that the user can try again.
+    wait_switch(manager, true).await;
     close_and_join(manager, guest).await;
     fixture.server.requests(9);
 }

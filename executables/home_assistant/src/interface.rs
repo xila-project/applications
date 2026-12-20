@@ -490,7 +490,9 @@ impl Interface {
                 let known = matches!(state, Some("on" | "off"));
                 set_hidden(card.value, known)?;
                 set_checked(switch, state == Some("on"))?;
-                if known && error.is_none() {
+                // A failed call keeps the switch enabled, so that the user can
+                // try again. Other states, such as `unavailable`, disable it.
+                if known {
                     object_remove_state(switch, STATE_DISABLED)?;
                 } else {
                     object_add_state(switch, STATE_DISABLED)?;

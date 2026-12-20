@@ -33,7 +33,6 @@
   "header": {
     "importing": "Dashboard wird geladen...",
     "loading": "Wird geladen...",
-    "title": "Dashboard",
     "updated": "Vor {age} aktualisiert"
   },
   "invalid": {
