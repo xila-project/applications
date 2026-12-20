@@ -11,8 +11,8 @@ and bundled in the native and browser demonstrations.
 Type an expression with the keys, then press **=**. An operator key after a
 result continues from the result. A digit, function or constant key starts a
 new expression. In a wide window, the previous expression stays above the
-result. **Clear** (**C** in a compact window) clears the expression, and the
-backspace key removes the last character.
+result. **Clear** (**C** on the compact function keypad) clears the
+expression, and the backspace key removes the last character.
 
 - Operators: `+`, `-`, `*`, `/`, `^` (power), `mod` and `%` (percentage).
 - Functions: `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `ln`, `log`

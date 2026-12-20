@@ -292,6 +292,10 @@ class ValidateManifestsTests(unittest.TestCase):
             (b"![Parent](../other/clock.png)", "relative link"),
             (b"![Text](notes.txt)", "relative link"),
             (b"![Missing](screenshots/main.png)", "missing README image"),
+            (b'<img src="https://example.com/clock.png">', "HTML img tag"),
+            (b"![Remote][clock]\n\n[clock]: https://example.com/clock.png", "relative link"),
+            (b"![clock]\n\n[Clock]: <https://example.com/clock.png>", "relative link"),
+            (b"![Undefined][clock]", "no link reference definition"),
         )
         for content, message in cases:
             with self.subTest(content=content[:40]), tempfile.TemporaryDirectory() as temporary_directory:
@@ -300,6 +304,16 @@ class ValidateManifestsTests(unittest.TestCase):
                 (root / "executables/clock/README.md").write_bytes(content)
                 with self.assertRaisesRegex(SystemExit, message):
                     validate_manifests.validate_application(root, "clock")
+
+    def test_accepts_readme_limits(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            write_fixture(root)
+            directory = root / "executables/clock"
+            (directory / "limit.png").write_bytes(b"\0" * validate_manifests.MAX_README_IMAGE_BYTES)
+            content = b"![Limit][limit]\n\n[limit]: limit.png\n"
+            (directory / "README.md").write_bytes(content + b"#" * (validate_manifests.MAX_README_BYTES - len(content)))
+            validate_manifests.validate_application(root, "clock")
 
     def test_rejects_large_readme_image(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

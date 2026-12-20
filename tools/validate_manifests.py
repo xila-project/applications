@@ -33,6 +33,12 @@ MAX_README_BYTES = 32 * 1024
 MAX_README_IMAGE_BYTES = 64 * 1024
 README_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 README_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)")
+# Reference-style images (`![text][label]`, `![label][]` and `![label]`) and
+# the link reference definitions (`[label]: target`) that give their targets.
+README_IMAGE_REFERENCE = re.compile(r"!\[([^\]]*)\](?!\()(?:\[([^\]]*)\])?")
+README_REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)", re.MULTILINE)
+# Raw HTML images. Catalogs render no raw HTML, so a README must not use them.
+README_HTML_IMAGE = re.compile(r"<img\b", re.IGNORECASE)
 
 
 def is_valid_xila_version(value: object) -> bool:
@@ -181,7 +187,18 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
     icon = presentation["icon"]
     if not isinstance(icon, str) or not icon.startswith("shortcuts/") or directory / icon not in shortcuts:
         raise SystemExit(f"presentation icon must name a shortcut of {application}")
-    for target in README_IMAGE.findall(text):
+    if README_HTML_IMAGE.search(text):
+        raise SystemExit(f"README image must use Markdown, not an HTML img tag, for {application}")
+    definitions = {
+        " ".join(label.lower().split()): target for label, target in README_REFERENCE_DEFINITION.findall(text)
+    }
+    targets = README_IMAGE.findall(text)
+    for text_label, reference_label in README_IMAGE_REFERENCE.findall(text):
+        label = " ".join((reference_label or text_label).lower().split())
+        if label not in definitions:
+            raise SystemExit(f"README image has no link reference definition for {application}: {label}")
+        targets.append(definitions[label])
+    for target in targets:
         path = (directory / target).resolve()
         if (
             ":" in target
