@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - dessinez un chiffre de 0 à 9"
-  },
   "controls": {
     "recognize": "Reconnaître",
     "undo": "Annuler",
     "clear": "Effacer"
   },
   "status": {
-    "ready": "Dessinez un chiffre à la souris ou au doigt",
+    "ready": "Dessinez un chiffre pour exécuter le réseau de neurones sur cet appareil.",
     "drawing": "Dessin..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "Échec du chargement du modèle de reconnaissance"
   },
   "results": {
-    "digit": "Chiffre",
-    "scores": "Scores du modèle",
-    "inference": "Temps d’inférence",
+    "inference": "Inférence sur l’appareil",
     "backend": "Backend"
   }
 }

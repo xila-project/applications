@@ -6,11 +6,27 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
+/// Background of the drawing, also used around it: the `card` color of the
+/// zinc dark theme palette, like the result card beside it. The canvas
+/// palette and the canvas object use the same value, so that the space
+/// around the scaled drawing has the color of the drawing.
+const BACKGROUND: u32 = 0x18181b;
+/// Ink of the drawing: white, the `background` color of the zinc light theme
+/// palette.
+const INK: u32 = 0xffffff;
+/// Font identifiers of the guest graphics interface.
+const FONT_SMALL: u32 = 0;
+const FONT_MEDIUM: u32 = 1;
+const FONT_EXTRA_LARGE: u32 = 3;
+
 struct Interface {
     window: ObjectHandle,
     canvas: ObjectHandle,
     actions: ObjectHandle,
     result: ObjectHandle,
+    prediction: ObjectHandle,
+    digit: ObjectHandle,
+    scores: [(ObjectHandle, ObjectHandle, ObjectHandle); 3],
     drawing: Drawing,
     classifier: Option<Classifier>,
     // White ink on black, matching the tensor preview and MNIST polarity.
@@ -96,6 +112,11 @@ pub fn run() -> wasm::Result<()> {
     }
 }
 
+fn set_label(label: ObjectHandle, text: &str) -> wasm::Result<()> {
+    let text = CString::new(text).map_err(|_| -1)?;
+    unsafe { label_set_text(label, text.as_ptr()) }
+}
+
 impl Interface {
     unsafe fn new() -> wasm::Result<Self> {
         unsafe {
@@ -104,12 +125,10 @@ impl Interface {
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
             let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
-            object_set_padding(window, 4)?;
-            let title = label_create(window)?;
-            label_set_text(title, t!(c"app.title").as_ptr().cast_mut())?;
+            object_set_padding(window, layout::INSET)?;
             let actions = buttonmatrix_create(window)?;
             object_set_width(actions, percentage(100)?)?;
-            object_set_height(actions, 38)?;
+            object_set_height(actions, layout::ACTION)?;
             let action_map = [
                 t!(c"controls.recognize").as_ptr(),
                 t!(c"controls.undo").as_ptr(),
@@ -117,11 +136,67 @@ impl Interface {
                 c"".as_ptr(),
             ];
             buttonmatrix_set_map(actions, action_map.as_ptr())?;
-            let canvas = indexed_canvas_create(window, WIDTH as u16, HEIGHT as u16)?;
-            object_set_width(canvas, percentage(100)?)?;
-            object_set_flex_grow(canvas, 1)?;
-            let result = label_create(window)?;
+            object_update_layout(window)?;
+            let stacked = object_get_width(window)? < 380;
+            let body = layout::group(
+                window,
+                if stacked {
+                    FlexFlow::Column
+                } else {
+                    FlexFlow::Row
+                },
+                layout::GAP,
+            )?;
+            if !stacked {
+                object_set_flex_grow(body, 1)?;
+            }
+            let canvas = indexed_canvas_create(body, WIDTH as u16, HEIGHT as u16)?;
+            // The scaled drawing keeps its aspect ratio: fill the space beside
+            // it with the drawing background, so that no other band shows.
+            object_set_background(canvas, BACKGROUND, 255, 0)?;
+            if stacked {
+                object_set_size(canvas, percentage(100)?, 144)?;
+            } else {
+                object_set_size(canvas, 0, percentage(100)?)?;
+                object_set_flex_grow(canvas, 1)?;
+            }
+            let panel = card_create(body)?;
+            object_set_size(
+                panel,
+                if stacked { percentage(100)? } else { 174 },
+                if stacked {
+                    size_content()
+                } else {
+                    percentage(100)?
+                },
+            )?;
+            object_set_padding(panel, layout::INSET)?;
+            object_set_flex_flow(panel, FlexFlow::Column)?;
+            object_set_flex_align(
+                panel,
+                FlexAlign::Center,
+                FlexAlign::Center,
+                FlexAlign::Center,
+            )?;
+            let prediction = layout::group(panel, FlexFlow::Column, 0)?;
+            let digit = label_create(prediction)?;
+            object_set_font(digit, FONT_EXTRA_LARGE, 0)?;
+            let mut scores = [(0, 0, 0); 3];
+            for score in &mut scores {
+                let row = layout::group(prediction, FlexFlow::Row, layout::GAP)?;
+                let number = label_create(row)?;
+                object_set_width(number, 14)?;
+                let bar = bar_create(row)?;
+                object_set_size(bar, 0, 8)?;
+                object_set_flex_grow(bar, 1)?;
+                let percent = label_create(row)?;
+                object_set_width(percent, 46)?;
+                object_set_text_align(percent, TextAlign::Right as u32, 0)?;
+                *score = (number, bar, percent);
+            }
+            let result = label_create(panel)?;
             object_set_width(result, percentage(100)?)?;
+            object_set_text_align(result, TextAlign::Center as u32, 0)?;
             for object in [canvas, actions] {
                 object_add_flag(object, ObjectFlag::EventBubble)?;
             }
@@ -141,9 +216,12 @@ impl Interface {
                 canvas,
                 actions,
                 result,
+                prediction,
+                digit,
+                scores,
                 drawing: Drawing::new(),
                 classifier,
-                palette: [0x101216, 0xffffff],
+                palette: [BACKGROUND, INK],
                 _actions: action_map,
             };
             ui.upload()?;
@@ -153,8 +231,11 @@ impl Interface {
     }
 
     fn status(&self, text: &str) -> wasm::Result<()> {
-        let text = CString::new(text).map_err(|_| -1)?;
-        unsafe { label_set_text(self.result, text.as_ptr().cast_mut()) }
+        unsafe {
+            object_add_flag(self.prediction, ObjectFlag::Hidden)?;
+            object_set_font(self.result, FONT_MEDIUM, 0)?;
+            set_label(self.result, text)
+        }
     }
 
     fn upload(&self) -> wasm::Result<()> {
@@ -208,30 +289,30 @@ impl Interface {
                 top: scores,
                 inference,
             }) => {
-                let top_percent = digits::percentage(scores[0].1);
-                let second_percent = digits::percentage(scores[1].1);
-                let third_percent = digits::percentage(scores[2].1);
                 let tenths = digits::tenths_of_milliseconds(inference);
                 let mut text = format!(
-                    "{}: {} ({}%)\n{}: {} {}%   {} {}%   {} {}%\n{}: {}.{} ms",
-                    t!("results.digit"),
-                    scores[0].0,
-                    top_percent,
-                    t!("results.scores"),
-                    scores[0].0,
-                    top_percent,
-                    scores[1].0,
-                    second_percent,
-                    scores[2].0,
-                    third_percent,
+                    "{}: {}.{} ms",
                     t!("results.inference"),
                     tenths / 10,
                     tenths % 10
                 );
                 if let Some(backend) = classifier.backend() {
-                    text.push_str(&format!("   {}: {backend}", t!("results.backend")));
+                    text.push_str(&format!("\n{}: {backend}", t!("results.backend")));
                 }
-                self.status(&text)
+                unsafe {
+                    set_label(self.digit, &scores[0].0.to_string())?;
+                    for ((number, bar, percent), (digit, probability)) in
+                        self.scores.into_iter().zip(scores)
+                    {
+                        let value = digits::percentage(probability);
+                        set_label(number, &digit.to_string())?;
+                        range_set_value(bar, value as i32, false)?;
+                        set_label(percent, &format!("{value}%"))?;
+                    }
+                    object_remove_flag(self.prediction, ObjectFlag::Hidden)?;
+                    object_set_font(self.result, FONT_SMALL, 0)?;
+                }
+                set_label(self.result, &text)
             }
             Err(error) => {
                 eprintln!("Digits inference: {error}");

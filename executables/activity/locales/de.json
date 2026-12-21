@@ -1,6 +1,5 @@
 {
   "app": {
-    "title": "Systemaktivität",
     "sources": "Xila-Uhr, Task-Register, Geräte und Speicherallokator"
   },
   "metrics": {

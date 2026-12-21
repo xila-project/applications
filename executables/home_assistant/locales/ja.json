@@ -5,7 +5,6 @@
     "seconds": "{count}秒"
   },
   "controls": {
-    "toggle": "切り替え",
     "turn_on": "オンにする"
   },
   "errors": {
@@ -29,7 +28,6 @@
   },
   "header": {
     "loading": "読み込み中...",
-    "title": "Home Assistant",
     "updated": "{age}前に更新"
   },
   "invalid": {

@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - Zeichne eine Ziffer von 0 bis 9"
-  },
   "controls": {
     "recognize": "Erkennen",
     "undo": "Rückgängig",
     "clear": "Löschen"
   },
   "status": {
-    "ready": "Zeichne eine Ziffer mit der Maus oder dem Finger",
+    "ready": "Zeichne eine Ziffer, um das neuronale Netz auf diesem Gerät auszuführen.",
     "drawing": "Zeichnen..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "Laden des Ziffernerkennungsmodells fehlgeschlagen"
   },
   "results": {
-    "digit": "Ziffer",
-    "scores": "Modellbewertungen",
-    "inference": "Inferenzzeit",
+    "inference": "Inferenz auf dem Gerät",
     "backend": "Backend"
   }
 }

@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - Dibuja un dígito del 0 al 9"
-  },
   "controls": {
     "recognize": "Reconocer",
     "undo": "Deshacer",
     "clear": "Borrar"
   },
   "status": {
-    "ready": "Dibuja un dígito con el ratón o el dedo",
+    "ready": "Dibuja un dígito para ejecutar la red neuronal en este dispositivo.",
     "drawing": "Dibujando..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "Error al cargar el modelo de reconocimiento de dígitos"
   },
   "results": {
-    "digit": "Dígito",
-    "scores": "Puntuaciones del modelo",
-    "inference": "Tiempo de inferencia",
+    "inference": "Inferencia en el dispositivo",
     "backend": "Backend"
   }
 }

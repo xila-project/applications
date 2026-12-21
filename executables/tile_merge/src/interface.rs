@@ -110,8 +110,8 @@ impl Interface {
             set_number(best, best_score)?;
 
             let restart = button_create(header)?;
-            object_set_padding(restart, 4)?;
-            object_set_size(restart, size_content(), 32)?;
+            object_set_padding(restart, layout::INSET)?;
+            object_set_size(restart, size_content(), 36)?;
             let restart_label = label(restart, t!(c"controls.restart"))?;
             object_align(restart_label, Align::Center, 0, 0)?;
 
@@ -164,6 +164,7 @@ impl Interface {
 
             let status = label(window, c"")?;
             object_set_width(status, percentage(100)?)?;
+            object_set_font(status, 0, 0)?;
             // The confirmation text can need two lines on a narrow screen.
             object_set_height(status, size_content())?;
             object_set_text_align(status, TextAlign::Center as u32, 0)?;

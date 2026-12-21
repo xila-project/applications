@@ -1,5 +1,5 @@
-//! Main screen: a header with the title, the time since the last refresh, the
-//! errors and the settings button, then a grid of entity cards. Each card
+//! Main screen: a bar with the time since the last refresh and the refresh
+//! and settings buttons, the errors, then a grid of entity cards. Each card
 //! shows one configured entity and the controls its domain has. The settings
 //! screen opens over it, automatically when the configuration or the token
 //! is missing.
@@ -59,7 +59,6 @@ pub struct Interface {
     /// The long-lived access token of the token file.
     token: Option<String>,
     header: ObjectHandle,
-    title: ObjectHandle,
     status: ObjectHandle,
     refresh_button: ObjectHandle,
     settings_button: ObjectHandle,
@@ -104,15 +103,17 @@ impl Interface {
             };
             object_set_padding(window, 4)?;
 
-            let header = flex(window, FlexFlow::Row)?;
-            object_set_padding(header, 2)?;
-            let title = label(header, t!("header.title"), FONT_LARGE)?;
-            object_set_width(title, 0)?;
-            object_set_flex_grow(title, 1)?;
+            let header = layout::bar(window)?;
             let status = label(header, "", FONT_SMALL)?;
+            object_set_width(status, 0)?;
+            object_set_flex_grow(status, 1)?;
             object_set_text_color(status, MUTED_COLOR, 0)?;
-            let refresh_button = button(header, SYMBOL_REFRESH, GHOST)?;
-            let settings_button = button(header, SYMBOL_SETTINGS, GHOST)?;
+            let refresh_button = button(header, SYMBOL_REFRESH, OUTLINE)?;
+            let settings_button = button(header, SYMBOL_SETTINGS, OUTLINE)?;
+            for action in [refresh_button, settings_button] {
+                object_set_size(action, layout::ACTION, layout::ACTION)?;
+                object_set_padding(action, 0)?;
+            }
 
             let notice = paragraph(window, "", FONT_SMALL)?;
             object_set_text_color(notice, ERROR_COLOR, 0)?;
@@ -128,7 +129,6 @@ impl Interface {
                 setup_draft: None,
                 token: None,
                 header,
-                title,
                 status,
                 refresh_button,
                 settings_button,
@@ -156,7 +156,7 @@ impl Interface {
             let grid = container(window)?;
             object_set_width(grid, percentage(100)?)?;
             object_set_flex_grow(grid, 1)?;
-            object_set_flex_flow(grid, FlexFlow::RowWrap)?;
+            object_set_flex_flow(grid, FlexFlow::Column)?;
             object_set_flex_align(grid, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
             object_add_flag(grid, ObjectFlag::Scrollable)?;
             Ok(grid)
@@ -283,55 +283,73 @@ impl Interface {
             .unwrap_or_default();
         self.states = self.entities.iter().map(|_| None).collect();
         self.errors = self.entities.iter().map(|_| None).collect();
+        let mut grid = layout::CardGrid::new(self.grid, self.columns);
         for index in 0..self.entities.len() {
-            let card = unsafe { self.create_card(index)? };
+            let card = unsafe { self.create_card(index, &mut grid)? };
             self.cards.push(card);
-        }
-        unsafe {
-            set_text(self.title, t!("header.title"))?;
         }
         self.show_notice()
     }
 
-    unsafe fn create_card(&self, index: usize) -> wasm::Result<Card> {
+    unsafe fn create_card(&self, index: usize, grid: &mut layout::CardGrid) -> wasm::Result<Card> {
         let entity_id = &self.entities[index];
         let domain = Domain::parse(entity_id);
         unsafe {
-            let card = card_create(self.grid)?;
-            // A media player card spans the row: it holds five controls.
-            let width = match (self.columns, domain) {
-                (_, Domain::MediaPlayer) => 97,
-                (3, _) => 31,
-                (_, _) => 48,
-            };
-            object_set_size(card, percentage(width)?, size_content())?;
-            object_set_flex_flow(card, FlexFlow::Column)?;
-            object_set_padding(card, 6)?;
-            object_remove_flag(card, ObjectFlag::Scrollable)?;
-            object_set_min_max_size(card, 0, 16_384, 84, 16_384, 0)?;
-            let name = paragraph(card, entity_id, FONT_SMALL)?;
+            let player = domain == Domain::MediaPlayer;
+            let card = grid.card(
+                if player { self.columns } else { 1 },
+                if player { 112 } else { 84 },
+            )?;
+            object_set_flex_align(
+                card,
+                FlexAlign::SpaceBetween,
+                FlexAlign::Start,
+                FlexAlign::Start,
+            )?;
+            let name = paragraph(card, entity_id, FONT_MEDIUM)?;
             let media = paragraph(card, "", FONT_SMALL)?;
             object_set_text_color(media, MUTED_COLOR, 0)?;
             set_hidden(media, true)?;
-            let value = paragraph(card, "-", FONT_LARGE)?;
-            let buttons_row = flex(card, FlexFlow::Row)?;
+            let value = paragraph(card, "-", if player { FONT_SMALL } else { FONT_LARGE })?;
+            let buttons_row = flex(card, FlexFlow::RowWrap)?;
+            object_set_flex_align(
+                buttons_row,
+                FlexAlign::SpaceBetween,
+                FlexAlign::Center,
+                FlexAlign::Center,
+            )?;
             let mut buttons = Vec::new();
             for &control in controls(domain) {
                 let caption = match control {
-                    Control::Toggle => String::from(t!("controls.toggle")),
+                    Control::Toggle => {
+                        let switch = switch_create(buttons_row)?;
+                        object_set_size(switch, 60, 32)?;
+                        object_add_state(switch, STATE_DISABLED)?;
+                        buttons.push(CardButton {
+                            object: switch,
+                            caption: 0,
+                            control,
+                        });
+                        continue;
+                    }
                     Control::TurnOn => String::from(t!("controls.turn_on")),
                     Control::PlayPause => String::from(SYMBOL_PLAY),
                     Control::NextTrack => String::from(SYMBOL_NEXT),
                     Control::PreviousTrack => String::from(SYMBOL_PREVIOUS),
-                    Control::VolumeUp => String::from("+"),
-                    Control::VolumeDown => String::from("-"),
+                    Control::VolumeUp => String::from("\u{f028}"),
+                    Control::VolumeDown => String::from("\u{f027}"),
                 };
-                let variant = if matches!(control, Control::Toggle | Control::TurnOn) {
+                let variant = if matches!(control, Control::PlayPause | Control::TurnOn) {
                     PRIMARY
                 } else {
-                    GHOST
+                    OUTLINE
                 };
                 let (object, caption_object) = labelled_button(buttons_row, &caption, variant)?;
+                if player {
+                    object_set_size(object, percentage(19)?, layout::ACTION)?;
+                    object_set_padding(object, 0)?;
+                    object_set_font(caption_object, FONT_LARGE, 0)?;
+                }
                 buttons.push(CardButton {
                     object,
                     caption: caption_object,
@@ -465,6 +483,20 @@ impl Interface {
             set_hidden(card.error, error.is_none())?;
             if let Some(error) = &error {
                 set_text(card.error, &error_message(error))?;
+            }
+            if controls(domain) == [Control::Toggle] {
+                let switch = card.buttons[0].object;
+                let state = entity_state.as_ref().map(|entity| entity.state.as_str());
+                let known = matches!(state, Some("on" | "off"));
+                set_hidden(card.value, known)?;
+                set_checked(switch, state == Some("on"))?;
+                // A failed call keeps the switch enabled, so that the user can
+                // try again. Other states, such as `unavailable`, disable it.
+                if known {
+                    object_remove_state(switch, STATE_DISABLED)?;
+                } else {
+                    object_add_state(switch, STATE_DISABLED)?;
+                }
             }
             match &entity_state {
                 None => set_text(card.value, "-")?,
@@ -612,6 +644,13 @@ impl Interface {
             for button in &card.buttons {
                 if button.object == target {
                     let control = button.control;
+                    if control == Control::Toggle {
+                        // Only the next confirmed state may move the switch.
+                        let checked = self.states[card_index]
+                            .as_ref()
+                            .is_some_and(|state| state.state == "on");
+                        unsafe { set_checked(target, checked)? };
+                    }
                     return self.act(card_index, control);
                 }
             }

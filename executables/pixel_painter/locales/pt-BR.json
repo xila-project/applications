@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Editor de pixels"
-  },
   "controls": {
     "undo": "Desfazer",
     "clear": "Limpar",

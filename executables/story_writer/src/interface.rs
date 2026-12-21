@@ -13,6 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 /// Button indices of the action bar.
 const WRITE: u32 = 0;
 const STOP: u32 = 1;
+/// Font identifier of the guest graphics interface for the small font.
+const FONT_SMALL: u32 = 0;
 /// Longest prompt, in bytes. Each token covers at least one byte. The encoder adds the
 /// beginning of text token and a leading space, so a prompt of at most 125 bytes gives at most
 /// 127 tokens, which fit in the caches of the model. The text area counts characters, so
@@ -110,9 +112,7 @@ impl Interface {
             window_set_icon(window, ICON_TEXT.as_ptr(), ICON_COLOR)?;
             let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), 0);
             object_set_flex_flow(window, FlexFlow::Column)?;
-            object_set_padding(window, 4)?;
-            let title = label_create(window)?;
-            label_set_text(title, t!(c"app.title").as_ptr().cast_mut())?;
+            object_set_padding(window, layout::INSET)?;
             let prompt = textarea_create(window)?;
             textarea_set_one_line(prompt, true)?;
             textarea_set_max_length(prompt, PROMPT_LENGTH as u32)?;
@@ -127,11 +127,15 @@ impl Interface {
                 c"".as_ptr(),
             ];
             buttonmatrix_set_map(actions, action_map.as_ptr())?;
-            let story = label_create(window)?;
+            let page = card_create(window)?;
+            object_set_width(page, percentage(100)?)?;
+            object_set_flex_grow(page, 1)?;
+            object_set_padding(page, layout::INSET)?;
+            let story = label_create(page)?;
             object_set_width(story, percentage(100)?)?;
-            object_set_flex_grow(story, 1)?;
-            object_add_flag(story, ObjectFlag::Scrollable)?;
+            label_set_text(story, c"".as_ptr())?;
             let status = label_create(window)?;
+            object_set_font(status, FONT_SMALL, 0)?;
             object_set_width(status, percentage(100)?)?;
             object_add_flag(actions, ObjectFlag::EventBubble)?;
             let seed = std::time::SystemTime::now()

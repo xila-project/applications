@@ -33,7 +33,6 @@
   "header": {
     "importing": "Cargando el panel de control...",
     "loading": "Cargando...",
-    "title": "Panel de control",
     "updated": "Actualizado hace {age}"
   },
   "invalid": {
@@ -86,9 +85,9 @@
     "url": "URL de Grafana"
   },
   "tile": {
-    "more": "+{count} más",
+    "more": "{count} ocultas",
     "no_data": "Sin datos",
-    "range": "{minimum} a {maximum}"
+    "range": "Rango {minimum} - {maximum}"
   },
   "units": {
     "bytes": "Bytes",

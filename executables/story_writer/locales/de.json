@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Story Writer - ein winziges Modell schreibt eine Geschichte"
-  },
   "controls": {
     "write": "Schreiben",
     "stop": "Stopp"

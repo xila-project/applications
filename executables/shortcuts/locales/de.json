@@ -24,9 +24,6 @@
     "storage": "Die Konfiguration konnte nicht gelesen werden",
     "too_large": "Die Konfigurationsdatei ist zu groß"
   },
-  "header": {
-    "title": "Kurzbefehle"
-  },
   "mouse": {
     "left_click": "Linksklick",
     "pad_hint": "Ziehen Sie auf dem Pad, um den Zeiger zu bewegen",

@@ -142,6 +142,8 @@ impl Interface {
             object_set_font(window, 1, 0)?;
             let header = Self::container(window, FlexFlow::Row, 4)?;
             object_set_height(header, 40)?;
+            // Wide displays show the undo button at the right edge.
+            object_set_flex_align(header, FlexAlign::End, FlexAlign::Center, FlexAlign::Center)?;
             let mut controls = Vec::new();
             let mut navigation = Vec::new();
             if compact {
@@ -158,10 +160,6 @@ impl Interface {
                     controls.push((button, 10 + index as u32));
                     navigation.push(button);
                 }
-            } else {
-                let title = Self::label(header, t!(c"app.title"))?;
-                object_set_font(title, 2, 0)?;
-                object_set_flex_grow(title, 1)?;
             }
             let undo = Self::button(header, t!(c"controls.undo"), 2)?;
             controls.push((undo, 0));
@@ -294,6 +292,8 @@ impl Interface {
             object_remove_flag(canvas, ObjectFlag::Scrollable)?;
             let status = Self::label(window, c"")?;
             object_set_width(status, percentage(100)?)?;
+            object_set_text_align(status, TextAlign::Center as u32, 0)?;
+            object_set_font(status, 0, 0)?;
             let mut ui = Self {
                 window,
                 canvas,
@@ -365,7 +365,7 @@ impl Interface {
             object_set_theme_variant(button, variant)?;
             object_set_min_max_size(button, 0, 16384, 0, 16384, 0)?;
             object_set_height(button, 32)?;
-            object_set_padding(button, 4)?;
+            object_set_padding(button, layout::INSET)?;
             let label = Self::label(button, text)?;
             object_align(label, Align::Center, 0, 0)?;
             Ok(button)
