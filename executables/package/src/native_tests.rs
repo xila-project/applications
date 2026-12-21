@@ -633,6 +633,26 @@ impl Registry {
     }
 }
 
+/// The activation fails once, then the recovery of the installer completes it.
+#[task::test]
+async fn an_upgrade_that_a_recovery_completes_succeeds() {
+    let mut device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+    registry.publish(&[&Fixture::native("1.1.0", &developer)]);
+    transaction::FAILED_ORIGIN_WRITES.store(1, Ordering::Release);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    let origin = repository::origin(device.vfs, device.task, NAME).await;
+    assert_eq!(origin.unwrap().unwrap().version, "1.1.0");
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
+}
+
 /// The registry trust chain treats native and WebAssembly entries alike: the
 /// installer selects the newest entry that fits the device.
 #[task::test]
