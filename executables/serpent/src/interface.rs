@@ -150,7 +150,7 @@ impl Interface {
             let field = object_create(play)?;
             object_set_surface(field, SURFACE_MUTED)?;
             object_set_padding(field, 0)?;
-            object_set_radius(field, 0, 0)?;
+            object_set_radius(field, 6, 0)?;
             object_set_border(field, BORDER_COLOR, BORDER, BORDER_SIDE_FULL, 0)?;
             object_remove_flag(field, ObjectFlag::Scrollable)?;
 
@@ -159,16 +159,19 @@ impl Interface {
 
             let mut arrows = [(0, Direction::Up); 4];
             for (slot, (text, direction)) in arrows.iter_mut().zip([
-                (c"^", Direction::Up),
-                (c"<", Direction::Left),
-                (c"v", Direction::Down),
-                (c">", Direction::Right),
+                // Arrow symbols of the built-in symbol font.
+                (c"\u{F077}", Direction::Up),
+                (c"\u{F053}", Direction::Left),
+                (c"\u{F078}", Direction::Down),
+                (c"\u{F054}", Direction::Right),
             ]) {
                 let (button, _) = Self::button(play, text, VARIANT_OUTLINE)?;
                 *slot = (button, direction);
             }
             let status_label = Self::label(window, c"")?;
             object_set_width(status_label, percentage(100)?)?;
+            object_set_text_align(status_label, TextAlign::Center as u32, 0)?;
+            object_set_font(status_label, 0, 0)?;
 
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -250,7 +253,7 @@ impl Interface {
             object_set_theme_variant(button, variant)?;
             object_set_min_max_size(button, 0, 16384, 0, 16384, 0)?;
             object_set_height(button, 32)?;
-            object_set_padding(button, 4)?;
+            object_set_padding(button, wasm::layout::INSET)?;
             let label = Self::label(button, text)?;
             object_align(label, Align::Center, 0, 0)?;
             Ok((button, label))

@@ -24,9 +24,6 @@
     "storage": "La configuration n’a pas pu être lue",
     "too_large": "Le fichier de configuration est trop volumineux"
   },
-  "header": {
-    "title": "Raccourcis"
-  },
   "mouse": {
     "left_click": "Clic gauche",
     "pad_hint": "Glissez sur le pavé pour déplacer le pointeur",

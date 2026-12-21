@@ -1,6 +1,6 @@
-//! Main screen: a header with the title and the connection state of the
-//! emulation device, then tabs for the media keys, the shortcut buttons of
-//! the active profile, the optional mouse pad and the settings.
+//! Main screen: the connection state of the emulation device, then tabs for
+//! the media keys, the shortcut buttons of the active profile, the optional
+//! mouse pad and the settings.
 //!
 //! The buttons are disabled while no computer listens, and a clear message
 //! shows when this device has no emulation device node at all.
@@ -128,12 +128,7 @@ impl Interface {
                 3
             };
 
-            let header = flex(window, FlexFlow::Row)?;
-            object_set_padding(header, 2)?;
-            let title = label(header, t!("header.title"), FONT_LARGE)?;
-            object_set_width(title, 0)?;
-            object_set_flex_grow(title, 1)?;
-            let status = label(header, "", FONT_SMALL)?;
+            let status = label(window, "", FONT_SMALL)?;
             object_set_text_color(status, MUTED_COLOR, 0)?;
 
             let notice = paragraph(window, "", FONT_SMALL)?;
@@ -314,6 +309,7 @@ impl Interface {
             object_set_width(row, percentage(100)?)?;
             object_set_flex_grow(row, 1)?;
             object_set_flex_flow(row, FlexFlow::RowWrap)?;
+            object_set_padding(row, layout::INSET)?;
             object_set_flex_align(row, FlexAlign::Center, FlexAlign::Center, FlexAlign::Center)?;
             object_add_flag(row, ObjectFlag::Scrollable)?;
             let controls: [(&str, u16); 7] = [
@@ -328,7 +324,7 @@ impl Interface {
             for (symbol, usage) in controls {
                 let (object, caption) = labelled_button(row, symbol, OUTLINE)?;
                 object_set_font(caption, FONT_LARGE, 0)?;
-                object_set_width(object, percentage(23)?)?;
+                object_set_size(object, percentage(22)?, 48)?;
                 self.media_buttons.push(MediaButton { object, usage });
             }
             Ok(())
@@ -501,7 +497,7 @@ impl Interface {
         }
     }
 
-    /// Asks the device for the connection state and updates the header.
+    /// Asks the device for the connection state and updates the status line.
     fn poll_status(&mut self) {
         self.next_poll = Instant::now() + STATUS_POLL_PERIOD;
         let Some(device) = &mut self.device else {
@@ -554,7 +550,7 @@ impl Interface {
         }
     }
 
-    /// The header status line: the connection state, and the caps lock
+    /// The status line: the connection state, and the caps lock
     /// indicator when the computer reports it.
     fn update_status(&mut self) -> wasm::Result<()> {
         let (text, color) = if self.device.is_none() {

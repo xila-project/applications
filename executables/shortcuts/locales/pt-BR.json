@@ -24,9 +24,6 @@
     "storage": "Não foi possível ler a configuração",
     "too_large": "O arquivo de configuração é muito grande"
   },
-  "header": {
-    "title": "Atalhos"
-  },
   "mouse": {
     "left_click": "Clique esquerdo",
     "pad_hint": "Arraste no painel para mover o ponteiro",
