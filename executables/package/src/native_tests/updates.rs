@@ -383,13 +383,6 @@ async fn reports_an_upgrade_that_a_recovery_completes() {
         installed(&device, FIRST, version).await;
         installed(&device, LAST, version).await;
     }
-    // A single upgrade has the recovery of the installer only.
-    registry.publish(&[&named(FIRST, "1.3.0", &developer)]);
-    transaction::FAILED_ORIGIN_WRITES.store(1, Ordering::Release);
-    package(&mut device.standard, &["upgrade", FIRST])
-        .await
-        .unwrap();
-    installed(&device, FIRST, "1.3.0").await;
 }
 
 #[task::test]

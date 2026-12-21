@@ -769,8 +769,7 @@ fn origin_of(found: &Match) -> Origin {
 }
 
 /// Resolve `name` (optionally at `version`) in the configured repositories,
-/// verify everything from their root keys, and install or upgrade it from the
-/// local `archive` or from a download.
+/// verify everything from their root keys, download and install or upgrade it.
 #[allow(clippy::too_many_arguments)]
 pub async fn install(
     session: &mut Session,
