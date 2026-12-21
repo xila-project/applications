@@ -191,10 +191,8 @@ pub async fn unfinished(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Option<String>, String> {
-    let mut storage = VirtualStorage::new(vfs, task);
-    let journal = storage
-        .read(JOURNAL, xila_package_manifest::MAX_MANIFEST_BYTES)
-        .await?;
+    let limit = xila_package_manifest::MAX_MANIFEST_BYTES;
+    let journal = VirtualStorage::new(vfs, task).read(JOURNAL, limit).await?;
     Ok(journal.map(|journal| {
         let transaction = xila_package_manifest::decode_transaction(&journal);
         let name = transaction.map_or("unknown package".into(), |transaction| transaction.name);

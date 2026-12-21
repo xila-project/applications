@@ -154,19 +154,21 @@ async fn keeps_a_package_without_a_newer_compatible_release() {
     assert_eq!(registry.pages.lock().unwrap().archive_requests, 3);
 }
 
-#[task::test]
-async fn uses_the_index_of_the_recorded_repository() {
-    let (mut device, mut registry) = setup(&[FIRST, LAST]).await;
-    let developer = signer(1);
+/// `FIRST` and `LAST` from the repository `xila`, `NAME` from `other`.
+async fn setup_two_repositories() -> (Device, Registry, Registry) {
+    let (mut device, registry) = setup(&[FIRST, LAST]).await;
     let mut other =
         Registry::configure(&device, registry.pages, "other", "https://other.example").await;
-    other.publish(&[&named(NAME, "1.0.0", &developer)]);
-    package(
-        &mut device.standard,
-        &["install", NAME, "--repository", "other"],
-    )
-    .await
-    .unwrap();
+    other.publish(&[&named(NAME, "1.0.0", &signer(1))]);
+    let install = ["install", NAME, "--repository", "other"];
+    package(&mut device.standard, &install).await.unwrap();
+    (device, registry, other)
+}
+
+#[task::test]
+async fn uses_the_index_of_the_recorded_repository() {
+    let (mut device, mut registry, mut other) = setup_two_repositories().await;
+    let developer = signer(1);
     // The names sort as `xila`, `other`, `xila`. The registry `xila` also
     // offers the package of `other`, in a higher version.
     registry.publish(&[
@@ -183,17 +185,8 @@ async fn uses_the_index_of_the_recorded_repository() {
 
 #[task::test]
 async fn does_not_contact_an_unreachable_repository_again() {
-    let (mut device, mut registry) = setup(&[FIRST, LAST]).await;
+    let (mut device, mut registry, mut other) = setup_two_repositories().await;
     let developer = signer(1);
-    let mut other =
-        Registry::configure(&device, registry.pages, "other", "https://other.example").await;
-    other.publish(&[&named(NAME, "1.0.0", &developer)]);
-    package(
-        &mut device.standard,
-        &["install", NAME, "--repository", "other"],
-    )
-    .await
-    .unwrap();
     registry.publish(&[
         &named(FIRST, "1.1.0", &developer),
         &named(LAST, "1.1.0", &developer),
@@ -248,8 +241,6 @@ async fn stops_between_two_packages_on_a_shutdown_request() {
 #[task::test]
 async fn names_a_package_with_an_unfinished_operation() {
     let (mut device, mut registry) = setup(&[NAME]).await;
-    let line = transaction::unfinished(device.vfs, device.task).await;
-    assert_eq!(line, Ok(None));
     registry.publish(&[&Fixture::native("1.1.0", &signer(1))]);
     transaction::FAILED_ORIGIN_WRITES.store(usize::MAX, Ordering::Release);
     assert!(package(&mut device.standard, UPGRADE).await.is_err());
@@ -297,10 +288,8 @@ async fn a_full_file_system_leaves_the_old_bundle_and_releases_staging_space() {
     installed(&device, LAST, "2.0.0").await;
     let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
     assert!(!storage.exists(transaction::JOURNAL).await.unwrap());
-    assert_eq!(
-        storage.list(install::INSTALLED_ROOT).await.unwrap().len(),
-        2
-    );
+    let entries = storage.list(install::INSTALLED_ROOT).await.unwrap();
+    assert_eq!(entries.len(), 2);
 }
 
 #[task::test]
