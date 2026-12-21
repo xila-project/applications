@@ -15,8 +15,8 @@ use std::{
 };
 
 use console_protocol::{
-    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_PATH,
-    MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request, encode_frame,
+    EntryKind, Event, FailureCode, INTERRUPT, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE,
+    MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request, encode_frame,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -862,6 +862,141 @@ impl DirectBaseOperations for TerminalBytes {
 
 impl MountOperations for TerminalBytes {}
 impl DirectCharacterDevice for TerminalBytes {}
+
+#[derive(Default)]
+struct DownloadState {
+    input: VecDeque<u8>,
+    output: Vec<u8>,
+    interrupted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct DownloadConsole(&'static Mutex<DownloadState>);
+
+impl DirectBaseOperations for DownloadConsole {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut state = self.0.lock().unwrap();
+        let count = state.input.len().min(buffer.len());
+        for (byte, value) in buffer.iter_mut().zip(state.input.drain(..count)) {
+            *byte = value;
+        }
+        // Like the board consoles, an empty console has no result yet.
+        if count == 0 {
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(count))
+        }
+    }
+
+    fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        let mut state = self.0.lock().unwrap();
+        state.output.extend_from_slice(buffer);
+        if !state.interrupted && matches!(responses(&state.output).last(), Some(Response::Data(_)))
+        {
+            state.input.push_back(INTERRUPT);
+            state.interrupted = true;
+        }
+        Poll::Ready(Ok(buffer.len()))
+    }
+}
+
+impl MountOperations for DownloadConsole {
+    fn unmount(&self) -> io_error::Result<()> {
+        Ok(())
+    }
+}
+impl DirectCharacterDevice for DownloadConsole {}
+
+#[task::test]
+async fn control_c_stops_a_download_after_the_first_data_frame() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+
+    let path = "/transfer-test/download";
+    let contents = [42; 3 * MAXIMUM_DATA];
+    File::write_to_path(file_system, task, path, &contents)
+        .await
+        .unwrap();
+    // The mounted devices need a console with a static lifetime.
+    let console = DownloadConsole(Box::leak(Box::default()));
+    console.0.lock().unwrap().input = frames(&[Message::Read { path }]).into();
+    let terminal_path = "/transfer-test/download-terminal";
+    let output_path = "/transfer-test/download-output";
+    file_system
+        .mount_character_device(
+            task,
+            terminal_path,
+            TerminalInputDevice::new(console, console),
+        )
+        .await
+        .unwrap();
+    file_system
+        .mount_character_device(task, output_path, console)
+        .await
+        .unwrap();
+    let mut terminal = File::open(file_system, task, terminal_path, AccessFlags::Read.into())
+        .await
+        .unwrap();
+    let standard = Standard::new(
+        context,
+        terminal.duplicate().await.unwrap(),
+        File::open(file_system, task, output_path, AccessFlags::Write.into())
+            .await
+            .unwrap(),
+        File::open(file_system, task, "/errors", AccessFlags::Write.into())
+            .await
+            .unwrap(),
+    );
+    let status = execute(
+        context,
+        "/applications/executables/transfer",
+        vec!["serve".into()],
+        standard,
+        None,
+    )
+    .await
+    .unwrap()
+    .join()
+    .await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&console.0.lock().unwrap().output);
+    assert_eq!(
+        answers.len(),
+        2,
+        "a stopped download must omit the final digest"
+    );
+    assert_eq!(
+        answers,
+        [
+            Response::Welcome {
+                privileged: true,
+                debugging: false,
+            },
+            Response::Data(contents[..MAXIMUM_DATA].to_vec()),
+        ]
+    );
+    assert_eq!(
+        terminal
+            .control(GET_TERMINAL_ATTRIBUTES, &())
+            .await
+            .unwrap(),
+        TerminalAttributes::INTERACTIVE
+    );
+    console.0.lock().unwrap().input.extend(b"pwd\n");
+    let mut command = [0; 8];
+    let count = terminal.read(&mut command).await.unwrap();
+    assert_eq!(&command[..count], b"pwd\n");
+    terminal.close(file_system).await.unwrap();
+    file_system.unmount(terminal_path, false).await.unwrap();
+    file_system.unmount(output_path, false).await.unwrap();
+}
 
 struct TerminalProbe;
 

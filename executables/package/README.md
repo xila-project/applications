@@ -75,6 +75,14 @@ A repository that requires a hybrid root needs a hybrid root pin. Supply
 a repository pin as a suite name and canonical Base64 payload, for example
 `ed25519:<base64>`.
 
+The installer reads only a registry `root.json` of format 3. It refuses a root
+of another format and reports both formats. The saved state of a repository
+does not change with the format: the new root needs a version that is not
+older than the saved one, and a signature of the pinned root key. The
+installer does not install firmware and does not enable the `firmware-update`
+feature of `xila-package-manager`. It still requires that a key of the
+`firmware_keys` list has no other role.
+
 Enable the `slh-dsa-sha2-128s` Cargo feature to verify SLH-DSA-SHA2-128s
 signatures and the Ed25519 hybrid. It is off by default. Check the target
 stack margin before enabling it in firmware. The Cortex-M4 verifier probe

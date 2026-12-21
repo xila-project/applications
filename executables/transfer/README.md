@@ -20,6 +20,10 @@ and run also require both the responder task and the invoking task to be root
 or members of the `sudo` group. Use absolute device paths for file operations.
 The run command also accepts a name from `/applications/executables`.
 
+During `xila device pull`, the responder checks for Control+C between data
+frames. When it sees Control+C, it closes the source file and returns control
+to the shell. The host discards the incomplete download.
+
 The responder reserves the `.transfer` suffix for staging. It writes each
 upload to an exclusive temporary file in the destination directory. After
 the size and SHA-256 digest checks pass, Core replaces the destination in one
