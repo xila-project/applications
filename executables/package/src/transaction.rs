@@ -28,6 +28,11 @@ pub const LAYOUT: Layout<'static> = Layout {
 /// One package operation at a time on this device.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Number of the next writes of origin records that fail, for the tests.
+#[cfg(test)]
+pub static FAILED_ORIGIN_WRITES: portable_atomic::AtomicUsize =
+    portable_atomic::AtomicUsize::new(0);
+
 pub struct VirtualStorage {
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
@@ -95,6 +100,16 @@ impl Storage for VirtualStorage {
     }
 
     async fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        #[cfg(test)]
+        if path.starts_with(repository::ORIGINS)
+            && FAILED_ORIGIN_WRITES
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                    count.checked_sub(1)
+                })
+                .is_ok()
+        {
+            return Err(error("cannot write", path, "injected failure"));
+        }
         // Writes everything, then closes the file, which flushes it.
         File::write_to_path(self.vfs, self.task, Path::from_str(path), bytes)
             .await
