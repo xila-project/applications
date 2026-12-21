@@ -45,6 +45,11 @@ The responder saves the input terminal attributes and selects raw input
 before it sends the welcome frame. It restores the saved attributes when it
 runs a program and when the session exits.
 
+For a download, the responder checks for Control+C before it sends each
+data frame or the final digest. The check reads available input without
+waiting. On interruption, the responder closes the file and ends the
+session without sending the final digest ([Applications #552](https://github.com/xila-project/applications/issues/552)).
+
 ## Consequences
 
 An operator can recover after a reset without discarding the previous

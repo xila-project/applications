@@ -10,10 +10,16 @@ use alloc::{
     vec::Vec,
 };
 use console_protocol::{
-    EntryKind, Event, FailureCode, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE, MAXIMUM_TEXT, Message,
-    Services, VERSION, encode_frame,
+    EntryKind, Event, FailureCode, INTERRUPT, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE,
+    MAXIMUM_TEXT, Message, Services, VERSION, encode_frame,
 };
-use core::time::Duration;
+use core::{
+    future::Future,
+    ops::Range,
+    pin::pin,
+    task::{Context, Poll, Waker},
+    time::Duration,
+};
 use embassy_time::with_deadline;
 use embedded_i18n::t;
 use executable::Standard;
@@ -61,12 +67,46 @@ enum Flow {
     End,
 }
 
+struct ConsoleInput {
+    bytes: [u8; 64],
+    pending: Range<usize>,
+}
+
+impl ConsoleInput {
+    fn interrupt_pending(&mut self, input: &mut File<'_>) -> io_error::Result<bool> {
+        if self.bytes[self.pending.clone()].contains(&INTERRUPT) {
+            return Ok(true);
+        }
+        if self.pending.is_empty() {
+            self.pending = 0..0;
+        }
+        let index = self.pending.end;
+        let Some(byte) = self.bytes.get_mut(index) else {
+            return Ok(false);
+        };
+
+        // The host waits for DataEnd. Read only one byte so an interrupt does
+        // not consume the next shell command. Keep any other byte for the decoder.
+        let result = pin!(input.read(core::slice::from_mut(byte)))
+            .poll(&mut Context::from_waker(Waker::noop()));
+        match result {
+            Poll::Ready(Ok(0) | Err(io_error::Kind::WouldBlock)) | Poll::Pending => Ok(false),
+            Poll::Ready(Ok(_)) => {
+                self.pending.end += 1;
+                Ok(*byte == INTERRUPT)
+            }
+            Poll::Ready(Err(error)) => Err(error),
+        }
+    }
+}
+
 struct Session<'s> {
     standard: &'s mut Standard<'static>,
     task: TaskIdentifier,
     privileged: bool,
     write: Option<Write>,
     terminal: Option<TerminalAttributes>,
+    input: ConsoleInput,
     line: [u8; MAXIMUM_LINE],
 }
 
@@ -83,6 +123,10 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
         privileged,
         write: None,
         terminal,
+        input: ConsoleInput {
+            bytes: [0; 64],
+            pending: 0..0,
+        },
         line: [0; MAXIMUM_LINE],
     };
     let result = match session.set_terminal(TerminalAttributes::RAW).await {
@@ -108,14 +152,18 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
     }
 
     let mut decoder = LineDecoder::new();
-    let mut input = [0u8; 64];
     let mut deadline = task::deadline_after_nanoseconds(IDLE_TIMEOUT_NANOSECONDS);
     'session: loop {
         // A ready read can win over an expired deadline when input is continuous.
         if embassy_time::Instant::now() >= deadline {
             break Ok(());
         }
-        let count = match with_deadline(deadline, session.standard.input().read(&mut input)).await {
+        let count = match with_deadline(
+            deadline,
+            session.standard.input().read(&mut session.input.bytes),
+        )
+        .await
+        {
             Err(_) | Ok(Ok(0)) => break Ok(()),
             Ok(Ok(count)) => count,
             Ok(Err(io_error::Kind::WouldBlock)) => {
@@ -124,7 +172,9 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
             }
             Ok(Err(error)) => break Err(t!("errors.console_read", error = error).to_string()),
         };
-        for &byte in &input[..count] {
+        session.input.pending = 0..count;
+        while let Some(index) = session.input.pending.next() {
+            let byte = session.input.bytes[index];
             let message = match decoder.push(byte) {
                 Some(Event::Interrupt) => break 'session Ok(()),
                 Some(Event::Line {
@@ -350,7 +400,10 @@ impl Session<'_> {
             }
             Message::Statistics { path } => self.statistics(path).await,
             Message::List { path } => self.list(path).await,
-            Message::Read { path } => self.read(path).await,
+            Message::Read { path } => match self.read(path).await {
+                Ok(result) => return result,
+                Err(failure) => Err(failure),
+            },
             Message::WriteBegin { path, size } => self.write_begin(path, size).await,
             Message::WriteData { data } => self.write_data(data).await,
             Message::WriteEnd { digest } => self.write_end(digest).await,
@@ -418,7 +471,7 @@ impl Session<'_> {
         Ok(result)
     }
 
-    async fn read(&mut self, path: &str) -> Result<Result<(), String>, Failure> {
+    async fn read(&mut self, path: &str) -> Result<Result<Flow, String>, Failure> {
         let path = absolute(path)?;
         let virtual_file_system = self.virtual_file_system();
         let not_regular = || {
@@ -457,15 +510,22 @@ impl Session<'_> {
             let count = match file.read(&mut buffer).await {
                 Ok(count) => count,
                 Err(error) => {
-                    let _ = file.close(virtual_file_system).await;
                     // The host already received data: it sees the failure
                     // instead of the end of the file.
-                    return Err(failure(t!("errors.read_file"), error));
+                    break Err(failure(t!("errors.read_file"), error));
                 }
             };
+            match self.input.interrupt_pending(self.standard.input()) {
+                Ok(true) => break Ok(Ok(Flow::End)),
+                Ok(false) => {}
+                Err(error) => break Ok(Err(t!("errors.console_read", error = error).to_string())),
+            }
             if count == 0 {
                 let digest: [u8; 32] = hasher.finalize().into();
-                break self.send(&Message::DataEnd { digest }).await;
+                break Ok(self
+                    .send(&Message::DataEnd { digest })
+                    .await
+                    .map(|()| Flow::Continue));
             }
             hasher.update(&buffer[..count]);
             if let Err(error) = self
@@ -474,11 +534,11 @@ impl Session<'_> {
                 })
                 .await
             {
-                break Err(error);
+                break Ok(Err(error));
             }
         };
         let _ = file.close(virtual_file_system).await;
-        Ok(result)
+        result
     }
 
     async fn write_begin(&mut self, path: &str, size: u64) -> Result<Result<(), String>, Failure> {
