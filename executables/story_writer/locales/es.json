@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Story Writer - un modelo diminuto escribe una historia"
-  },
   "controls": {
     "write": "Escribir",
     "stop": "Detener"

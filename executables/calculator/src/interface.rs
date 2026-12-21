@@ -200,6 +200,7 @@ impl Interface {
                 let text = CString::new(text).map_err(|_| -1)?;
                 let label = label_create(button)?;
                 label_set_text(label, text.as_ptr())?;
+                object_set_font(label, FONT_LARGE, 0)?;
                 object_align(label, Align::Center, 0, 0)?;
                 self.keys.push((button, key));
             }
@@ -239,7 +240,15 @@ impl Interface {
                     // One line: mode selector on the left, result filling the rest.
                     object_set_width(self.display_label, 0)?;
                     object_set_flex_grow(self.display_label, 1)?;
-                    object_set_font(self.display_label, FONT_LARGE, 0)?;
+                    object_set_font(
+                        self.display_label,
+                        if object_get_width(self.window)? >= 400 {
+                            FONT_EXTRA_LARGE
+                        } else {
+                            FONT_LARGE
+                        },
+                        0,
+                    )?;
                 }
             }
         }

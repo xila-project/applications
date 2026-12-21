@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - 绘制一个 0 到 9 的数字"
-  },
   "controls": {
     "recognize": "识别",
     "undo": "撤销",
     "clear": "清除"
   },
   "status": {
-    "ready": "使用鼠标或手指绘制一个数字",
+    "ready": "绘制一个数字，即可在本设备上运行神经网络。",
     "drawing": "正在绘制..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "加载数字识别模型失败"
   },
   "results": {
-    "digit": "数字",
-    "scores": "模型评分",
-    "inference": "推理时间",
+    "inference": "设备端推理",
     "backend": "后端"
   }
 }

@@ -24,9 +24,6 @@
     "storage": "无法读取配置",
     "too_large": "配置文件过大"
   },
-  "header": {
-    "title": "快捷键"
-  },
   "mouse": {
     "left_click": "左键",
     "pad_hint": "在触摸板上拖动以移动指针",

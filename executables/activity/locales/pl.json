@@ -1,6 +1,5 @@
 {
   "app": {
-    "title": "Aktywność systemu",
     "sources": "Zegar, rejestr zadań, urządzenia i alokator Xila"
   },
   "metrics": {

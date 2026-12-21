@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - Narysuj cyfrę od 0 do 9"
-  },
   "controls": {
     "recognize": "Rozpoznaj",
     "undo": "Cofnij",
     "clear": "Wyczyść"
   },
   "status": {
-    "ready": "Narysuj cyfrę myszą lub palcem",
+    "ready": "Narysuj cyfrę, aby uruchomić sieć neuronową na tym urządzeniu.",
     "drawing": "Rysowanie..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "Nie udało się załadować modelu rozpoznawania cyfr"
   },
   "results": {
-    "digit": "Cyfra",
-    "scores": "Wyniki modelu",
-    "inference": "Czas wnioskowania",
+    "inference": "Wnioskowanie na urządzeniu",
     "backend": "Backend"
   }
 }

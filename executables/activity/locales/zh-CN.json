@@ -1,6 +1,5 @@
 {
   "app": {
-    "title": "系统活动",
     "sources": "Xila 时钟、任务注册表、设备和内存分配器"
   },
   "metrics": {

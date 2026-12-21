@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - Desenhe um dígito de 0 a 9"
-  },
   "controls": {
     "recognize": "Reconhecer",
     "undo": "Desfazer",
     "clear": "Limpar"
   },
   "status": {
-    "ready": "Desenhe um dígito com o mouse ou o dedo",
+    "ready": "Desenhe um dígito para executar a rede neural neste dispositivo.",
     "drawing": "Desenhando..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "Falha ao carregar o modelo de reconhecimento de dígitos"
   },
   "results": {
-    "digit": "Dígito",
-    "scores": "Pontuações do modelo",
-    "inference": "Tempo de inferência",
+    "inference": "Inferência no dispositivo",
     "backend": "Backend"
   }
 }

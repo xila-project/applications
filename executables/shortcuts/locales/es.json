@@ -24,9 +24,6 @@
     "storage": "No se pudo leer la configuración",
     "too_large": "El archivo de configuración es demasiado grande"
   },
-  "header": {
-    "title": "Atajos"
-  },
   "mouse": {
     "left_click": "Clic izquierdo",
     "pad_hint": "Arrastre en el panel para mover el puntero",
