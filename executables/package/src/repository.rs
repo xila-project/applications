@@ -21,8 +21,8 @@ use xila_package_manager::trust::{self, PolicyFloor, SignedRotation, TrustedRoot
 use xila_package_manifest::{
     INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION,
     ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, Suite,
-    SuitePolicy, decode_public_key, decode_repository, decode_rotation, decode_sha256,
-    encode_public_key, index_packages, index_versions,
+    SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key, decode_repository, decode_rotation,
+    decode_sha256, encode_public_key, index_packages, index_versions,
 };
 use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
 
@@ -270,6 +270,25 @@ pub(crate) fn rejected(repository: &str, path: &str, problem: trust::Error) -> S
     format!("{repository}: {path} rejected: {problem}")
 }
 
+/// Why `root.json` was refused. A root of another format fails the signature
+/// check or the parser first, so name the two formats instead. The document
+/// is not authenticated here: its format version only selects the message.
+fn root_rejected(repository: &str, root: &[u8], problem: trust::Error) -> String {
+    #[derive(Deserialize)]
+    struct Header {
+        format_version: u32,
+    }
+    match core::str::from_utf8(root)
+        .ok()
+        .and_then(|text| miniserde::json::from_str::<Header>(text).ok())
+    {
+        Some(Header { format_version }) if format_version != TRUST_FORMAT_VERSION => format!(
+            "{repository}: {ROOT_PATH} has format {format_version}, but this system reads only format {TRUST_FORMAT_VERSION}; the repository or the system needs an update"
+        ),
+        _ => rejected(repository, ROOT_PATH, problem),
+    }
+}
+
 /// A repository whose root key the user still has to confirm.
 pub struct Pending {
     state: RepositoryState,
@@ -331,9 +350,8 @@ pub async fn prepare(
             bootstrap(name, &bytes, &signature, key, 0, PolicyFloor::default())?,
             key,
         ),
-        None => {
-            TrustedRoot::first_use(&bytes, &signature).map_err(|e| rejected(name, ROOT_PATH, e))?
-        }
+        None => TrustedRoot::first_use(&bytes, &signature)
+            .map_err(|e| root_rejected(name, &bytes, e))?,
     };
     repository.root_key = encode_public_key(&key);
     repository.root_version = trusted.version();
@@ -370,7 +388,7 @@ fn bootstrap(
     floor: PolicyFloor,
 ) -> Result<TrustedRoot, String> {
     let trusted = TrustedRoot::bootstrap(root, signature, &[key], version, floor)
-        .map_err(|e| rejected(name, ROOT_PATH, e))?;
+        .map_err(|e| root_rejected(name, root, e))?;
     // This installer uses the configured pin at every boot. A hybrid-only
     // root needs the hybrid pin before its policy can be persisted.
     if !trusted.policy_floor().root.allows(key.suite()) {
@@ -984,6 +1002,7 @@ mod tests {
             }],
             repository_policy: SuitePolicy::Ed25519,
             package_policy: SuitePolicy::HybridRequired,
+            firmware_keys: Vec::new(),
         };
         let signed = |root: &Root| {
             let bytes = encode_root(root).unwrap();
