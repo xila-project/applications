@@ -32,6 +32,9 @@ use crate::{
     transaction::{LAYOUT, Session, VirtualStorage},
 };
 
+#[cfg(feature = "package-updates")]
+pub mod updates;
+
 pub const REPOSITORIES: &str = "/configuration/system/packages/repositories";
 pub const ORIGINS: &str = "/configuration/system/packages/installed";
 /// Largest index accepted on a device (the format allows more).
@@ -423,7 +426,7 @@ async fn synchronize(
     Ok((state, trusted, index))
 }
 
-struct Match {
+pub(crate) struct Match {
     repository: Repository,
     trusted: TrustedRoot,
     index: Index,
@@ -439,19 +442,35 @@ enum Persist {
     ReadOnly,
 }
 
+/// Where a lookup takes its authenticated index from. The value only moves into
+/// [`find`], so a box for the large variant would only add an allocation.
+#[allow(clippy::large_enum_variant)]
+enum Metadata {
+    Fetch(RepositoryState),
+    /// The index of an earlier match, already authenticated.
+    #[cfg(feature = "package-updates")]
+    Reuse(Match),
+}
+
 async fn find(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    state: RepositoryState,
+    metadata: Metadata,
     name: &str,
     version: Option<&str>,
     persist: Persist,
 ) -> Result<Option<Match>, String> {
-    let (state, trusted, index) = synchronize(vfs, task, state).await?;
-    if persist == Persist::Save {
-        save(vfs, task, &state).await?;
-    }
-    let repository = state.repository;
+    let (repository, trusted, index) = match metadata {
+        Metadata::Fetch(state) => {
+            let (state, trusted, index) = synchronize(vfs, task, state).await?;
+            if persist == Persist::Save {
+                save(vfs, task, &state).await?;
+            }
+            (state.repository, trusted, index)
+        }
+        #[cfg(feature = "package-updates")]
+        Metadata::Reuse(found) => (found.repository, found.trusted, found.index),
+    };
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,
         Err(trust::Error::NotListed) => return Ok(None),
@@ -694,7 +713,16 @@ async fn resolve(
 ) -> Result<Match, String> {
     let mut matches = Vec::new();
     for repository in repositories {
-        if let Some(found) = find(vfs, task, repository, name, version, Persist::Save).await? {
+        if let Some(found) = find(
+            vfs,
+            task,
+            Metadata::Fetch(repository),
+            name,
+            version,
+            Persist::Save,
+        )
+        .await?
+        {
             matches.push(found);
         }
     }
@@ -729,7 +757,8 @@ fn origin_of(found: &Match) -> Origin {
 }
 
 /// Resolve `name` (optionally at `version`) in the configured repositories,
-/// verify everything from their root keys, download and install or upgrade it.
+/// verify everything from their root keys, and install or upgrade it from the
+/// local `archive` or from a download.
 #[allow(clippy::too_many_arguments)]
 pub async fn install(
     session: &mut Session,
@@ -742,27 +771,59 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(vfs, task, repositories, name, version).await?;
-    let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
-    let rotations = signed_rotations(&records);
-    if mode == Mode::Upgrade {
-        installation::check_upgrade::<String>(installed.as_ref(), &origin_of(&found), &rotations)
-            .map_err(|problem| error("cannot upgrade package", problem))?;
-    }
-    let path = install::new_download_path();
-    let result = async {
-        download(vfs, task, &found.entry, &path).await?;
-        let source = install::Source::Registry {
-            repository: &found.repository.name,
-            entry: &found.entry,
-        };
-        install::install_verified(session, vfs, task, &path, source, mode, &rotations).await
-    }
-    .await;
-    let _ = vfs.remove(task, Path::from_str(&path)).await;
+    let installed = apply(session, vfs, task, &found, installed.as_ref(), None, mode).await?;
     Ok(Installed {
-        installed: result?,
+        installed,
         repository: found.repository.name,
     })
+}
+
+/// Install or upgrade `found` from the local `archive`, or from a download
+/// that is deleted afterwards.
+async fn apply(
+    session: &mut Session,
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    found: &Match,
+    installed: Option<&Origin>,
+    archive: Option<&str>,
+    mode: Mode,
+) -> Result<install::Installed, String> {
+    let records = rotation_records(vfs, task, found, installed).await?;
+    let rotations = signed_rotations(&records);
+    if mode == Mode::Upgrade {
+        // The activation checks this again. Refuse here before the download.
+        check_upgrade(found, installed, &rotations)?;
+    }
+    let downloaded = archive.is_none().then(install::new_download_path);
+    let path = archive.or(downloaded.as_deref()).unwrap_or_default();
+    let ready = match downloaded {
+        Some(_) => download(vfs, task, &found.entry, path).await,
+        None => Ok(()),
+    };
+    let result = match ready {
+        Ok(()) => {
+            let source = install::Source::Registry {
+                repository: &found.repository.name,
+                entry: &found.entry,
+            };
+            install::install_verified(session, vfs, task, path, source, mode, &rotations).await
+        }
+        Err(problem) => Err(problem),
+    };
+    if downloaded.is_some() {
+        let _ = vfs.remove(task, Path::from_str(path)).await;
+    }
+    result
+}
+
+fn check_upgrade(
+    found: &Match,
+    installed: Option<&Origin>,
+    rotations: &[SignedRotation<'_>],
+) -> Result<(), String> {
+    installation::check_upgrade::<String>(installed, &origin_of(found), rotations)
+        .map_err(|problem| error("cannot upgrade package", problem))
 }
 
 /// The configured repositories, or only `only`; an error when there is none.
@@ -804,9 +865,16 @@ pub async fn available(
     let mut offers = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let repository_name = repository.repository.name.clone();
-        let entry = find(vfs, task, repository, name, version, Persist::ReadOnly)
-            .await
-            .map(|found| found.map(|found| found.entry));
+        let entry = find(
+            vfs,
+            task,
+            Metadata::Fetch(repository),
+            name,
+            version,
+            Persist::ReadOnly,
+        )
+        .await
+        .map(|found| found.map(|found| found.entry));
         offers.push(Offer {
             repository: repository_name,
             entry,
@@ -888,20 +956,24 @@ pub async fn install_archive(
     only: Option<&str>,
     mode: Mode,
 ) -> Result<Installed, String> {
-    let manifest = install::read_manifest(vfs, task, archive).await?;
-    let name = manifest.name().to_string();
-    let version = manifest.version().to_string();
-    drop(manifest);
+    // The block ends the storage of the manifest, which the future of the
+    // whole installation would otherwise keep.
+    let (name, version) = {
+        let manifest = install::read_manifest(vfs, task, archive).await?;
+        (manifest.name().to_string(), manifest.version().to_string())
+    };
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
     let found = resolve(vfs, task, repositories, &name, Some(&version)).await?;
-    let records = rotation_records(vfs, task, &found, installed.as_ref()).await?;
-    let rotations = signed_rotations(&records);
-    let source = install::Source::Registry {
-        repository: &found.repository.name,
-        entry: &found.entry,
-    };
-    let installed =
-        install::install_verified(session, vfs, task, archive, source, mode, &rotations).await?;
+    let installed = apply(
+        session,
+        vfs,
+        task,
+        &found,
+        installed.as_ref(),
+        Some(archive),
+        mode,
+    )
+    .await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,

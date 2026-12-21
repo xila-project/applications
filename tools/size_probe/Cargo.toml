@@ -25,6 +25,7 @@ xila = { git = "https://github.com/xila-project/core", branch = "main", default-
 activity = ["dep:activity", "graphics"]
 graphical_shell = ["dep:graphical_shell", "graphics"]
 installer = ["dep:installer"]
+installer_updates = ["installer", "installer/package-updates"]
 file_manager = ["dep:file_manager", "graphics"]
 file_manager_actions = ["file_manager", "file_manager/file-actions"]
 shell = ["dep:shell"]

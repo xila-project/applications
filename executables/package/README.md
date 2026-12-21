@@ -117,6 +117,32 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Check and upgrade installed packages
+
+The `package-updates` Cargo feature enables two commands. It is off by default.
+
+```text
+package list --upgradable
+sudo package upgrade --all
+```
+
+The first command lists the package name, installed version, available
+version and repository. It reads signed metadata only. It needs no root
+privileges and does not save repository state or download archives.
+
+Both commands check each package against its recorded repository. They skip
+local archives and bundles without an origin. Consecutive packages from the
+same repository share one authenticated index, of at most 256 KiB. The command
+keeps one index and one registry entry in memory at a time.
+
+`upgrade --all` reports each result. It accepts only a newer compatible
+release with the pinned package key or a verified chain of rotations.
+Each upgrade uses its own journaled transaction. A failure leaves earlier
+upgrades in place and the command continues with the next package.
+Both commands return a failure status if any check or upgrade fails. A check
+also fails when the repository offers no compatible release, or only releases
+older than the installed version.
+
 ## Native packages
 
 A package whose target does not start with `wasm32-` holds native code. Every

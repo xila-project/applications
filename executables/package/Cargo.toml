@@ -10,6 +10,7 @@ description = "Native, CLI-only Xila package installer (verified once at install
 workspace = true
 
 [features]
+package-updates = []
 slh-dsa-sha2-128s = [
   "xila-package-manager/slh-dsa-sha2-128s",
   "xila-package-reader/slh-dsa-sha2-128s",
@@ -26,7 +27,7 @@ getargs-derive = { workspace = true }
 portable-atomic = { workspace = true }
 xila-package-reader = { git = "https://github.com/xila-project/package_manager", branch = "main" }
 xila-package-manifest = { git = "https://github.com/xila-project/package_manager", branch = "main" }
-xila-package-manager = { git = "https://github.com/xila-project/package_manager", branch = "main" }
+xila-package-manager = { default-features = false, git = "https://github.com/xila-project/package_manager", branch = "main" }
 xila-package-verification = { git = "https://github.com/xila-project/package_manager", branch = "main", default-features = false, features = [
   "sha256",
   "ed25519",

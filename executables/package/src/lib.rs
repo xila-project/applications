@@ -172,7 +172,9 @@ async fn install_command(
         .task_manager
         .get_current_task_identifier()
         .await;
-    let line = match options.target() {
+    let target = options.target();
+    let options = options.options;
+    let line = match target {
         cli::Target::Package { name, version } => {
             if options.public_key.is_some() || options.allow_untrusted {
                 return Err(
@@ -327,6 +329,59 @@ async fn search_command(
     Ok(())
 }
 
+/// `package list --upgradable`, or `package upgrade --all` with a session.
+/// A failed package does not stop the others.
+#[cfg(feature = "package-updates")]
+async fn updates_command(
+    standard: &mut Standard<'static>,
+    mut session: Option<&mut transaction::Session>,
+) -> Result<(), String> {
+    use repository::updates::{Status, update};
+
+    let vfs = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let mut cached = None;
+    let mut failures = 0;
+    let mut changed = false;
+    for name in install::list(vfs, task).await? {
+        let line = match update(vfs, task, &name, session.as_deref_mut(), &mut cached).await {
+            Ok(Status::Available(line) | Status::Upgraded(line)) => {
+                changed = true;
+                line
+            }
+            Ok(_) if session.is_none() => continue,
+            Ok(Status::NoRepository) => format!("{name}: skipped, no recorded repository"),
+            Ok(Status::Current) => format!("{name}: up to date"),
+            Err(problem) => {
+                failures += 1;
+                let _ = writeln!(standard.error(), "package: {name}: {problem}");
+                // On a full file system, the recovery of the installer can
+                // fail. The download is deleted now, so there is more space.
+                if let Some(session) = session.as_deref_mut()
+                    && let Err(problem) =
+                        installation::recover(&mut session.storage, &transaction::LAYOUT).await
+                {
+                    let _ = writeln!(standard.error(), "package: recovery failed: {problem}");
+                }
+                continue;
+            }
+        };
+        write_line(standard, &line).await?;
+    }
+    if failures != 0 {
+        standard.out().flush().await.map_err(|e| e.to_string())?;
+        return Err(format!("{failures} packages failed"));
+    }
+    if !changed {
+        write_line(standard, "No upgrades available.").await?;
+    }
+    Ok(())
+}
+
 /// Run a command that changes packages or repositories as root.
 async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> Result<(), String> {
     let vfs = standard.context.virtual_file_system;
@@ -347,6 +402,32 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
         cli::Command::Install(options) => {
             install_command(standard, &mut session, options, Mode::Install).await
         }
+        #[cfg(feature = "package-updates")]
+        cli::Command::Upgrade {
+            all: true, options, ..
+        } => {
+            if options.repository.is_some()
+                || options.public_key.is_some()
+                || options.allow_untrusted
+            {
+                return Err("--all does not accept repository or local archive options".into());
+            }
+            updates_command(standard, Some(&mut session)).await
+        }
+        #[cfg(feature = "package-updates")]
+        cli::Command::Upgrade {
+            package, options, ..
+        } => {
+            let package = package.ok_or("missing package")?;
+            install_command(
+                standard,
+                &mut session,
+                cli::Install { package, options },
+                Mode::Upgrade,
+            )
+            .await
+        }
+        #[cfg(not(feature = "package-updates"))]
         cli::Command::Upgrade(options) => {
             install_command(standard, &mut session, options, Mode::Upgrade).await
         }
@@ -376,7 +457,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
             }
             Ok(())
         }
-        cli::Command::List
+        cli::Command::List { .. }
         | cli::Command::Info(_)
         | cli::Command::Search(_)
         | cli::Command::Repository(_) => Ok(()),
@@ -399,7 +480,10 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
         .get_current_task_identifier()
         .await;
     match command {
-        cli::Command::List => {
+        cli::Command::List {
+            #[cfg(feature = "package-updates")]
+            upgradable,
+        } => {
             if transaction::VirtualStorage::new(vfs, task)
                 .exists(transaction::JOURNAL)
                 .await?
@@ -408,6 +492,11 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                     standard.error(),
                     "package: an interrupted package operation is pending; run `sudo package recover`"
                 );
+            }
+            #[cfg(feature = "package-updates")]
+            if upgradable {
+                updates_command(standard, None).await?;
+                return standard.out().flush().await.map_err(|e| e.to_string());
             }
             for name in install::list(vfs, task).await? {
                 let origin = match repository::origin(vfs, task, &name).await? {
