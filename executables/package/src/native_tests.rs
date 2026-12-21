@@ -458,9 +458,13 @@ struct Pages {
     head: Option<&'static [u8]>,
     body: Vec<u8>,
     offset: usize,
+    /// The number of requests of any kind.
+    requests: usize,
     archive_requests: usize,
     index_requests: usize,
     disconnect: Option<String>,
+    /// The task to stop at the next request of an archive.
+    terminate: Option<(&'static task::Manager, TaskIdentifier)>,
     interrupt: bool,
 }
 
@@ -508,12 +512,18 @@ impl DirectBaseOperations for Client {
             .unwrap();
         let pages = &mut *self.0.lock().unwrap();
         pages.body.clear();
+        pages.requests += 1;
         pages.interrupt = pages.disconnect.as_deref() == Some(path);
         if path.strip_prefix('/') == Some(INDEX_PATH) {
             pages.index_requests += 1;
         }
         if path.ends_with(".xpk") {
             pages.archive_requests += 1;
+            if let Some((manager, task)) = pages.terminate.take() {
+                manager
+                    .send_signal(task, task::signal::Signal::Termination)
+                    .unwrap();
+            }
         }
         pages.head = Some(match pages.files.get(&format!("https://{host}{path}")) {
             Some(body) => {
@@ -555,6 +565,7 @@ fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
 /// key is `signer(7)` and its repository key is `signer(9)`.
 struct Registry {
     pages: &'static Mutex<Pages>,
+    url: &'static str,
     index_version: u64,
 }
 
@@ -574,12 +585,23 @@ impl Registry {
         repository::ensure_directory(vfs, task, repository::REPOSITORIES)
             .await
             .unwrap();
+        Self::configure(device, pages, "xila", REGISTRY).await
+    }
+
+    /// Configure the repository `name`, served from `pages`.
+    async fn configure(
+        device: &Device,
+        pages: &'static Mutex<Pages>,
+        name: &str,
+        url: &'static str,
+    ) -> Self {
+        let (vfs, task) = (device.vfs, device.task);
         let root = xila_package_manifest::encode_public_key(&public_key(&signer(7)));
-        let seed = Repository::new("xila", REGISTRY, &root).unwrap();
+        let seed = Repository::new(name, url, &root).unwrap();
         write(
             vfs,
             task,
-            &format!("{}/xila.json", repository::REPOSITORIES),
+            &format!("{}/{name}.json", repository::REPOSITORIES),
             xila_package_manifest::encode_repository(&seed)
                 .unwrap()
                 .as_bytes(),
@@ -587,6 +609,7 @@ impl Registry {
         .await;
         Self {
             pages,
+            url,
             index_version: 0,
         }
     }
@@ -601,14 +624,15 @@ impl Registry {
             id: id.into(),
             public_key: key(signer),
         };
+        let registry = self.url;
         let mut pages = self.pages.lock().unwrap();
-        pages.files.clear();
+        pages.files.retain(|url, _| !url.starts_with(registry));
         let mut put = |path: &str, bytes: &[u8], domain: &[u8], by: &SigningKey| {
             pages
                 .files
-                .insert(format!("{REGISTRY}/{path}"), bytes.to_vec());
+                .insert(format!("{registry}/{path}"), bytes.to_vec());
             pages.files.insert(
-                format!("{REGISTRY}/{path}{SIGNATURE_SUFFIX}"),
+                format!("{registry}/{path}{SIGNATURE_SUFFIX}"),
                 sign(by, domain, bytes),
             );
         };

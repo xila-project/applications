@@ -4,79 +4,119 @@
 //! its own. The planner of package_manager adds 18 KB of flash. It becomes
 //! useful with the dependencies of applications#455.
 
-use alloc::{format, string::String};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use xila::{task::TaskIdentifier, virtual_file_system::VirtualFileSystem};
 use xila_package_manager::installation::Mode;
+use xila_package_manifest::SemanticVersion;
 
-use super::{
-    Match, Metadata, Persist, apply, check_upgrade, find, load, origin, rotation_records,
-    signed_rotations,
-};
-use crate::transaction::Session;
+use super::{Match, Metadata, Persist, apply, find, load, origin, rotation_records};
+use crate::{http, transaction::Session};
 
 pub enum Status {
     /// Installed from a local archive, or seeded without an origin.
     NoRepository,
     Current,
+    /// The repository offers no release that can replace the installed one.
+    Kept(String),
     Available(String),
     Upgraded(String),
 }
 
-/// Check one installed package. With a session, also apply its upgrade.
-///
-/// `cached` keeps the authenticated index of the previous package, so that
-/// packages from one repository share one download of its metadata.
-pub async fn update(
-    vfs: &'static VirtualFileSystem,
-    task: TaskIdentifier,
-    name: &str,
-    session: Option<&mut Session>,
-    cached: &mut Option<Match>,
-) -> Result<Status, String> {
-    let Some(installed) = origin(vfs, task, name).await? else {
-        return Ok(Status::NoRepository);
-    };
-    let Some(repository) = installed.repository.as_deref() else {
-        return Ok(Status::NoRepository);
-    };
-    // Drop the index of another repository before the next one is fetched.
-    let previous = cached
-        .take()
-        .filter(|previous| previous.repository.name == repository);
-    let (metadata, persist) = match previous {
-        Some(found) => (Metadata::Reuse(found), Persist::ReadOnly),
-        None => (
-            Metadata::Fetch(load(vfs, task, repository).await?),
-            if session.is_some() {
-                Persist::Save
-            } else {
-                Persist::ReadOnly
-            },
-        ),
-    };
-    let found = find(vfs, task, metadata, name, None, persist).await?;
-    let found =
-        &*cached.insert(found.ok_or_else(|| format!("no compatible version in {repository}"))?);
-    if found.entry.version == installed.version {
-        return Ok(Status::Current);
+/// What one command keeps about the repositories between two packages.
+#[derive(Default)]
+pub struct Repositories {
+    /// The authenticated index of the previous package. Consecutive packages
+    /// from one repository share it.
+    cached: Option<Match>,
+    /// The repositories with a failed connection. A device can wait 15 seconds
+    /// for each request, so the command does not contact them again.
+    unreachable: Vec<String>,
+}
+
+impl Repositories {
+    /// Check one installed package. With a session, also apply its upgrade.
+    pub async fn update(
+        &mut self,
+        vfs: &'static VirtualFileSystem,
+        task: TaskIdentifier,
+        name: &str,
+        session: Option<&mut Session>,
+    ) -> Result<Status, String> {
+        let Some(installed) = origin(vfs, task, name).await? else {
+            return Ok(Status::NoRepository);
+        };
+        let Some(repository) = installed.repository.as_deref() else {
+            return Ok(Status::NoRepository);
+        };
+        if self.unreachable.iter().any(|name| name == repository) {
+            return Err(format!(
+                "not checked, an earlier connection to {repository} failed"
+            ));
+        }
+        // Drop the index of another repository before the next one is fetched.
+        let previous = self
+            .cached
+            .take()
+            .filter(|previous| previous.repository.name == repository);
+        let (metadata, persist) = match previous {
+            Some(found) => (Metadata::Reuse(found), Persist::ReadOnly),
+            None => (
+                Metadata::Fetch(load(vfs, task, repository).await?),
+                if session.is_some() {
+                    Persist::Save
+                } else {
+                    Persist::ReadOnly
+                },
+            ),
+        };
+        let found = find(vfs, task, metadata, name, None, persist).await;
+        let Some(found) = contacted(&mut self.unreachable, repository, found)? else {
+            return Ok(kept(name, repository, &installed.version));
+        };
+        let found = &*self.cached.insert(found);
+        if found.entry.version == installed.version {
+            return Ok(Status::Current);
+        }
+        if SemanticVersion::parse(&found.entry.version)
+            <= SemanticVersion::parse(&installed.version)
+        {
+            return Ok(kept(name, repository, &installed.version));
+        }
+        let records = rotation_records(vfs, task, found, Some(&installed), Mode::Upgrade).await;
+        let records = contacted(&mut self.unreachable, repository, records)?;
+        let Some(session) = session else {
+            return Ok(Status::Available(format!(
+                "{name}\t{}\t{}\t{repository}",
+                installed.version, found.entry.version
+            )));
+        };
+        // A lost archive connection does not count: another server can hold
+        // the archives, and the next download can succeed.
+        let upgraded = apply(session, vfs, task, found, &records, None, Mode::Upgrade).await?;
+        Ok(Status::Upgraded(crate::describe(&upgraded)))
     }
-    let Some(session) = session else {
-        let records = rotation_records(vfs, task, found, Some(&installed)).await?;
-        check_upgrade(found, Some(&installed), &signed_rotations(&records))?;
-        return Ok(Status::Available(format!(
-            "{name}\t{}\t{}\t{repository}",
-            installed.version, found.entry.version
-        )));
-    };
-    let upgraded = apply(
-        session,
-        vfs,
-        task,
-        found,
-        Some(&installed),
-        None,
-        Mode::Upgrade,
-    )
-    .await?;
-    Ok(Status::Upgraded(crate::describe(&upgraded)))
+}
+
+/// Record `repository` in `unreachable` if `result` is a failed connection.
+fn contacted<T>(
+    unreachable: &mut Vec<String>,
+    repository: &str,
+    result: Result<T, String>,
+) -> Result<T, String> {
+    if let Err(problem) = &result
+        && http::is_connection_failure(problem)
+    {
+        unreachable.push(repository.to_string());
+    }
+    result
+}
+
+fn kept(name: &str, repository: &str, version: &str) -> Status {
+    Status::Kept(format!(
+        "{name}: {repository} offers no newer compatible release, {version} stays installed"
+    ))
 }

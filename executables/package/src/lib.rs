@@ -330,53 +330,93 @@ async fn search_command(
 }
 
 /// `package list --upgradable`, or `package upgrade --all` with a session.
-/// A failed package does not stop the others.
+/// A failed package does not stop the others, but a failed recovery does.
 #[cfg(feature = "package-updates")]
 async fn updates_command(
     standard: &mut Standard<'static>,
     mut session: Option<&mut transaction::Session>,
 ) -> Result<(), String> {
-    use repository::updates::{Status, update};
+    use repository::updates::{Repositories, Status};
 
     let vfs = standard.context.virtual_file_system;
-    let task = standard
-        .context
-        .task_manager
-        .get_current_task_identifier()
-        .await;
-    let mut cached = None;
+    let manager = standard.context.task_manager;
+    let task = manager.get_current_task_identifier().await;
+    let mut repositories = Repositories::default();
+    let mut unfinished = None;
     let mut failures = 0;
     let mut changed = false;
+    let mut stopped = None;
     for name in install::list(vfs, task).await? {
-        let line = match update(vfs, task, &name, session.as_deref_mut(), &mut cached).await {
+        if manager.termination_requested(task) {
+            stopped = Some(format!("stopped on request before {name}"));
+            break;
+        }
+        // Without the lock, another command can run at the same time.
+        if session.is_none() && unfinished.is_none() {
+            unfinished = transaction::unfinished(vfs, task).await?;
+        }
+        let line = match repositories
+            .update(vfs, task, &name, session.as_deref_mut())
+            .await
+        {
             Ok(Status::Available(line) | Status::Upgraded(line)) => {
                 changed = true;
                 line
+            }
+            Ok(Status::Kept(line)) => {
+                let _ = writeln!(standard.error(), "package: warning: {line}");
+                continue;
             }
             Ok(_) if session.is_none() => continue,
             Ok(Status::NoRepository) => format!("{name}: skipped, no recorded repository"),
             Ok(Status::Current) => format!("{name}: up to date"),
             Err(problem) => {
-                failures += 1;
-                let _ = writeln!(standard.error(), "package: {name}: {problem}");
                 // On a full file system, the recovery of the installer can
                 // fail. The download is deleted now, so there is more space.
-                if let Some(session) = session.as_deref_mut()
-                    && let Err(problem) =
+                let recovered = match session.as_deref_mut() {
+                    Some(session) => {
                         installation::recover(&mut session.storage, &transaction::LAYOUT).await
-                {
-                    let _ = writeln!(standard.error(), "package: recovery failed: {problem}");
+                    }
+                    None => Ok(Default::default()),
+                };
+                let upgraded = match recovered {
+                    Ok(recovery) => install::completed(&recovery, &name),
+                    Err(cleanup) => {
+                        // The pending journal prevents every other upgrade.
+                        stopped = Some(format!(
+                            "stopped after {name}, recovery failed: {cleanup}; run `sudo package recover`"
+                        ));
+                        false
+                    }
+                };
+                if !upgraded {
+                    failures += 1;
+                    let _ = writeln!(standard.error(), "package: {name}: {problem}");
+                    if stopped.is_some() {
+                        break;
+                    }
+                    continue;
                 }
-                continue;
+                changed = true;
+                format!("Upgraded {name} (completed by a recovery)")
             }
         };
         write_line(standard, &line).await?;
     }
-    if failures != 0 {
-        standard.out().flush().await.map_err(|e| e.to_string())?;
-        return Err(format!("{failures} packages failed"));
+    if session.is_none() && unfinished.is_none() {
+        unfinished = transaction::unfinished(vfs, task).await?;
     }
-    if !changed {
+    if let Some(line) = &unfinished {
+        write_line(standard, line).await?;
+    }
+    if failures != 0 && stopped.is_none() {
+        stopped = Some(format!("failed packages: {failures}"));
+    }
+    if let Some(problem) = stopped {
+        standard.out().flush().await.map_err(|e| e.to_string())?;
+        return Err(problem);
+    }
+    if !changed && unfinished.is_none() {
         write_line(standard, "No upgrades available.").await?;
     }
     Ok(())
@@ -484,6 +524,11 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
             #[cfg(feature = "package-updates")]
             upgradable,
         } => {
+            #[cfg(feature = "package-updates")]
+            if upgradable {
+                updates_command(standard, None).await?;
+                return standard.out().flush().await.map_err(|e| e.to_string());
+            }
             if transaction::VirtualStorage::new(vfs, task)
                 .exists(transaction::JOURNAL)
                 .await?
@@ -492,11 +537,6 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                     standard.error(),
                     "package: an interrupted package operation is pending; run `sudo package recover`"
                 );
-            }
-            #[cfg(feature = "package-updates")]
-            if upgradable {
-                updates_command(standard, None).await?;
-                return standard.out().flush().await.map_err(|e| e.to_string());
             }
             for name in install::list(vfs, task).await? {
                 let origin = match repository::origin(vfs, task, &name).await? {

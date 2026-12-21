@@ -510,11 +510,15 @@ async fn find(
     Ok(None)
 }
 
+/// Fetch the rotation records from the installed package key to the key of
+/// `found`. Refuse an upgrade that the installed origin does not permit, so
+/// that it stops before the archive is read. The activation checks it again.
 async fn rotation_records(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     found: &Match,
     installed: Option<&Origin>,
+    mode: Mode,
 ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
     let mut records = Vec::new();
     if let Some(key) = installed.and_then(|origin| origin.package_key.as_ref()) {
@@ -558,6 +562,14 @@ async fn rotation_records(
                 .map_err(|problem| rejected(&found.repository.name, &path, problem))?;
             records.push((bytes, signature));
         }
+    }
+    if mode == Mode::Upgrade {
+        installation::check_upgrade::<String>(
+            installed,
+            &origin_of(found),
+            &signed_rotations(&records),
+        )
+        .map_err(|problem| error("cannot upgrade package", problem))?;
     }
     Ok(records)
 }
@@ -771,7 +783,8 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(vfs, task, repositories, name, version).await?;
-    let installed = apply(session, vfs, task, &found, installed.as_ref(), None, mode).await?;
+    let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
+    let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,
@@ -785,16 +798,11 @@ async fn apply(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     found: &Match,
-    installed: Option<&Origin>,
+    records: &[(Vec<u8>, Vec<u8>)],
     archive: Option<&str>,
     mode: Mode,
 ) -> Result<install::Installed, String> {
-    let records = rotation_records(vfs, task, found, installed).await?;
-    let rotations = signed_rotations(&records);
-    if mode == Mode::Upgrade {
-        // The activation checks this again. Refuse here before the download.
-        check_upgrade(found, installed, &rotations)?;
-    }
+    let rotations = signed_rotations(records);
     let downloaded = archive.is_none().then(install::new_download_path);
     let path = archive.or(downloaded.as_deref()).unwrap_or_default();
     let ready = match downloaded {
@@ -815,15 +823,6 @@ async fn apply(
         let _ = vfs.remove(task, Path::from_str(path)).await;
     }
     result
-}
-
-fn check_upgrade(
-    found: &Match,
-    installed: Option<&Origin>,
-    rotations: &[SignedRotation<'_>],
-) -> Result<(), String> {
-    installation::check_upgrade::<String>(installed, &origin_of(found), rotations)
-        .map_err(|problem| error("cannot upgrade package", problem))
 }
 
 /// The configured repositories, or only `only`; an error when there is none.
@@ -964,16 +963,8 @@ pub async fn install_archive(
     };
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
     let found = resolve(vfs, task, repositories, &name, Some(&version)).await?;
-    let installed = apply(
-        session,
-        vfs,
-        task,
-        &found,
-        installed.as_ref(),
-        Some(archive),
-        mode,
-    )
-    .await?;
+    let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
+    let installed = apply(session, vfs, task, &found, &records, Some(archive), mode).await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,

@@ -133,15 +133,28 @@ privileges and does not save repository state or download archives.
 Both commands check each package against its recorded repository. They skip
 local archives and bundles without an origin. Consecutive packages from the
 same repository share one authenticated index, of at most 256 KiB. The command
-keeps one index and one registry entry in memory at a time.
+keeps one index and one registry entry in memory at a time. It downloads the
+index again after a package without a compatible release and after a failed
+check. After a failed connection to a repository, it does not contact that
+repository again and reports its other packages as failed. A connection lost
+during an archive download does not count.
 
 `upgrade --all` reports each result. It accepts only a newer compatible
 release with the pinned package key or a verified chain of rotations.
 Each upgrade uses its own journaled transaction. A failure leaves earlier
-upgrades in place and the command continues with the next package.
-Both commands return a failure status if any check or upgrade fails. A check
-also fails when the repository offers no compatible release, or only releases
-older than the installed version.
+upgrades in place and the command continues with the next package. If the
+recovery of a failed upgrade also fails, the command stops. No other package
+can be upgraded before `sudo package recover` succeeds.
+
+If a repository offers only older or incompatible releases, for example
+because a release was withdrawn, the installed version stays. The command
+writes a warning to standard error. This is not a failure.
+
+Both commands stop between two packages on a shutdown request. They return a
+failure status if a check or an upgrade fails, or if they stop early.
+
+`list --upgradable` does not take the package lock. If another package
+operation is running or was interrupted, the output names its package.
 
 ## Native packages
 

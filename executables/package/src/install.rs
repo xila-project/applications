@@ -28,7 +28,7 @@ use xila::{
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
-use xila_package_manager::installation::{self, Activated, Mode};
+use xila_package_manager::installation::{self, Activated, Mode, Outcome, Recovery};
 use xila_package_manager::trust::{self, SignedRotation};
 use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
@@ -572,6 +572,11 @@ pub struct Installed {
     pub activated: Activated,
 }
 
+/// Whether a recovery completed the installation or upgrade of `name`.
+pub(crate) fn completed(recovery: &Recovery, name: &str) -> bool {
+    matches!(&recovery.transaction, Some((transaction, Outcome::Completed)) if transaction.name == name)
+}
+
 /// The pin of the developer key `key`. Its generation counts `rotations` from
 /// the installed pin, and `installation::activate` verifies that chain. Without
 /// an installed pin, the key is generation 1.
@@ -696,6 +701,14 @@ pub async fn install_verified(
             let recovered = installation::recover(&mut session.storage, &LAYOUT).await;
             let problem = format!("cannot install {name}: {problem}");
             match recovered {
+                Ok(recovery) if completed(&recovery, &name) => Ok(Installed {
+                    name,
+                    version,
+                    activated: match mode {
+                        Mode::Install => Activated::Installed,
+                        Mode::Upgrade => Activated::Upgraded { previous: None },
+                    },
+                }),
                 Ok(_) => Err(problem),
                 Err(cleanup) => Err(format!("{problem}; recovery also failed: {cleanup}")),
             }
