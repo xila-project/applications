@@ -134,10 +134,11 @@ Both commands check each package against its recorded repository. They skip
 local archives and bundles without an origin. Consecutive packages from the
 same repository share one authenticated index, of at most 256 KiB. The command
 keeps one index and one registry entry in memory at a time. It downloads the
-index again after a package without a compatible release and after a failed
-check. After a failed connection to a repository, it does not contact that
-repository again and reports its other packages as failed. A connection lost
-during an archive download does not count.
+index again after a package without a compatible release and can do so after a
+failed check. If the connection fails during the download of the root or the
+index, the command does not contact that repository again and reports its other
+packages as failed. A connection that fails during another download affects only
+one package.
 
 `upgrade --all` reports each result. It accepts only a newer compatible
 release with the pinned package key or a verified chain of rotations.

@@ -447,9 +447,9 @@ enum Persist {
 #[allow(clippy::large_enum_variant)]
 enum Metadata {
     Fetch(RepositoryState),
-    /// The index of an earlier match, already authenticated.
+    /// A root and an index that are already authenticated.
     #[cfg(feature = "package-updates")]
-    Reuse(Match),
+    Authenticated(Repository, TrustedRoot, Index),
 }
 
 async fn find(
@@ -469,7 +469,7 @@ async fn find(
             (state.repository, trusted, index)
         }
         #[cfg(feature = "package-updates")]
-        Metadata::Reuse(found) => (found.repository, found.trusted, found.index),
+        Metadata::Authenticated(repository, trusted, index) => (repository, trusted, index),
     };
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,

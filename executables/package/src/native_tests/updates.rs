@@ -195,7 +195,7 @@ async fn does_not_contact_an_unreachable_repository_again() {
     let entry = xila_package_manager::trust::entry_path(FIRST, "1.1.0");
     // The requests of the failed repository: the root and its signature, the
     // index and its signature, the entry. A check of the other one needs six.
-    for (path, requests) in [(ROOT_PATH, 1), (INDEX_PATH, 3), (entry.as_str(), 5)] {
+    for (path, requests) in [(ROOT_PATH, 1), (INDEX_PATH, 3)] {
         {
             let mut pages = registry.pages.lock().unwrap();
             pages.disconnect = Some(format!("/{path}"));
@@ -205,6 +205,10 @@ async fn does_not_contact_an_unreachable_repository_again() {
         assert_eq!(problem, "failed packages: 2");
         assert_eq!(registry.pages.lock().unwrap().requests, requests + 6);
     }
+    // A failed entry does not stop the check of the other packages.
+    registry.pages.lock().unwrap().disconnect = Some(format!("/{entry}"));
+    let problem = package(&mut device.standard, CHECK).await.unwrap_err();
+    assert_eq!(problem, "failed packages: 1");
     registry.pages.lock().unwrap().disconnect = Some(format!("/{INDEX_PATH}"));
     assert!(package(&mut device.standard, UPGRADE).await.is_err());
     installed(&device, FIRST, "1.0.0").await;

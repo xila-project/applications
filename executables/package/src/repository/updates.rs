@@ -13,7 +13,9 @@ use xila::{task::TaskIdentifier, virtual_file_system::VirtualFileSystem};
 use xila_package_manager::installation::Mode;
 use xila_package_manifest::SemanticVersion;
 
-use super::{Match, Metadata, Persist, apply, find, load, origin, rotation_records};
+use super::{
+    Match, Metadata, Persist, apply, find, load, origin, rotation_records, save, synchronize,
+};
 use crate::{http, transaction::Session};
 
 pub enum Status {
@@ -62,19 +64,28 @@ impl Repositories {
             .cached
             .take()
             .filter(|previous| previous.repository.name == repository);
-        let (metadata, persist) = match previous {
-            Some(found) => (Metadata::Reuse(found), Persist::ReadOnly),
-            None => (
-                Metadata::Fetch(load(vfs, task, repository).await?),
+        let metadata = match previous {
+            Some(found) => Metadata::Authenticated(found.repository, found.trusted, found.index),
+            None => {
+                let state = load(vfs, task, repository).await?;
+                // Only the root and the index show that a repository is
+                // unreachable. Another file can redirect to another server.
+                let (state, trusted, index) = match synchronize(vfs, task, state).await {
+                    Ok(synchronized) => synchronized,
+                    Err(problem) => {
+                        if http::is_connection_failure(&problem) {
+                            self.unreachable.push(repository.to_string());
+                        }
+                        return Err(problem);
+                    }
+                };
                 if session.is_some() {
-                    Persist::Save
-                } else {
-                    Persist::ReadOnly
-                },
-            ),
+                    save(vfs, task, &state).await?;
+                }
+                Metadata::Authenticated(state.repository, trusted, index)
+            }
         };
-        let found = find(vfs, task, metadata, name, None, persist).await;
-        let Some(found) = contacted(&mut self.unreachable, repository, found)? else {
+        let Some(found) = find(vfs, task, metadata, name, None, Persist::ReadOnly).await? else {
             return Ok(kept(name, repository, &installed.version));
         };
         let found = &*self.cached.insert(found);
@@ -86,8 +97,7 @@ impl Repositories {
         {
             return Ok(kept(name, repository, &installed.version));
         }
-        let records = rotation_records(vfs, task, found, Some(&installed), Mode::Upgrade).await;
-        let records = contacted(&mut self.unreachable, repository, records)?;
+        let records = rotation_records(vfs, task, found, Some(&installed), Mode::Upgrade).await?;
         let Some(session) = session else {
             return Ok(Status::Available(format!(
                 "{name}\t{}\t{}\t{repository}",
@@ -99,20 +109,6 @@ impl Repositories {
         let upgraded = apply(session, vfs, task, found, &records, None, Mode::Upgrade).await?;
         Ok(Status::Upgraded(crate::describe(&upgraded)))
     }
-}
-
-/// Record `repository` in `unreachable` if `result` is a failed connection.
-fn contacted<T>(
-    unreachable: &mut Vec<String>,
-    repository: &str,
-    result: Result<T, String>,
-) -> Result<T, String> {
-    if let Err(problem) = &result
-        && http::is_connection_failure(problem)
-    {
-        unreachable.push(repository.to_string());
-    }
-    result
 }
 
 fn kept(name: &str, repository: &str, version: &str) -> Status {
