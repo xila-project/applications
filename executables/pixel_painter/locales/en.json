@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Pixel Painter"
-  },
   "controls": {
     "undo": "Undo",
     "clear": "Clear",

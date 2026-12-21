@@ -33,7 +33,6 @@
   "header": {
     "importing": "ダッシュボードを読み込み中...",
     "loading": "読み込み中...",
-    "title": "ダッシュボード",
     "updated": "{age} 前に更新"
   },
   "invalid": {
@@ -86,9 +85,9 @@
     "url": "Grafana の URL"
   },
   "tile": {
-    "more": "ほか {count} 件",
+    "more": "{count} 件非表示",
     "no_data": "データなし",
-    "range": "{minimum} から {maximum}"
+    "range": "範囲 {minimum} - {maximum}"
   },
   "units": {
     "bytes": "バイト",

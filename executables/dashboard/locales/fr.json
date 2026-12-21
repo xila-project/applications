@@ -33,7 +33,6 @@
   "header": {
     "importing": "Chargement du tableau de bord…",
     "loading": "Chargement…",
-    "title": "Tableau de bord",
     "updated": "Mis à jour il y a {age}"
   },
   "invalid": {
@@ -86,9 +85,9 @@
     "url": "URL de Grafana"
   },
   "tile": {
-    "more": "+{count} autres",
+    "more": "{count} masquées",
     "no_data": "Aucune donnée",
-    "range": "de {minimum} à {maximum}"
+    "range": "Plage {minimum} - {maximum}"
   },
   "units": {
     "bytes": "Octets",

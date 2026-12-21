@@ -5,7 +5,6 @@
     "seconds": "{count} s"
   },
   "controls": {
-    "toggle": "Alternar",
     "turn_on": "Encender"
   },
   "errors": {
@@ -29,7 +28,6 @@
   },
   "header": {
     "loading": "Cargando...",
-    "title": "Home Assistant",
     "updated": "Actualizado hace {age}"
   },
   "invalid": {

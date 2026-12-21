@@ -250,10 +250,11 @@ impl Pilot {
         };
         if want != self.direction || !self.clicked {
             let button = match want {
-                (0, -1) => "^",
-                (0, 1) => "v",
-                (-1, 0) => "<",
-                _ => ">",
+                // Arrow symbols of the built-in symbol font.
+                (0, -1) => "\u{F077}",
+                (0, 1) => "\u{F078}",
+                (-1, 0) => "\u{F053}",
+                _ => "\u{F054}",
             };
             click(manager, button).await;
             self.clicked = true;

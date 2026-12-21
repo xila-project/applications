@@ -8,12 +8,6 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
-/// Height reserved below the content for the shell's bottom-edge home swipe:
-/// its 24 dp band, 20 px at LVGL's default 130 dpi. Guests cannot read the
-/// display density, so this mirrors `Metrics::band` in
-/// `shell/graphical/src/home.rs`; keep them in sync.
-const HOME_BAND: i32 = 20;
-
 struct Interface {
     window: ObjectHandle,
     actions: [ObjectHandle; 7],
@@ -146,7 +140,7 @@ unsafe fn row(parent: ObjectHandle, height: i32) -> wasm::Result<ObjectHandle> {
         let row = object_create(parent)?;
         object_set_background(row, 0, 0, 0)?;
         object_set_border(row, 0, 0, 0, 0)?;
-        object_set_padding(row, 0)?;
+        object_set_padding(row, 2)?;
         object_set_size(row, percentage(100)?, height)?;
         object_set_flex_flow(row, FlexFlow::Row)?;
         object_set_flex_align(row, FlexAlign::Start, FlexAlign::Center, FlexAlign::Center)?;
@@ -164,7 +158,7 @@ unsafe fn action_button(
         let button = button_create(parent)?;
         object_set_theme_variant(button, variant)?;
         object_set_min_max_size(button, 0, 16384, 0, 16384, 0)?;
-        object_set_size(button, size_content(), 28)?;
+        object_set_size(button, size_content(), 32)?;
         object_set_padding(button, 6)?;
         let label = label_create(button)?;
         label_set_text(label, title.as_ptr())?;
@@ -185,23 +179,25 @@ impl Interface {
             object_set_font(window, 1, 0)?;
             object_update_layout(window)?;
             let compact = object_get_width(window)? < 560 || object_get_height(window)? < 360;
-            let toolbar = row(window, 32)?;
+            let toolbar = row(window, 36)?;
             let title = label_create(toolbar)?;
             label_set_text(title, c"".as_ptr())?;
             let _ = window_set_caption(window, APPLICATION_NAME.as_ptr(), title);
             object_set_width(title, 0)?;
-            object_set_height(title, 18)?;
+            object_set_font(title, 2, 0)?;
+            object_set_height(title, 24)?;
             object_set_flex_grow(title, 1)?;
             let details = row(window, size_content())?;
             object_set_flex_flow(details, FlexFlow::Column)?;
             object_add_flag(details, ObjectFlag::Hidden)?;
-            let secondary = if compact { row(details, 30)? } else { toolbar };
+            let secondary = if compact { row(details, 36)? } else { toolbar };
             let new = action_button(secondary, t!(c"controls.new_file"), 3)?;
             let open = action_button(secondary, t!(c"controls.open_file"), 3)?;
             let save = action_button(secondary, t!(c"controls.save_file"), 2)?;
             let save_as = action_button(toolbar, t!(c"controls.save_as"), 0)?;
-            let more = action_button(toolbar, c"...", 3)?;
-            object_set_width(more, 32)?;
+            // The menu symbol of the built-in symbol font.
+            let more = action_button(toolbar, c"\u{F00B}", 3)?;
+            object_set_width(more, layout::ACTION)?;
             let folder = action_button(
                 if compact { secondary } else { details },
                 t!(c"controls.choose_folder"),
@@ -236,8 +232,6 @@ impl Interface {
             label_set_text(status, c"".as_ptr())?;
             object_set_font(status, 0, 0)?;
             object_set_width(status, percentage(100)?)?;
-            // Leave room for the shell's home swipe band below the status.
-            row(window, HOME_BAND)?;
             for object in actions.into_iter().chain([more, text]) {
                 object_add_flag(object, ObjectFlag::EventBubble)?;
             }

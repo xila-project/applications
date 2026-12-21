@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Story Writer - a tiny model writes a story"
-  },
   "controls": {
     "write": "Write",
     "stop": "Stop"

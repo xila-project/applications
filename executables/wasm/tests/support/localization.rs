@@ -27,6 +27,7 @@ pub fn text(application: &str, key: &str) -> String {
             | "home_assistant"
             | "shortcuts"
             | "hardware_lab"
+            | "digits"
     ));
     let root = std::env::var_os("XILA_APPLICATIONS_MANIFEST")
         .map(std::path::PathBuf::from)

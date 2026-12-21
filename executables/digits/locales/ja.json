@@ -1,14 +1,11 @@
 {
-  "app": {
-    "title": "Digits - 0から9までの数字を描いてください"
-  },
   "controls": {
     "recognize": "認識",
     "undo": "元に戻す",
     "clear": "消去"
   },
   "status": {
-    "ready": "マウスまたは指で数字を描いてください",
+    "ready": "数字を描くと、このデバイス上でニューラルネットワークが動作します。",
     "drawing": "描画中..."
   },
   "errors": {
@@ -18,9 +15,7 @@
     "load_failed": "数字認識モデルの読み込みに失敗しました"
   },
   "results": {
-    "digit": "数字",
-    "scores": "モデルのスコア",
-    "inference": "推論時間",
+    "inference": "デバイス上の推論",
     "backend": "バックエンド"
   }
 }

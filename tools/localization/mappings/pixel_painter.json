@@ -1,7 +1,6 @@
 {
   "namespace": "executables/pixel_painter",
   "old_to_new": {
-    "Pixel Painter": "app.title",
     "Undo": "controls.undo",
     "Clear": "controls.clear",
     "Save as": "controls.save_as",

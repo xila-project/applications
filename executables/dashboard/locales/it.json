@@ -33,7 +33,6 @@
   "header": {
     "importing": "Caricamento della dashboard...",
     "loading": "Caricamento...",
-    "title": "Dashboard",
     "updated": "Aggiornato {age} fa"
   },
   "invalid": {
@@ -86,9 +85,9 @@
     "url": "URL di Grafana"
   },
   "tile": {
-    "more": "+{count} altri",
+    "more": "{count} nascoste",
     "no_data": "Nessun dato",
-    "range": "da {minimum} a {maximum}"
+    "range": "Intervallo {minimum} - {maximum}"
   },
   "units": {
     "bytes": "Byte",

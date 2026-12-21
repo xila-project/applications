@@ -24,9 +24,6 @@
     "storage": "Nie można odczytać konfiguracji",
     "too_large": "Plik konfiguracji jest za duży"
   },
-  "header": {
-    "title": "Skróty"
-  },
   "mouse": {
     "left_click": "Lewy przycisk",
     "pad_hint": "Przeciągnij po panelu, aby przesunąć kursor",

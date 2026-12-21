@@ -6,7 +6,6 @@ use wasm::*;
 /// shadcn button variants, numbered as `lv_theme_shadcn_variant_t`.
 pub const PRIMARY: u32 = 0;
 pub const OUTLINE: u32 = 2;
-pub const GHOST: u32 = 3;
 pub const DESTRUCTIVE: u32 = 4;
 
 pub const FONT_SMALL: u32 = 0;

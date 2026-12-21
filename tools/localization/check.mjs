@@ -268,6 +268,11 @@ const guestUiTests = [
     file: "executables/wasm/tests/hardware_lab.rs",
     calls: /\b(?:shows|click)\(\s*manager\s*,\s*"([^"]+)"/g,
   },
+  {
+    application: "digits",
+    file: "executables/wasm/tests/digits.rs",
+    calls: /\btext\(\s*"([^"]+)"\s*\)/g,
+  },
 ];
 for (const { application, file, calls } of guestUiTests) {
   const sourcePath = path.join(APPLICATIONS_ROOT, file);

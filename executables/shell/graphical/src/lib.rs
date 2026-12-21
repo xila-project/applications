@@ -34,6 +34,9 @@ use xila::executable::{self, ExecutableTrait, Standard};
 use xila::graphics;
 use xila::task;
 
+#[doc(hidden)]
+pub use views::navigation_height;
+
 #[derive(GetArgs)]
 #[command(name = "graphical_shell", about = "Run the graphical shell.", version)]
 struct GraphicalShellArguments {

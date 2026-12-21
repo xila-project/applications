@@ -24,9 +24,6 @@
     "storage": "The configuration could not be read",
     "too_large": "The configuration file is too large"
   },
-  "header": {
-    "title": "Shortcuts"
-  },
   "mouse": {
     "left_click": "Left click",
     "pad_hint": "Drag on the pad to move the pointer",

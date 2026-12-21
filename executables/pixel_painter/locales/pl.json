@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Edytor pikseli"
-  },
   "controls": {
     "undo": "Cofnij",
     "clear": "Wyczyść",

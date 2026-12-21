@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Editor di pixel"
-  },
   "controls": {
     "undo": "Annulla",
     "clear": "Cancella",

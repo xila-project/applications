@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Story Writer - um modelo minúsculo escreve uma história"
-  },
   "controls": {
     "write": "Escrever",
     "stop": "Parar"

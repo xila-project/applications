@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Story Writer - 小さなモデルが物語を書きます"
-  },
   "controls": {
     "write": "書く",
     "stop": "停止"
