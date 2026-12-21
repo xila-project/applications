@@ -10,6 +10,7 @@ description = "Native, CLI-only Xila package installer (verified once at install
 workspace = true
 
 [features]
+package-updates = []
 slh-dsa-sha2-128s = [
   "xila-package-manager/slh-dsa-sha2-128s",
   "xila-package-reader/slh-dsa-sha2-128s",

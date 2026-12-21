@@ -59,6 +59,18 @@ impl Sink for Memory {
     }
 }
 
+const CONNECTION: &str = "connection to ";
+
+fn connection_failed(host: &str, problem: impl core::fmt::Display) -> String {
+    format!("{CONNECTION}{host} failed: {problem}")
+}
+
+/// Whether `problem` is a failed connection, not an answer of the server.
+#[cfg(feature = "package-updates")]
+pub fn is_connection_failure(problem: &str) -> bool {
+    problem.starts_with(CONNECTION)
+}
+
 fn request(url: &Url<'_>) -> String {
     format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: xila-package\r\nAccept: */*\r\nConnection: close\r\n\r\n",
@@ -107,9 +119,9 @@ async fn exchange(
             let count = device
                 .write(&request.as_bytes()[written..])
                 .await
-                .map_err(|e| format!("request to {} failed: {e}", parsed.host))?;
+                .map_err(|e| connection_failed(parsed.host, e))?;
             if count == 0 {
-                return Err("request write stalled".to_string());
+                return Err(connection_failed(parsed.host, "request write stalled"));
             }
             written += count;
         }
@@ -124,9 +136,12 @@ async fn exchange(
             let count = device
                 .read(&mut head[filled..])
                 .await
-                .map_err(|e| format!("response from {} failed: {e}", parsed.host))?;
+                .map_err(|e| connection_failed(parsed.host, e))?;
             if count == 0 {
-                return Err("connection closed before the response head".to_string());
+                return Err(connection_failed(
+                    parsed.host,
+                    "closed before the response head",
+                ));
             }
             filled += count;
         }
@@ -154,7 +169,7 @@ async fn exchange(
             let count = device
                 .read(&mut chunk[..CHUNK])
                 .await
-                .map_err(|e| format!("download from {} failed: {e}", parsed.host))?;
+                .map_err(|e| connection_failed(parsed.host, e))?;
             if count == 0 {
                 return Ok(Outcome::Done);
             }

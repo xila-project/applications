@@ -125,6 +125,46 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Check and upgrade installed packages
+
+The `package-updates` Cargo feature enables two commands. It is off by default.
+
+```text
+package list --upgradable
+sudo package upgrade --all
+```
+
+The first command lists the package name, installed version, available
+version and repository. It reads signed metadata only. It needs no root
+privileges and does not save repository state or download archives.
+
+Both commands check each package against its recorded repository. They skip
+local archives and bundles without an origin. Consecutive packages from the
+same repository share one authenticated index, of at most 256 KiB. The command
+keeps one index and one registry entry in memory at a time. It downloads the
+index again after a package without a compatible release and can do so after a
+failed check. If the connection fails during the download of the root or the
+index, the command does not contact that repository again and reports its other
+packages as failed. A connection that fails during another download affects only
+one package.
+
+`upgrade --all` reports each result. It accepts only a newer compatible
+release with the pinned package key or a verified chain of rotations.
+Each upgrade uses its own journaled transaction. A failure leaves earlier
+upgrades in place and the command continues with the next package. If the
+recovery of a failed upgrade also fails, the command stops. No other package
+can be upgraded before `sudo package recover` succeeds.
+
+If a repository offers only older or incompatible releases, for example
+because a release was withdrawn, the installed version stays. The command
+writes a warning to standard error. This is not a failure.
+
+Both commands stop between two packages on a shutdown request. They return a
+failure status if a check or an upgrade fails, or if they stop early.
+
+`list --upgradable` does not take the package lock. If another package
+operation is running or was interrupted, the output names its package.
+
 ## Native packages
 
 A package whose target does not start with `wasm32-` holds native code. Every

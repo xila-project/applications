@@ -32,6 +32,9 @@ use crate::{
     transaction::{LAYOUT, Session, VirtualStorage},
 };
 
+#[cfg(feature = "package-updates")]
+pub mod updates;
+
 pub const REPOSITORIES: &str = "/configuration/system/packages/repositories";
 pub const ORIGINS: &str = "/configuration/system/packages/installed";
 /// Largest index accepted on a device (the format allows more).
@@ -441,7 +444,7 @@ async fn synchronize(
     Ok((state, trusted, index))
 }
 
-struct Match {
+pub(crate) struct Match {
     repository: Repository,
     trusted: TrustedRoot,
     index: Index,
@@ -457,19 +460,35 @@ enum Persist {
     ReadOnly,
 }
 
+/// Where a lookup takes its authenticated index from. The value only moves into
+/// [`find`], so a box for the large variant would only add an allocation.
+#[allow(clippy::large_enum_variant)]
+enum Metadata {
+    Fetch(RepositoryState),
+    /// A root and an index that are already authenticated.
+    #[cfg(feature = "package-updates")]
+    Authenticated(Repository, TrustedRoot, Index),
+}
+
 async fn find(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    state: RepositoryState,
+    metadata: Metadata,
     name: &str,
     version: Option<&str>,
     persist: Persist,
 ) -> Result<Option<Match>, String> {
-    let (state, trusted, index) = synchronize(vfs, task, state).await?;
-    if persist == Persist::Save {
-        save(vfs, task, &state).await?;
-    }
-    let repository = state.repository;
+    let (repository, trusted, index) = match metadata {
+        Metadata::Fetch(state) => {
+            let (state, trusted, index) = synchronize(vfs, task, state).await?;
+            if persist == Persist::Save {
+                save(vfs, task, &state).await?;
+            }
+            (state.repository, trusted, index)
+        }
+        #[cfg(feature = "package-updates")]
+        Metadata::Authenticated(repository, trusted, index) => (repository, trusted, index),
+    };
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,
         Err(trust::Error::NotListed) => return Ok(None),
@@ -724,7 +743,16 @@ async fn resolve(
 ) -> Result<Match, String> {
     let mut matches = Vec::new();
     for repository in repositories {
-        if let Some(found) = find(vfs, task, repository, name, version, Persist::Save).await? {
+        if let Some(found) = find(
+            vfs,
+            task,
+            Metadata::Fetch(repository),
+            name,
+            version,
+            Persist::Save,
+        )
+        .await?
+        {
             matches.push(found);
         }
     }
@@ -853,9 +881,16 @@ pub async fn available(
     let mut offers = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let repository_name = repository.repository.name.clone();
-        let entry = find(vfs, task, repository, name, version, Persist::ReadOnly)
-            .await
-            .map(|found| found.map(|found| found.entry));
+        let entry = find(
+            vfs,
+            task,
+            Metadata::Fetch(repository),
+            name,
+            version,
+            Persist::ReadOnly,
+        )
+        .await
+        .map(|found| found.map(|found| found.entry));
         offers.push(Offer {
             repository: repository_name,
             entry,

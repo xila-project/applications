@@ -185,6 +185,23 @@ pub async fn begin(
     Ok(session)
 }
 
+/// A line about an operation that is running or was interrupted, if any.
+#[cfg(feature = "package-updates")]
+pub async fn unfinished(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Option<String>, String> {
+    let limit = xila_package_manifest::MAX_MANIFEST_BYTES;
+    let journal = VirtualStorage::new(vfs, task).read(JOURNAL, limit).await?;
+    Ok(journal.map(|journal| {
+        let transaction = xila_package_manifest::decode_transaction(&journal);
+        let name = transaction.map_or("unknown package".into(), |transaction| transaction.name);
+        format!(
+            "{name}: unfinished operation. If no other package command is running, run `sudo package recover`."
+        )
+    }))
+}
+
 /// A line describing what recovery did, if anything.
 pub fn describe(recovery: &Recovery) -> Option<String> {
     let (transaction, outcome) = recovery.transaction.as_ref()?;

@@ -573,7 +573,7 @@ pub struct Installed {
 }
 
 /// Whether a recovery completed the installation or upgrade of `name`.
-fn completed(recovery: &Recovery, name: &str) -> bool {
+pub(crate) fn completed(recovery: &Recovery, name: &str) -> bool {
     matches!(&recovery.transaction, Some((transaction, Outcome::Completed)) if transaction.name == name)
 }
 

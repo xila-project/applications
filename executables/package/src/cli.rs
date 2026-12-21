@@ -10,6 +10,12 @@ use getargs_derive::{GetArgs, Subcommand};
 pub struct Install<'a> {
     /// A .xpk path in the Xila virtual filesystem, or a package name.
     pub package: &'a str,
+    #[command(flatten)]
+    pub options: Options<'a>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
+pub struct Options<'a> {
     /// Local archive only: verify with this suite-tagged public key file
     /// instead of the repositories.
     #[arg(long = "public-key", conflicts_with = "allow_untrusted")]
@@ -128,7 +134,20 @@ pub enum Command<'a> {
     /// Verify and install a package.
     Install(Install<'a>),
     /// Verify and install a newer version of an installed package, keeping its data.
+    #[cfg(not(feature = "package-updates"))]
     Upgrade(Install<'a>),
+    /// Upgrade one package or all packages with a recorded repository.
+    #[cfg(feature = "package-updates")]
+    Upgrade {
+        /// Archive path or package name with an optional @version.
+        #[arg(required_unless_present = "all")]
+        package: Option<&'a str>,
+        /// Check each installed package and apply available upgrades.
+        #[arg(long, conflicts_with = "package")]
+        all: bool,
+        #[command(flatten)]
+        options: Options<'a>,
+    },
     /// Remove an installed package; its user data is kept.
     Remove {
         /// Package name, e.g. dev.xila.clock.
@@ -137,7 +156,12 @@ pub enum Command<'a> {
     /// Finish or undo an interrupted package operation.
     Recover,
     /// List installed application bundles.
-    List,
+    List {
+        /// Show only available upgrades from the recorded repositories.
+        #[cfg(feature = "package-updates")]
+        #[arg(long)]
+        upgradable: bool,
+    },
     /// Show an installed package offline, or, when it is not installed or a
     /// version or --repository is given, the newest compatible version in the
     /// configured repositories.
@@ -185,17 +209,21 @@ mod tests {
     fn default_install_requires_a_trusted_signer() {
         let install = install(&["install", "/temporary/example.xpk"]);
         assert_eq!(install.target(), Target::Archive("/temporary/example.xpk"));
-        assert_eq!(install.public_key, None);
-        assert!(!install.allow_untrusted);
+        assert_eq!(install.options.public_key, None);
+        assert!(!install.options.allow_untrusted);
     }
 
     #[test]
     fn unfamiliar_publisher_requires_an_explicit_override_or_key() {
         assert!(
-            install(&["install", "/temporary/example.xpk", "--allow-untrusted"]).allow_untrusted
+            install(&["install", "/temporary/example.xpk", "--allow-untrusted"])
+                .options
+                .allow_untrusted
         );
         assert_eq!(
-            install(&["install", "./x.xpk", "--public-key", "/keys/user.pub"]).public_key,
+            install(&["install", "./x.xpk", "--public-key", "/keys/user.pub"])
+                .options
+                .public_key,
             Some("/keys/user.pub")
         );
         let input = args(&[
@@ -218,7 +246,7 @@ mod tests {
             "--rotation",
             "/2.json",
         ]);
-        assert_eq!(upgrade.rotation, Some("/2.json"));
+        assert_eq!(upgrade.options.rotation, Some("/2.json"));
         assert!(parse(&args(&["install", "/x.xpk", "--rotation", "/2.json"])).is_err());
     }
 
@@ -239,7 +267,7 @@ mod tests {
                 version: Some("0.1.0")
             }
         );
-        assert_eq!(pinned.repository, Some("xila"));
+        assert_eq!(pinned.options.repository, Some("xila"));
     }
 
     #[test]
@@ -277,25 +305,33 @@ mod tests {
 
     #[test]
     fn lifecycle_commands() {
-        let input = args(&["upgrade", "dev.xila.clock"]);
-        match parse(&input).unwrap() {
-            Command::Upgrade(upgrade) => assert_eq!(
-                upgrade.target(),
-                Target::Package {
-                    name: "dev.xila.clock",
-                    version: None
-                }
-            ),
-            other => panic!("unexpected {other:?}"),
+        #[cfg(not(feature = "package-updates"))]
+        {
+            let input = args(&["upgrade", "dev.xila.clock"]);
+            match parse(&input).unwrap() {
+                Command::Upgrade(upgrade) => assert_eq!(
+                    upgrade.target(),
+                    Target::Package {
+                        name: "dev.xila.clock",
+                        version: None
+                    }
+                ),
+                other => panic!("unexpected {other:?}"),
+            }
+            let input = args(&["upgrade", "/temporary/clock.xpk", "--allow-untrusted"]);
+            assert!(matches!(
+                parse(&input),
+                Ok(Command::Upgrade(Install {
+                    options: Options {
+                        allow_untrusted: true,
+                        ..
+                    },
+                    ..
+                }))
+            ));
+            assert!(parse(&args(&["upgrade", "--all"])).is_err());
+            assert!(parse(&args(&["list", "--upgradable"])).is_err());
         }
-        let input = args(&["upgrade", "/temporary/clock.xpk", "--allow-untrusted"]);
-        assert!(matches!(
-            parse(&input),
-            Ok(Command::Upgrade(Install {
-                allow_untrusted: true,
-                ..
-            }))
-        ));
         let input = args(&["remove", "dev.xila.clock"]);
         assert_eq!(
             parse(&input),
@@ -353,7 +389,13 @@ mod tests {
 
     #[test]
     fn help_and_listing() {
-        assert_eq!(parse(&args(&["list"])), Ok(Command::List));
+        assert_eq!(
+            parse(&args(&["list"])),
+            Ok(Command::List {
+                #[cfg(feature = "package-updates")]
+                upgradable: false
+            })
+        );
         for parts in [vec!["--help"], vec!["install", "--help"], vec!["--version"]] {
             let input = args(&parts);
             let error = parse(&input).unwrap_err();

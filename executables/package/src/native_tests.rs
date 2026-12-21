@@ -51,6 +51,8 @@ const OTHER_KEY_PATH: &str = "/temporary/other.pub";
 
 /// A test archive and what it declares.
 struct Fixture<'a> {
+    name: &'a str,
+    previous: Option<&'a SigningKey>,
     version: &'a str,
     target: &'a str,
     xila_version: XilaVersion,
@@ -64,6 +66,8 @@ struct Fixture<'a> {
 impl<'a> Fixture<'a> {
     fn native(version: &'a str, signer: &'a SigningKey) -> Self {
         Self {
+            name: NAME,
+            previous: None,
             version,
             target: RUNNING_TARGET,
             xila_version: install::running_xila_version(),
@@ -106,7 +110,7 @@ impl<'a> Fixture<'a> {
         Manifest {
             schema: Some(xila_package_manifest::SCHEMA_URL.into()),
             format_version: FORMAT_VERSION,
-            name: NAME.into(),
+            name: self.name.into(),
             version: self.version.into(),
             target: self.target.into(),
             xila_version: self.xila_version,
@@ -454,6 +458,14 @@ struct Pages {
     head: Option<&'static [u8]>,
     body: Vec<u8>,
     offset: usize,
+    /// The number of requests of any kind.
+    requests: usize,
+    archive_requests: usize,
+    index_requests: usize,
+    disconnect: Option<String>,
+    /// The task to stop at the next request of an archive.
+    terminate: Option<(&'static task::Manager, TaskIdentifier)>,
+    interrupt: bool,
 }
 
 /// The HTTPS client device, backed by `Pages`: every request written starts
@@ -474,6 +486,10 @@ impl DirectBaseOperations for Client {
         if let Some(head) = pages.head.take() {
             buffer[..head.len()].copy_from_slice(head);
             return Poll::Ready(Ok(head.len()));
+        }
+        if pages.offset > 0 && pages.interrupt {
+            pages.disconnect = None;
+            return Poll::Ready(Err(xila::io_error::Kind::ConnectionReset));
         }
         let start = pages.offset;
         let count = buffer.len().min(pages.body.len() - start);
@@ -496,6 +512,19 @@ impl DirectBaseOperations for Client {
             .unwrap();
         let pages = &mut *self.0.lock().unwrap();
         pages.body.clear();
+        pages.requests += 1;
+        pages.interrupt = pages.disconnect.as_deref() == Some(path);
+        if path.strip_prefix('/') == Some(INDEX_PATH) {
+            pages.index_requests += 1;
+        }
+        if path.ends_with(".xpk") {
+            pages.archive_requests += 1;
+            if let Some((manager, task)) = pages.terminate.take() {
+                manager
+                    .send_signal(task, task::signal::Signal::Termination)
+                    .unwrap();
+            }
+        }
         pages.head = Some(match pages.files.get(&format!("https://{host}{path}")) {
             Some(body) => {
                 pages.body.extend_from_slice(body);
@@ -510,16 +539,21 @@ impl DirectBaseOperations for Client {
 
 const REGISTRY: &str = "https://registry.example";
 
-/// The entry that pins `archive`, signed for by the key of `signer(1)`.
+/// The entry that pins the archive and the developer key.
 fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
     RegistryEntry::from_manifest(
         &fixture.manifest(),
         PackageKey {
             generation: 1,
-            public_key: xila_package_manifest::encode_public_key(&public_key(&signer(1))),
+            public_key: xila_package_manifest::encode_public_key(&public_key(
+                fixture.signer.unwrap_or(&signer(1)),
+            )),
         },
         Archive {
-            url: format!("{REGISTRY}/archives/{}.xpk", fixture.version),
+            url: format!(
+                "{REGISTRY}/archives/{}/{}.xpk",
+                fixture.name, fixture.version
+            ),
             sha256: describe("archive", archive).sha256,
             size: archive.len() as u64,
         },
@@ -528,10 +562,10 @@ fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
 }
 
 /// A signed registry that the installer reaches through `Client`. Its root
-/// key is `signer(7)`, its repository key `signer(9)` and the package key of
-/// every entry `signer(1)`, the developer key of the fixtures.
+/// key is `signer(7)` and its repository key is `signer(9)`.
 struct Registry {
     pages: &'static Mutex<Pages>,
+    url: &'static str,
     index_version: u64,
     root_version: u64,
     firmware_keys: Vec<NamedKey>,
@@ -553,12 +587,23 @@ impl Registry {
         repository::ensure_directory(vfs, task, repository::REPOSITORIES)
             .await
             .unwrap();
+        Self::configure(device, pages, "xila", REGISTRY).await
+    }
+
+    /// Configure the repository `name`, served from `pages`.
+    async fn configure(
+        device: &Device,
+        pages: &'static Mutex<Pages>,
+        name: &str,
+        url: &'static str,
+    ) -> Self {
+        let (vfs, task) = (device.vfs, device.task);
         let root = xila_package_manifest::encode_public_key(&public_key(&signer(7)));
-        let seed = Repository::new("xila", REGISTRY, &root).unwrap();
+        let seed = Repository::new(name, url, &root).unwrap();
         write(
             vfs,
             task,
-            &format!("{}/xila.json", repository::REPOSITORIES),
+            &format!("{}/{name}.json", repository::REPOSITORIES),
             xila_package_manifest::encode_repository(&seed)
                 .unwrap()
                 .as_bytes(),
@@ -566,6 +611,7 @@ impl Registry {
         .await;
         Self {
             pages,
+            url,
             index_version: 0,
             root_version: 1,
             firmware_keys: Vec::new(),
@@ -602,14 +648,15 @@ impl Registry {
             id: id.into(),
             public_key: key(signer),
         };
+        let registry = self.url;
         let mut pages = self.pages.lock().unwrap();
-        pages.files.clear();
+        pages.files.retain(|url, _| !url.starts_with(registry));
         let mut put = |path: &str, bytes: &[u8], domain: &[u8], by: &SigningKey| {
             pages
                 .files
-                .insert(format!("{REGISTRY}/{path}"), bytes.to_vec());
+                .insert(format!("{registry}/{path}"), bytes.to_vec());
             pages.files.insert(
-                format!("{REGISTRY}/{path}{SIGNATURE_SUFFIX}"),
+                format!("{registry}/{path}{SIGNATURE_SUFFIX}"),
                 sign(by, domain, bytes),
             );
         };
@@ -631,10 +678,30 @@ impl Registry {
         let mut archives = Vec::new();
         for fixture in fixtures {
             let archive = fixture.archive();
-            let entry = registry_entry(fixture, &archive);
+            let mut entry = registry_entry(fixture, &archive);
+            if let Some(previous) = fixture.previous {
+                entry.package_key.generation = 2;
+                let path = xila_package_manager::trust::rotation_path(fixture.name, 2);
+                let record = xila_package_manifest::encode_rotation(&Rotation {
+                    schema: Some(ROTATION_SCHEMA_URL.into()),
+                    format_version: ROTATION_FORMAT_VERSION,
+                    name: fixture.name.into(),
+                    generation: 2,
+                    previous_key: key(previous),
+                    new_key: entry.package_key.public_key.clone(),
+                })
+                .unwrap();
+                put(&path, record.as_bytes(), ROTATION_DOMAIN, previous);
+                let listed = describe(&path, record.as_bytes());
+                files.push(IndexFile {
+                    path,
+                    sha256: listed.sha256,
+                    size: listed.size,
+                });
+            }
             let url = entry.archive.url.clone();
             let bytes = xila_package_manifest::encode_registry_entry(&entry).unwrap();
-            let path = xila_package_manager::trust::entry_path(NAME, fixture.version);
+            let path = xila_package_manager::trust::entry_path(fixture.name, fixture.version);
             put(&path, bytes.as_bytes(), ENTRY_DOMAIN, &signer(9));
             let listed = describe(&path, bytes.as_bytes());
             files.push(IndexFile {
@@ -657,6 +724,9 @@ impl Registry {
         pages.files.extend(archives);
     }
 }
+
+#[cfg(feature = "package-updates")]
+mod updates;
 
 /// The activation fails once, then the recovery of the installer completes it.
 #[task::test]
@@ -925,7 +995,7 @@ async fn a_repository_refuses_a_download_that_differs_from_its_entry() {
     // The server sends another signed archive of the same size.
     let mut other = Fixture::native("2.0.0", &developer);
     other.program_bytes = b"\x7fELF another program";
-    let url = format!("{REGISTRY}/archives/2.0.0.xpk");
+    let url = format!("{REGISTRY}/archives/{NAME}/2.0.0.xpk");
     *registry.pages.lock().unwrap().files.get_mut(&url).unwrap() = other.archive();
 
     let error = package(&mut device.standard, &["install", NAME])
