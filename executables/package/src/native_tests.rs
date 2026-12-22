@@ -36,7 +36,7 @@ use xila_package_manifest::{
     INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, PackageKey, ROOT_DOMAIN,
     ROOT_PATH, ROOT_SCHEMA_URL, ROTATION_DOMAIN, ROTATION_FORMAT_VERSION, ROTATION_SCHEMA_URL,
     RegistryEntry, Repository, Root, Rotation, SIGNATURE_SUFFIX, SIGNED_DOMAIN, SuitePolicy,
-    SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion,
+    SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion, root_version_path,
 };
 use xila_package_verification::Sha256Verifier;
 use xila_package_writer::{SourceFile, write_package};
@@ -561,15 +561,21 @@ fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
     .unwrap()
 }
 
-/// A signed registry that the installer reaches through `Client`. Its root
-/// key is `signer(7)` and its repository key is `signer(9)`.
+/// A signed registry that the installer reaches through `Client`.
 struct Registry {
     pages: &'static Mutex<Pages>,
     url: &'static str,
     index_version: u64,
     index_expires: u64,
     root_version: u64,
+    /// Seeds of the listed root keys. The device pins `signer(7)`.
+    root_keys: Vec<u8>,
+    /// Seed of the key that signs the root.
+    root_signer: u8,
+    repository_signer: u8,
     firmware_keys: Vec<NamedKey>,
+    /// Each published root with its signature. `publish` serves them all.
+    roots: BTreeMap<u64, (Vec<u8>, Vec<u8>)>,
 }
 
 impl Registry {
@@ -616,7 +622,11 @@ impl Registry {
             index_version: 0,
             index_expires: 4_000_000_000,
             root_version: 1,
+            root_keys: alloc::vec![7],
+            root_signer: 7,
+            repository_signer: 9,
             firmware_keys: Vec::new(),
+            roots: BTreeMap::new(),
         }
     }
 
@@ -666,15 +676,23 @@ impl Registry {
             schema: Some(ROOT_SCHEMA_URL.into()),
             format_version: TRUST_FORMAT_VERSION,
             version: self.root_version,
-            root_keys: alloc::vec![named("root", &signer(7))],
+            root_keys: self
+                .root_keys
+                .iter()
+                .map(|seed| named(&format!("root-{seed}"), &signer(*seed)))
+                .collect(),
             root_policy: SuitePolicy::Ed25519,
-            repository_keys: alloc::vec![named("repository", &signer(9))],
+            repository_keys: alloc::vec![named("repository", &signer(self.repository_signer))],
             repository_policy: SuitePolicy::Ed25519,
             package_policy: SuitePolicy::Ed25519,
             firmware_keys: self.firmware_keys.clone(),
         })
         .unwrap();
-        put(ROOT_PATH, root.as_bytes(), ROOT_DOMAIN, &signer(7));
+        let root_signer = signer(self.root_signer);
+        put(ROOT_PATH, root.as_bytes(), ROOT_DOMAIN, &root_signer);
+        let signature = sign(&root_signer, ROOT_DOMAIN, root.as_bytes());
+        self.roots
+            .insert(self.root_version, (root.into_bytes(), signature));
 
         let mut files = Vec::new();
         let mut archives = Vec::new();
@@ -704,7 +722,12 @@ impl Registry {
             let url = entry.archive.url.clone();
             let bytes = xila_package_manifest::encode_registry_entry(&entry).unwrap();
             let path = xila_package_manager::trust::entry_path(fixture.name, fixture.version);
-            put(&path, bytes.as_bytes(), ENTRY_DOMAIN, &signer(9));
+            put(
+                &path,
+                bytes.as_bytes(),
+                ENTRY_DOMAIN,
+                &signer(self.repository_signer),
+            );
             let listed = describe(&path, bytes.as_bytes());
             files.push(IndexFile {
                 path,
@@ -722,7 +745,19 @@ impl Registry {
             files,
         })
         .unwrap();
-        put(INDEX_PATH, index.as_bytes(), INDEX_DOMAIN, &signer(9));
+        put(
+            INDEX_PATH,
+            index.as_bytes(),
+            INDEX_DOMAIN,
+            &signer(self.repository_signer),
+        );
+        for (version, (root, signature)) in &self.roots {
+            let url = format!("{registry}/{}", root_version_path(*version));
+            pages
+                .files
+                .insert(format!("{url}{SIGNATURE_SUFFIX}"), signature.clone());
+            pages.files.insert(url, root.clone());
+        }
         pages.files.extend(archives);
     }
 }
@@ -835,10 +870,181 @@ async fn a_device_that_accepted_root_version_2_accepts_version_3() {
     let mut device = Device::new().await;
     let developer = signer(1);
     let mut registry = Registry::mount(&device).await;
-    // The state that the previous system release saved for this repository.
+    registry.root_version = 2;
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+
+    registry.root_version = 3;
+    registry.firmware_keys = alloc::vec![NamedKey {
+        id: "firmware".into(),
+        public_key: xila_package_manifest::encode_public_key(&public_key(&signer(11))),
+    }];
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].root_version, 3);
+
+    registry.root_version = 2;
+    registry.publish(&[&Fixture::native("3.0.0", &developer)]);
+    let error = package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "xila: root.json rejected: metadata version is older than an accepted one"
+    );
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+}
+
+/// Give the registry the root key `signer(12)` with two versions: `signer(7)`
+/// signs the first one, and the second one no longer lists it.
+fn replace_the_root_key(registry: &mut Registry, fixture: &Fixture<'_>) {
+    registry.root_version += 1;
+    registry.root_keys = alloc::vec![7, 12];
+    registry.publish(&[fixture]);
+    registry.root_version += 1;
+    registry.root_keys = alloc::vec![12];
+    registry.root_signer = 12;
+    registry.publish(&[fixture]);
+}
+
+#[task::test]
+async fn a_device_follows_a_new_root_key_and_drops_the_old_one() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+
+    // The device did not see version 2, and cannot go on without it.
+    let release = Fixture::native("2.0.0", &developer);
+    replace_the_root_key(&mut registry, &release);
+    let missing = format!("{REGISTRY}/roots/2.json");
+    let page = registry.pages.lock().unwrap().files.remove(&missing);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap_err();
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].root_version, 1);
+    registry
+        .pages
+        .lock()
+        .unwrap()
+        .files
+        .insert(missing, page.unwrap());
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].root_version, 3);
+    assert_eq!(
+        repositories[0].root_key_bytes().unwrap(),
+        public_key(&signer(12))
+    );
+
+    // The next synchronization accepts the same root with the saved key.
+    let release = Fixture::native("3.0.0", &developer);
+    registry.publish(&[&release]);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+
+    // The removed key signs nothing more.
+    registry.root_version = 4;
+    registry.root_keys = alloc::vec![7];
+    registry.root_signer = 7;
+    registry.publish(&[&Fixture::native("4.0.0", &developer)]);
+    let error = package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap_err();
+    assert!(error.starts_with("xila: root.json rejected"), "{error}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("3.0.0"));
+}
+
+/// A new device has the pin of its firmware, which can be older than the
+/// registry. Its seed names the root version of the pin.
+#[task::test]
+async fn a_seeded_device_follows_the_root_versions_from_its_pin() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    replace_the_root_key(&mut registry, &release);
+    let install = ["install", NAME];
+    let error = package(&mut device.standard, &install).await.unwrap_err();
+    assert!(error.starts_with("xila: root.json rejected"), "{error}");
+
+    let mut seed = repository::list(device.vfs, device.task)
+        .await
+        .unwrap()
+        .remove(0);
+    seed.root_version = 1;
+    write(
+        device.vfs,
+        device.task,
+        &format!("{}/xila.json", repository::REPOSITORIES),
+        xila_package_manifest::encode_repository(&seed)
+            .unwrap()
+            .as_bytes(),
+    )
+    .await;
+    package(&mut device.standard, &install).await.unwrap();
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].root_version, 3);
+}
+
+/// The holder of a stolen repository key can sign an index with the highest
+/// version. The index of the new key must not look older.
+#[task::test]
+async fn a_new_repository_key_starts_a_new_index_sequence() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.index_version = u64::MAX - 1;
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+
+    registry.root_version = 2;
+    registry.repository_signer = 10;
+    registry.index_version = 4;
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+    package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap();
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].index_version, 5);
+
+    // The same key does not start again.
+    registry.root_version = 3;
+    registry.index_version = 3;
+    registry.publish(&[&Fixture::native("3.0.0", &developer)]);
+    let error = package(&mut device.standard, &["upgrade", NAME])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "xila: index.json rejected: metadata version is older than an accepted one"
+    );
+}
+
+#[task::test]
+async fn a_state_of_an_older_system_is_refused_and_can_be_removed() {
+    let mut device = Device::new().await;
+    let registry = Registry::mount(&device).await;
     let mut accepted = Repository::new(
         "xila",
-        REGISTRY,
+        registry.url,
         &xila_package_manifest::encode_public_key(&public_key(&signer(7))),
     )
     .unwrap();
@@ -848,37 +1054,28 @@ async fn a_device_that_accepted_root_version_2_accepts_version_3() {
         r#"{{"repository":{},"minimum_root_policy":"ed25519","minimum_repository_policy":"ed25519","minimum_package_policy":"ed25519"}}"#,
         xila_package_manifest::encode_repository(&accepted).unwrap()
     );
-    write(
-        device.vfs,
-        device.task,
-        &format!("{}/xila.json", repository::REPOSITORIES),
-        state.as_bytes(),
-    )
-    .await;
+    let path = format!("{}/xila.json", repository::REPOSITORIES);
+    write(device.vfs, device.task, &path, state.as_bytes()).await;
 
-    registry.root_version = 3;
-    registry.firmware_keys = alloc::vec![NamedKey {
-        id: "firmware".into(),
-        public_key: xila_package_manifest::encode_public_key(&public_key(&signer(11))),
-    }];
-    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
-    package(&mut device.standard, &["install", NAME])
-        .await
-        .unwrap();
-    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
-    let repositories = repository::list(device.vfs, device.task).await.unwrap();
-    assert_eq!(repositories[0].root_version, 3);
-
-    registry.root_version = 2;
-    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
-    let error = package(&mut device.standard, &["upgrade", NAME])
+    let error = package(&mut device.standard, &["install", NAME])
         .await
         .unwrap_err();
-    assert_eq!(
-        error,
-        "xila: root.json rejected: metadata version is older than an accepted one"
+    assert!(
+        error.contains("run `package repository remove xila`"),
+        "{error}"
     );
-    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    let error = package(
+        &mut device.standard,
+        &["repository", "remove", "../repositories/xila"],
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("unknown repository"), "{error}");
+    package(&mut device.standard, &["repository", "remove", "xila"])
+        .await
+        .unwrap();
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert!(repositories.is_empty());
 }
 
 /// An old signed index has a valid signature and can have the version that the

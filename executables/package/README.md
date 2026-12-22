@@ -68,9 +68,29 @@ its first installation on this device.
 No signature verification happens at launch. The OS protects installed
 package contents and manifests from unprivileged writes.
 
-The installer saves the accepted root and index versions with the minimum
-signature policy for the root, repository and package roles. It uses those
-values when it verifies the next publication, including after a restart.
+The installer saves the accepted root and index versions, the root and
+repository keys of the accepted root, and the minimum signature policy for the
+root, repository and package roles. It uses those values when it verifies the
+next publication, including after a restart.
+
+The key in the configuration only authenticates the first root. After that, the
+saved root keys authenticate `root.json`. When none of them signed it, the
+installer reads `roots/<version>.json` for each version from the saved one, and
+each version must have a signature of the version before it. So a repository can
+replace its root key, and a removed root key no longer authorizes anything. The
+installer refuses the repository when a version is missing.
+
+When a new root removes a repository key, the installer accepts an index of any
+version once. The holder of the removed key can have signed an index with a very
+high version, which must not block the new key.
+
+A repository file in the system image can have a `root_version` other than 0. It
+is the version that the configured key signed. A device with this file can follow
+the versions after it. With 0, the configured key must sign the current root.
+
+The installer refuses the saved state of an older system or a damaged one. Remove
+the repository with `package repository remove`, then add it again. The installed
+packages stay.
 
 The installer refuses a registry index after its expiry date. It compares the
 date with the system clock. Board firmware starts this clock at its build date
@@ -86,10 +106,7 @@ a repository pin as a suite name and canonical Base64 payload, for example
 `ed25519:<base64>`.
 
 The installer reads only a registry `root.json` of format 3. It refuses a root
-of another format and reports both formats. The saved state of a repository
-does not change with the format: the new root needs a version that is not
-older than the saved one, and a signature of the pinned root key. The
-installer does not install firmware and does not enable the `firmware-update`
+of another format and reports both formats. The installer does not install firmware and does not enable the `firmware-update`
 feature of `xila-package-manager`. It still requires that a key of the
 `firmware_keys` list has no other role.
 

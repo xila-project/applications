@@ -3,7 +3,8 @@
 //! Each repository is pinned to a root key chosen by the user (passed with
 //! `--root-key`, or accepted on first use after comparing its fingerprint).
 //! Everything else is verified from that key with `xila_package_manager::trust`:
-//! root key, repository key, signed entry, then package key.
+//! root key, repository key, signed entry, then package key. A root can name
+//! another root key; the installer saves the keys of the last accepted root.
 
 use alloc::{
     format,
@@ -20,12 +21,12 @@ use xila::{
 use xila_package_manager::installation::{self, Mode, Storage};
 use xila_package_manager::trust::{self, PolicyFloor, SignedRotation, TrustedRoot};
 use xila_package_manifest::{
-    INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION,
+    INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, NamedKey, ORIGIN_FORMAT_VERSION,
     ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, Suite,
     SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key, decode_repository, decode_rotation,
-    decode_sha256, encode_public_key, index_packages, index_versions,
+    decode_sha256, encode_public_key, index_packages, index_versions, root_version_path,
 };
-use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
+use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES};
 
 use crate::{
     http::{self, Sink},
@@ -125,23 +126,33 @@ fn configuration_path(name: &str) -> String {
     format!("{REPOSITORIES}/{name}.json")
 }
 
-/// Keep the policy floor and versions in one record so a failed write cannot
-/// leave one updated without the other.
+/// Keep the policy floor, the keys and the versions in one record so a failed
+/// write cannot leave one updated without the other.
 #[derive(Serialize, Deserialize)]
 struct RepositoryState {
+    /// Its `root_key` is a root key of the last accepted root.
     repository: Repository,
     minimum_root_policy: SuitePolicy,
     minimum_repository_policy: SuitePolicy,
     minimum_package_policy: SuitePolicy,
+    /// Root keys of the last accepted root. Empty before the first one: then
+    /// `repository.root_key` is the pin.
+    root_keys: Vec<String>,
+    /// Repository keys of the last accepted root.
+    repository_keys: Vec<String>,
 }
 
 impl RepositoryState {
-    fn new(repository: Repository, floor: PolicyFloor) -> Self {
+    /// The state of a repository without an accepted root.
+    fn new(repository: Repository) -> Self {
+        let floor = PolicyFloor::default();
         Self {
             repository,
             minimum_root_policy: floor.root,
             minimum_repository_policy: floor.repository,
             minimum_package_policy: floor.package,
+            root_keys: Vec::new(),
+            repository_keys: Vec::new(),
         }
     }
 
@@ -153,18 +164,63 @@ impl RepositoryState {
         }
     }
 
+    /// Authenticate a `root.json` that is not older than the accepted one,
+    /// with the root keys of that one or with the pin.
+    fn verify_root(&self, root: &[u8], signature: &[u8]) -> Result<TrustedRoot, trust::Error> {
+        let version = self.repository.root_version;
+        let floor = self.policy_floor();
+        if self.root_keys.is_empty() {
+            let pin = self.repository.root_key_bytes()?;
+            return TrustedRoot::bootstrap(root, signature, &[pin], version, floor);
+        }
+        let keys: Vec<_> = self
+            .root_keys
+            .iter()
+            .filter_map(|key| decode_public_key(key))
+            .collect();
+        TrustedRoot::resume(root, signature, &keys, version, floor)
+    }
+
+    /// Use the keys, the version and the policies of `trusted` from now on.
+    fn accept(&mut self, trusted: &TrustedRoot) {
+        let keys = |keys: &[NamedKey]| -> Vec<String> {
+            keys.iter().map(|key| key.public_key.clone()).collect()
+        };
+        let floor = trusted.policy_floor();
+        self.minimum_root_policy = floor.root;
+        self.minimum_repository_policy = floor.repository;
+        self.minimum_package_policy = floor.package;
+        self.repository.root_version = trusted.version();
+        self.root_keys = keys(&trusted.root().root_keys);
+        if !self.root_keys.contains(&self.repository.root_key) {
+            self.repository.root_key.clone_from(&self.root_keys[0]);
+        }
+        let repository_keys = keys(&trusted.root().repository_keys);
+        // The holder of a removed key can have signed an index with a very high
+        // version. It must not block the indexes of the new key.
+        if self
+            .repository_keys
+            .iter()
+            .any(|key| !repository_keys.contains(key))
+        {
+            self.repository.index_version = 0;
+        }
+        self.repository_keys = repository_keys;
+    }
+
     fn decode(bytes: &[u8]) -> Option<Self> {
         let text = core::str::from_utf8(bytes).ok()?;
         if let Ok(state) = miniserde::json::from_str::<Self>(text) {
             state.repository.validate().ok()?;
             return Some(state);
         }
-        // A seeded descriptor has no accepted metadata yet.
+        // A seeded descriptor has no accepted metadata yet. It can name the
+        // root version that its key signed, to follow the versions from there.
         let repository = decode_repository(bytes).ok()?;
-        if repository.root_version != 0 || repository.index_version != 0 {
+        if repository.index_version != 0 {
             return None;
         }
-        Some(Self::new(repository, PolicyFloor::default()))
+        Some(Self::new(repository))
     }
 }
 
@@ -184,6 +240,16 @@ async fn list_states(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
 ) -> Result<Vec<RepositoryState>, String> {
+    let names = names(vfs, task).await?;
+    let mut repositories = Vec::with_capacity(names.len());
+    for name in names {
+        repositories.push(load(vfs, task, &name).await?);
+    }
+    Ok(repositories)
+}
+
+/// The name of every configured repository, sorted.
+async fn names(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<String>, String> {
     let mut directory = match Directory::open(vfs, task, Path::from_str(REPOSITORIES)).await {
         Ok(directory) => directory,
         Err(xila::io_error::Kind::NotFound) => {
@@ -213,11 +279,7 @@ async fn list_states(
         .map_err(|e| error("close failed", e));
     scan.and(close)?;
     names.sort();
-    let mut repositories = Vec::with_capacity(names.len());
-    for name in names {
-        repositories.push(load(vfs, task, &name).await?);
-    }
-    Ok(repositories)
+    Ok(names)
 }
 
 async fn load(
@@ -229,7 +291,7 @@ async fn load(
         .await?
         .ok_or_else(|| format!("unknown repository {name}"))?;
     let state =
-        RepositoryState::decode(&bytes).ok_or_else(|| format!("invalid repository {name}"))?;
+        RepositoryState::decode(&bytes).ok_or_else(|| format!("the saved state of repository {name} is damaged or from an older system; run `package repository remove {name}`, then add the repository again"))?;
     if state.repository.name != name {
         return Err(format!(
             "repository file {name}.json names {}",
@@ -260,7 +322,10 @@ pub async fn remove(
     task: TaskIdentifier,
     name: &str,
 ) -> Result<(), String> {
-    load(vfs, task, name).await?;
+    // Do not read the state: a damaged one must be removable.
+    if !names(vfs, task).await?.iter().any(|known| known == name) {
+        return Err(format!("unknown repository {name}"));
+    }
     vfs.remove(task, Path::from_str(&configuration_path(name)))
         .await
         .map_err(|e| error(&format!("cannot remove repository {name}"), e))
@@ -300,21 +365,29 @@ pub(crate) fn rejected(repository: &str, path: &str, problem: trust::Error) -> S
     format!("{repository}: {path} rejected: {problem}")
 }
 
+/// The versions in a `root.json` that is not authenticated.
+#[derive(Deserialize)]
+struct RootHeader {
+    format_version: u32,
+    version: Option<u64>,
+}
+
+impl RootHeader {
+    fn read(root: &[u8]) -> Option<Self> {
+        miniserde::json::from_str(core::str::from_utf8(root).ok()?).ok()
+    }
+}
+
 /// Why `root.json` was refused. A root of another format fails the signature
 /// check or the parser first, so name the two formats instead. The document
 /// is not authenticated here: its format version only selects the message.
 fn root_rejected(repository: &str, root: &[u8], problem: trust::Error) -> String {
-    #[derive(Deserialize)]
-    struct Header {
-        format_version: u32,
-    }
-    match core::str::from_utf8(root)
-        .ok()
-        .and_then(|text| miniserde::json::from_str::<Header>(text).ok())
-    {
-        Some(Header { format_version }) if format_version != TRUST_FORMAT_VERSION => format!(
-            "{repository}: {ROOT_PATH} has format {format_version}, but this system reads only format {TRUST_FORMAT_VERSION}; the repository or the system needs an update"
-        ),
+    match RootHeader::read(root) {
+        Some(RootHeader { format_version, .. }) if format_version != TRUST_FORMAT_VERSION => {
+            format!(
+                "{repository}: {ROOT_PATH} has format {format_version}, but this system reads only format {TRUST_FORMAT_VERSION}; the repository or the system needs an update"
+            )
+        }
         _ => rejected(repository, ROOT_PATH, problem),
     }
 }
@@ -353,7 +426,7 @@ pub async fn prepare(
     }
     // Validate the name and URL before any network access; the key is set below.
     let placeholder = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-    let mut repository = Repository::new(
+    let repository = Repository::new(
         name,
         url.trim_end_matches('/'),
         root_key.unwrap_or(placeholder),
@@ -375,18 +448,19 @@ pub async fn prepare(
         pinned_key.map_or(MAX_SIGNATURE_BYTES, |key| trust::signature_limit([key])),
     )
     .await?;
+    let mut state = RepositoryState::new(repository);
     let (trusted, key) = match pinned_key {
-        Some(key) => (
-            bootstrap(name, &bytes, &signature, key, 0, PolicyFloor::default())?,
-            key,
-        ),
-        None => TrustedRoot::first_use(&bytes, &signature)
-            .map_err(|e| root_rejected(name, &bytes, e))?,
+        Some(key) => (state.verify_root(&bytes, &signature), key),
+        None => match TrustedRoot::first_use(&bytes, &signature) {
+            Ok((trusted, key)) => (Ok(trusted), key),
+            Err(problem) => return Err(root_rejected(name, &bytes, problem)),
+        },
     };
-    repository.root_key = encode_public_key(&key);
-    repository.root_version = trusted.version();
+    let trusted = trusted.map_err(|e| root_rejected(name, &bytes, e))?;
+    state.repository.root_key = encode_public_key(&key);
+    state.accept(&trusted);
     Ok(Pending {
-        state: RepositoryState::new(repository, trusted.policy_floor()),
+        state,
         fingerprint: trust::fingerprint(&key),
         pinned: pinned_key.is_some(),
     })
@@ -415,21 +489,64 @@ pub async fn add(
     Ok(state.repository)
 }
 
-fn bootstrap(
-    name: &str,
-    root: &[u8],
-    signature: &[u8],
-    key: SuitePublicKey,
-    version: u64,
-    floor: PolicyFloor,
+/// Authenticate the current root and make it the accepted root of `state`.
+///
+/// When the known root keys did not sign it, follow each version that the
+/// registry keeps from the accepted one. Each version must have the signature
+/// of the version before it.
+async fn synchronize_root(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    state: &mut RepositoryState,
 ) -> Result<TrustedRoot, String> {
-    let trusted = TrustedRoot::bootstrap(root, signature, &[key], version, floor)
-        .map_err(|e| root_rejected(name, root, e))?;
-    // This installer uses the configured pin at every boot. A hybrid-only
-    // root needs the hybrid pin before its policy can be persisted.
-    if !trusted.policy_floor().root.allows(key.suite()) {
-        return Err(rejected(name, ROOT_PATH, trust::Error::Unauthorized));
+    let name = state.repository.name.clone();
+    // A later root key can have a longer signature than the known keys.
+    let (root, signature) = fetch_signed(
+        vfs,
+        task,
+        &state.repository,
+        ROOT_PATH,
+        MAX_MANIFEST_BYTES,
+        MAX_SIGNATURE_BYTES,
+    )
+    .await?;
+    let mut result = state.verify_root(&root, &signature);
+    let accepted = state.repository.root_version;
+    if result.as_ref().err() == Some(&trust::Error::InvalidSignature)
+        && accepted != 0
+        && let Some(RootHeader {
+            format_version: TRUST_FORMAT_VERSION,
+            version: Some(current),
+        }) = RootHeader::read(&root)
+    {
+        // The server chooses `current`, but each step needs a new signature,
+        // so it cannot make this loop longer than the chain of signed roots.
+        for version in accepted..current {
+            let path = root_version_path(version);
+            let (step, signature) = fetch_signed(
+                vfs,
+                task,
+                &state.repository,
+                &path,
+                MAX_MANIFEST_BYTES,
+                MAX_SIGNATURE_BYTES,
+            )
+            .await?;
+            let trusted = state
+                .verify_root(&step, &signature)
+                .map_err(|e| rejected(&name, &path, e))?;
+            if trusted.version() != version {
+                return Err(format!(
+                    "{name}: {path} holds version {}",
+                    trusted.version()
+                ));
+            }
+            state.accept(&trusted);
+        }
+        result = state.verify_root(&root, &signature);
     }
+    let trusted = result.map_err(|e| root_rejected(&name, &root, e))?;
+    state.accept(&trusted);
     Ok(trusted)
 }
 
@@ -438,31 +555,16 @@ fn bootstrap(
 async fn synchronize(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
-    state: RepositoryState,
+    mut state: RepositoryState,
 ) -> Result<(RepositoryState, TrustedRoot, Index), String> {
     let vfs = context.virtual_file_system;
-    let floor = state.policy_floor();
-    let mut repository = state.repository;
+    let trusted = synchronize_root(vfs, task, &mut state).await?;
+    let repository = &mut state.repository;
     let name = &repository.name;
-    let key = repository
-        .root_key_bytes()
-        .map_err(|_| format!("{name}: invalid root key"))?;
-    let trusted = {
-        let (root, signature) = fetch_signed(
-            vfs,
-            task,
-            &repository,
-            ROOT_PATH,
-            MAX_MANIFEST_BYTES,
-            trust::signature_limit([key]),
-        )
-        .await?;
-        bootstrap(name, &root, &signature, key, repository.root_version, floor)?
-    };
     let (index, index_signature) = fetch_signed(
         vfs,
         task,
-        &repository,
+        repository,
         INDEX_PATH,
         MAX_INDEX_BYTES,
         trusted.repository_signature_limit(),
@@ -492,9 +594,7 @@ async fn synchronize(
             };
             rejected(name, INDEX_PATH, e) + hint
         })?;
-    repository.root_version = trusted.version();
     repository.index_version = index.version;
-    let state = RepositoryState::new(repository, trusted.policy_floor());
     Ok((state, trusted, index))
 }
 
@@ -1050,6 +1150,7 @@ pub async fn install_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xila_package_verification::SuitePublicKey;
 
     #[test]
     fn decodes_lowercase_hex_digests_only() {
@@ -1060,7 +1161,7 @@ mod tests {
     }
 
     #[test]
-    fn seeded_repository_has_no_floor_and_accepted_state_round_trips() {
+    fn a_seeded_repository_has_no_accepted_metadata() {
         let key = SuitePublicKey::from_ed25519(&[7; 32]);
         let mut repository = Repository::new(
             "xila",
@@ -1073,34 +1174,25 @@ mod tests {
         assert_eq!(state.repository.root_key_bytes().unwrap(), key);
         assert_eq!(state.policy_floor(), PolicyFloor::default());
 
+        // The seed can name the root version of its key, but no index version.
         repository.root_version = 4;
+        let seed = xila_package_manifest::encode_repository(&repository).unwrap();
+        let state = RepositoryState::decode(seed.as_bytes()).unwrap();
+        assert_eq!(state.repository.root_version, 4);
         repository.index_version = 8;
         let old = xila_package_manifest::encode_repository(&repository).unwrap();
         assert!(RepositoryState::decode(old.as_bytes()).is_none());
-
-        let floor = PolicyFloor {
-            root: SuitePolicy::Ed25519OrHybrid,
-            repository: SuitePolicy::HybridRequired,
-            package: SuitePolicy::Ed25519OrHybrid,
-        };
-        let state = RepositoryState::new(repository.clone(), floor);
-        let encoded = miniserde::json::to_string(&state);
-        let decoded = RepositoryState::decode(encoded.as_bytes()).unwrap();
-        assert_eq!(decoded.repository, repository);
-        assert_eq!(decoded.policy_floor(), floor);
     }
 
     #[test]
     fn rejects_a_signed_policy_downgrade_after_reloading_state() {
         use ed25519_dalek::{Signer, SigningKey};
-        use xila_package_manifest::{
-            NamedKey, ROOT_DOMAIN, Root, TRUST_FORMAT_VERSION, encode_root,
-        };
+        use xila_package_manifest::{ROOT_DOMAIN, Root, encode_root};
 
         let signer = SigningKey::from_bytes(&[7; 32]);
         let key = SuitePublicKey::from_ed25519(signer.verifying_key().as_bytes());
         let repository_key = SigningKey::from_bytes(&[9; 32]);
-        let mut repository = Repository::new(
+        let repository = Repository::new(
             "xila",
             "https://registry.xila.dev",
             &encode_public_key(&key),
@@ -1133,46 +1225,30 @@ mod tests {
             (bytes, signature)
         };
         let (bytes, signature) = signed(&root);
-        let accepted = bootstrap(
-            "xila",
-            bytes.as_bytes(),
-            &signature,
-            key,
-            0,
-            PolicyFloor::default(),
-        )
-        .unwrap();
-        repository.root_version = accepted.version();
-        let saved =
-            miniserde::json::to_string(&RepositoryState::new(repository, accepted.policy_floor()));
-        let reloaded = RepositoryState::decode(saved.as_bytes()).unwrap();
+        let mut state = RepositoryState::new(repository);
+        let accepted = state.verify_root(bytes.as_bytes(), &signature).unwrap();
+        state.accept(&accepted);
+        state.repository.index_version = 8;
+        let saved = miniserde::json::to_string(&state);
+        let mut reloaded = RepositoryState::decode(saved.as_bytes()).unwrap();
+        assert_eq!(reloaded.repository, state.repository);
+        assert_eq!(reloaded.repository.root_version, 3);
+        assert_eq!(reloaded.policy_floor(), accepted.policy_floor());
+        assert_eq!(reloaded.root_keys, [root.root_keys[0].public_key.clone()]);
+        assert_eq!(
+            reloaded.repository_keys,
+            [root.repository_keys[0].public_key.clone()]
+        );
         root.version += 1;
         root.package_policy = SuitePolicy::Ed25519;
         let (bytes, signature) = signed(&root);
-        assert!(
-            bootstrap(
-                "xila",
-                bytes.as_bytes(),
-                &signature,
-                key,
-                reloaded.repository.root_version,
-                PolicyFloor::default(),
-            )
-            .is_ok()
-        );
         assert_eq!(
-            bootstrap(
-                "xila",
-                bytes.as_bytes(),
-                &signature,
-                reloaded.repository.root_key_bytes().unwrap(),
-                reloaded.repository.root_version,
-                reloaded.policy_floor(),
-            )
-            .err()
-            .unwrap(),
-            rejected("xila", ROOT_PATH, trust::Error::Unauthorized),
+            reloaded.verify_root(bytes.as_bytes(), &signature).err(),
+            Some(trust::Error::Unauthorized)
         );
+        // Only the saved policy refuses this root.
+        reloaded.minimum_package_policy = SuitePolicy::Ed25519;
+        assert!(reloaded.verify_root(bytes.as_bytes(), &signature).is_ok());
     }
 
     #[test]
