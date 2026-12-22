@@ -12,7 +12,7 @@ workspace = true
 device = { workspace = true }
 key_names = { workspace = true }
 portable-atomic-util = { workspace = true }
-xila = { workspace = true, default-features = true, features = [
+xila = { workspace = true, features = [
   "graphics_input_injection",
   "graphics_rendering_xrgb8888",
   "graphics_user_interface_inspection",

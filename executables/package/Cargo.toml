@@ -18,7 +18,7 @@ slh-dsa-sha2-128s = [
 [dependencies]
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
-xila = { workspace = true, default-features = true }
+xila = { workspace = true }
 xila_http = { workspace = true }
 xila_version = { workspace = true }
 getargs = { version = "0.5", default-features = false }

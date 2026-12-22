@@ -20,7 +20,7 @@ file-actions = [
 [dependencies]
 embassy-futures = { workspace = true, optional = true }
 embedded-i18n = { workspace = true, optional = true }
-xila = { workspace = true, default-features = true, features = [
+xila = { workspace = true, features = [
   "graphics",
   "file_browser",
 ] }

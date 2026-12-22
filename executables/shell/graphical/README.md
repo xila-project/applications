@@ -25,6 +25,12 @@ Each launch uses a separate ring buffer. If the shell cannot open the
 capture device, the application can still run. The dialog then shows
 only the name and exit status.
 
+## Network status
+
+With the `network-status` Cargo feature, the header shows the Wi-Fi or Ethernet
+link. The feature is off by default, because it adds the Core network. A board
+with a network interface selects it.
+
 ## First boot assistant
 
 With the `first-boot-assistant` Cargo feature, the Shell opens an assistant for

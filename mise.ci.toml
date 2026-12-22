@@ -80,7 +80,7 @@ run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-c
 extends = "ci:rust-wasi"
 run = """
 set -eu
-cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-command-line-shell/log-command,xila-settings/factory-reset,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions -- -D warnings
+cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-settings -p xila-terminal -p xila-command-line-shell -p xila-graphical-shell -p xila-package-application -p xila-task-metrics -p xila-key-names -p xila-transfer-application --all-targets --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-transfer-application/development_debugging,xila-command-line-shell/factory-reset,xila-command-line-shell/log-command,xila-settings/factory-reset,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-graphical-shell/network-status,xila-file-manager/file-actions -- -D warnings
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
 """
@@ -134,6 +134,8 @@ cargo nextest run --locked -p xila-command-line-shell --no-default-features --fe
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 cargo clippy --locked -p xila-graphical-shell --all-targets --features application-failures,xila/graphics_rendering_xrgb8888 -- -D warnings
 cargo nextest run --locked -p xila-graphical-shell --features application-failures,xila/graphics_rendering_xrgb8888
+# A board without a network interface builds the desk without the Core network.
+cargo clippy --locked -p xila-graphical-shell -p xila-activity -p xila-debug-application -p xila-file-manager -p xila-package-application -p xila-terminal --features xila/graphics_rendering_xrgb8888 -- -D warnings
 """
 
 [tasks."ci:localization"]
