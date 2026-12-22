@@ -128,7 +128,7 @@ async fn repository_command(
                 }
             }
             let fingerprint = pending.fingerprint.clone();
-            let added = repository::add(vfs, task, pending).await?;
+            let added = repository::add(standard.context, task, pending).await?;
             write_line(
                 standard,
                 &alloc::format!(
@@ -181,9 +181,16 @@ async fn install_command(
                     "--public-key and --allow-untrusted only apply to local archives".into(),
                 );
             }
-            let installed =
-                repository::install(session, vfs, task, name, version, options.repository, mode)
-                    .await?;
+            let installed = repository::install(
+                session,
+                standard.context,
+                task,
+                name,
+                version,
+                options.repository,
+                mode,
+            )
+            .await?;
             format!(
                 "{} from {} (verified from its root key: entry, publisher, signature and hashes).",
                 describe(&installed.installed),
@@ -221,7 +228,7 @@ async fn install_command(
             } else {
                 let installed = repository::install_archive(
                     session,
-                    vfs,
+                    standard.context,
                     task,
                     archive,
                     options.repository,
@@ -260,7 +267,8 @@ async fn information_command(
         installed => {
             let installed = installed.map(|manifest| manifest.version().to_string());
             let offers =
-                repository::available(vfs, task, name, version, options.repository).await?;
+                repository::available(standard.context, task, name, version, options.repository)
+                    .await?;
             let wanted = match version {
                 Some(version) => format!("{name} {version}"),
                 None => name.to_string(),
@@ -295,7 +303,9 @@ async fn search_command(
         .get_current_task_identifier()
         .await;
     let mut found = false;
-    for searched in repository::search(vfs, task, options.query, options.repository).await? {
+    for searched in
+        repository::search(standard.context, task, options.query, options.repository).await?
+    {
         let packages = match searched.packages {
             Ok(packages) => packages,
             Err(problem) => {
@@ -356,7 +366,7 @@ async fn updates_command(
             unfinished = transaction::unfinished(vfs, task).await?;
         }
         let line = match repositories
-            .update(vfs, task, &name, session.as_deref_mut())
+            .update(standard.context, task, &name, session.as_deref_mut())
             .await
         {
             Ok(Status::Available(line) | Status::Upgraded(line)) => {

@@ -567,6 +567,7 @@ struct Registry {
     pages: &'static Mutex<Pages>,
     url: &'static str,
     index_version: u64,
+    index_expires: u64,
     root_version: u64,
     firmware_keys: Vec<NamedKey>,
 }
@@ -613,6 +614,7 @@ impl Registry {
             pages,
             url,
             index_version: 0,
+            index_expires: 4_000_000_000,
             root_version: 1,
             firmware_keys: Vec::new(),
         }
@@ -716,7 +718,7 @@ impl Registry {
             schema: Some(INDEX_SCHEMA_URL.into()),
             format_version: INDEX_FORMAT_VERSION,
             version: self.index_version,
-            expires: 4_000_000_000,
+            expires: self.index_expires,
             files,
         })
         .unwrap();
@@ -879,6 +881,41 @@ async fn a_device_that_accepted_root_version_2_accepts_version_3() {
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
 }
 
+/// An old signed index has a valid signature and can have the version that the
+/// device already accepted. Only its expiry shows that it is out of date.
+#[task::test]
+async fn an_expired_index_is_refused() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let release = Fixture::native("1.0.0", &developer);
+    // 14 November 2023, before the date of the test host.
+    registry.index_expires = 1_700_000_000;
+    registry.publish(&[&release]);
+
+    let error = package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "xila: index.json rejected: registry index has expired; \
+         compare the clock of this device with `date`"
+    );
+    assert_eq!(device.installed_version().await, None);
+    let repositories = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(repositories[0].index_version, 0);
+
+    registry.index_expires = 4_000_000_000;
+    registry.publish(&[&release]);
+    // Without a time, the installer cannot know that the index is current.
+    device.standard.context.time_manager.invalidate();
+    let error = package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap_err();
+    assert!(error.contains("cannot check the expiry"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+}
+
 #[task::test]
 async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     let mut device = Device::new().await;
@@ -922,9 +959,15 @@ async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
 
     // `package info` lists the native entry.
-    let offers = repository::available(device.vfs, device.task, NAME, Some("2.0.0"), None)
-        .await
-        .unwrap();
+    let offers = repository::available(
+        device.standard.context,
+        device.task,
+        NAME,
+        Some("2.0.0"),
+        None,
+    )
+    .await
+    .unwrap();
     let entry = offers[0].entry.as_ref().unwrap().as_ref().unwrap();
     assert_eq!(
         (entry.version.as_str(), entry.target.as_str()),

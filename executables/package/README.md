@@ -71,6 +71,16 @@ package contents and manifests from unprivileged writes.
 The installer saves the accepted root and index versions with the minimum
 signature policy for the root, repository and package roles. It uses those
 values when it verifies the next publication, including after a restart.
+
+The installer refuses a registry index after its expiry date. It compares the
+date with the system clock. Board firmware starts this clock at its build date
+or later, and the verified HTTPS client does not connect with an earlier time.
+An index that expired before the build is therefore always refused. When the
+clock is late, the installer can accept an index that expired after the build.
+When the clock is too far in the future, the installer refuses a valid index,
+and the message says to compare the clock with `date`. The installer accepts
+the index again when the clock is correct.
+
 A repository that requires a hybrid root needs a hybrid root pin. Supply
 a repository pin as a suite name and canonical Base64 payload, for example
 `ed25519:<base64>`.
