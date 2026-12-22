@@ -1675,15 +1675,23 @@ async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_firs
     let (first_result, other_user) = join(shell.authenticate(), async {
         // Wait until the Shell has read the first two lines and is at the
         // confirmation prompt.
-        core::future::poll_fn(|context| {
-            if state.read_count() == first_form.len() {
-                core::task::Poll::Ready(())
-            } else {
-                context.waker().wake_by_ref();
-                core::task::Poll::Pending
+        let expected = first_form.len();
+        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(5);
+        loop {
+            let actual = state.read_count();
+            assert!(
+                actual <= expected,
+                "Shell read {actual} bytes. Expected a pause at {expected} bytes."
+            );
+            if actual == expected {
+                break;
             }
-        })
-        .await;
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Shell timed out waiting for the pause at {expected} bytes. Read {actual} bytes."
+            );
+            xila::task::sleep(core::time::Duration::from_millis(1)).await;
+        }
         let authentication_context = xila::authentication::Context {
             virtual_file_system: context.virtual_file_system,
             task_manager: context.task_manager,
