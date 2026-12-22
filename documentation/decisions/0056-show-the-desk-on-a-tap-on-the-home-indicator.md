@@ -1,4 +1,4 @@
-# 0055. Show the desk on a tap on the home indicator
+# 0056. Show the desk on a tap on the home indicator
 
 - Status: Proposed
 - Date: 2026-12-22

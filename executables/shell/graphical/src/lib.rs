@@ -702,6 +702,23 @@ mod tests {
             }
 
             #[task::test]
+            async fn a_discarded_tap_on_the_home_indicator_keeps_the_first_key() {
+                let mut overview = Overview::new().await;
+                overview.press(Key::Enter).await;
+                overview.settle().await;
+                assert_eq!(overview.panels(|panels| panels.lift), 0);
+
+                let pill = overview.panels(|panels| panels.pill);
+                let indicator = overview.point_on(pill);
+                overview.drag(indicator, Key::End, indicator).await;
+                overview.release().await;
+                overview.settle().await;
+
+                // The desk action of the tap would hide the overview.
+                assert_eq!(overview.panels(|panels| panels.pull), FULL);
+            }
+
+            #[task::test]
             async fn an_exit_after_an_accepted_key_returns_the_keypad() {
                 let mut overview = Overview::new().await;
                 overview.press(Key::Escape).await;
