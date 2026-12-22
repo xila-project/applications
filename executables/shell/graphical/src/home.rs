@@ -167,6 +167,8 @@ struct Gesture {
     base: i32,
     anchor: (i32, u32),
     speed: i32,
+    /// The press started on the home indicator of an application.
+    indicator: bool,
     metrics: Metrics,
 }
 
@@ -199,6 +201,7 @@ impl Gesture {
             base: 0,
             anchor: (0, now),
             speed: 0,
+            indicator: false,
             metrics,
         }
     }
@@ -273,6 +276,12 @@ impl Gesture {
         up * FULL >= height * HOLD_LIFT && now.wrapping_sub(self.still_since) >= HOLD_TIME
     }
 
+    /// A tap or click on the home indicator shows the desk.
+    fn tap(&self, point: (i32, i32)) -> Option<Action> {
+        let (across, up) = self.displacement(point);
+        (self.indicator && across.abs().max(up.abs()) < self.metrics.slop).then_some(Action::Desk)
+    }
+
     fn switch(&self, point: (i32, i32)) -> Option<Action> {
         let (across, _) = self.displacement(point);
         (across.abs() >= self.metrics.travel && point.1 >= self.sideways_start).then_some(
@@ -341,7 +350,10 @@ impl State {
                 .then(|| views::identifier(object))
                 .filter(|&identifier| identifier != 0);
             let gesture = if panels.application {
-                Gesture::edge(point, height, now, metrics)
+                Gesture::edge(point, height, now, metrics).map(|mut gesture| {
+                    gesture.indicator = panels.indicator_pressed(object, point.0);
+                    gesture
+                })
             } else if let Some(identifier) = card.filter(|_| panels.pull == FULL) {
                 Some(Gesture::new(
                     GestureTarget::Card(identifier),
@@ -467,7 +479,10 @@ impl State {
             let (_, up) = gesture.displacement(point);
             let height = panels.height();
             let metrics = &gesture.metrics;
-            match (gesture.target, gesture.axis?) {
+            let Some(axis) = gesture.axis else {
+                return gesture.tap(point);
+            };
+            match (gesture.target, axis) {
                 (GestureTarget::Edge, Axis::Vertical) => {
                     panels.hint = 0;
                     match lift_release(up, height, gesture.speed, gesture.hold, metrics) {
@@ -871,6 +886,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_a_tap_on_the_home_indicator_shows_the_desk() {
+        let metrics = metrics(1);
+        let start = (80, 115);
+        let mut gesture = Gesture::edge(start, 120, 0, metrics).unwrap();
+        assert_eq!(gesture.tap(start), None);
+        gesture.indicator = true;
+        assert_eq!(gesture.tap((87, 119)), Some(Action::Desk));
+        // A movement that no gesture claims is not a tap.
+        assert_eq!(gesture.tap((88, 115)), None);
+        assert_eq!(gesture.tap((80, 107)), None);
     }
 
     #[test]

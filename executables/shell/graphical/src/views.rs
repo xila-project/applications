@@ -234,6 +234,23 @@ impl Panels {
             && (group == self.keyboard || group == unsafe { lvgl::lv_group_get_default() })
     }
 
+    /// True when a press at `x` on `object` is on the home indicator of an
+    /// application. The parent of the desk takes the press only in the area
+    /// below the application window. A dialog, a keyboard or a window there
+    /// takes the press itself.
+    ///
+    /// # Safety
+    ///
+    /// The caller holds the graphics lock.
+    pub(crate) unsafe fn indicator_pressed(&self, object: Object, x: i32) -> bool {
+        // SAFETY: the caller holds the lock. The root and the pill are live.
+        unsafe {
+            let mut area = lvgl::lv_area_t::default();
+            lvgl::lv_obj_get_coords(self.pill, &mut area);
+            object == lvgl::lv_obj_get_parent(self.root) && (area.x1..=area.x2).contains(&x)
+        }
+    }
+
     pub(crate) unsafe fn height(&self) -> i32 {
         // SAFETY: the caller holds the lock and the root is live.
         unsafe { lvgl::lv_obj_get_height(self.root).max(1) }
