@@ -1009,7 +1009,9 @@ async fn a_new_repository_key_starts_a_new_index_sequence() {
     let mut device = Device::new().await;
     let developer = signer(1);
     let mut registry = Registry::mount(&device).await;
-    registry.index_version = u64::MAX - 1;
+    // An index must expire after its version, so this is the highest version.
+    registry.index_expires = u64::MAX;
+    registry.index_version = u64::MAX - 2;
     registry.publish(&[&Fixture::native("1.0.0", &developer)]);
     package(&mut device.standard, &["install", NAME])
         .await
