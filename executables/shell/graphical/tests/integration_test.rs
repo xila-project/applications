@@ -42,20 +42,41 @@ impl ExecutableTrait for Meter {
     }
 }
 
-async fn swipe(manager: &graphics::Manager, from: Point, to: Point) {
+async fn drag(manager: &graphics::Manager, from: Point, to: Point) {
     manager.inject_pointer_move(from).await.unwrap();
     manager.inject_pointer_button(State::Pressed).await.unwrap();
     settle().await;
     manager.inject_pointer_move(to).await.unwrap();
+}
+
+async fn release_pointer(manager: &graphics::Manager) {
     manager
         .inject_pointer_button(State::Released)
         .await
         .unwrap();
+}
+
+async fn swipe(manager: &graphics::Manager, from: Point, to: Point) {
+    drag(manager, from, to).await;
+    release_pointer(manager).await;
     settle().await;
 }
 
 async fn settle() {
     task::sleep(Duration::from_millis(100)).await;
+}
+
+// A negative result can be true before the desk handles the input.
+// Check it throughout several desk updates and a panel animation.
+async fn observe_unchanged(mut check: impl AsyncFnMut()) {
+    let deadline = Instant::now() + Duration::from_millis(400);
+    loop {
+        check().await;
+        if Instant::now() >= deadline {
+            return;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn wait_for<T>(phase: &str, mut condition: impl AsyncFnMut() -> Option<T>) -> T {
@@ -121,15 +142,9 @@ async fn wait_for_dialog(manager: &graphics::Manager, visible: bool, phase: &str
 
 /// Swipe up from the bottom edge and hold still until the overview starts.
 async fn swipe_and_hold(manager: &graphics::Manager, from: Point, to: Point) {
-    manager.inject_pointer_move(from).await.unwrap();
-    manager.inject_pointer_button(State::Pressed).await.unwrap();
-    settle().await;
-    manager.inject_pointer_move(to).await.unwrap();
+    drag(manager, from, to).await;
     task::sleep(Duration::from_millis(450)).await;
-    manager
-        .inject_pointer_button(State::Released)
-        .await
-        .unwrap();
+    release_pointer(manager).await;
 }
 
 /// The first scrollable child: the page carousel of the desk panel or the
@@ -400,19 +415,28 @@ async fn desktop_pages_open_windows_and_close_requests() {
         #[cfg(feature = "application-failures")]
         {
             if index < 2 {
-                settle().await;
-            } else {
-                wait_for_dialog(manager, true, "the application failure dialog").await;
+                observe_unchanged(async || {
+                    manager
+                        .lock_function(|| {
+                            // SAFETY: the lock protects the screen and its dialogs.
+                            assert!(
+                                unsafe { dialog_backdrop() }.is_null(),
+                                "A successful exit opened a dialog"
+                            );
+                            Ok(())
+                        })
+                        .await
+                        .unwrap();
+                })
+                .await;
+                continue;
             }
+            wait_for_dialog(manager, true, "the application failure dialog").await;
             manager
                 .lock_function_sync(|| {
                     // SAFETY: the lock protects the screen, the dialog and its labels.
                     unsafe {
                         let backdrop = dialog_backdrop();
-                        if index < 2 {
-                            assert!(backdrop.is_null(), "A successful exit opened a dialog");
-                            return Ok(());
-                        }
                         assert!(!backdrop.is_null());
                         let dialog = lvgl::lv_obj_get_child(backdrop, 0);
                         let title = lvgl::lv_msgbox_get_title(dialog);
@@ -432,15 +456,13 @@ async fn desktop_pages_open_windows_and_close_requests() {
                     Ok(())
                 })
                 .unwrap();
-            if index == 2 {
-                manager.inject_key_press(Key::Enter).await.unwrap();
-                wait_for_dialog(
-                    manager,
-                    false,
-                    "Enter to close the application failure dialog",
-                )
-                .await;
-            }
+            manager.inject_key_press(Key::Enter).await.unwrap();
+            wait_for_dialog(
+                manager,
+                false,
+                "Enter to close the application failure dialog",
+            )
+            .await;
         }
     }
     METER_LAUNCHES.lock().unwrap().clear();
@@ -549,6 +571,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 }
                 for object in windows {
                     // A hidden window must return to its original position.
+                    assert_eq!(lvgl::lv_obj_get_x(object), 0, "{phase}: window {object:p}");
                     assert_eq!(lvgl::lv_obj_get_y(object), 0, "{phase}: window {object:p}");
                     assert_eq!(lvgl::lv_obj_get_width(object), lvgl::lv_obj_get_width(body));
                     // The home indicator area stays below the window.
@@ -629,25 +652,34 @@ async fn desktop_pages_open_windows_and_close_requests() {
     overview(true, "pull the overview up").await;
     swipe(manager, Point::new(160, 60), Point::new(160, 180)).await;
     overview(false, "pull the overview down").await;
-    swipe(manager, Point::new(160, 150), Point::new(160, 130)).await;
+    drag(manager, Point::new(160, 150), Point::new(160, 130)).await;
+    wait_for_graphics(manager, "the short pull to move the overview", || {
+        // SAFETY: the desk owns the overview panel.
+        unsafe {
+            let panel = lvgl::lv_obj_get_child(desk, 1);
+            (visible(panel) && lvgl::lv_obj_get_y(panel) > 0).then_some(())
+        }
+    })
+    .await;
+    release_pointer(manager).await;
     overview(false, "short pull returns").await;
     active(null_mut(), "desk after the pulls").await;
 
     manager.inject_key_press(Key::Delete).await.unwrap();
-    settle().await;
-    assert!(
-        !manager
+    observe_unchanged(async || {
+        manager
             .with_lvgl(|lvgl| {
-                while let Some(event) = first.pop_event(lvgl) {
-                    if event.code == EventKind::CloseRequested {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
+                assert!(
+                    !core::iter::from_fn(|| first.pop_event(lvgl))
+                        .any(|event| event.code == EventKind::CloseRequested),
+                    "Delete requested a close from the desk"
+                );
+                Ok(())
             })
             .await
-            .unwrap()
-    );
+            .unwrap();
+    })
+    .await;
     manager.inject_key_press(Key::Next).await.unwrap();
     active(first.as_object(), "resume from desk").await;
 
@@ -656,7 +688,18 @@ async fn desktop_pages_open_windows_and_close_requests() {
     overview(false, "lift to the desk").await;
     manager.inject_key_press(Key::Escape).await.unwrap();
     active(first.as_object(), "escape from the desk").await;
-    swipe(manager, Point::new(150, 237), Point::new(150, 225)).await;
+    drag(manager, Point::new(150, 237), Point::new(150, 225)).await;
+    wait_for_graphics(manager, "the short lift to move the window", || {
+        // SAFETY: the test owns the first window.
+        unsafe { (lvgl::lv_obj_get_y(first.as_object()) < 0).then_some(()) }
+    })
+    .await;
+    release_pointer(manager).await;
+    wait_for_graphics(manager, "the window to return after the short lift", || {
+        // SAFETY: the test owns the first window.
+        unsafe { (lvgl::lv_obj_get_y(first.as_object()) == 0).then_some(()) }
+    })
+    .await;
     active(first.as_object(), "short lift returns").await;
 
     swipe_and_hold(manager, Point::new(150, 237), Point::new(150, 170)).await;
@@ -740,7 +783,6 @@ async fn desktop_pages_open_windows_and_close_requests() {
     manager.inject_key_press(Key::Next).await.unwrap();
     wait_for_windows(manager, fourth.as_object(), first.as_object(), true).await;
     drop(fourth);
-    settle().await;
     active(first.as_object(), "close during slide").await;
 
     manager.inject_key_press(Key::Next).await.unwrap();
@@ -756,10 +798,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .inject_pointer_move(Point::new(35, 237))
         .await
         .unwrap();
-    manager
-        .inject_pointer_button(State::Released)
-        .await
-        .unwrap();
+    release_pointer(manager).await;
     active(first.as_object(), "gesture started during slide").await;
 
     // The lifted window closes while the finger is down: the gesture ends,
@@ -769,28 +808,31 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .await
         .unwrap();
     active(fifth.as_object(), "the fifth window to open").await;
-    manager
-        .inject_pointer_move(Point::new(150, 237))
-        .await
-        .unwrap();
-    manager.inject_pointer_button(State::Pressed).await.unwrap();
-    settle().await;
-    manager
-        .inject_pointer_move(Point::new(150, 170))
-        .await
-        .unwrap();
-    settle().await;
+    drag(manager, Point::new(150, 237), Point::new(150, 170)).await;
+    wait_for_graphics(manager, "the fifth window to lift", || {
+        // SAFETY: the test still owns the fifth window.
+        unsafe { (lvgl::lv_obj_get_y(fifth.as_object()) < 0).then_some(()) }
+    })
+    .await;
     drop(fifth);
     task::sleep(Duration::from_millis(450)).await;
     manager
         .inject_pointer_move(Point::new(150, 235))
         .await
         .unwrap();
-    manager
-        .inject_pointer_button(State::Released)
-        .await
-        .unwrap();
-    overview(false, "window closed during a lift").await;
+    release_pointer(manager).await;
+    observe_unchanged(async || {
+        manager
+            .lock_function(|| {
+                // SAFETY: the desk owns the overview panel.
+                let shown = unsafe { visible(lvgl::lv_obj_get_child(desk, 1)) };
+                assert!(!shown, "The overview opened after the lifted window closed");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    })
+    .await;
     active(first.as_object(), "window closed during a lift").await;
 
     // The front window closes during the slide that follows a hold: the
@@ -846,38 +888,45 @@ async fn desktop_pages_open_windows_and_close_requests() {
         },
     )
     .await;
-    let strip_and_focus = || {
-        manager
-            .lock_function_sync(|| {
+    let shortcut_focus = async |previous: Object| {
+        wait_for_graphics(
+            manager,
+            "a shortcut to receive focus on the resized desk",
+            || {
                 // SAFETY: the desk owns its panel, the strip and the keyboard group.
                 unsafe {
                     let panel = lvgl::lv_obj_get_child(desk, 0);
                     let pages = carousel(panel);
                     let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
                     assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
+                    assert_eq!(lvgl::lv_obj_get_child_count(strip), 0);
                     let mut device = lvgl::lv_indev_get_next(null_mut());
                     while !device.is_null() {
                         let group = lvgl::lv_indev_get_group(device);
                         if !group.is_null() {
                             let focused = lvgl::lv_group_get_focused(group);
-                            assert!(
-                                focused.is_null() || lvgl::lv_obj_get_parent(focused) != strip,
-                                "the focus is on a hidden strip icon"
-                            );
+                            if !focused.is_null() && focused != previous {
+                                assert_eq!(
+                                    lvgl::lv_obj_get_parent(lvgl::lv_obj_get_parent(focused)),
+                                    pages,
+                                    "the focus is outside the shortcut pages"
+                                );
+                                return Some(focused);
+                            }
                         }
                         device = lvgl::lv_indev_get_next(device);
                     }
-                    Ok(lvgl::lv_obj_get_child_count(strip))
+                    None
                 }
-            })
-            .unwrap()
+            },
+        )
+        .await
     };
-    assert_eq!(strip_and_focus(), 0);
-    // Visit every shortcut, then activate the focus: no window opens.
+    let mut focused = shortcut_focus(null_mut()).await;
+    // Visit the shortcuts, then activate the focus: no window opens.
     for _ in 0..24 {
         manager.inject_key_press(Key::Right).await.unwrap();
-        settle().await;
-        strip_and_focus();
+        focused = shortcut_focus(focused).await;
     }
     let launch_count = METER_LAUNCHES.lock().unwrap().len();
     manager.inject_key_press(Key::Enter).await.unwrap();
@@ -886,6 +935,20 @@ async fn desktop_pages_open_windows_and_close_requests() {
         async || (METER_LAUNCHES.lock().unwrap().len() > launch_count).then_some(()),
     )
     .await;
-    strip_and_focus();
+    observe_unchanged(async || {
+        manager
+            .lock_function(|| {
+                // SAFETY: the desk panel stays live throughout the test.
+                assert!(
+                    unsafe { visible(desk) },
+                    "Enter opened a window on the resized desk"
+                );
+                Ok(())
+            })
+            .await
+            .unwrap();
+    })
+    .await;
+    shortcut_focus(null_mut()).await;
     active(null_mut(), "enter at 160 by 120 pixels").await;
 }
