@@ -85,6 +85,7 @@ async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Resul
 
     let terminal = Box::leak(Box::new(terminal));
     let virtual_file_system = standard.context.virtual_file_system;
+    let task_manager = standard.context.task_manager;
 
     let standard = mount_and_open(task, terminal, standard).await?;
 
@@ -97,9 +98,11 @@ async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Resul
     )
     .await?;
 
-    while terminal.handle_events().await? {
+    while !task_manager.termination_requested(task) && terminal.handle_events().await? {
         task::Manager::sleep(Duration::from_millis(20)).await;
     }
+    // The child shell reads the end of its input, also after a stop request.
+    terminal.close_input();
 
     let _ = virtual_file_system
         .remove(task, &device_path(task).as_str())

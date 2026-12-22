@@ -302,10 +302,7 @@ The default `process-control` Cargo feature adds two built-in commands.
   one second, it sends Kill and reports that exit is unconfirmed. Only the
   task owner and root can stop it. A task that does not check for signals
   stops only when it exits. The native applications Activity, Files, Settings
-  and Terminal do not check for signals yet
-  ([#545](https://github.com/xila-project/applications/issues/545)), so
-  `stop` on one of them reports that exit is unconfirmed and the application
-  stops only when it exits.
+  and Terminal check for signals.
 
 ## Running a command as root
 

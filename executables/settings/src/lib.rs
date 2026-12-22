@@ -57,8 +57,10 @@ pub async fn main(
         .await
         .map_err(|_| NonZeroUsize::new(1).unwrap())?;
 
-    // Run the main loop
-    while settings.handle_events().await {}
+    let task_manager = standard.context.task_manager;
+    let task = task_manager.get_current_task_identifier().await;
+    // A stop request wakes the wait for events.
+    while !task_manager.termination_requested(task) && settings.handle_events().await {}
 
     Ok(())
 }

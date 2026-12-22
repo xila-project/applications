@@ -377,6 +377,13 @@ impl Terminal {
         buffer.rfind('\n').map_or(0, |index| index + 1)
     }
 
+    /// End the input of the programs that read this terminal.
+    pub(crate) fn close_input(&self) {
+        self.input_closed
+            .store(true, portable_atomic::Ordering::Release);
+        self.input_waiters.wake_all();
+    }
+
     pub async fn handle_events(&self) -> Result<bool> {
         let mut running = true;
 
