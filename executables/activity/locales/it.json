@@ -18,6 +18,10 @@
     "memory_share": "{arg0} % di {arg1}",
     "history": "Cronologia della memoria"
   },
+  "heap": {
+    "regions": "Regioni dello heap",
+    "region": "Regione {arg0}: {arg1} B liberi, blocco libero più grande {arg2} B, blocchi liberi {arg3}"
+  },
   "task_control": {
     "select": "Seleziona un'attività",
     "next": "Attività successiva",

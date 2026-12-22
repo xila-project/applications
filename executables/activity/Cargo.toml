@@ -16,6 +16,7 @@ xila_task_metrics = { workspace = true }
 
 [features]
 default = ["process-control"]
+heap_statistics = ["xila/heap_statistics"]
 process-control = ["xila/process_control"]
 
 [dev-dependencies]
