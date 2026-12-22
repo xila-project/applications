@@ -181,7 +181,7 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
     let mut upgrade = Fixture::native("2.0.0", &developer);
     upgrade.program_bytes = b"\x7fELF native program, second version";
     write(device.vfs, device.task, ARCHIVE, &upgrade.archive()).await;
-    device.vfs.unmount_all().await.unwrap();
+    // The install and archive write close their files before taking the image.
     let image = disk.image();
     let previous = LAYOUT.bundle(&format!(".previous-{NAME}"));
     let installed = LAYOUT.bundle(NAME);
@@ -193,11 +193,11 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
         little_fs::FileSystem::new(disk, options()).unwrap(),
     )
     .await;
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
     let starting_count = usize::MAX - 1;
     disk.writes_left.store(starting_count, Ordering::Relaxed);
     package(&mut device.standard, &arguments).await.unwrap();
     let write_count = starting_count - disk.writes_left.load(Ordering::Relaxed);
-    device.vfs.unmount_all().await.unwrap();
 
     // Before the first rename the old version is installed. After the second
     // rename the new version is installed. Bisect the write counts to find
@@ -213,7 +213,8 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
         .await;
         disk.writes_left.store(writes, Ordering::Relaxed);
         let result = package(&mut device.standard, &arguments).await;
-        device.vfs.unmount_all().await.unwrap();
+        // The interrupted mount stays unused. Reopen the data that reached
+        // the disk before the write failure.
         disk.writes_left.store(usize::MAX, Ordering::Relaxed);
 
         let mut device = mount(
@@ -228,7 +229,6 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
                 "2.0.0" => candidates.end = writes,
                 _ => panic!("Unexpected installed version after {writes} writes: {version}"),
             }
-            device.vfs.unmount_all().await.unwrap();
             continue;
         }
         assert!(storage.exists(transaction::JOURNAL).await.unwrap());
