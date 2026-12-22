@@ -7,9 +7,9 @@ use xila::file_system::{AccessFlags, Path};
 use xila::graphics::{self, lvgl, symbol, theme};
 use xila::local_time::{self, TimeZone};
 use xila::log;
+use xila::network;
 use xila::network::InterfaceKind;
 use xila::virtual_file_system::{Directory, File};
-use xila::{internationalization, network};
 
 // Only the local time of day is displayed. Bound calendar conversion
 // independently of the signed timestamp range, including far-future and
@@ -580,6 +580,7 @@ impl Layout {
 #[cfg(test)]
 mod clock_tests {
     use super::*;
+    use xila::internationalization;
 
     #[test]
     fn clock_text_handles_extreme_and_pre_epoch_utc_with_bounded_work() {
@@ -629,6 +630,7 @@ mod clock_tests {
             "ro", "tr", "ru", "uk", "be", "el", "ar", "he", "ja", "zh", "ko", "hi", "th", "vi",
         ];
         let mut text = String::new();
+        let mut expected = String::new();
         for language in LANGUAGES {
             let formatter = internationalization::DateTimeFormatter::new(
                 internationalization::find_date_time_locale(language).unwrap(),
@@ -636,7 +638,9 @@ mod clock_tests {
             for minute in 0..24 * 60 {
                 let seconds = minute * 60 + 59;
                 write_clock_text(&mut text, Some(seconds), &local_time::utc());
-                assert_eq!(text, formatter.format(seconds, "%H:%M"), "{language}");
+                expected.clear();
+                formatter.write(&mut expected, seconds, "%H:%M").unwrap();
+                assert_eq!(text, expected, "{language}");
             }
         }
     }
