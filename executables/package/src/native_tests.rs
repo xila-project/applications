@@ -1390,3 +1390,64 @@ async fn measure_installation_heap() {
     std::println!("Install peak: {} bytes", peaks.installation);
     std::println!("Activation peak: {} bytes", peaks.activation);
 }
+
+/// A record file of 1 MiB. It counts the bytes that a reader takes.
+struct OversizedRecord(&'static AtomicUsize);
+
+const OVERSIZED: usize = 1024 * 1024;
+
+impl MountOperations for OversizedRecord {}
+impl DirectCharacterDevice for OversizedRecord {}
+
+impl DirectBaseOperations for OversizedRecord {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        let count = buffer.len().min(OVERSIZED - self.0.load(Ordering::Acquire));
+        buffer[..count].fill(b' ');
+        self.0.fetch_add(count, Ordering::AcqRel);
+        Poll::Ready(Ok(count))
+    }
+
+    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<xila::io_error::Result<usize>> {
+        Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+}
+
+/// The installer stops at the size limit of a record, so a damaged record
+/// file cannot use all the memory of the device.
+#[task::test]
+async fn an_oversized_record_is_refused_before_it_is_read_whole() {
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+    const LIMIT: usize = xila_package_manifest::MAX_MANIFEST_BYTES;
+
+    let mut device = Device::new().await;
+    let _registry = Registry::mount(&device).await;
+    let (vfs, task) = (device.vfs, device.task);
+    let path = format!("{}/large.json", repository::REPOSITORIES);
+    vfs.mount_character_device(task, Path::from_str(&path), OversizedRecord(&TAKEN))
+        .await
+        .unwrap();
+
+    let error = package(&mut device.standard, &["repository", "remove", "large"])
+        .await
+        .unwrap_err();
+    assert_eq!(error, format!("{path} is larger than {LIMIT} bytes"));
+    let taken = TAKEN.swap(0, Ordering::AcqRel);
+    assert!(taken <= LIMIT + 256, "{taken} bytes were read");
+
+    let mut storage = transaction::VirtualStorage::new(vfs, task);
+    assert!(storage.read(&path, 1024).await.is_err());
+    let taken = TAKEN.load(Ordering::Acquire);
+    assert!(taken <= 1024 + 256, "{taken} bytes were read");
+
+    // A record of exactly the limit is accepted, a missing one is not an error.
+    let path = "/temporary/record";
+    write(vfs, task, path, &[b' '; 300]).await;
+    assert_eq!(storage.read(path, 300).await.unwrap().unwrap().len(), 300);
+    assert!(storage.read(path, 299).await.is_err());
+    assert_eq!(storage.read("/temporary/none", 300).await.unwrap(), None);
+}

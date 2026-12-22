@@ -90,13 +90,7 @@ impl Storage for VirtualStorage {
     }
 
     async fn read(&mut self, path: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
-        let mut buffer = Vec::new();
-        match File::read_from_path(self.vfs, self.task, Path::from_str(path), &mut buffer).await {
-            Ok(()) if buffer.len() <= limit => Ok(Some(buffer)),
-            Ok(()) => Err(format!("{path} is larger than {limit} bytes")),
-            Err(xila::io_error::Kind::NotFound) => Ok(None),
-            Err(e) => Err(error("cannot read", path, e)),
-        }
+        repository::read_file(self.vfs, self.task, path, limit).await
     }
 
     async fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {

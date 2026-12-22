@@ -166,43 +166,16 @@ async fn close_output(
     Ok(())
 }
 
-/// Read a file of at most `limit` bytes.
+/// Read a file of at most `limit` bytes that must exist.
 async fn read_bounded(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
     limit: usize,
 ) -> Result<Vec<u8>, String> {
-    let mut file = File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into())
-        .await
-        .map_err(|e| error(&format!("cannot open {path}"), e))?;
-    let operation = async {
-        let mut bytes = Vec::new();
-        let mut chunk = [0u8; 128];
-        loop {
-            let count = file
-                .read(&mut chunk)
-                .await
-                .map_err(|e| error(&format!("cannot read {path}"), e))?;
-            if count == 0 {
-                return Ok(bytes);
-            }
-            if count > limit - bytes.len() {
-                return Err(format!("{path} is too large"));
-            }
-            bytes.extend_from_slice(&chunk[..count]);
-        }
-    }
-    .await;
-    let close = file
-        .close(vfs)
-        .await
-        .map_err(|e| error(&format!("cannot close {path}"), e));
-    match (operation, close) {
-        (Err(e), _) => Err(e),
-        (Ok(_), Err(e)) => Err(e),
-        (Ok(bytes), Ok(())) => Ok(bytes),
-    }
+    repository::read_file(vfs, task, path, limit)
+        .await?
+        .ok_or_else(|| error("cannot open", format_args!("{path}: not found")))
 }
 
 async fn read_public_key(
