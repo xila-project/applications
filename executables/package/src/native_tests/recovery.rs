@@ -186,8 +186,25 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
     let previous = LAYOUT.bundle(&format!(".previous-{NAME}"));
     let installed = LAYOUT.bundle(NAME);
 
-    // Search for a cut between the two renames of the real upgrade.
-    for writes in 0..128 {
+    // Verify that the upgrade works on this disk and count its writes.
+    let arguments = ["upgrade", ARCHIVE, "--public-key", KEY_PATH];
+    let mut device = mount(
+        &standard,
+        little_fs::FileSystem::new(disk, options()).unwrap(),
+    )
+    .await;
+    let starting_count = usize::MAX - 1;
+    disk.writes_left.store(starting_count, Ordering::Relaxed);
+    package(&mut device.standard, &arguments).await.unwrap();
+    let write_count = starting_count - disk.writes_left.load(Ordering::Relaxed);
+    device.vfs.unmount_all().await.unwrap();
+
+    // Before the first rename the old version is installed. After the second
+    // rename the new version is installed. Bisect the write counts to find
+    // the interval between those operations.
+    let mut candidates = 0..write_count;
+    while candidates.start < candidates.end {
+        let writes = candidates.start + (candidates.end - candidates.start) / 2;
         disk.restore(&image);
         let mut device = mount(
             &standard,
@@ -195,11 +212,7 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
         )
         .await;
         disk.writes_left.store(writes, Ordering::Relaxed);
-        let result = package(
-            &mut device.standard,
-            &["upgrade", ARCHIVE, "--public-key", KEY_PATH],
-        )
-        .await;
+        let result = package(&mut device.standard, &arguments).await;
         device.vfs.unmount_all().await.unwrap();
         disk.writes_left.store(usize::MAX, Ordering::Relaxed);
 
@@ -209,13 +222,17 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
         )
         .await;
         let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
-        if !storage.exists(transaction::JOURNAL).await.unwrap()
-            || !storage.exists(&previous).await.unwrap()
-            || storage.exists(&installed).await.unwrap()
-        {
+        if let Some(version) = device.installed_version().await {
+            match version.as_str() {
+                "1.0.0" => candidates.start = writes + 1,
+                "2.0.0" => candidates.end = writes,
+                _ => panic!("Unexpected installed version after {writes} writes: {version}"),
+            }
             device.vfs.unmount_all().await.unwrap();
             continue;
         }
+        assert!(storage.exists(transaction::JOURNAL).await.unwrap());
+        assert!(storage.exists(&previous).await.unwrap());
         assert!(
             result.is_err(),
             "Upgrade returned success after {writes} writes"
@@ -247,5 +264,5 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
         assert_eq!(recover(&mut device).await.trim(), "Nothing to recover.");
         return;
     }
-    panic!("No interrupted upgrade left a journal and the previous bundle on disk");
+    panic!("No cut in {write_count} writes left a journal and the previous bundle on disk");
 }
