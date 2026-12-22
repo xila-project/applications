@@ -725,6 +725,7 @@ impl Registry {
     }
 }
 
+mod recovery;
 #[cfg(feature = "package-updates")]
 mod updates;
 
