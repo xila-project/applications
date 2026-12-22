@@ -34,6 +34,7 @@
     }
   },
   "errors": {
+    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "argument_parsing_error": "Fehler beim Verarbeiten der Argumente: {arg0}",
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
     "before_build_date": "Die Zeit liegt vor dem Erstellungsdatum der Firmware.",

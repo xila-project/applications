@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "しばらく待ってから再試行してください。",
     "authentication_failed": "認証に失敗しました: {arg0}",
     "exit_status": "終了ステータス: {status}",
     "failed_to_add_shortcut": "ショートカットの追加に失敗しました: {arg0}",

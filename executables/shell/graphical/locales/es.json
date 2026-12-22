@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Espera antes de volver a intentarlo.",
     "authentication_failed": "Error de autenticación: {arg0}",
     "exit_status": "Código de salida: {status}",
     "failed_to_add_shortcut": "No se pudo añadir el acceso directo: {arg0}",

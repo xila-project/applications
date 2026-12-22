@@ -36,6 +36,7 @@
     }
   },
   "errors": {
+    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "argument_parsing_error": "Błąd parsowania argumentów: {arg0}",
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
     "before_build_date": "Czas jest wcześniejszy niż data kompilacji oprogramowania.",

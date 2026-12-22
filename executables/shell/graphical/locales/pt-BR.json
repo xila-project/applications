@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Aguarde antes de tentar novamente.",
     "authentication_failed": "Falha na autenticação: {arg0}",
     "exit_status": "Código de saída: {status}",
     "failed_to_add_shortcut": "Não foi possível adicionar o atalho: {arg0}",

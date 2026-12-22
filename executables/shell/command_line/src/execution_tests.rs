@@ -2233,8 +2233,7 @@ async fn sudo_shell_with(
 ) {
     use xila::{file_system::Permissions, users::names::SUDO_GROUP_NAME};
 
-    // The task harness serializes tests and reuses user identifiers.
-    crate::sudo::reset_test_rate_limiter();
+    shell_authentication::reset_for_tests();
     let (mut shell, state) = shell_with_scripted_terminal(&format!("/devices/{name}"), state).await;
     let context = shell.context;
     let task = shell.task;
@@ -2752,6 +2751,41 @@ async fn sudo_aborts_when_input_ends_during_the_prompt() {
     assert_eq!(
         sudo_errors(&mut shell).await,
         format!("{}\n", crate::Error::SudoAborted)
+    );
+}
+
+#[task::test]
+async fn sudo_and_login_share_failed_password_attempts() {
+    let (mut shell, state, _, _) = sudo_shell(
+        "shared_backoff",
+        true,
+        b"wrong\nwrong\nshared_backoff\nwrong\nshared_backoff\nsecret\n",
+    )
+    .await;
+
+    for _ in 0..2 {
+        assert_eq!(
+            shell
+                .execute_line("sudo identify shared_backoff")
+                .await
+                .unwrap(),
+            1
+        );
+    }
+    become_root(&shell);
+    assert!(matches!(
+        shell.authenticate().await,
+        Err(crate::Error::AuthenticationFailed(
+            xila::authentication::Error::InvalidPassword
+        ))
+    ));
+    assert!(matches!(
+        shell.authenticate().await,
+        Err(crate::Error::AuthenticationWait)
+    ));
+    assert_eq!(
+        state.echo_per_byte().len(),
+        b"wrong\nwrong\nshared_backoff\nwrong\nshared_backoff\nsecret\n".len()
     );
 }
 

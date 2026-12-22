@@ -34,6 +34,7 @@
     }
   },
   "errors": {
+    "authentication_wait": "Aguarde antes de tentar novamente.",
     "argument_parsing_error": "Erro ao analisar argumentos: {arg0}",
     "authentication_failed": "Falha na autenticação: {arg0}",
     "before_build_date": "O horário é anterior à data de compilação do firmware.",

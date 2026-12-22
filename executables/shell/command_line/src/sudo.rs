@@ -26,12 +26,11 @@ use crate::{
     resolver::{self, resolve},
 };
 use alloc::{
-    collections::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
-use core::{cell::RefCell, fmt, time::Duration};
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use core::{fmt, time::Duration};
+use shell_authentication::{Attempt, Refusal};
 use xila::{
     authentication,
     executable::{Launch, Standard, execute_with},
@@ -65,140 +64,6 @@ const DEFAULT_TARGET_USER: &str = "root";
 /// Longest password accepted, in bytes. A longer line is read to its end
 /// with echo still off, then refused.
 pub(crate) const MAXIMUM_PASSWORD_BYTES: usize = 256;
-
-/// Failed attempts in a row allowed before the caller is locked out.
-const FAILURES_BEFORE_LOCKOUT: u32 = 3;
-/// Lockout after [`FAILURES_BEFORE_LOCKOUT`] failures; doubled by each further
-/// failure, up to [`MAXIMUM_LOCKOUT`].
-const FIRST_LOCKOUT: Duration = Duration::from_secs(30);
-const MAXIMUM_LOCKOUT: Duration = Duration::from_secs(5 * 60);
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct UserState {
-    /// Consecutive failures, including the attempt in progress once its
-    /// password was read.
-    failures: u32,
-    last_failure: Duration,
-    attempt_in_progress: bool,
-}
-
-/// Why an attempt may not start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Refusal {
-    LockedOut(Duration),
-    /// Another attempt of the same user is in progress, in this Shell or
-    /// another one.
-    Busy,
-}
-
-/// Authentication attempts per calling user.
-#[derive(Debug, Default)]
-pub(crate) struct RateLimiter {
-    users: BTreeMap<UserIdentifier, UserState>,
-}
-
-impl RateLimiter {
-    pub(crate) const fn new() -> Self {
-        Self {
-            users: BTreeMap::new(),
-        }
-    }
-
-    /// Start an attempt of `user`, unless one is in progress or `user` is
-    /// locked out. Checking and starting are one step, so concurrent Shells
-    /// cannot both start.
-    pub(crate) fn admit(
-        &mut self,
-        user: UserIdentifier,
-        now: Duration,
-    ) -> core::result::Result<(), Refusal> {
-        let state = self.users.entry(user).or_default();
-        if state.attempt_in_progress {
-            return Err(Refusal::Busy);
-        }
-        if let Some(lockout) = lockout_after(state.failures) {
-            let end = state.last_failure.saturating_add(lockout);
-            if now < end {
-                return Err(Refusal::LockedOut(end - now));
-            }
-        }
-        state.attempt_in_progress = true;
-        Ok(())
-    }
-
-    /// Count the attempt in progress as failed. Called before the password is
-    /// checked, so that interrupting the check cannot hide a failure.
-    pub(crate) fn record_failure(&mut self, user: UserIdentifier, now: Duration) {
-        let state = self.users.entry(user).or_default();
-        state.failures = state.failures.saturating_add(1);
-        state.last_failure = now;
-    }
-
-    /// Forget every failure of `user`.
-    pub(crate) fn record_success(&mut self, user: UserIdentifier) {
-        if let Some(state) = self.users.get_mut(&user) {
-            state.failures = 0;
-        }
-    }
-
-    /// End the attempt in progress of `user`.
-    pub(crate) fn finish(&mut self, user: UserIdentifier) {
-        if let Some(state) = self.users.get_mut(&user) {
-            state.attempt_in_progress = false;
-            if state.failures == 0 {
-                self.users.remove(&user);
-            }
-        }
-    }
-}
-
-/// The lockout that follows `failures` consecutive failures.
-fn lockout_after(failures: u32) -> Option<Duration> {
-    let doublings = failures.checked_sub(FAILURES_BEFORE_LOCKOUT)?;
-    let factor = 1_u32.checked_shl(doublings).unwrap_or(u32::MAX);
-    Some(
-        FIRST_LOCKOUT
-            .checked_mul(factor)
-            .unwrap_or(MAXIMUM_LOCKOUT)
-            .min(MAXIMUM_LOCKOUT),
-    )
-}
-
-/// Shared by every Shell, so opening another terminal does not reset it.
-static RATE_LIMITER: Mutex<CriticalSectionRawMutex, RefCell<RateLimiter>> =
-    Mutex::new(RefCell::new(RateLimiter::new()));
-
-#[cfg(test)]
-pub(crate) fn reset_test_rate_limiter() {
-    RATE_LIMITER.lock(|limiter| *limiter.borrow_mut() = RateLimiter::new());
-}
-
-/// An attempt admitted by [`RATE_LIMITER`], ended when dropped, including
-/// when the Shell is stopped in the middle of it.
-struct Attempt {
-    user: UserIdentifier,
-}
-
-impl Attempt {
-    fn start(user: UserIdentifier, now: Duration) -> core::result::Result<Self, Refusal> {
-        RATE_LIMITER.lock(|limiter| limiter.borrow_mut().admit(user, now))?;
-        Ok(Self { user })
-    }
-
-    fn record_failure(&self, now: Duration) {
-        RATE_LIMITER.lock(|limiter| limiter.borrow_mut().record_failure(self.user, now));
-    }
-
-    fn record_success(&self) {
-        RATE_LIMITER.lock(|limiter| limiter.borrow_mut().record_success(self.user));
-    }
-}
-
-impl Drop for Attempt {
-    fn drop(&mut self) {
-        RATE_LIMITER.lock(|limiter| limiter.borrow_mut().finish(self.user));
-    }
-}
 
 /// The parsed command line of `sudo`.
 #[derive(Debug, PartialEq, Eq)]

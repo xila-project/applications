@@ -19,6 +19,7 @@ application-failures = [
 first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
 
 [dependencies]
+shell_authentication = { workspace = true }
 embassy-sync = { workspace = true, optional = true }
 portable-atomic-util = { workspace = true, optional = true }
 device = { workspace = true }
@@ -33,6 +34,7 @@ getargs-derive = { workspace = true }
 settings = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+shell_authentication = { workspace = true, features = ["test-harness"] }
 task = { workspace = true, features = ["test_harness"] }
 drivers_core = { workspace = true }
 time = { workspace = true }

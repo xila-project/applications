@@ -3,6 +3,7 @@ use alloc::{
     string::{String, ToString},
 };
 pub(crate) use core::ffi::CStr;
+use shell_authentication::LoginError;
 use xila::authentication;
 use xila::graphics::{self, EventKind, OwnedWindow, color::Color, fonts, logo::Logo, lvgl, theme};
 use xila::internationalization::t;
@@ -562,15 +563,19 @@ impl Login {
                 .await
                 .map_err(Error::AuthenticationFailed)?
         } else {
-            match authentication::user::authenticate_user(
+            match shell_authentication::authenticate_login(
                 &authentication_context,
+                self.context.time_manager,
                 user_name,
                 password,
             )
             .await
             {
                 Ok(user_identifier) => user_identifier,
-                Err(error) => return Err(Error::AuthenticationFailed(error)),
+                Err(LoginError::Authentication(error)) => {
+                    return Err(Error::AuthenticationFailed(error));
+                }
+                Err(LoginError::Wait) => return Err(Error::AuthenticationWait),
             }
         };
 

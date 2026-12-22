@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
     "exit_status": "Kod zakończenia: {status}",
     "failed_to_add_shortcut": "Nie udało się dodać skrótu: {arg0}",

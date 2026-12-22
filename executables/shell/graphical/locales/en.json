@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Wait before trying again.",
     "authentication_failed": "Authentication failed: {arg0}",
     "exit_status": "Exit status: {status}",
     "failed_to_add_shortcut": "Failed to add shortcut: {arg0}",

@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+shell_authentication = { workspace = true }
 base64 = { version = "0.22", default-features = false, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
@@ -72,6 +73,7 @@ time-zone-command = ["xila/time_zone"]
 wifi-command = ["network", "dep:device"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+shell_authentication = { workspace = true, features = ["test-harness"] }
 task = { workspace = true, features = ["test_harness"] }
 drivers_core = { workspace = true, features = ["log_device", "wifi_mock"] }
 drivers_peripherals = { workspace = true, features = [

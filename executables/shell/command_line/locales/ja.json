@@ -33,6 +33,7 @@
     }
   },
   "errors": {
+    "authentication_wait": "しばらく待ってから再試行してください。",
     "argument_parsing_error": "引数の解析に失敗しました: {arg0}",
     "authentication_failed": "認証に失敗しました: {arg0}",
     "before_build_date": "時刻がファームウェアのビルド日より前です。",
