@@ -216,6 +216,8 @@ async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
     }
 
     // Descriptor 3 is the preopened root. The requested right is FD_READ (2).
+    // Pass a nonzero address for the returned descriptor. For the public
+    // file, report an open failure as 20 plus its WASI error number.
     // Compare the exact read length and bytes, and then require EACCES (2).
     let source = wat::parse_str(
         r#"(module
@@ -226,11 +228,13 @@ async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
             (data (i32.const 16) "files/public")
             (data (i32.const 32) "files/private")
             (data (i32.const 48) "\80\00\00\00\08\00\00\00")
-            (func (export "_start")
-                (if (call $open (i32.const 3) (i32.const 0) (i32.const 16) (i32.const 12)
-                          (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 0))
-                    (then (call $exit (i32.const 10))))
-                (if (call $read (i32.load (i32.const 0)) (i32.const 48) (i32.const 1) (i32.const 4))
+            (func (export "_start") (local $status i32)
+                (local.set $status
+                    (call $open (i32.const 3) (i32.const 0) (i32.const 16) (i32.const 12)
+                          (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 8)))
+                (if (local.get $status)
+                    (then (call $exit (i32.add (i32.const 20) (local.get $status)))))
+                (if (call $read (i32.load (i32.const 8)) (i32.const 48) (i32.const 1) (i32.const 4))
                     (then (call $exit (i32.const 11))))
                 (if (i32.ne (i32.load (i32.const 4)) (i32.const 4))
                     (then (call $exit (i32.const 12))))
@@ -238,7 +242,7 @@ async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
                     (then (call $exit (i32.const 13))))
                 (if (i32.ne
                         (call $open (i32.const 3) (i32.const 0) (i32.const 32) (i32.const 13)
-                            (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 0))
+                            (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 8))
                         (i32.const 2))
                     (then (call $exit (i32.const 14))))))"#,
     )
