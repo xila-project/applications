@@ -23,7 +23,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::{fmt::Write, num::NonZeroUsize};
+use core::num::NonZeroUsize;
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
 
@@ -36,7 +36,27 @@ impl ExecutableTrait for PackageExecutable {
 }
 
 async fn write_line(standard: &mut Standard<'static>, line: &str) -> Result<(), String> {
-    writeln!(standard.out(), "{line}").map_err(|_| "write failed".to_string())
+    match standard.out().write_line(line.as_bytes()).await {
+        Ok(_) => Ok(()),
+        Err(_) => Err("write failed".into()),
+    }
+}
+
+/// Write one line to standard error. A failure does not stop the command.
+async fn write_error_line(standard: &mut Standard<'static>, line: &str) {
+    let _ = standard.error().write_line(line.as_bytes()).await;
+}
+
+/// Write a prompt that stays on its line.
+async fn write_prompt(standard: &mut Standard<'static>, prompt: &str) -> Result<(), String> {
+    let mut remaining = prompt.as_bytes();
+    while !remaining.is_empty() {
+        match standard.out().write(remaining).await {
+            Ok(count) if count > 0 => remaining = &remaining[count..],
+            _ => return Err("write failed".into()),
+        }
+    }
+    standard.out().flush().await.map_err(|e| e.to_string())
 }
 
 /// Read one line from standard input; `None` at end of input.
@@ -114,13 +134,11 @@ async fn repository_command(
                 )
                 .await?;
                 if !yes {
-                    write!(
-                        standard.out(),
-                        "Trust this root key for {}? [y/N] ",
-                        pending.name()
+                    write_prompt(
+                        standard,
+                        &format!("Trust this root key for {}? [y/N] ", pending.name()),
                     )
-                    .map_err(|_| "write failed")?;
-                    standard.out().flush().await.map_err(|e| e.to_string())?;
+                    .await?;
                     let answer = read_line(standard).await?.unwrap_or_default();
                     if !matches!(answer.trim(), "y" | "Y" | "yes" | "Yes") {
                         return Err("repository not added".into());
@@ -267,7 +285,7 @@ async fn information_command(
             };
             let (warnings, blocks) = information::offered(&offers, &wanted, installed.as_deref());
             for warning in warnings {
-                let _ = writeln!(standard.error(), "{warning}");
+                write_error_line(standard, &warning).await;
             }
             blocks?
         }
@@ -299,11 +317,14 @@ async fn search_command(
         let packages = match searched.packages {
             Ok(packages) => packages,
             Err(problem) => {
-                let _ = writeln!(
-                    standard.error(),
-                    "package: skipping repository {}: {problem}",
-                    searched.repository
-                );
+                write_error_line(
+                    standard,
+                    &format!(
+                        "package: skipping repository {}: {problem}",
+                        searched.repository
+                    ),
+                )
+                .await;
                 continue;
             }
         };
@@ -364,7 +385,7 @@ async fn updates_command(
                 line
             }
             Ok(Status::Kept(line)) => {
-                let _ = writeln!(standard.error(), "package: warning: {line}");
+                write_error_line(standard, &format!("package: warning: {line}")).await;
                 continue;
             }
             Ok(_) if session.is_none() => continue,
@@ -391,7 +412,7 @@ async fn updates_command(
                 };
                 if !upgraded {
                     failures += 1;
-                    let _ = writeln!(standard.error(), "package: {name}: {problem}");
+                    write_error_line(standard, &format!("package: {name}: {problem}")).await;
                     if stopped.is_some() {
                         break;
                     }
@@ -508,8 +529,7 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
     let command = match cli::parse(arguments) {
         Ok(command) => command,
         Err(error) if error.is_help() || error.is_version() => {
-            writeln!(standard.out(), "{error}").map_err(|_| "write failed")?;
-            return Ok(());
+            return write_line(standard, &error.to_string()).await;
         }
         Err(error) => return Err(error.to_string()),
     };
@@ -533,10 +553,11 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                 .exists(transaction::JOURNAL)
                 .await?
             {
-                let _ = writeln!(
-                    standard.error(),
-                    "package: an interrupted package operation is pending; run `sudo package recover`"
-                );
+                write_error_line(
+                    standard,
+                    "package: an interrupted package operation is pending; run `sudo package recover`",
+                )
+                .await;
             }
             for name in install::list(vfs, task).await? {
                 let origin = match repository::origin(vfs, task, &name).await? {
@@ -572,7 +593,7 @@ pub async fn main(
     arguments: Vec<String>,
 ) -> Result<(), NonZeroUsize> {
     if let Err(problem) = run(&mut standard, &arguments).await {
-        let _ = writeln!(standard.error(), "package: {problem}");
+        write_error_line(&mut standard, &format!("package: {problem}")).await;
         let _ = standard.error().flush().await;
         return Err(NonZeroUsize::new(1).unwrap());
     }

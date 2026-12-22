@@ -10,7 +10,7 @@ embedded_i18n::i18n!("locales");
 mod responder;
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{fmt::Write, num::NonZeroUsize};
+use core::num::NonZeroUsize;
 use embedded_i18n::t;
 use executable::{ExecutableTrait, MainFuture, Standard};
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Statistics};
@@ -69,7 +69,7 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
         _ => (words, Service::Transfer),
     };
     let [command] = words else {
-        return Err(usage_error(&mut standard));
+        return Err(usage_error(&mut standard).await);
     };
     let result = match command.as_str() {
         "serve" if is_enabled(&standard, task, service).await => {
@@ -84,27 +84,38 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
             } else {
                 t!("status.disabled")
             };
-            let _ = writeln!(standard.out(), "{state}");
+            let _ = standard.out().write_line(state.as_bytes()).await;
             Ok(())
         }
         "--help" | "-h" | "help" => {
-            let _ = writeln!(standard.out(), "{}", t!("help.usage"));
+            let _ = standard.out().write_line(t!("help.usage").as_bytes()).await;
             #[cfg(feature = "development_debugging")]
-            let _ = writeln!(standard.out(), "{}", t!("help.debugging"));
+            let _ = standard
+                .out()
+                .write_line(t!("help.debugging").as_bytes())
+                .await;
             Ok(())
         }
-        _ => return Err(usage_error(&mut standard)),
+        _ => return Err(usage_error(&mut standard).await),
     };
-    result.map_err(|message| {
-        let _ = writeln!(standard.error(), "transfer: {message}");
-        NonZeroUsize::MIN
-    })
+    if let Err(message) = result {
+        let message = alloc::format!("transfer: {message}");
+        let _ = standard.error().write_line(message.as_bytes()).await;
+        return Err(NonZeroUsize::MIN);
+    }
+    Ok(())
 }
 
-fn usage_error(standard: &mut Standard<'_>) -> NonZeroUsize {
-    let _ = writeln!(standard.error(), "{}", t!("help.usage"));
+async fn usage_error(standard: &mut Standard<'_>) -> NonZeroUsize {
+    let _ = standard
+        .error()
+        .write_line(t!("help.usage").as_bytes())
+        .await;
     #[cfg(feature = "development_debugging")]
-    let _ = writeln!(standard.error(), "{}", t!("help.debugging"));
+    let _ = standard
+        .error()
+        .write_line(t!("help.debugging").as_bytes())
+        .await;
     NonZeroUsize::new(2).unwrap()
 }
 
