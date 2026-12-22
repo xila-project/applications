@@ -18,7 +18,7 @@ use core::time::Duration;
 use file_browser::{Selection, select};
 use xila::task;
 use xila::{
-    file_system::{AccessFlags, CreateFlags, Flags, Path},
+    file_system::{AccessFlags, CreateFlags, Flags},
     graphics::{Manager, Window, lvgl},
     io_error::Kind,
     virtual_file_system::{File, SynchronousDirectory, VirtualFileSystem},
@@ -252,7 +252,7 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
         .unwrap();
     assert_eq!(source_contents, original.as_bytes());
 
-    vfs.remove(task, &Path::from_str(filler)).await.unwrap();
+    vfs.remove(task, filler).await.unwrap();
     action(manager, "controls.save_file").await;
     wait_label(manager, &localization::text("text_editor", "status.saved")).await;
     File::read_from_path(vfs, task, path, &mut source_contents)
