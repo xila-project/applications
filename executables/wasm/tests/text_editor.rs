@@ -20,27 +20,35 @@ use xila::task;
 use xila::{
     file_system::{AccessFlags, CreateFlags, Flags},
     graphics::{Manager, Window, lvgl},
-    virtual_file_system::{File, SynchronousDirectory},
+    io_error::Kind,
+    virtual_file_system::{File, SynchronousDirectory, VirtualFileSystem},
 };
 
 unsafe fn find(
     root: *mut lvgl::lv_obj_t,
     class: *const lvgl::lv_obj_class_t,
-    expected: Option<&str>,
+    expected: &str,
+    exact: bool,
 ) -> *mut lvgl::lv_obj_t {
     unsafe {
         if lvgl::lv_obj_get_class(root) == class {
-            let matches = expected.is_none_or(|expected| {
-                core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(root))
-                    .to_string_lossy()
-                    .contains(expected)
-            });
+            let label = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(root)).to_string_lossy();
+            let matches = if exact {
+                label == expected
+            } else {
+                label.contains(expected)
+            };
             if matches {
                 return root;
             }
         }
         for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = find(lvgl::lv_obj_get_child(root, index as i32), class, expected);
+            let found = find(
+                lvgl::lv_obj_get_child(root, index as i32),
+                class,
+                expected,
+                exact,
+            );
             if !found.is_null() {
                 return found;
             }
@@ -62,7 +70,7 @@ async fn wait_label(manager: &Manager, expected: &str) {
                 .await
                 .unwrap() as *mut lvgl::lv_obj_t;
             let _lock = manager.synchronous_lock();
-            if unsafe { !find(root, &lvgl::lv_label_class, Some(expected)).is_null() } {
+            if unsafe { !find(root, &lvgl::lv_label_class, expected, false).is_null() } {
                 return;
             }
         }
@@ -86,7 +94,8 @@ async fn action(manager: &Manager, key: &str) {
         let label = find(
             root,
             &lvgl::lv_label_class,
-            Some(&localization::text("text_editor", key)),
+            &localization::text("text_editor", key),
+            true,
         );
         assert!(!label.is_null(), "Missing action {key}");
         let button = lvgl::lv_obj_get_parent(label);
@@ -100,6 +109,37 @@ async fn action(manager: &Manager, key: &str) {
             core::ptr::null_mut(),
         );
     }
+}
+
+async fn fill_disk(filesystem: &VirtualFileSystem, task: task::TaskIdentifier, path: &str) {
+    let mut filler = File::open(
+        filesystem,
+        task,
+        path,
+        Flags::new(
+            AccessFlags::Write,
+            Some(CreateFlags::CREATE_EXCLUSIVE),
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let block = [0; 512];
+    // Commit each block so the failed write leaves the earlier blocks allocated.
+    let mut failure = None;
+    for _ in 0..1024 {
+        let result = async {
+            assert_eq!(filler.write(&block).await?, block.len());
+            filler.flush().await
+        }
+        .await;
+        if let Err(error) = result {
+            failure = Some(error);
+            break;
+        }
+    }
+    assert_eq!(failure, Some(Kind::NoSpace));
+    filler.close(filesystem).await.unwrap();
 }
 
 #[task::test]
@@ -197,6 +237,29 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
         &localization::text("text_editor", "warnings.unsaved_new_or_open_again"),
     )
     .await;
+    let edited = format!("{}edited{}", "a".repeat(4096), "a".repeat(9000 - 8192));
+    // The New action committed the page before asking about unsaved changes.
+    let filler = "/temporary/text-editor-disk-filler";
+    fill_disk(vfs, task, filler).await;
+    action(manager, "controls.save_file").await;
+    wait_label(
+        manager,
+        &localization::text("text_editor", "errors.save_failed_working_copy_preserved"),
+    )
+    .await;
+    File::read_from_path(vfs, task, path, &mut source_contents)
+        .await
+        .unwrap();
+    assert_eq!(source_contents, original.as_bytes());
+
+    vfs.remove(task, filler).await.unwrap();
+    action(manager, "controls.save_file").await;
+    wait_label(manager, &localization::text("text_editor", "status.saved")).await;
+    File::read_from_path(vfs, task, path, &mut source_contents)
+        .await
+        .unwrap();
+    assert_eq!(source_contents, edited.as_bytes());
+
     let destination = "/users/root/applications/text_editor/data/edited.txt";
     action(manager, "controls.save_as").await;
     select(manager, path, Selection::Cancel(destination)).await;
@@ -209,10 +272,7 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     File::read_from_path(vfs, task, destination, &mut saved)
         .await
         .unwrap();
-    assert_eq!(
-        saved,
-        format!("{}edited{}", "a".repeat(4096), "a".repeat(9000 - 8192)).as_bytes()
-    );
+    assert_eq!(saved, edited.as_bytes());
     action(manager, "controls.choose_folder").await;
     select(manager, directory, Selection::Confirm(directory)).await;
     wait_label(
