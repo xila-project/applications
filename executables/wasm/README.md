@@ -500,18 +500,9 @@ or discovering an application never executes guest code. Applications supply
 their launcher metadata in a bundle-local `shortcuts/main.json`.
 The command-line stack-size option remains unimplemented.
 
-The current graphics ABI audit and staged delivery roadmap are tracked in
-[`GRAPHICS_ABI.md`](GRAPHICS_ABI.md). In particular,
-the generator currently emits more guest wrappers than the host implements;
-unsupported calls return status 4 and should not be treated as available APIs.
-
-Static audit of the current LVGL configuration: 28 surveyed widget families
-are enabled, while the guest generator emits 1,074 LVGL/Xila wrappers and the
-host supports 92 calls (including Xila helpers). Seven enabled widget families
-have creation adapters, but several remain partial. This is not a runtime or
-performance benchmark. The next ABI tranches are a shared host/guest support
-manifest and inventory, semantic style/font APIs, then the BTreeMap handle
-registry and typed bounded events; see issue #483 for scope and acceptance.
+[`GRAPHICS_ABI.md`](GRAPHICS_ABI.md) describes the graphics ABI, its widget
+coverage and its limits. [core#483](https://github.com/xila-project/core/issues/483)
+tracks the open work.
 
 The existing stdin fixture passes with a line of input. Running it with closed
 stdin (`/dev/null`) exposes an unrelated `drivers_std::StandardInDevice` bug:
