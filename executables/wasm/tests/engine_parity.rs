@@ -15,8 +15,8 @@ use wasm::{Engine, WamrEngine, WasmExecutable, WasmiEngine};
 use xila::{
     executable::{self, Standard},
     file_system::{
-        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Path,
-        Permissions, Size,
+        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Permissions,
+        Size,
     },
     task::{self, signal::Signal},
     users::{GroupIdentifier, UserIdentifier},
@@ -196,7 +196,7 @@ async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
     let filesystem = context.virtual_file_system;
 
     filesystem
-        .create_directory(parent, Path::from_str("/files"))
+        .create_directory(parent, &"/files")
         .await
         .unwrap();
     for (path, mode) in [
