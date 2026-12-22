@@ -1674,17 +1674,26 @@ async fn an_oversized_record_is_refused_before_it_is_read_whole() {
         .await
         .unwrap();
 
-    let error = package(&mut device.standard, &["repository", "remove", "large"])
-        .await
-        .unwrap_err();
+    let error = package(
+        &mut device.standard,
+        &["install", NAME, "--repository", "large"],
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error, format!("{path} is larger than {LIMIT} bytes"));
     let taken = TAKEN.swap(0, Ordering::AcqRel);
     assert!(taken <= LIMIT + 256, "{taken} bytes were read");
 
     let mut storage = transaction::VirtualStorage::new(vfs, task);
     assert!(storage.read(&path, 1024).await.is_err());
-    let taken = TAKEN.load(Ordering::Acquire);
+    let taken = TAKEN.swap(0, Ordering::AcqRel);
     assert!(taken <= 1024 + 256, "{taken} bytes were read");
+
+    // The command that repairs the device does not read the record.
+    package(&mut device.standard, &["repository", "remove", "large"])
+        .await
+        .unwrap();
+    assert_eq!(TAKEN.load(Ordering::Acquire), 0);
 
     // A record of exactly the limit is accepted, a missing one is not an error.
     let path = "/temporary/record";
