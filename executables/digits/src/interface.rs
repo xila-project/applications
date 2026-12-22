@@ -73,7 +73,7 @@ pub fn run() -> wasm::Result<()> {
                         repaint = true;
                         ui.status(t!("status.drawing"))?;
                     } else {
-                        ui.drawing.end_stroke();
+                        ui.drawing.interrupt_stroke();
                     }
                 } else if code == EventCode::Released as u32 || code == EventCode::PressLost as u32
                 {
@@ -137,25 +137,30 @@ impl Interface {
             ];
             buttonmatrix_set_map(actions, action_map.as_ptr())?;
             object_update_layout(window)?;
-            let stacked = object_get_width(window)? < 380;
+            let stacked = digits::stacked_canvas_height(
+                object_get_width(window)?,
+                object_get_height(window)?,
+                // The body group pads the canvas with the gap.
+                object_get_width(actions)? - 2 * layout::GAP,
+            );
             let body = layout::group(
                 window,
-                if stacked {
+                if stacked.is_some() {
                     FlexFlow::Column
                 } else {
                     FlexFlow::Row
                 },
                 layout::GAP,
             )?;
-            if !stacked {
+            if stacked.is_none() {
                 object_set_flex_grow(body, 1)?;
             }
             let canvas = indexed_canvas_create(body, WIDTH as u16, HEIGHT as u16)?;
             // The scaled drawing keeps its aspect ratio: fill the space beside
             // it with the drawing background, so that no other band shows.
             object_set_background(canvas, BACKGROUND, 255, 0)?;
-            if stacked {
-                object_set_size(canvas, percentage(100)?, 144)?;
+            if let Some(height) = stacked {
+                object_set_size(canvas, percentage(100)?, height)?;
             } else {
                 object_set_size(canvas, 0, percentage(100)?)?;
                 object_set_flex_grow(canvas, 1)?;
@@ -163,8 +168,12 @@ impl Interface {
             let panel = card_create(body)?;
             object_set_size(
                 panel,
-                if stacked { percentage(100)? } else { 174 },
-                if stacked {
+                if stacked.is_some() {
+                    percentage(100)?
+                } else {
+                    174
+                },
+                if stacked.is_some() {
                     size_content()
                 } else {
                     percentage(100)?

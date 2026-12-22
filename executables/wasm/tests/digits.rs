@@ -5,8 +5,9 @@
     not(feature = "memory_64")
 ))]
 //! Runs the Digits guest without a neural network loader and checks its
-//! layout: the drawing area uses a theme palette color and no label repeats
-//! the application name.
+//! layout in a portrait window: the drawing area uses a theme palette color
+//! and the aspect ratio of the drawing, and no label repeats the application
+//! name.
 #[path = "support/applications.rs"]
 mod applications;
 #[path = "support/localization.rs"]
@@ -50,8 +51,8 @@ unsafe fn labels(root: Object, found: &mut Vec<String>) {
 }
 
 /// Waits until a label shows `expected`, then returns every label text and
-/// the background color of the drawing area.
-async fn wait_for(manager: &Manager, expected: &str) -> (Vec<String>, u32) {
+/// the background color, the width and the height of the drawing area.
+async fn wait_for(manager: &Manager, expected: &str) -> (Vec<String>, u32, (i32, i32)) {
     for _ in 0..400 {
         let state = manager
             .with_lvgl(|access| {
@@ -71,7 +72,11 @@ async fn wait_for(manager: &Manager, expected: &str) -> (Vec<String>, u32) {
                     let body = lvgl::lv_obj_get_child(window, 1);
                     let canvas = lvgl::lv_obj_get_child(body, 0);
                     let color = lvgl::lv_color_to_u32(lvgl::lv_obj_get_style_bg_color(canvas, 0));
-                    Ok(Some((found, color & 0x00ff_ffff)))
+                    let size = (
+                        lvgl::lv_obj_get_width(canvas),
+                        lvgl::lv_obj_get_height(canvas),
+                    );
+                    Ok(Some((found, color & 0x00ff_ffff, size)))
                 }
             })
             .await
@@ -111,9 +116,24 @@ async fn shows_the_drawing_area_and_the_status_without_a_title() {
         .await
         .unwrap();
 
+    // The size of the demonstration in a phone browser.
+    manager
+        .lock_function_sync(|| {
+            // SAFETY: the manager owns the display and the lock covers resize.
+            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 390, 739) };
+            Ok(())
+        })
+        .unwrap();
     let guest = launch(standard.duplicate().await.unwrap()).await;
-    let (shown, background) = wait_for(manager, &text("errors.loader_missing")).await;
+    let (shown, background, (width, height)) =
+        wait_for(manager, &text("errors.loader_missing")).await;
     assert_eq!(background, CARD, "drawing background {background:06x}");
+    // A stroke beside the scaled drawing leaves no ink.
+    let unused = width * 100 - height * 160;
+    assert!(
+        width > 300 && (0..160).contains(&unused),
+        "the drawing does not fill its area of {width} by {height} pixels"
+    );
     assert!(
         !shown.iter().any(|label| label == "Digits"),
         "a label repeats the application name: {shown:?}"
