@@ -13,7 +13,7 @@ device = { workspace = true }
 embassy-sync = { workspace = true }
 embedded-i18n = { workspace = true }
 portable-atomic = { workspace = true }
-xila = { workspace = true, default-features = true, features = ["graphics"] }
+xila = { workspace = true, features = ["graphics"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }

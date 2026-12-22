@@ -20,7 +20,7 @@ wasmi = { version = "2.0.6", default-features = false, features = [
   "prefer-btree-collections",
   "extra-checks",
 ], optional = true }
-xila = { workspace = true, optional = true, default-features = true }
+xila = { workspace = true, optional = true }
 getargs-derive = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false, optional = true }
 embassy-time = { workspace = true, optional = true }

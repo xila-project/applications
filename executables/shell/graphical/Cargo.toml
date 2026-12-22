@@ -17,16 +17,16 @@ application-failures = [
 # Open the first boot assistant of Settings after the login screen creates the
 # first account. The features of `xila-settings` choose its steps.
 first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
+# Show the state of the network in the header. It adds the Core network, so
+# only the boards with a network interface select it.
+network-status = ["xila/network"]
 
 [dependencies]
 embassy-sync = { workspace = true, optional = true }
 portable-atomic-util = { workspace = true, optional = true }
 device = { workspace = true }
 embedded-i18n = { workspace = true }
-xila = { workspace = true, default-features = true, features = [
-  "graphics",
-  "time_zone",
-] }
+xila = { workspace = true, features = ["graphics", "time_zone"] }
 miniserde = { workspace = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }

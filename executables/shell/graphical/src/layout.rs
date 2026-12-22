@@ -1,14 +1,18 @@
 use crate::error::{Error, Result};
 use alloc::string::String;
+#[cfg(feature = "network-status")]
 use core::ffi::CStr;
 use core::time::Duration;
+#[cfg(feature = "network-status")]
 use xila::file_system::{AccessFlags, Path};
 use xila::graphics::{self, lvgl, symbol, theme};
+use xila::internationalization;
 use xila::local_time::{self, TimeZone};
 use xila::log;
-use xila::network::InterfaceKind;
+#[cfg(feature = "network-status")]
+use xila::network::{self, InterfaceKind};
+#[cfg(feature = "network-status")]
 use xila::virtual_file_system::{Directory, File};
-use xila::{internationalization, network};
 
 // Only the local time of day is displayed. Bound calendar conversion
 // independently of the signed timestamp range, including far-future and
@@ -114,6 +118,7 @@ pub(crate) enum LayoutWidget {
     Header,
     Clock,
     Tray,
+    #[cfg(feature = "network-status")]
     Network,
     Battery,
     Body,
@@ -126,7 +131,9 @@ impl LayoutWidget {
         unsafe {
             match self {
                 Self::Header | Self::Tray | Self::Body => lvgl::lv_obj_create(parent),
-                Self::Clock | Self::Network | Self::Battery => lvgl::lv_label_create(parent),
+                Self::Clock | Self::Battery => lvgl::lv_label_create(parent),
+                #[cfg(feature = "network-status")]
+                Self::Network => lvgl::lv_label_create(parent),
             }
         }
     }
@@ -171,8 +178,8 @@ impl Drop for PartialLayout {
         }
         // SAFETY: `PartialLayout` is only created and dropped while the
         // graphics lock is held. Deleting `header` and `body`
-        // also deletes their descendants (`clock`, `tray`, `network`,
-        // `battery`).
+        // also deletes their descendants (`clock`, `tray`, `battery` and the
+        // network status).
         unsafe {
             if let Some(body) = self.body {
                 lvgl::lv_obj_delete(body);
@@ -194,6 +201,7 @@ pub struct Layout {
     clock: *mut lvgl::lv_obj_t,
     clock_string: String,
     _battery: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "network-status")]
     network: *mut lvgl::lv_obj_t,
     last_update: Option<Duration>,
 }
@@ -277,99 +285,12 @@ impl Layout {
             }
         }
 
+        #[cfg(feature = "network-status")]
         if let Err(e) = self.update_network_icon().await {
             log::error!("Failed to update network icon: {}", e);
         }
 
         self.last_update = Some(now);
-    }
-
-    async fn get_interface_symbol(&self, file: &mut File<'_>) -> Result<Option<&CStr>> {
-        let kind = match file
-            .as_synchronous_file_mut()
-            .control(network::GET_KIND, &())
-        {
-            Ok(kind) => kind,
-            // HTTP(S) clients are protocol endpoints, not network interfaces.
-            Err(xila::io_error::Kind::Unsupported) => return Ok(None),
-            Err(error) => return Err(Error::FailedToOpenDirectory(error)),
-        };
-        let kind = InterfaceKind::try_from(kind).map_err(Error::FailedToOpenDirectory)?;
-        let is_up = file
-            .as_synchronous_file_mut()
-            .control(network::IS_LINK_UP, &())
-            .map_err(Error::FailedToOpenDirectory)?;
-        let is_up = bool::try_from(is_up)
-            .map_err(|_| Error::FailedToOpenDirectory(xila::io_error::Kind::InvalidArgument))?;
-        if !is_up {
-            return Ok(None);
-        }
-
-        let symbol = match kind {
-            InterfaceKind::WiFi => symbol::WIFI,
-            InterfaceKind::Ethernet => symbol::NETWORK_WIRED,
-            InterfaceKind::Unknown => c"?",
-        };
-
-        Ok(Some(symbol))
-    }
-
-    async fn get_network_symbol(&self) -> Result<&CStr> {
-        // Browse the network interfaces in the /devices/network directory
-
-        let virtual_file_system = &self.context.virtual_file_system;
-
-        let task_manager = &self.context.task_manager;
-
-        let task = task_manager.get_current_task_identifier().await;
-
-        let mut directory = Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES)
-            .await
-            .map_err(Error::FailedToOpenDirectory)?;
-
-        while let Some(entry) = directory
-            .read()
-            .await
-            .map_err(Error::FailedToOpenDirectory)?
-        {
-            if entry.name == "." || entry.name == ".." {
-                continue;
-            }
-
-            let entry_path = entry.join_path(Path::NETWORK_DEVICES);
-
-            if let Some(entry_path) = entry_path {
-                let mut file = File::open(
-                    virtual_file_system,
-                    task,
-                    &entry_path,
-                    AccessFlags::Read.into(),
-                )
-                .await
-                .map_err(Error::FailedToOpenDirectory)?;
-
-                let symbol = self.get_interface_symbol(&mut file).await?;
-
-                if let Some(symbol) = symbol {
-                    return Ok(symbol);
-                }
-            }
-        }
-
-        Ok(c"")
-    }
-
-    async fn update_network_icon(&mut self) -> Result<()> {
-        let symbol = self.get_network_symbol().await?;
-
-        let graphics_manager = graphics::ffi_manager();
-        graphics::lock!(graphics_manager, {
-            unsafe {
-                lvgl::lv_label_set_text_static(self.network, symbol.as_ptr());
-            }
-        });
-
-        Ok(())
     }
 
     async fn update_clock(&mut self, current_time: Option<i64>) {
@@ -521,11 +442,14 @@ impl Layout {
             lvgl::lv_obj_set_style_bg_opa(tray, lvgl::LV_OPA_TRANSP as _, lvgl::LV_STATE_DEFAULT);
         }
 
-        // - - Create a label for the WiFi
+        // - - Create a label for the network status
+        #[cfg(feature = "network-status")]
         let network = create_widget(LayoutWidget::Network, tray);
+        #[cfg(feature = "network-status")]
         if network.is_null() {
             return Err(Error::FailedToCreateObject);
         }
+        #[cfg(feature = "network-status")]
         unsafe {
             lvgl::lv_label_set_text(network, c"".as_ptr());
         }
@@ -571,9 +495,101 @@ impl Layout {
             clock,
             clock_string: String::with_capacity(6),
             _battery: battery,
+            #[cfg(feature = "network-status")]
             network,
             last_update: None,
         })
+    }
+}
+
+#[cfg(feature = "network-status")]
+impl Layout {
+    async fn get_interface_symbol(&self, file: &mut File<'_>) -> Result<Option<&CStr>> {
+        let kind = match file
+            .as_synchronous_file_mut()
+            .control(network::GET_KIND, &())
+        {
+            Ok(kind) => kind,
+            // HTTP(S) clients are protocol endpoints, not network interfaces.
+            Err(xila::io_error::Kind::Unsupported) => return Ok(None),
+            Err(error) => return Err(Error::FailedToOpenDirectory(error)),
+        };
+        let kind = InterfaceKind::try_from(kind).map_err(Error::FailedToOpenDirectory)?;
+        let is_up = file
+            .as_synchronous_file_mut()
+            .control(network::IS_LINK_UP, &())
+            .map_err(Error::FailedToOpenDirectory)?;
+        let is_up = bool::try_from(is_up)
+            .map_err(|_| Error::FailedToOpenDirectory(xila::io_error::Kind::InvalidArgument))?;
+        if !is_up {
+            return Ok(None);
+        }
+
+        let symbol = match kind {
+            InterfaceKind::WiFi => symbol::WIFI,
+            InterfaceKind::Ethernet => symbol::NETWORK_WIRED,
+            InterfaceKind::Unknown => c"?",
+        };
+
+        Ok(Some(symbol))
+    }
+
+    async fn get_network_symbol(&self) -> Result<&CStr> {
+        // Browse the network interfaces in the /devices/network directory
+
+        let virtual_file_system = &self.context.virtual_file_system;
+
+        let task_manager = &self.context.task_manager;
+
+        let task = task_manager.get_current_task_identifier().await;
+
+        let mut directory = Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES)
+            .await
+            .map_err(Error::FailedToOpenDirectory)?;
+
+        while let Some(entry) = directory
+            .read()
+            .await
+            .map_err(Error::FailedToOpenDirectory)?
+        {
+            if entry.name == "." || entry.name == ".." {
+                continue;
+            }
+
+            let entry_path = entry.join_path(Path::NETWORK_DEVICES);
+
+            if let Some(entry_path) = entry_path {
+                let mut file = File::open(
+                    virtual_file_system,
+                    task,
+                    &entry_path,
+                    AccessFlags::Read.into(),
+                )
+                .await
+                .map_err(Error::FailedToOpenDirectory)?;
+
+                let symbol = self.get_interface_symbol(&mut file).await?;
+
+                if let Some(symbol) = symbol {
+                    return Ok(symbol);
+                }
+            }
+        }
+
+        Ok(c"")
+    }
+
+    async fn update_network_icon(&mut self) -> Result<()> {
+        let symbol = self.get_network_symbol().await?;
+
+        let graphics_manager = graphics::ffi_manager();
+        graphics::lock!(graphics_manager, {
+            unsafe {
+                lvgl::lv_label_set_text_static(self.network, symbol.as_ptr());
+            }
+        });
+
+        Ok(())
     }
 }
 

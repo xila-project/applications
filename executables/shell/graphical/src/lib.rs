@@ -749,6 +749,7 @@ mod tests {
                 LayoutWidget::Header,
                 LayoutWidget::Clock,
                 LayoutWidget::Tray,
+                #[cfg(feature = "network-status")]
                 LayoutWidget::Network,
                 LayoutWidget::Battery,
                 LayoutWidget::Body,
@@ -794,11 +795,7 @@ mod tests {
                 );
                 let expected_deletes: &[&str] = match fail_at {
                     LayoutWidget::Header => &[],
-                    LayoutWidget::Clock
-                    | LayoutWidget::Tray
-                    | LayoutWidget::Network
-                    | LayoutWidget::Battery
-                    | LayoutWidget::Body => &[HEADER_DELETE],
+                    _ => &[HEADER_DELETE],
                 };
                 assert_eq!(
                     EVENT_LOG.lock().unwrap().as_slice(),

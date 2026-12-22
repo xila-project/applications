@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 embedded-i18n = { workspace = true }
-xila = { workspace = true, default-features = true, features = ["graphics"] }
+xila = { workspace = true, features = ["graphics"] }
 embassy-futures = { workspace = true }
 xila_task_metrics = { workspace = true }
 
