@@ -1,6 +1,5 @@
-use crate::{Result, Shell, error::Error};
-use alloc::string::String;
-use core::fmt::Write;
+use crate::{Result, Shell, error::Error, execution::write_all};
+use alloc::{format, string::String};
 use xila::{
     authentication,
     file_system::character_device::{
@@ -147,7 +146,7 @@ impl Shell {
                 &mut confirmation.0,
             ),
         ] {
-            write!(self.standard.out(), "{prompt}")?;
+            write_all(self.standard.out(), prompt.as_bytes()).await?;
             let _ = self.standard.out().flush().await;
             if !self.read_password_line(buffer).await? {
                 return Ok(None);
@@ -177,16 +176,16 @@ impl Shell {
             .await
             .map_err(Error::AuthenticationFailed)?
         {
-            writeln!(
+            self.standard
+                .out()
+                .write_line(t!("authentication.prompts.create_account").as_bytes())
+                .await
+                .map_err(Error::FailedToWriteFile)?;
+            write_all(
                 self.standard.out(),
-                "{}",
-                t!("authentication.prompts.create_account")
-            )?;
-            write!(
-                self.standard.out(),
-                "{}",
-                t!("authentication.prompts.username")
-            )?;
+                t!("authentication.prompts.username").as_bytes(),
+            )
+            .await?;
             let _ = self.standard.out().flush().await;
             let mut user_name = String::with_capacity(32);
             if !self.read_login_line(&mut user_name).await? {
@@ -207,11 +206,11 @@ impl Shell {
             return Ok(Some(user_name));
         }
 
-        write!(
+        write_all(
             self.standard.out(),
-            "{}",
-            t!("authentication.prompts.username")
-        )?;
+            t!("authentication.prompts.username").as_bytes(),
+        )
+        .await?;
         let _ = self.standard.out().flush().await;
 
         let mut user_name = String::with_capacity(32);
@@ -219,11 +218,11 @@ impl Shell {
             return Ok(None);
         }
 
-        write!(
+        write_all(
             self.standard.out(),
-            "{}",
-            t!("authentication.prompts.password")
-        )?;
+            t!("authentication.prompts.password").as_bytes(),
+        )
+        .await?;
         let _ = self.standard.out().flush().await;
 
         // Overwritten when the login ends, whatever its outcome.
@@ -243,7 +242,7 @@ impl Shell {
             // The account has no password: no session starts until the user
             // sets one.
             Err(error @ authentication::Error::PasswordNotSet) => {
-                writeln!(self.standard.out(), "{error}")?;
+                write_all(self.standard.out(), format!("{error}\n").as_bytes()).await?;
                 let Some(new_password) = self.read_new_password().await? else {
                     return Ok(None);
                 };

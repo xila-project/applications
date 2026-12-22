@@ -2374,6 +2374,55 @@ async fn package_recovery_requires_root() {
     assert!(sudo_errors(&mut shell).await.contains("sudo package"));
 }
 
+/// The help of `package` is longer than a pipe, and the stages of a pipeline
+/// are tasks of one executor. The writer must wait for the reader without
+/// stopping the executor.
+#[task::test]
+async fn package_help_passes_through_a_pipeline() {
+    let mut shell = shell().await;
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[(
+            &"/applications/executables/package",
+            package::PackageExecutable
+        )]
+    )
+    .await
+    .unwrap();
+
+    shell
+        .context
+        .task_manager
+        .set_environment_variable(shell.task, "PATH", "/applications/executables")
+        .unwrap();
+
+    for command in [
+        "package --help > /help",
+        "package --help | cat > /piped-help",
+        "package --help | grep repository",
+    ] {
+        assert_eq!(shell.execute_line(command).await.unwrap(), 0, "{command}");
+    }
+
+    let help = contents(&shell, "/help").await;
+    assert!(help.len() > PIPE_BYTES);
+    assert_eq!(contents(&shell, "/piped-help").await, help);
+    let expected: Vec<&str> = help
+        .lines()
+        .filter(|line| line.contains("repository"))
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(
+        contents(&shell, "/shell-output")
+            .await
+            .lines()
+            .collect::<Vec<_>>(),
+        expected
+    );
+}
+
 #[cfg(feature = "time-zone-command")]
 #[task::test]
 async fn changing_the_system_time_zone_requires_root() {
