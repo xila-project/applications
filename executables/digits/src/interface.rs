@@ -6,10 +6,8 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
-/// Background of the drawing, also used around it: the `card` color of the
-/// zinc dark theme palette, like the result card beside it. The canvas
-/// palette and the canvas object use the same value, so that the space
-/// around the scaled drawing has the color of the drawing.
+/// Background of the drawing: the `card` color of the zinc dark theme palette,
+/// like the result card beside it.
 const BACKGROUND: u32 = 0x18181b;
 /// Ink of the drawing: white, the `background` color of the zinc light theme
 /// palette.
@@ -156,9 +154,9 @@ impl Interface {
                 object_set_flex_grow(body, 1)?;
             }
             let canvas = indexed_canvas_create(body, WIDTH as u16, HEIGHT as u16)?;
-            // The scaled drawing keeps its aspect ratio: fill the space beside
-            // it with the drawing background, so that no other band shows.
-            object_set_background(canvas, BACKGROUND, 255, 0)?;
+            // The scaled drawing keeps its aspect ratio. Show the window beside
+            // it, so that the edge of the drawing is visible.
+            object_set_background(canvas, 0, 0, 0)?;
             if let Some(height) = stacked {
                 object_set_size(canvas, percentage(100)?, height)?;
             } else {

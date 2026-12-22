@@ -8,9 +8,9 @@ calibrated measures of correctness.
 
 In a portrait window the result goes below the drawing, and the drawing fills
 its area. In a landscape window the area can be wider or higher than the
-drawing. A stroke that starts beside the drawing starts where the pointer
-enters it. **Undo** removes all parts of a stroke that leaves the drawing and
-comes back.
+drawing. The space beside the drawing has the color of the window. A stroke
+that starts beside the drawing starts where the pointer enters it. **Undo**
+removes all parts of a stroke that leaves the drawing and comes back.
 
 ![Digits after it recognized a hand-drawn 3](screenshots/main.png)
 
