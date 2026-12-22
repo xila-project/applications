@@ -1,7 +1,7 @@
 # Serpent
 
 A snake-style game for Xila, built for `wasm32-wasip1` and launched through
-`/applications/executables/wasm /applications/executables/serpent`. The player steers a
+`/applications/executables/wasm /applications/bundles/dev.xila.serpent/executables/serpent.wasm`. The player steers a
 growing line on a grid of 32 by 20 cells and collects food. The game ends when the line
 hits a wall or itself.
 
@@ -19,7 +19,7 @@ hits a wall or itself.
   focus.
 - Each food gives one point. The tick period starts at 200 ms (5 ticks per second) and
   decreases by 3 ms for each point down to 100 ms (10 ticks per second).
-- The best score is stored in `<home>/applications/serpent/data/best_score.bin` (the
+- The best score is stored in `<home>/applications/dev.xila.serpent/data/best_score.bin` (the
   directory that the launcher provides as `XILA_APPLICATION_DATA`). The file has eight
   bytes: the magic `SRPT` and the score as a little-endian `u32`. A missing or invalid file
   means a best score of 0. The game writes the file when a game ends, when the player

@@ -1,12 +1,12 @@
 # Synth
 
 A fixed-memory, eight-voice instrument running as a `wasm32-wasip1` guest in
-Xila's Wasmi runtime, on both the native and browser examples. Build the example's
-reference image (`mise run image:native` or `mise run image:wasm`) and
-open **Synth** from the desk, or run:
+Xila's Wasmi runtime, on both the native and browser examples. In the Platforms
+repository, build the example's reference image (`mise run image:native` or
+`mise run image:browser`). Then open **Synth** from the desk, or run:
 
 ```text
-/applications/executables/wasm /applications/executables/synth
+/applications/executables/wasm /applications/bundles/dev.xila.synth/executables/synth.wasm
 ```
 
 ![Synth with its one-octave keyboard and sine waveform](screenshots/main.png)
@@ -34,7 +34,8 @@ turn, with partial writes and backpressure handled without growing buffers.
 New images include the binary and shortcut. An existing persistent disk is
 preserved and does not automatically gain new apps: use the browser disk
 selector to create a new disk, or a new `--disk-path` on native. Keep the previous
-disk to retain its files and credentials. Package upgrades are tracked in #308.
+disk to retain its files and credentials. To update an installed package, use
+`package upgrade`.
 
 ## Validation
 
@@ -49,8 +50,8 @@ For an interactive smoke test on either example:
 4. Change octave, sound and volume; play again and check each change.
 5. Close and reopen the application; check that playback stops and starts normally.
 
-WT32-SC01 Plus speaker output still requires the I2S driver in #326 and a physical
-board smoke test. Browser/native validation does not establish hardware support.
+The WT32-SC01 Plus enables its speaker by default (`speaker` feature). Browser
+and native validation does not prove audible output on that board.
 
 ## Design decisions
 
