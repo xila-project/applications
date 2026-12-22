@@ -22,8 +22,11 @@ extern crate std;
 testing_support::instantiate_global_allocator!();
 
 use crate::{desk::Desk, error::Error};
-use alloc::{boxed::Box, string::String, vec::Vec};
-use core::fmt::Write;
+use alloc::{
+    boxed::Box,
+    string::{String, ToString},
+    vec::Vec,
+};
 use core::num::NonZeroUsize;
 use core::time::Duration;
 use getargs_derive::GetArgs;
@@ -60,11 +63,17 @@ where
     match GraphicalShellArguments::from_args(arguments.iter().map(String::as_str)) {
         Ok(_) => {}
         Err(error) if error.is_help() || error.is_version() => {
-            writeln!(standard.out(), "{error}").ok();
+            let _ = standard
+                .out()
+                .write_line(error.to_string().as_bytes())
+                .await;
             return Ok(());
         }
         Err(error) => {
-            writeln!(standard.error(), "{error}").ok();
+            let _ = standard
+                .error()
+                .write_line(error.to_string().as_bytes())
+                .await;
             return Err(NonZeroUsize::new(1).unwrap());
         }
     }

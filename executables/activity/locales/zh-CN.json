@@ -18,6 +18,10 @@
     "memory_share": "{arg1} 的 {arg0} %",
     "history": "内存历史"
   },
+  "heap": {
+    "regions": "内存区域",
+    "region": "区域 {arg0}：可用 {arg1} 字节，最大空闲块 {arg2} 字节，空闲块数 {arg3}"
+  },
   "task_control": {
     "select": "请选择任务",
     "next": "下一个任务",

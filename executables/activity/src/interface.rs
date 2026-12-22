@@ -45,6 +45,10 @@ pub struct View {
     memory: *mut lvgl::lv_obj_t,
     share: *mut lvgl::lv_obj_t,
     bar: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "heap_statistics")]
+    heap_regions: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "heap_statistics")]
+    heap_regions_text: String,
     processor: *mut lvgl::lv_obj_t,
     processor_chart: *mut lvgl::lv_obj_t,
     processor_chart_height: i32,
@@ -171,6 +175,13 @@ impl View {
                 lvgl::lv_obj_set_height(card, height.unwrap_or(lvgl::LV_SIZE_CONTENT));
             }
 
+            #[cfg(feature = "heap_statistics")]
+            let heap_regions = {
+                let regions = card(root, compact)?;
+                caption(regions, t!("heap.regions"))?;
+                caption(regions, t!("metrics.unsupported"))?
+            };
+
             let (processor, load, executors) = if xila::task::metrics::ENABLED {
                 let processor = card(root, compact)?;
                 let processor_heading = plain(processor)?;
@@ -270,6 +281,10 @@ impl View {
                 memory: values[2],
                 share,
                 bar,
+                #[cfg(feature = "heap_statistics")]
+                heap_regions,
+                #[cfg(feature = "heap_statistics")]
+                heap_regions_text: String::new(),
                 processor,
                 processor_chart: ptr::null_mut(),
                 processor_chart_height: if compact { 42 } else { 80 },
@@ -358,11 +373,19 @@ impl View {
         }
         self.history.push_back(memory.used);
         let (low, high) = model::chart_range(self.history.iter().copied());
+        #[cfg(feature = "heap_statistics")]
+        sample_heap_regions(&mut self.heap_regions_text);
         let _guard = self.graphics.lock().await;
         unsafe {
             text(self.uptime, &model::format_uptime(uptime));
             text(self.tasks, &format!("{tasks}"));
             text(self.memory, &model::format_bytes(memory.used));
+            #[cfg(feature = "heap_statistics")]
+            if self.heap_regions_text.is_empty() {
+                text(self.heap_regions, t!("metrics.unsupported"));
+            } else {
+                text(self.heap_regions, &self.heap_regions_text);
+            }
             if self.shown_devices != Some(devices) {
                 self.shown_devices = Some(devices);
                 let text_value = match devices {
@@ -839,6 +862,30 @@ unsafe fn text(label: *mut lvgl::lv_obj_t, value: &str) {
     // Catalog text and numeric substitutions contain no interior NULs.
     if let Ok(value) = CString::new(value) {
         unsafe { lvgl::lv_label_set_text(label, value.as_ptr()) };
+    }
+}
+
+#[cfg(feature = "heap_statistics")]
+fn sample_heap_regions(regions: &mut String) {
+    regions.clear();
+    let manager = xila::memory::global_manager();
+    let mut index = 0;
+    while let Some(region) = manager.get_heap_region_statistics(index) {
+        if !regions.is_empty() {
+            regions.push('\n');
+        }
+        let _ = write!(
+            regions,
+            "{}",
+            t!(
+                "heap.region",
+                arg0 = region.index,
+                arg1 = region.free_bytes,
+                arg2 = region.largest_free_block,
+                arg3 = region.free_block_count
+            )
+        );
+        index = region.index + 1;
     }
 }
 

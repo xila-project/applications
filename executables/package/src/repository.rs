@@ -61,16 +61,45 @@ pub(crate) async fn ensure_directory(
     Ok(())
 }
 
-async fn read_file(
+/// Read a file of at most `limit` bytes, or `None` when it does not exist. The
+/// read stops at the limit, so a damaged file cannot use all the memory.
+pub(crate) async fn read_file(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
+    limit: usize,
 ) -> Result<Option<Vec<u8>>, String> {
-    let mut buffer = Vec::new();
-    match File::read_from_path(vfs, task, Path::from_str(path), &mut buffer).await {
-        Ok(()) => Ok(Some(buffer)),
-        Err(xila::io_error::Kind::NotFound) => Ok(None),
-        Err(e) => Err(error(&format!("cannot read {path}"), e)),
+    let mut file = match File::open(vfs, task, Path::from_str(path), AccessFlags::Read.into()).await
+    {
+        Ok(file) => file,
+        Err(xila::io_error::Kind::NotFound) => return Ok(None),
+        Err(e) => return Err(error(&format!("cannot open {path}"), e)),
+    };
+    let operation = async {
+        let mut bytes = Vec::new();
+        let mut chunk = [0u8; 128];
+        loop {
+            let count = file
+                .read(&mut chunk)
+                .await
+                .map_err(|e| error(&format!("cannot read {path}"), e))?;
+            if count == 0 {
+                return Ok(Some(bytes));
+            }
+            if count > limit - bytes.len() {
+                return Err(format!("{path} is larger than {limit} bytes"));
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+        }
+    }
+    .await;
+    let close = file
+        .close(vfs)
+        .await
+        .map_err(|e| error(&format!("cannot close {path}"), e));
+    match (operation, close) {
+        (Err(e), _) | (Ok(_), Err(e)) => Err(e),
+        (Ok(bytes), Ok(())) => Ok(bytes),
     }
 }
 
@@ -124,9 +153,6 @@ impl RepositoryState {
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() > MAX_MANIFEST_BYTES {
-            return None;
-        }
         let text = core::str::from_utf8(bytes).ok()?;
         if let Ok(state) = miniserde::json::from_str::<Self>(text) {
             state.repository.validate().ok()?;
@@ -198,7 +224,7 @@ async fn load(
     task: TaskIdentifier,
     name: &str,
 ) -> Result<RepositoryState, String> {
-    let bytes = read_file(vfs, task, &configuration_path(name))
+    let bytes = read_file(vfs, task, &configuration_path(name), MAX_MANIFEST_BYTES)
         .await?
         .ok_or_else(|| format!("unknown repository {name}"))?;
     let state =
@@ -318,7 +344,7 @@ pub async fn prepare(
     url: &str,
     root_key: Option<&str>,
 ) -> Result<Pending, String> {
-    if read_file(vfs, task, &configuration_path(name))
+    if read_file(vfs, task, &configuration_path(name), MAX_MANIFEST_BYTES)
         .await?
         .is_some()
     {
@@ -371,9 +397,14 @@ pub async fn add(
     task: TaskIdentifier,
     pending: Pending,
 ) -> Result<Repository, String> {
-    if read_file(vfs, task, &configuration_path(pending.name()))
-        .await?
-        .is_some()
+    if read_file(
+        vfs,
+        task,
+        &configuration_path(pending.name()),
+        MAX_MANIFEST_BYTES,
+    )
+    .await?
+    .is_some()
     {
         return Err(format!("repository {} already exists", pending.name()));
     }

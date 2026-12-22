@@ -21,8 +21,11 @@ mod terminal;
 use alloc::boxed::Box;
 pub use executable::*;
 
-use alloc::{string::String, vec, vec::Vec};
-use core::fmt::Write;
+use alloc::{
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 use core::{num::NonZeroUsize, time::Duration};
 use error::*;
 use xila::executable::Standard;
@@ -116,7 +119,10 @@ pub async fn main(
     let task = task_manager.get_current_task_identifier().await;
 
     if let Err(error) = inner_main(task, &standard).await {
-        let _ = writeln!(standard.error(), "{}", error);
+        let _ = standard
+            .error()
+            .write_line(error.to_string().as_bytes())
+            .await;
         log::error!("Terminal executable error: {}", error);
         return Err(error.into());
     }

@@ -1,8 +1,9 @@
-use alloc::{string::String, vec::Vec};
-use core::{
-    fmt::Write,
-    num::{NonZeroU32, NonZeroUsize},
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
 };
+use core::num::{NonZeroU32, NonZeroUsize};
 
 use getargs_derive::GetArgs;
 use portable_atomic_util::Arc;
@@ -207,6 +208,12 @@ impl Default for LaunchOptions {
     }
 }
 
+/// Write one line to a standard stream. A failure does not change the result
+/// of the command.
+async fn write_line(file: &mut File<'_>, line: &str) {
+    let _ = file.write_line(line.as_bytes()).await;
+}
+
 pub(super) async fn execute<E: Engine>(
     engine: E,
     mut standard: Standard<'static>,
@@ -224,11 +231,11 @@ pub(super) async fn execute<E: Engine>(
     let task = task_manager.get_current_task_identifier().await;
     if !matches!(task_manager.is_identity_granted(task), Ok(false)) {
         log::warning!("WebAssembly guest refused: the task runs with a granted identity");
-        writeln!(
+        write_line(
             standard.error(),
-            "Error: WebAssembly guests do not run with an identity granted by sudo"
+            "Error: WebAssembly guests do not run with an identity granted by sudo",
         )
-        .ok();
+        .await;
         return Err(NonZeroUsize::new(1).unwrap());
     }
 
@@ -236,11 +243,11 @@ pub(super) async fn execute<E: Engine>(
     let arguments = match WasmArguments::from_args(runtime_arguments.iter().map(|s| s.as_str())) {
         Ok(args) => args,
         Err(error) if error.is_help() || error.is_version() => {
-            writeln!(standard.out(), "{error}").ok();
+            write_line(standard.out(), &error.to_string()).await;
             return Ok(());
         }
         Err(e) => {
-            writeln!(standard.error(), "Error parsing arguments: {}", e).unwrap();
+            write_line(standard.error(), &format!("Error parsing arguments: {e}")).await;
             return Err(NonZeroUsize::new(1).unwrap());
         }
     };
@@ -261,19 +268,28 @@ pub(super) async fn execute<E: Engine>(
         Err(Error::Runtime(code)) => guest_exit_status(code),
         Err(Error::Interrupted) => Err(NonZeroUsize::new(1).unwrap()),
         Err(Error::Integrity(error)) => {
-            writeln!(standard.error(), "wasm: refusing to run {path}: {error}").ok();
+            write_line(
+                standard.error(),
+                &format!("wasm: refusing to run {path}: {error}"),
+            )
+            .await;
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(Error::Limit(error)) => {
-            writeln!(standard.error(), "wasm: refusing to run {path}: {error}").ok();
+            write_line(
+                standard.error(),
+                &format!("wasm: refusing to run {path}: {error}"),
+            )
+            .await;
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(error) => {
-            if E::DEBUG_ERRORS {
-                writeln!(standard.error(), "Error: {error:?}").unwrap();
+            let message = if E::DEBUG_ERRORS {
+                format!("Error: {error:?}")
             } else {
-                writeln!(standard.error(), "Error: {error}").ok();
-            }
+                format!("Error: {error}")
+            };
+            write_line(standard.error(), &message).await;
             Err(NonZeroUsize::new(1).unwrap())
         }
     }

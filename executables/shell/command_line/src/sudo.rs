@@ -30,7 +30,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::{cell::RefCell, fmt, fmt::Write, time::Duration};
+use core::{cell::RefCell, fmt, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use xila::{
     authentication,
@@ -747,11 +747,12 @@ impl Shell {
     /// read fails, the rest of the line cannot be discarded, so the Shell
     /// stops instead of reading it as a command once echo is back on.
     async fn read_hidden_line(&mut self, caller_name: &str, password: &mut Password) -> Result<()> {
-        write!(
-            self.standard.out(),
-            "{}",
-            t!("sudo.prompts.password", arg0 = caller_name)
-        )?;
+        crate::OutputBuffer::default()
+            .write(
+                self.standard.out(),
+                format_args!("{}", t!("sudo.prompts.password", arg0 = caller_name)),
+            )
+            .await?;
         let _ = self.standard.out().flush().await;
 
         match read_hidden_line(&mut self.standard, self.task, password, false).await {

@@ -39,6 +39,18 @@ as `#` and the task identifier. Names are cut at 24 bytes.
 
 Windows smaller than 560×360 use a denser layout and scroll.
 
+### Heap regions
+
+The optional `heap_statistics` Cargo feature adds a Heap regions card below
+the summary cards. It shows free bytes, the largest free block in bytes and
+the free block count for each initialized region. Region numbers are the
+allocator's zero-based indices. The card shows "Unavailable" when the board's
+allocator does not supply region data.
+
+Each refresh reads one region at a time. The largest block shows the raw
+free span. The allocation size, alignment and capabilities can limit what a
+specific request can use.
+
 ## Stop a task
 
 The default `process-control` Cargo feature adds the **Next task** and
