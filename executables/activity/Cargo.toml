@@ -35,3 +35,8 @@ load-path = "locales"
 default-locale = "en"
 fallback = ["en"]
 strict = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+embassy-time = { workspace = true }
+wasm = { workspace = true, features = ["engine_wasmi"] }
+wat = "1"
