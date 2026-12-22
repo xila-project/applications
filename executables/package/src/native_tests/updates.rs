@@ -279,21 +279,45 @@ async fn a_disconnected_download_does_not_stop_later_upgrades() {
 
 #[task::test]
 async fn a_full_file_system_leaves_the_old_bundle_and_releases_staging_space() {
-    let (mut device, mut registry) = setup(&[NAME, LAST]).await;
+    let (device, mut registry) = setup(&[NAME, LAST]).await;
     let developer = signer(1);
-    // The test device has 512 KiB. It can hold the download or the extracted
-    // payload, but it cannot hold both at the same time.
-    let bytes = alloc::vec![0x55; 300 * 1024];
+    // Reserve enough of the 512 KiB disk that the archive and extracted payload
+    // cannot coexist. Remove the reservation before retrying the same upgrade.
+    let reservation = "/temporary/space-reservation";
+    write(
+        device.vfs,
+        device.task,
+        reservation,
+        &alloc::vec![0; 128 * 1024],
+    )
+    .await;
+    let bytes = alloc::vec![0x55; 220 * 1024];
     let mut large = Fixture::native("2.0.0", &developer);
     large.program_bytes = &bytes;
     registry.publish(&[&large, &named(LAST, "2.0.0", &developer)]);
-    assert!(package(&mut device.standard, UPGRADE).await.is_err());
+    let (succeeded, _, errors) = output(&device, UPGRADE).await;
+    assert!(!succeeded, "{errors}");
+    let prefix = format!("package: {NAME}: ");
+    let no_space = xila::io_error::Kind::NoSpace.to_string();
+    assert!(
+        errors
+            .lines()
+            .any(|line| line.starts_with(&prefix) && line.contains(&no_space)),
+        "Expected a space error for {NAME}, got {errors:?}"
+    );
     installed(&device, NAME, "1.0.0").await;
     installed(&device, LAST, "2.0.0").await;
     let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
     assert!(!storage.exists(transaction::JOURNAL).await.unwrap());
     let entries = storage.list(install::INSTALLED_ROOT).await.unwrap();
     assert_eq!(entries.len(), 2);
+
+    device.vfs.remove(device.task, reservation).await.unwrap();
+    let (succeeded, _, errors) = output(&device, UPGRADE).await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.is_empty(), "{errors}");
+    installed(&device, NAME, "2.0.0").await;
+    installed(&device, LAST, "2.0.0").await;
 }
 
 #[task::test]
