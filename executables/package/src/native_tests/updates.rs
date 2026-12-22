@@ -288,10 +288,10 @@ async fn a_full_file_system_leaves_the_old_bundle_and_releases_staging_space() {
         device.vfs,
         device.task,
         reservation,
-        &alloc::vec![0; 128 * 1024],
+        &alloc::vec![0; 288 * 1024],
     )
     .await;
-    let bytes = alloc::vec![0x55; 220 * 1024];
+    let bytes = alloc::vec![0x55; 128 * 1024];
     let mut large = Fixture::native("2.0.0", &developer);
     large.program_bytes = &bytes;
     registry.publish(&[&large, &named(LAST, "2.0.0", &developer)]);
