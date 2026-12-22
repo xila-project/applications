@@ -182,6 +182,23 @@ impl Grid {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum View {
+    Application,
+    Desk,
+    Overview,
+}
+
+impl View {
+    pub(crate) fn positions(self) -> (i32, i32) {
+        match self {
+            Self::Application => (0, 0),
+            Self::Desk => (FULL, 0),
+            Self::Overview => (FULL, FULL),
+        }
+    }
+}
+
 /// The objects that move during navigation and their positions.
 ///
 /// `lift` is how far the application window has moved up, and `pull` is how
@@ -201,8 +218,7 @@ pub(crate) struct Panels {
     edge: Object,
     /// The application window that the lift moves, or null.
     pub(crate) window: Object,
-    /// True while the desk stack puts an application in front.
-    pub(crate) application: bool,
+    pub(crate) view: View,
     pub(crate) lift: i32,
     pub(crate) pull: i32,
     /// The pill rise in pixels when the window does not follow the finger.
@@ -221,6 +237,35 @@ pub(crate) struct Panels {
 }
 
 impl Panels {
+    pub(crate) unsafe fn focused_card(&self) -> Option<usize> {
+        // SAFETY: the caller holds the lock over the keyboard group and its members.
+        unsafe {
+            let button = lvgl::lv_group_get_focused(self.keyboard);
+            if !button.is_null() && lvgl::lv_obj_get_parent(button) == self.cards {
+                Some(identifier(button))
+            } else {
+                None
+            }
+        }
+    }
+
+    pub(crate) unsafe fn focused_action(&self) -> Option<Action> {
+        // SAFETY: the caller holds the lock over the keyboard group and its members.
+        unsafe {
+            let button = lvgl::lv_group_get_focused(self.keyboard);
+            if button.is_null() {
+                return None;
+            }
+            let parent = lvgl::lv_obj_get_parent(button);
+            match self.view {
+                View::Overview if parent == self.cards => Some(Action::Open(identifier(button))),
+                View::Desk if parent == self.strip => Some(Action::Open(identifier(button))),
+                View::Desk if parent != self.cards => Some(Action::Launch(identifier(button))),
+                _ => None,
+            }
+        }
+    }
+
     /// True when the group belongs to the shell: the group of the shell views
     /// or the group of the applications. A Core modal that holds the keypad
     /// uses its own group, and the shell must leave that keypad alone.
@@ -262,7 +307,7 @@ impl Panels {
         unsafe {
             // Without an application in front or a window to move, the desk
             // is up: the pill rests in the strip.
-            if !self.application && self.window.is_null() {
+            if self.view != View::Application && self.window.is_null() {
                 self.lift = FULL;
             }
             self.lift = self.lift.clamp(0, FULL);
@@ -273,7 +318,7 @@ impl Panels {
             if !self.window.is_null() {
                 lvgl::lv_obj_set_y(self.window, -lift);
             }
-            show(self.root, !self.application || self.lift > 0);
+            show(self.root, self.view != View::Application || self.lift > 0);
             lvgl::lv_obj_set_y(self.edge, height - lift);
             show(
                 self.edge,
@@ -362,7 +407,7 @@ impl Panels {
             if self.window.is_null() || (self.lift != 0 && self.lift != FULL) {
                 return;
             }
-            if self.lift == FULL && !self.application {
+            if self.lift == FULL && self.view != View::Application {
                 show(self.window, false);
                 lvgl::lv_obj_set_y(self.window, 0);
                 self.window = null_mut();
@@ -575,7 +620,7 @@ impl Views {
                 pill,
                 edge,
                 window: null_mut(),
-                application: false,
+                view: View::Desk,
                 lift: FULL,
                 pull: 0,
                 hint: 0,
@@ -810,35 +855,6 @@ impl Views {
             );
             lvgl::lv_group_add_obj(self.keyboard(), button);
             Ok(button)
-        }
-    }
-
-    /// The identifier of the focused card, or 0 if a card has no focus.
-    pub(crate) unsafe fn focused_card(&self) -> usize {
-        // SAFETY: the group and its members are live under the lock.
-        unsafe {
-            let button = lvgl::lv_group_get_focused(self.keyboard());
-            if !button.is_null() && lvgl::lv_obj_get_parent(button) == self.panels.cards {
-                identifier(button)
-            } else {
-                0
-            }
-        }
-    }
-
-    pub(crate) unsafe fn focused_action(&self, overview: bool) -> Option<Action> {
-        // SAFETY: the group stays live under the graphics lock.
-        unsafe {
-            let button = lvgl::lv_group_get_focused(self.keyboard());
-            if button.is_null() || self.in_overview(button) != overview {
-                return None;
-            }
-            let parent = lvgl::lv_obj_get_parent(button);
-            Some(if overview || parent == self.panels.strip {
-                Action::Open(identifier(button))
-            } else {
-                Action::Launch(identifier(button))
-            })
         }
     }
 

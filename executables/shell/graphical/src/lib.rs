@@ -408,6 +408,324 @@ mod tests {
                 .unwrap();
         }
 
+        /// The first accepted key, click or gesture stays until the desk takes it.
+        mod pending_action {
+            use super::*;
+            use crate::{
+                home::Home,
+                views::{FULL, MOTION_DURATION, Panels, card_offset, visible},
+            };
+            use graphics::input::{Key, State};
+
+            /// A shell that shows the overview of two windows.
+            struct Overview {
+                shell: Shell,
+                manager: &'static graphics::Manager,
+                /// The window of the first card, which has the focus.
+                first: graphics::OwnedWindow,
+                second: graphics::OwnedWindow,
+                keypad: *mut lvgl::lv_indev_t,
+                pointer: *mut lvgl::lv_indev_t,
+            }
+
+            impl Overview {
+                async fn new() -> Self {
+                    let standard = testing::initialize(false, false).await;
+                    let manager = headless_graphics_manager().await;
+                    let mut shell = Shell::new(standard).await.unwrap();
+                    shell.start_desktop().await.unwrap();
+                    let create = || manager.with_lvgl(|lvgl| manager.create_window(lvgl));
+                    let second = create().await.unwrap();
+                    let first = create().await.unwrap();
+                    let (mut keypad, mut pointer) = (null_mut(), null_mut());
+                    manager
+                        .lock_function_sync(|| {
+                            // SAFETY: the manager owns both injected input devices.
+                            unsafe {
+                                let mut device = lvgl::lv_indev_get_next(null_mut());
+                                while !device.is_null() {
+                                    match lvgl::lv_indev_get_type(device) {
+                                        lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD => {
+                                            keypad = device
+                                        }
+                                        lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER => {
+                                            pointer = device
+                                        }
+                                        _ => {}
+                                    }
+                                    device = lvgl::lv_indev_get_next(device);
+                                }
+                            }
+                            Ok(())
+                        })
+                        .unwrap();
+                    assert!(!keypad.is_null() && !pointer.is_null());
+                    let mut overview = Self {
+                        shell,
+                        manager,
+                        first,
+                        second,
+                        keypad,
+                        pointer,
+                    };
+                    overview.press(Key::End).await;
+                    overview.settle().await;
+                    assert_eq!(overview.panels(|panels| panels.pull), FULL);
+                    overview
+                }
+
+                /// Deliver the injected input in one graphics update.
+                fn read(&self) {
+                    self.manager
+                        .lock_function_sync(|| {
+                            // SAFETY: the lock covers the devices and their callbacks.
+                            unsafe {
+                                lvgl::lv_indev_read(self.keypad);
+                                lvgl::lv_indev_read(self.pointer);
+                            }
+                            Ok(())
+                        })
+                        .unwrap();
+                }
+
+                async fn press(&mut self, key: Key) {
+                    self.manager.inject_key_press(key).await.unwrap();
+                    self.read();
+                }
+
+                /// Run the timers and the animations of LVGL, not the desk.
+                async fn advance(&self, milliseconds: u32) {
+                    task::sleep(Duration::from_millis(milliseconds.into())).await;
+                    self.manager
+                        .lock_function_sync(|| {
+                            // SAFETY: the lock covers the timer callbacks.
+                            unsafe { lvgl::lv_timer_handler() };
+                            Ok(())
+                        })
+                        .unwrap();
+                }
+
+                /// Let the desk take the pending action, then end the motion.
+                async fn settle(&mut self) {
+                    let desk = self.shell.desk.as_mut().unwrap();
+                    let home: &mut Home = self.shell.home.as_mut().unwrap();
+                    desk.run(home).await;
+                    self.advance(2 * MOTION_DURATION).await;
+                    let desk = self.shell.desk.as_mut().unwrap();
+                    let home: &mut Home = self.shell.home.as_mut().unwrap();
+                    desk.run(home).await;
+                }
+
+                fn panels<T>(&mut self, read: impl FnOnce(&Panels) -> T) -> T {
+                    let panels = self.shell.desk.as_mut().unwrap().panels();
+                    self.manager
+                        // SAFETY: the lock covers the panels of the live desk.
+                        .lock_function_sync(|| Ok(read(unsafe { &*panels })))
+                        .unwrap()
+                }
+
+                /// The card of a window: 0 is the first window.
+                fn card(&mut self, index: i32) -> *mut lvgl::lv_obj_t {
+                    // SAFETY: the overview owns one card for each window.
+                    self.panels(|panels| unsafe { lvgl::lv_obj_get_child(panels.cards, index) })
+                }
+
+                /// A point on the part of an object that the display shows.
+                fn point_on(&self, object: *mut lvgl::lv_obj_t) -> Point {
+                    self.manager
+                        .lock_function_sync(|| {
+                            // SAFETY: the object is live under the lock.
+                            unsafe {
+                                lvgl::lv_obj_update_layout(object);
+                                let mut area = lvgl::lv_area_t::default();
+                                lvgl::lv_obj_get_coords(object, &mut area);
+                                let right = area.x2.min(319);
+                                Ok(Point::new(
+                                    ((area.x1.max(0) + right) / 2) as i16,
+                                    ((area.y1 + area.y2) / 2) as i16,
+                                ))
+                            }
+                        })
+                        .unwrap()
+                }
+
+                /// Press, accept `key` during the gesture, and move.
+                async fn drag(&mut self, from: Point, key: Key, to: Point) {
+                    self.manager.inject_pointer_move(from).await.unwrap();
+                    self.manager
+                        .inject_pointer_button(State::Pressed)
+                        .await
+                        .unwrap();
+                    self.read();
+                    self.manager.inject_key_press(key).await.unwrap();
+                    self.manager.inject_pointer_move(to).await.unwrap();
+                    self.read();
+                    self.advance(2 * lvgl::LV_DEF_REFR_PERIOD).await;
+                }
+
+                async fn release(&self) {
+                    self.manager
+                        .inject_pointer_button(State::Released)
+                        .await
+                        .unwrap();
+                    self.read();
+                    // A timer of the shell sees the release and starts the motion.
+                    self.advance(2 * lvgl::LV_DEF_REFR_PERIOD).await;
+                    self.advance(2 * MOTION_DURATION).await;
+                }
+
+                /// Whether the first and the second window received a close request.
+                async fn close_requests(&mut self) -> (bool, bool) {
+                    let (first, second) = (&mut self.first, &mut self.second);
+                    self.manager
+                        .with_lvgl(|lvgl| {
+                            let mut requested = |window: &mut graphics::OwnedWindow| {
+                                core::iter::from_fn(|| window.pop_event(lvgl))
+                                    .filter(|event| event.code == EventKind::CloseRequested)
+                                    .count()
+                                    > 0
+                            };
+                            Ok((requested(first), requested(second)))
+                        })
+                        .await
+                        .unwrap()
+                }
+
+                /// Whether the display shows the first and the second window.
+                fn shown(&self) -> (bool, bool) {
+                    self.manager
+                        .lock_function_sync(|| {
+                            // SAFETY: both windows are live under the lock.
+                            unsafe {
+                                Ok((
+                                    visible(self.first.as_object()),
+                                    visible(self.second.as_object()),
+                                ))
+                            }
+                        })
+                        .unwrap()
+                }
+
+                /// Accept `key`, then click the second card before the desk runs.
+                async fn press_then_click_second_card(&mut self, key: Key) {
+                    let card = self.card(1);
+                    let target = self.point_on(card);
+                    self.manager.inject_key_press(key).await.unwrap();
+                    self.manager.inject_pointer_click(target).await.unwrap();
+                    self.read();
+                    self.manager
+                        .lock_function_sync(|| {
+                            // SAFETY: the cards and their group are live.
+                            let focused =
+                                unsafe { lvgl::lv_group_get_focused(lvgl::lv_obj_get_group(card)) };
+                            assert_eq!(focused, card, "The click must move the focus");
+                            Ok(())
+                        })
+                        .unwrap();
+                    self.settle().await;
+                }
+            }
+
+            #[task::test]
+            async fn a_click_after_backspace_closes_the_first_window() {
+                let mut overview = Overview::new().await;
+
+                overview.press_then_click_second_card(Key::Backspace).await;
+
+                assert_eq!(overview.close_requests().await, (true, false));
+                assert_eq!(overview.shown(), (false, false));
+            }
+
+            #[task::test]
+            async fn a_click_after_enter_opens_the_first_window() {
+                let mut overview = Overview::new().await;
+
+                overview.press_then_click_second_card(Key::Enter).await;
+
+                assert_eq!(overview.shown(), (true, false));
+            }
+
+            #[task::test]
+            async fn a_discarded_swipe_returns_the_overview() {
+                let mut overview = Overview::new().await;
+                // SAFETY: the overview is live while the desk is.
+                let header = overview.panels(|panels| unsafe {
+                    let mut area = lvgl::lv_area_t::default();
+                    lvgl::lv_obj_get_coords(panels.overview, &mut area);
+                    Point::new((area.x1 + 8) as i16, (area.y1 + 8) as i16)
+                });
+                let below = Point::new(header.get_x(), header.get_y() + 120);
+
+                overview.drag(header, Key::Backspace, below).await;
+                assert!(overview.panels(|panels| panels.pull) < FULL);
+                overview.release().await;
+
+                assert_eq!(overview.panels(|panels| panels.pull), FULL);
+                overview.settle().await;
+                assert_eq!(overview.close_requests().await, (true, false));
+            }
+
+            #[task::test]
+            async fn a_discarded_swipe_returns_the_card() {
+                let mut overview = Overview::new().await;
+                let card = overview.card(0);
+                let center = overview.point_on(card);
+                let above = Point::new(center.get_x(), center.get_y() - 100);
+
+                overview.drag(center, Key::Right, above).await;
+                // SAFETY: the card stays live while its window is open.
+                assert!(overview.panels(|_| unsafe { card_offset(card) }) < 0);
+                overview.release().await;
+
+                // SAFETY: as above.
+                assert_eq!(overview.panels(|_| unsafe { card_offset(card) }), 0);
+                overview.settle().await;
+                assert_eq!(overview.close_requests().await, (false, false));
+            }
+
+            #[task::test]
+            async fn a_discarded_lift_returns_the_window() {
+                let mut overview = Overview::new().await;
+                overview.press(Key::Enter).await;
+                overview.settle().await;
+                assert_eq!(overview.panels(|panels| panels.lift), 0);
+
+                let edge = Point::new(160, 238);
+                let above = Point::new(160, 80);
+                overview.drag(edge, Key::Home, above).await;
+                assert!(overview.panels(|panels| panels.lift) > 0);
+                overview.release().await;
+
+                assert_eq!(overview.panels(|panels| panels.lift), 0);
+                overview.settle().await;
+                assert_eq!(overview.panels(|panels| panels.lift), FULL);
+            }
+
+            #[task::test]
+            async fn an_exit_after_an_accepted_key_returns_the_keypad() {
+                let mut overview = Overview::new().await;
+                overview.press(Key::Escape).await;
+                let Overview {
+                    shell,
+                    manager,
+                    keypad,
+                    ..
+                } = overview;
+                let group = || {
+                    manager
+                        // SAFETY: the manager owns the keypad.
+                        .lock_function_sync(|| Ok(unsafe { lvgl::lv_indev_get_group(keypad) }))
+                        .unwrap()
+                };
+                assert!(group().is_null(), "An accepted key detaches the keypad");
+
+                drop(shell);
+
+                // SAFETY: the applications keep the default group.
+                assert_eq!(group(), unsafe { lvgl::lv_group_get_default() });
+            }
+        }
+
         #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
