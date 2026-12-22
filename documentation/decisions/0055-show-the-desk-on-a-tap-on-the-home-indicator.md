@@ -30,8 +30,8 @@ window that covers the area takes the press, and the shell does nothing.
 
 ## Impact on the design priorities
 
-- RAM. The gesture state holds one more boolean. No object, timer or callback is added.
-- Flash memory. The change adds one function, one comparison in the press handler and one in the release handler. It was not measured.
+- RAM. The gesture state holds one more boolean. No object, timer or callback is added. Static RAM does not change.
+- Flash memory. The change adds one function, one comparison in the press handler and one in the release handler. The size probe of the shell for `thumbv7em-none-eabihf` grew from 460,572 to 460,652 bytes: 80 bytes.
 - CPU time. A press in the bottom edge band of an application reads the coordinates of the pill once.
 - Security and stability. An application loses no input, because its window ends above the area.
 - Maintainability. The tap uses the existing gesture and the existing desk action.
