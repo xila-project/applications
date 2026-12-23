@@ -16,18 +16,13 @@ use crate::{
     host::{
         translation::{GuestMemory, GuestSlice, WasmUsize},
         wasi::{
-            Error, Pending,
+            Error, Pending, WasiContext,
             error::wrap_function,
             limits::RANDOM_CHUNK_BYTES,
-            path::{Completion, PendingPathCall},
+            path::{Completion, Finish, PendingPathCall},
         },
     },
 };
-
-/// Fills the guest buffer of a `random_get` call from the open device, then
-/// closes it. A box keeps the open file out of [`Completion`], so the
-/// completion of the other path calls stays small.
-pub(crate) type RandomFill = Box<dyn FnOnce(&mut GuestMemory<'_>) -> Result<(), Error>>;
 
 /// Opens the random device for the buffer at `pointer`. The buffer keeps
 /// guest offsets: the memory can move during the wait.
@@ -43,12 +38,13 @@ async fn open(
         .await
         .map_err(|_| Error::Io)?;
     let mut file = file.into_synchronous_file();
-    let fill: RandomFill = Box::new(move |memory: &mut GuestMemory<'_>| {
-        let filled = fill(memory, &mut file, pointer, length);
+    // Fill the guest buffer from the open device, then close it.
+    let finish: Finish = Box::new(move |_: &mut WasiContext, bytes: &mut [u8]| {
+        let filled = fill(&mut GuestMemory::new(bytes), &mut file, pointer, length);
         let closed = file.close(file_system).map_err(|_| Error::Io);
         filled.and(closed)
     });
-    Ok(Completion::Random(fill))
+    Ok(Completion::Finish(finish))
 }
 
 /// Reads the device in chunks of [`RANDOM_CHUNK_BYTES`] into the guest buffer.

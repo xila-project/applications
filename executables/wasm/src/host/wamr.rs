@@ -56,7 +56,7 @@ pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
 pub struct State {
     pub(crate) context: &'static ExecutableContext,
     task: TaskIdentifier,
-    control: Arc<ExecutionControl>,
+    pub(crate) control: Arc<ExecutionControl>,
     pub(crate) wasi: WasiContext,
     /// The WASI call that waits, from its import until the resume.
     pub(crate) pending: Option<Pending>,

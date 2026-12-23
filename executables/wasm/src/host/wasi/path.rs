@@ -14,7 +14,7 @@ use crate::{
     host::{
         translation::{GuestMemory, GuestPointer, GuestSlice, WasmUsize},
         wasi::{
-            Error, Interrupt, Pending, WasiCaller,
+            Error, Interrupt, Pending, WasiCaller, WasiContext,
             context::{Descriptor, DirectoryVariant, FileSystemItem, FileVariant},
             descriptor::fdflags,
             error::{kind_error, wrap_function},
@@ -133,6 +133,11 @@ fn guest_relative<'a>(directory: &Path, path: &'a Path) -> Result<&'a Path, Erro
 /// A single in-flight path operation. Its future owns all data needed to wait.
 pub struct PendingPathCall(pub(crate) Pin<Box<dyn Future<Output = Result<Completion, Error>>>>);
 
+/// Completes a call with the WASI state and the current guest memory. A box
+/// keeps the captured state, such as an open file, out of [`Completion`], so
+/// the completion of the other path calls stays small.
+pub(crate) type Finish = Box<dyn FnOnce(&mut WasiContext, &mut [u8]) -> Result<(), Error>>;
+
 /// The result of a path operation. It holds guest offsets: the completion
 /// borrows the guest memory again, with its size at that time.
 pub(crate) enum Completion {
@@ -150,8 +155,9 @@ pub(crate) enum Completion {
         pointer: GuestPointer<i32>,
         descriptor: Descriptor,
     },
-    /// The random device is open: fill the buffer of `random_get`.
-    Random(super::random::RandomFill),
+    /// `random_get`, or a device operation that waited: the function writes
+    /// the outputs.
+    Finish(Finish),
 }
 
 /// Writes the outputs of a completed path operation and returns its errno.
@@ -195,7 +201,10 @@ pub(crate) fn complete(caller: &mut impl WasiCaller, result: Result<Completion, 
                 )
                 .ok_or(Error::Fault)
         }
-        Completion::Random(fill) => fill(&mut caller.memory()?),
+        Completion::Finish(finish) => {
+            let (wasi, bytes) = caller.split()?;
+            finish(wasi, bytes)
+        }
     })();
     status.map_or_else(i32::from, |_| 0)
 }

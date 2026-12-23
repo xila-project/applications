@@ -105,6 +105,10 @@ impl WasiCaller for ImportCaller<'_, '_> {
         self.caller.data().stop()
     }
 
+    fn can_suspend(&self) -> bool {
+        !self.caller.data().in_start_function
+    }
+
     #[inline(never)]
     fn suspend(&mut self, pending: Pending) -> Interrupt {
         let state = self.caller.data_mut();

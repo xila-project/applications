@@ -234,6 +234,7 @@ conformance tests (`src/host/wasi/conformance.rs`) run on both engines.
 
 | Import | Behavior |
 |---|---|
+| `fd_read`, `fd_write`, `fd_control` | Wait for the device when it is not ready. A descriptor with `NONBLOCK` returns `EAGAIN`, and so does a call in the start function on WAMR, which cannot wait. A transfer that waited moves at most 256 bytes |
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
 | `fd_tell` | Current cursor. `FD_SEEK` implies `FD_TELL`. Standard streams return `ESPIPE`. |
 | `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. Retrying a partial record can require a backend seek. |
@@ -575,6 +576,7 @@ such as fs-verity.
 - [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
 - [0049. Serve the task metrics import on both engines](../../documentation/decisions/0049-serve-task-metrics-on-both-engines.md)
 - [0058. Check an absolute real-time deadline every second](../../documentation/decisions/0058-check-the-realtime-clock-every-second.md)
+- [0059. Wait for devices in WASI descriptor calls](../../documentation/decisions/0059-wait-for-devices-in-wasi-descriptor-calls.md)
 
 ## Engine selection
 
@@ -644,8 +646,9 @@ The SDK does the write only after a suspension by an import with an `i32`
 result. After any other suspension, it refuses the write.
 
 WAMR runs the start function during the instantiation, and that call cannot
-stop. A WASI call that waits in a start function traps with a message that
-names this cause.
+stop. `fd_read`, `fd_write` and `fd_control` return `EAGAIN` there when the device
+is not ready. Any other WASI call that waits in a start function traps with a
+message that names this cause.
 
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. WAMR supports byte or

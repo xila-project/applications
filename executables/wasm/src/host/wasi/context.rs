@@ -233,6 +233,9 @@ pub enum FileSystemItem {
     Directory(DirectoryVariant),
 }
 
+/// Builds the variant of [`FileSystemItem`] that holds a file.
+pub(crate) type ItemConstructor = fn(FileVariant) -> FileSystemItem;
+
 impl FileSystemItem {
     pub fn file_type(&self) -> u8 {
         match self {
@@ -250,6 +253,17 @@ impl FileSystemItem {
             FileSystemItem::StandardOutput(file) => Some(&mut file.file),
             FileSystemItem::StandardError(file) => Some(&mut file.file),
             FileSystemItem::File(file) => Some(&mut file.file),
+            FileSystemItem::Directory(_) => None,
+        }
+    }
+
+    /// The file and the variant that held it, or `None` for a directory.
+    pub(crate) fn into_file(self) -> Option<(FileVariant, ItemConstructor)> {
+        match self {
+            FileSystemItem::StandardInput(file) => Some((file, Self::StandardInput)),
+            FileSystemItem::StandardOutput(file) => Some((file, Self::StandardOutput)),
+            FileSystemItem::StandardError(file) => Some((file, Self::StandardError)),
+            FileSystemItem::File(file) => Some((file, Self::File)),
             FileSystemItem::Directory(_) => None,
         }
     }
