@@ -49,13 +49,16 @@ holds:
 
 - **Connection:** the base URL of the Home Assistant server and the refresh
   period in seconds;
-- **Advanced:** the long-lived access token in a field hidden behind a mask,
-  with a Show button to reveal it (the token is never logged). **Import from
-  file** opens the system file browser. It starts at
+- **Advanced:** the long-lived access token. A saved token is never shown
+  again: the settings show "Token set" with **Replace** and **Delete** actions.
+  **Replace** opens an empty field, and the saved token stays until you save
+  another one. **Delete** removes the saved token when you save. Show and Hide
+  act only on the text that you type, and the token is never logged. **Import
+  from file** opens the system file browser. It starts at
   `/media/sd_card/home_assistant_token.txt` if the SD card directory exists,
   or at the root of the filesystem. Import trims and validates the
-  first non-empty line of the selected file. Choose **Save** to store the
-  imported token. The source file stays unchanged. Cancelling the file browser
+  first non-empty line of the selected file. The imported token does not go
+  into the field. Choose **Save** to store it. The source file stays unchanged. Cancelling the file browser
   keeps the token and the other settings unchanged;
 - **Entities:** the ordered list of entity identifiers, with buttons to add
   an identifier by hand, remove an entry, and move an entry up or down. An
@@ -66,8 +69,13 @@ holds:
   token must belong to an administrator account. The picker does not
   download all the states of the installation.
 
-Saving writes `configuration.json` and the `token` file atomically (a
-temporary file, then a rename) and returns to the cards.
+Saving writes the `token` file and then `configuration.json`, each atomically
+(a temporary file, then a rename), and returns to the cards.
+
+A saved token stays with its server. If the scheme, host, port or base path of
+the URL differs from the saved configuration, you must give the token again,
+before you save and before the picker reads from the server. This also applies
+to an imported file that holds the saved token.
 
 ## Files
 
@@ -155,9 +163,14 @@ that sends it: feed the command from a private file.
 ## Security
 
 The token travels in an `Authorization: Bearer` header on every request.
-It is never written to logs or error messages; the settings screen can show
-it through the Show button, but it is hidden by default, and the file sits in
-the owner-only configuration directory. A URL that starts with `http://`
+It is never written to logs or error messages. The settings screen does not
+show a saved token, and does not send it to a new server. The file sits in the
+owner-only configuration directory. The settings have no lock: a person at the
+screen can still change the entity list, delete the token, or import a file
+that the user can read. After **Delete** and **Save**, the application no
+longer knows the old token, so it accepts a copy of it for any server. Remove
+token files from removable media after the import. A URL that starts with
+`http://`
 sends it unencrypted: use it only on a network you trust.
 
 Use an HTTPS endpoint and a platform build that verifies server
