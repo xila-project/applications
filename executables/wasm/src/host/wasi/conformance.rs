@@ -3052,6 +3052,9 @@ async fn a_relative_realtime_timeout_needs_no_valid_realtime_clock() {
     assert_eq!(status, errno(Error::Io));
 }
 
+// A desktop host wakes each poll after 100 milliseconds to check for a shutdown,
+// so this test also passes without the one-second limit. `poll_tests.rs` tests
+// the limit.
 #[task::test]
 async fn an_absolute_realtime_deadline_completes_after_a_step_of_the_clock() {
     const REALTIME: u32 = 0;

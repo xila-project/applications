@@ -8,7 +8,7 @@ use crate::{
         translation::WasmUsize,
         wasi::{
             Error, Pending, WasiCaller,
-            poll_memory::{ClockPoll, PollError, REALTIME},
+            poll_memory::{ClockPoll, PollError},
         },
     },
 };
@@ -49,19 +49,9 @@ enum PollWait {
     Yield,
 }
 
-/// The longest sleep of a poll with an absolute deadline on the real-time
-/// clock. The user or the network can set that clock during the sleep, and the
-/// sleep uses the monotonic clock. The poll then sees the new time after at
-/// most this duration (xila-project/applications#380).
-const REALTIME_SLEEP_LIMIT: Duration = Duration::from_secs(1);
-
-fn poll_wait(delay: Duration, zero_relative_timeout: bool, realtime_deadline: bool) -> PollWait {
+fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
     if !delay.is_zero() {
-        PollWait::Sleep(if realtime_deadline {
-            delay.min(REALTIME_SLEEP_LIMIT)
-        } else {
-            delay
-        })
+        PollWait::Sleep(delay)
     } else if zero_relative_timeout {
         PollWait::Throttled
     } else {
@@ -79,11 +69,7 @@ pub(super) async fn complete<C: WasiCaller>(caller: &mut C, poll: ClockPoll) -> 
             Ok(now) => now,
             Err(error) => return Ok(i32::from(error)),
         };
-        match poll_wait(
-            poll.delay(now),
-            poll.has_zero_relative_timeout(),
-            required[REALTIME],
-        ) {
+        match poll_wait(poll.delay(now), poll.has_zero_relative_timeout()) {
             PollWait::Sleep(delay) => {
                 let nanoseconds = u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
                 let deadline = shutdown_poll_deadline(Some(
@@ -173,26 +159,17 @@ mod tests {
     fn poll_wait_sleeps_for_deadlines_and_throttles_busy_waits() {
         // A deadline ahead sleeps for the full remaining delay.
         assert_eq!(
-            poll_wait(Duration::from_millis(5), false, false),
+            poll_wait(Duration::from_millis(5), false),
             PollWait::Sleep(Duration::from_millis(5))
         );
         assert_eq!(
-            poll_wait(Duration::from_secs(10), true, false),
+            poll_wait(Duration::from_secs(10), true),
             PollWait::Sleep(Duration::from_secs(10))
         );
-        // A deadline on the real-time clock is checked again after the limit.
-        assert_eq!(
-            poll_wait(Duration::from_secs(10), false, true),
-            PollWait::Sleep(REALTIME_SLEEP_LIMIT)
-        );
-        assert_eq!(
-            poll_wait(Duration::from_millis(5), false, true),
-            PollWait::Sleep(Duration::from_millis(5))
-        );
         // A zero relative timeout is a busy-wait: throttle it.
-        assert_eq!(poll_wait(Duration::ZERO, true, false), PollWait::Throttled);
+        assert_eq!(poll_wait(Duration::ZERO, true), PollWait::Throttled);
         // A deadline that has just passed completes after a plain yield.
-        assert_eq!(poll_wait(Duration::ZERO, false, false), PollWait::Yield);
+        assert_eq!(poll_wait(Duration::ZERO, false), PollWait::Yield);
     }
 
     #[test]

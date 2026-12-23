@@ -71,6 +71,12 @@ pub const REALTIME: usize = 0;
 /// The index of the monotonic clock in the clock readings.
 pub const MONOTONIC: usize = 1;
 
+/// The longest delay until an absolute deadline on the real-time clock, in
+/// nanoseconds. The user or the network can set that clock during the sleep,
+/// and the sleep uses the monotonic clock. The poll then sees the new time
+/// after at most this duration (xila-project/applications#380).
+const REALTIME_DELAY_LIMIT: u64 = 1_000_000_000;
+
 #[derive(Debug)]
 struct Clock {
     userdata: u64,
@@ -160,11 +166,20 @@ impl ClockPoll {
         required
     }
 
+    /// The time to wait before the next check of the clocks. A deadline on the
+    /// real-time clock is checked again after at most one second.
     pub fn delay(&self, now: [u64; 2]) -> Duration {
         Duration::from_nanos(
             self.clocks
                 .iter()
-                .map(|clock| clock.deadline.saturating_sub(now[clock.id]))
+                .map(|clock| {
+                    let delay = clock.deadline.saturating_sub(now[clock.id]);
+                    if clock.id == REALTIME {
+                        delay.min(REALTIME_DELAY_LIMIT)
+                    } else {
+                        delay
+                    }
+                })
                 .min()
                 .expect("at least one subscription"),
         )

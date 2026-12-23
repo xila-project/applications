@@ -1,6 +1,6 @@
 # 0033. Wait for window events and signals without polling
 
-- Status: Accepted
+- Status: Accepted. Single delay for an absolute `CLOCK_REALTIME` deadline superseded by [0058](0058-check-the-realtime-clock-every-second.md).
 - Date: 2026-12-07
 - Source: Recorded ([Issue 358](https://github.com/xila-project/applications/issues/358))
 - Crates: xila-wasm, xila-calculator, xila-clock, xila-dashboard, xila-digits, xila-home-assistant, xila-pixel-painter, xila-shortcuts, xila-synth, xila-text-editor, xila-weather
