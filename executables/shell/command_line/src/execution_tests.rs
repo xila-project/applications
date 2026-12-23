@@ -299,7 +299,6 @@ async fn script_mode_reports_missing_and_oversized_files_with_nonzero_status() {
         .context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     shell
         .context
@@ -804,7 +803,6 @@ async fn redirection_checks_existing_file_permissions_before_truncating() {
         .context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     shell
         .context
@@ -1279,7 +1277,6 @@ async fn mv_checks_write_permission_on_both_parent_directories() {
                 GroupIdentifier::ROOT,
                 &alloc::format!("/users/{name}"),
             )
-            .await
             .unwrap();
     }
 
@@ -1617,7 +1614,6 @@ async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalSt
             xila::users::names::SUDO_GROUP_NAME,
             &[],
         )
-        .await
         .unwrap();
     shell.context = context;
     (shell, state)
@@ -1636,7 +1632,6 @@ async fn login_creates_the_first_account_and_starts_its_session() {
         .context
         .users_manager
         .get_user_identifier("alice")
-        .await
         .unwrap();
     assert_eq!(
         shell.context.task_manager.get_user(shell.task).unwrap(),
@@ -1675,15 +1670,23 @@ async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_firs
     let (first_result, other_user) = join(shell.authenticate(), async {
         // Wait until the Shell has read the first two lines and is at the
         // confirmation prompt.
-        core::future::poll_fn(|context| {
-            if state.read_count() == first_form.len() {
-                core::task::Poll::Ready(())
-            } else {
-                context.waker().wake_by_ref();
-                core::task::Poll::Pending
+        let expected = first_form.len();
+        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(5);
+        loop {
+            let actual = state.read_count();
+            assert!(
+                actual <= expected,
+                "Shell read {actual} bytes. Expected a pause at {expected} bytes."
+            );
+            if actual == expected {
+                break;
             }
-        })
-        .await;
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Shell timed out waiting for the pause at {expected} bytes. Read {actual} bytes."
+            );
+            xila::task::sleep(core::time::Duration::from_millis(1)).await;
+        }
         let authentication_context = xila::authentication::Context {
             virtual_file_system: context.virtual_file_system,
             task_manager: context.task_manager,
@@ -1721,13 +1724,7 @@ async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_firs
             xila::authentication::Error::AccountAlreadyExists
         ))
     ));
-    assert!(
-        context
-            .users_manager
-            .get_user_identifier("alice")
-            .await
-            .is_err()
-    );
+    assert!(context.users_manager.get_user_identifier("alice").is_err());
     assert_eq!(
         context.task_manager.get_user(task).unwrap(),
         xila::users::UserIdentifier::ROOT
@@ -2014,10 +2011,7 @@ async fn login_reports_a_restore_that_fails_twice() {
 /// writes it: an empty hash and an empty salt.
 async fn remove_administrator_password(shell: &Shell) {
     let users_manager = shell.context.users_manager;
-    let user = users_manager
-        .get_user_identifier("administrator")
-        .await
-        .unwrap();
+    let user = users_manager.get_user_identifier("administrator").unwrap();
     let group = users_manager.get_user_primary_group(user).unwrap();
     let record = format!(
         r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
@@ -2059,7 +2053,6 @@ async fn login_of_an_account_without_a_password_sets_one_first() {
         .context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     assert_eq!(manager.get_user(shell.task).unwrap(), administrator);
     shell.standard.out().flush().await.unwrap();
@@ -2249,7 +2242,6 @@ async fn sudo_shell_with(
             context
                 .users_manager
                 .get_group_identifier(SUDO_GROUP_NAME)
-                .await
                 .unwrap(),
         )
     } else {
@@ -2260,11 +2252,7 @@ async fn sudo_shell_with(
             .await
             .unwrap();
     if let Some(group) = sudo_group {
-        context
-            .users_manager
-            .add_to_group(user, group)
-            .await
-            .unwrap();
+        context.users_manager.add_to_group(user, group).unwrap();
     }
     let group = context.users_manager.get_user_primary_group(user).unwrap();
 
@@ -2664,10 +2652,9 @@ async fn sudo_refuses_a_login_disabled_target_even_for_root() {
     let (mut shell, terminal, user, group) = sudo_shell("sudo_disabled", true, b"secret\n").await;
     let manager = shell.context.task_manager;
     let users = shell.context.users_manager;
-    let target = users.get_new_user_identifier().await.unwrap();
+    let target = users.get_new_user_identifier().unwrap();
     users
         .add_user_with_login_state(target, "clock", group, "/users/clock", true)
-        .await
         .unwrap();
 
     let command = "sudo -u clock identify sudo_disabled";
@@ -2855,7 +2842,6 @@ async fn sudo_admits_one_attempt_per_user_across_shells() {
         .context
         .users_manager
         .get_user_identifier("sudo_concurrent")
-        .await
         .unwrap();
     first
         .context
@@ -3107,7 +3093,6 @@ async fn sudo_refuses_a_file_as_password_input() {
         .context
         .users_manager
         .get_user_identifier("sudo_file_input")
-        .await
         .unwrap();
     shell
         .context
@@ -3274,7 +3259,6 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
             GroupIdentifier::ROOT,
             "/users/date_tester",
         )
-        .await
         .unwrap();
     shell.context.task_manager.set_user(task, user).unwrap();
     assert_ne!(
@@ -3482,7 +3466,6 @@ async fn real_time_clock_command_shows_and_sets_the_clock() {
             GroupIdentifier::ROOT,
             "/users/rtc_tester",
         )
-        .await
         .unwrap();
     shell.context.task_manager.set_user(task, user).unwrap();
     assert_ne!(

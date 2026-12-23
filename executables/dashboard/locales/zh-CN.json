@@ -27,6 +27,7 @@
     "query": "查询错误：{message}",
     "storage": "无法读取或保存设置",
     "timeout": "Grafana 未及时响应",
+    "token_for_new_server": "要用于其他服务器，请重新输入令牌",
     "too_large": "响应过大",
     "unauthorized": "Grafana 拒绝了令牌 (401 或 403)"
   },

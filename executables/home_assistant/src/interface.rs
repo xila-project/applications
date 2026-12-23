@@ -12,6 +12,7 @@ use std::{
 use embedded_i18n::t;
 use home_assistant::{
     api,
+    climate::rounded,
     configuration::{self, Configuration, Invalid, domain_of},
     error::Error,
     net::{Endpoint, device::Devices},
@@ -31,6 +32,8 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 const WIDE_MINIMUM_WIDTH: i32 = 400;
 const ERROR_COLOR: u32 = 0xEF4444;
 const MUTED_COLOR: u32 = 0x71717A;
+/// A new thermostat target is sent when no tap changed it for this long.
+const SEND_PAUSE: Duration = Duration::from_millis(800);
 
 /// A card button and the control it calls.
 struct CardButton {
@@ -46,6 +49,10 @@ struct Card {
     value: ObjectHandle,
     error: ObjectHandle,
     buttons: Vec<CardButton>,
+    /// The target temperature between the two buttons of a thermostat.
+    target: ObjectHandle,
+    /// The target that the user chose and that is not sent yet.
+    pending: Option<f32>,
 }
 
 pub struct Interface {
@@ -75,6 +82,8 @@ pub struct Interface {
     /// Error of the last service call. It stays visible across the refresh
     /// that follows the call, and clears on the next successful refresh.
     action_error: Option<Error>,
+    /// When to send the pending targets.
+    send_due: Option<Instant>,
     /// Set when a close request arrived, including one drained after a
     /// refresh: the host sends it only once, so it must not be lost.
     close_requested: bool,
@@ -142,6 +151,7 @@ impl Interface {
                 next_refresh: None,
                 error: None,
                 action_error: None,
+                send_due: None,
                 close_requested: false,
                 startup_error: None,
                 startup_invalid: None,
@@ -208,6 +218,7 @@ impl Interface {
     }
 
     fn open_settings(&mut self) -> wasm::Result<()> {
+        self.send_targets()?;
         let draft = self.configuration.as_ref().or(self.setup_draft.as_ref());
         let token = self.token.as_deref();
         let settings = unsafe { Settings::open(self.window, draft, token)? };
@@ -276,6 +287,7 @@ impl Interface {
             self.grid = Self::create_grid(self.window)?;
         }
         self.cards.clear();
+        self.send_due = None;
         self.entities = self
             .configuration
             .as_ref()
@@ -298,7 +310,11 @@ impl Interface {
             let player = domain == Domain::MediaPlayer;
             let card = grid.card(
                 if player { self.columns } else { 1 },
-                if player { 112 } else { 84 },
+                if player || domain == Domain::Climate {
+                    112
+                } else {
+                    84
+                },
             )?;
             object_set_flex_align(
                 card,
@@ -310,7 +326,8 @@ impl Interface {
             let media = paragraph(card, "", FONT_SMALL)?;
             object_set_text_color(media, MUTED_COLOR, 0)?;
             set_hidden(media, true)?;
-            let value = paragraph(card, "-", if player { FONT_SMALL } else { FONT_LARGE })?;
+            let small = player || domain == Domain::Climate;
+            let value = paragraph(card, "-", if small { FONT_SMALL } else { FONT_LARGE })?;
             let buttons_row = flex(card, FlexFlow::RowWrap)?;
             object_set_flex_align(
                 buttons_row,
@@ -319,6 +336,7 @@ impl Interface {
                 FlexAlign::Center,
             )?;
             let mut buttons = Vec::new();
+            let mut target = 0;
             for &control in controls(domain) {
                 let caption = match control {
                     Control::Toggle => {
@@ -338,7 +356,16 @@ impl Interface {
                     Control::PreviousTrack => String::from(SYMBOL_PREVIOUS),
                     Control::VolumeUp => String::from("\u{f028}"),
                     Control::VolumeDown => String::from("\u{f027}"),
+                    Control::TemperatureDown => String::from(SYMBOL_MINUS),
+                    Control::TemperatureUp => String::from(SYMBOL_PLUS),
+                    Control::Open => String::from(SYMBOL_UP),
+                    Control::Stop => String::from(SYMBOL_STOP),
+                    Control::Close => String::from(SYMBOL_DOWN),
                 };
+                // The target sits between the minus and the plus button.
+                if control == Control::TemperatureUp {
+                    target = label(buttons_row, "-", FONT_LARGE)?;
+                }
                 let variant = if matches!(control, Control::PlayPause | Control::TurnOn) {
                     PRIMARY
                 } else {
@@ -349,6 +376,12 @@ impl Interface {
                     object_set_size(object, percentage(19)?, layout::ACTION)?;
                     object_set_padding(object, 0)?;
                     object_set_font(caption_object, FONT_LARGE, 0)?;
+                } else if matches!(domain, Domain::Climate | Domain::Cover) {
+                    let width = if domain == Domain::Cover { 31 } else { 27 };
+                    object_set_size(object, percentage(width)?, layout::ACTION)?;
+                    object_set_padding(object, 0)?;
+                    // Nothing to control before the first state.
+                    object_add_state(object, STATE_DISABLED)?;
                 }
                 buttons.push(CardButton {
                     object,
@@ -366,6 +399,8 @@ impl Interface {
                 value,
                 error,
                 buttons,
+                target,
+                pending: None,
             })
         }
     }
@@ -508,13 +543,42 @@ impl Interface {
                         set_text(card.media, media)?;
                     }
                     let mut value = entity_state.value_text();
+                    if domain == Domain::Climate
+                        && let Some(current) = entity_state.climate.current
+                    {
+                        let temperature = std::format!("{}°", rounded(current));
+                        value = t!("climate.current", temperature = temperature, state = value)
+                            .to_string();
+                    }
                     if domain == Domain::MediaPlayer
                         && let Some(volume) = entity_state.volume_text()
                     {
                         value = std::format!("{value}, {volume}");
                     }
                     set_text(card.value, &value)?;
+                    if domain == Domain::Climate {
+                        let text = match card.pending {
+                            Some(pending) => std::format!("{}°", rounded(pending)),
+                            None => entity_state.climate.target_text(),
+                        };
+                        set_text(card.target, &text)?;
+                    }
                     for button in &card.buttons {
+                        if matches!(domain, Domain::Climate | Domain::Cover) {
+                            let offered =
+                                button.control.is_offered(entity_state.supported_features);
+                            set_hidden(button.object, !offered)?;
+                            // A thermostat with a range, or without a target,
+                            // has no single value to step.
+                            let usable = entity_state.state != "unavailable"
+                                && (domain == Domain::Cover
+                                    || entity_state.climate.target.is_some());
+                            if usable {
+                                object_remove_state(button.object, STATE_DISABLED)?;
+                            } else {
+                                object_add_state(button.object, STATE_DISABLED)?;
+                            }
+                        }
                         if button.control == Control::PlayPause {
                             let symbol = if entity_state.state == "playing" {
                                 SYMBOL_PAUSE
@@ -535,33 +599,68 @@ impl Interface {
         let Some(entity_id) = self.entities.get(card_index).cloned() else {
             return Ok(());
         };
-        let Some(configuration) = &self.configuration else {
-            return Ok(());
-        };
-        let endpoint = match Endpoint::parse(&configuration.url) {
-            Ok(endpoint) => endpoint,
-            Err(error) => {
-                self.error = Some(error);
-                return Ok(());
-            }
-        };
         self.show_busy(t!("header.loading"))?;
         self.action_error = None;
-        let Some(token) = self.token.clone() else {
-            self.action_error = Some(Error::MissingToken);
+        let body = service::service_body(&entity_id);
+        self.call(&entity_id, control.service(), &body);
+        self.refresh_after_action()
+    }
+
+    /// Calls one service of an entity. A failure is kept in its own slot: the
+    /// refresh that follows reports its own errors.
+    fn call(&mut self, entity_id: &str, service: &str, body: &str) {
+        let Some(configuration) = &self.configuration else {
+            return;
+        };
+        let result = match (Endpoint::parse(&configuration.url), &self.token) {
+            (Err(error), _) => Err(error),
+            (Ok(_), None) => Err(Error::MissingToken),
+            (Ok(endpoint), Some(token)) => api::call_service(
+                &mut Devices,
+                &endpoint,
+                token,
+                domain_of(entity_id),
+                service,
+                body,
+            ),
+        };
+        if let Err(error) = result {
+            self.action_error = Some(error);
+        }
+    }
+
+    /// Steps the target of a thermostat card. It is sent after a pause, so
+    /// that fast taps make one request.
+    fn adjust(&mut self, card_index: usize, up: bool) -> wasm::Result<()> {
+        let Some(climate) = self.states[card_index].as_ref().map(|state| state.climate) else {
             return Ok(());
         };
-        let body = service::service_body(&entity_id);
-        if let Err(error) = api::call_service(
-            &mut Devices,
-            &endpoint,
-            &token,
-            domain_of(&entity_id),
-            control.service(),
-            &body,
-        ) {
-            // Kept in its own slot: the refresh below reports its own errors.
-            self.action_error = Some(error);
+        let card = &mut self.cards[card_index];
+        let Some(target) = card.pending.or(climate.target) else {
+            return Ok(());
+        };
+        let next = climate.stepped(target, up);
+        if next == target {
+            return Ok(());
+        }
+        card.pending = Some(next);
+        self.send_due = Some(Instant::now() + SEND_PAUSE);
+        unsafe { set_text(card.target, &std::format!("{}°", rounded(next))) }
+    }
+
+    /// Sends the targets that wait, then refreshes the states.
+    fn send_targets(&mut self) -> wasm::Result<()> {
+        if self.send_due.take().is_none() {
+            return Ok(());
+        }
+        self.show_busy(t!("header.loading"))?;
+        self.action_error = None;
+        for card_index in 0..self.cards.len() {
+            if let Some(target) = self.cards[card_index].pending.take() {
+                let entity_id = self.entities[card_index].clone();
+                let body = service::temperature_body(&entity_id, target);
+                self.call(&entity_id, Control::TemperatureUp.service(), &body);
+            }
         }
         self.refresh_after_action()
     }
@@ -638,6 +737,9 @@ impl Interface {
             return self.open_settings();
         }
         if target == self.refresh_button {
+            if self.send_due.is_some() {
+                return self.send_targets();
+            }
             return self.refresh();
         }
         for (card_index, card) in self.cards.iter().enumerate() {
@@ -651,7 +753,11 @@ impl Interface {
                             .is_some_and(|state| state.state == "on");
                         unsafe { set_checked(target, checked)? };
                     }
-                    return self.act(card_index, control);
+                    return match control {
+                        Control::TemperatureDown => self.adjust(card_index, false),
+                        Control::TemperatureUp => self.adjust(card_index, true),
+                        _ => self.act(card_index, control),
+                    };
                 }
             }
         }
@@ -694,7 +800,13 @@ impl Interface {
             if self.close_requested {
                 continue;
             }
+            if self.send_due.is_some_and(|due| Instant::now() >= due) {
+                self.send_targets()?;
+            }
+            // A periodic refresh waits for the targets: it discards the taps
+            // made while it runs.
             if self.settings.is_none()
+                && self.send_due.is_none()
                 && self.next_refresh.is_some_and(|next| Instant::now() >= next)
             {
                 self.refresh()?;
@@ -712,7 +824,7 @@ impl Interface {
                 WAIT_WITHOUT_TIME_LIMIT
             } else {
                 let now = Instant::now();
-                let mut deadline = self.next_refresh;
+                let mut deadline = self.send_due.or(self.next_refresh);
                 if self.action_error.is_none()
                     && self.error.is_none()
                     && let Some(last) = self.last_refresh

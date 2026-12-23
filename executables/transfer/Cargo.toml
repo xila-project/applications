@@ -58,6 +58,8 @@ device = { workspace = true }
 memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 testing = { workspace = true }
 testing_support = { workspace = true }
+embassy-futures = { workspace = true }
+virtual_file_system = { workspace = true, features = ["test_harness"] }
 critical-section = { workspace = true, features = ["std"] }
 task = { workspace = true, features = ["test_harness"] }
 

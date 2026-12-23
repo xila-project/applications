@@ -1,7 +1,8 @@
 # Pixel Painter
 
 A Wasm drawing app for Xila, built for `wasm32-wasip1` and launched through
-`/applications/executables/wasm /applications/executables/pixel_painter`. It uses the checked guest graphics ABI
+`/applications/executables/wasm /applications/bundles/dev.xila.pixel-painter/executables/pixel_painter.wasm`.
+It uses the checked guest graphics ABI
 and WASI file I/O, and is bundled in the native and browser demonstrations.
 
 ![Pixel Painter with a drawing of a house and a sun](screenshots/main.png)
@@ -13,7 +14,7 @@ The 160×100 logical picture scales to the available canvas with letterboxing;
 resizing or rotating the display preserves the drawing.
 
 Choose **Open** or **Save as** to open the system file browser. The initial path
-is `<home>/applications/pixel_painter/data/drawing.xpnt` in the user's home
+is `<home>/applications/dev.xila.pixel-painter/data/drawing.xpnt` in the user's home
 (`/users/<user name>` for new accounts). The launcher creates the data directory
 for each user. You can also browse to a mounted SD card. Saving requires write
 permission for the destination.

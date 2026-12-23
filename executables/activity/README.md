@@ -59,10 +59,7 @@ including tasks that are idle or have no metrics. **Stop** sends Termination
 and waits one second. If the task is still registered, Activity sends Kill
 and reports that exit is unconfirmed. The task owner and root can use
 **Stop**. Both signals require the selected task to check for signals.
-Activity, Files, Settings and Terminal do not check for signals yet
-([#545](https://github.com/xila-project/applications/issues/545)), so
-**Stop** on one of them always reports that exit is unconfirmed, and the
-application stops only when it exits.
+The native applications Activity, Files, Settings and Terminal check for them.
 
 ## Metric sources and limits
 
@@ -102,8 +99,9 @@ explicit unavailable state, and document their scope here.
 
 ## Native smoke test
 
-Build a fresh native image (`mise run image:native`). Create a directory for the
-smoke test and start Xila:
+Run the commands of this section from the Platforms repository root. Build a
+fresh native image (`mise run image:native`). Create a directory for the smoke
+test and start Xila:
 
 ```sh
 mkdir -p ~/.cache/applications-scratch
@@ -116,7 +114,8 @@ Use a new disk path to avoid modifying an existing installation. The fresh
 disk has no account yet: the first login asks for a user name, a new password
 and its confirmation, and creates the first account in the `sudo` group. Then
 open System activity on the desktop.
-Run the Debug client as the same host OS user as the native runtime:
+Run the Debug client in the Platforms repository, as the same host OS user as
+the native runtime:
 
 ```sh
 cargo run -p xila-drivers-native --bin xila-debug -- ui-tree
@@ -132,8 +131,9 @@ Close Activity and confirm the task disappears while the shell remains responsiv
 Swipe up from the bottom edge and hold to open the overview.
 Swipe the application card up to request closure. Pointer/key commands are documented in the native example README.
 
-Automated configuration and registry tests:
-`cargo test -p xila-activity --lib`, `cargo test -p xila-task-metrics` and
+Automated configuration and registry tests: in this repository, run
+`cargo test -p xila-activity --lib` and `cargo test -p xila-task-metrics`. In the
+Core repository, run
 `cargo test -p xila-task --lib task_count_tracks_registration_and_completion`.
 
 UI and launcher catalogs cover English, French, Spanish, German, Brazilian

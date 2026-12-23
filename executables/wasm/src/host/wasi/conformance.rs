@@ -2933,6 +2933,23 @@ impl xila::file_system::DirectBaseOperations for RandomDevice {
 }
 
 #[task::test]
+async fn clocks_return_efault_for_an_output_outside_memory() {
+    let mut guest = Guest::new().await;
+    // The last four bytes of the page cannot hold a 64-bit result.
+    for output in [0x1_0000 - 4, 0x1_0000, -8] {
+        assert_eq!(
+            guest.call("clock_time_get", &[i(0), l(1), i(output)]),
+            errno(Error::Fault)
+        );
+        assert_eq!(
+            guest.call("clock_res_get", &[i(0), i(output)]),
+            errno(Error::Fault)
+        );
+    }
+    assert_eq!(guest.get(0x1_0000 - 4, 4), [0; 4]);
+}
+
+#[task::test]
 async fn random_get_fills_the_guest_buffer_in_fixed_chunks() {
     use super::limits::RANDOM_CHUNK_BYTES;
     const BUFFER: usize = 8000;

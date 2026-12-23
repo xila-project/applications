@@ -1,11 +1,27 @@
 use core::time::Duration;
-use digits::{percentage, prepare, tenths_of_milliseconds, top_three};
-use pixel_painter::drawing::{Drawing, PIXELS};
+use digits::{percentage, prepare, stacked_canvas_height, tenths_of_milliseconds, top_three};
+use pixel_painter::drawing::{Drawing, PIXELS, Viewport};
 
 #[test]
 fn blank_and_malformed_drawings_have_no_prediction() {
     assert!(prepare(&[0; PIXELS]).is_none());
     assert!(prepare(&[1; 10]).is_none());
+}
+
+#[test]
+fn a_portrait_canvas_takes_ink_everywhere() {
+    // Windows of the 390 by 844 pixel browser page and of 240 by 320 displays.
+    for (width, height, canvas_width) in [(390, 700, 358), (240, 283, 208)] {
+        let canvas_height = stacked_canvas_height(width, height, canvas_width).unwrap();
+        let viewport = Viewport::new(0, 0, canvas_width, canvas_height);
+        for (x, y) in [(2, 2), (canvas_width - 3, canvas_height - 3)] {
+            assert!(viewport.map(x, y).is_some(), "{canvas_width}: {x}, {y}");
+        }
+    }
+    // The result stays beside the drawing in a wide landscape window and
+    // below a low drawing in a small one.
+    assert_eq!(stacked_canvas_height(480, 283, 448), None);
+    assert_eq!(stacked_canvas_height(320, 203, 288), Some(144));
 }
 
 #[test]

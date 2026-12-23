@@ -1,6 +1,6 @@
 use super::*;
 use crate::repository::updates::{Repositories, Status};
-use xila::{file_system::AccessFlags, task::signal::Signal};
+use xila::task::signal::Signal;
 
 const FIRST: &str = "example.xila.first";
 const LAST: &str = "example.xila.ticker";
@@ -26,37 +26,6 @@ async fn installed(device: &Device, name: &str, version: &str) {
         .unwrap()
         .unwrap();
     assert_eq!(manifest.version(), version);
-}
-
-/// Run a command with its standard output and error in files. Return whether
-/// it succeeded and both texts.
-async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
-    const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
-    let mut files = Vec::new();
-    for path in PATHS {
-        write(device.vfs, device.task, path, b"").await;
-        let path = Path::from_str(path);
-        let access = AccessFlags::READ_WRITE.into();
-        files.push(
-            File::open(device.vfs, device.task, path, access)
-                .await
-                .unwrap(),
-        );
-    }
-    let [input, output, errors] = files.try_into().ok().unwrap();
-    let standard = Standard::new(device.standard.context, input, output, errors);
-    let arguments = words.iter().map(|word| word.to_string()).collect();
-    let succeeded = crate::main(standard, arguments).await.is_ok();
-    let mut texts = Vec::new();
-    for path in &PATHS[1..] {
-        let mut bytes = Vec::new();
-        File::read_from_path(device.vfs, device.task, Path::from_str(path), &mut bytes)
-            .await
-            .unwrap();
-        texts.push(String::from_utf8(bytes).unwrap());
-    }
-    let errors = texts.pop().unwrap();
-    (succeeded, texts.pop().unwrap(), errors)
 }
 
 async fn setup(names: &[&str]) -> (Device, Registry) {
@@ -101,10 +70,27 @@ async fn checks_metadata_only_then_upgrades_once() {
     assert_eq!(repositories[0].index_version, 2);
 }
 
+/// The check writes nothing. The upgrade saves the new root although it
+/// refuses the index.
+#[task::test]
+async fn an_upgrade_saves_a_new_root_with_an_expired_index() {
+    let (mut device, mut registry) = setup(&[NAME]).await;
+    registry.index_expires = 1_700_000_000;
+    replace_the_root_key(&mut registry, &Fixture::native("2.0.0", &signer(1)));
+    for (command, root_version) in [(CHECK, 1), (UPGRADE, 3)] {
+        let problem = package(&mut device.standard, command).await.unwrap_err();
+        assert_eq!(problem, "failed packages: 1");
+        let repositories = repository::list(device.vfs, device.task).await.unwrap();
+        assert_eq!(repositories[0].root_version, root_version);
+        assert_eq!(repositories[0].index_version, 1);
+    }
+    installed(&device, NAME, "1.0.0").await;
+}
+
 /// Check `name` as `package list --upgradable` does.
 async fn check(device: &Device, name: &str) -> Result<Status, String> {
     Repositories::default()
-        .update(device.vfs, device.task, name, None)
+        .update(device.standard.context, device.task, name, None)
         .await
 }
 
@@ -279,21 +265,45 @@ async fn a_disconnected_download_does_not_stop_later_upgrades() {
 
 #[task::test]
 async fn a_full_file_system_leaves_the_old_bundle_and_releases_staging_space() {
-    let (mut device, mut registry) = setup(&[NAME, LAST]).await;
+    let (device, mut registry) = setup(&[NAME, LAST]).await;
     let developer = signer(1);
-    // The test device has 512 KiB. It can hold the download or the extracted
-    // payload, but it cannot hold both at the same time.
-    let bytes = alloc::vec![0x55; 300 * 1024];
+    // Reserve enough of the 512 KiB disk that the archive and extracted payload
+    // cannot coexist. Remove the reservation before retrying the same upgrade.
+    let reservation = "/temporary/space-reservation";
+    write(
+        device.vfs,
+        device.task,
+        reservation,
+        &alloc::vec![0; 288 * 1024],
+    )
+    .await;
+    let bytes = alloc::vec![0x55; 128 * 1024];
     let mut large = Fixture::native("2.0.0", &developer);
     large.program_bytes = &bytes;
     registry.publish(&[&large, &named(LAST, "2.0.0", &developer)]);
-    assert!(package(&mut device.standard, UPGRADE).await.is_err());
+    let (succeeded, _, errors) = output(&device, UPGRADE).await;
+    assert!(!succeeded, "{errors}");
+    let prefix = format!("package: {NAME}: ");
+    let no_space = xila::io_error::Kind::NoSpace.to_string();
+    assert!(
+        errors
+            .lines()
+            .any(|line| line.starts_with(&prefix) && line.contains(&no_space)),
+        "Expected a space error for {NAME}, got {errors:?}"
+    );
     installed(&device, NAME, "1.0.0").await;
     installed(&device, LAST, "2.0.0").await;
     let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
     assert!(!storage.exists(transaction::JOURNAL).await.unwrap());
     let entries = storage.list(install::INSTALLED_ROOT).await.unwrap();
     assert_eq!(entries.len(), 2);
+
+    device.vfs.remove(device.task, reservation).await.unwrap();
+    let (succeeded, _, errors) = output(&device, UPGRADE).await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.is_empty(), "{errors}");
+    installed(&device, NAME, "2.0.0").await;
+    installed(&device, LAST, "2.0.0").await;
 }
 
 #[task::test]

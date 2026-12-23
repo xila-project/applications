@@ -329,7 +329,6 @@ async fn status_works_with_read_only_device_access() {
             xila::users::GroupIdentifier::ROOT,
             "/users/wifi_reader",
         )
-        .await
         .unwrap();
     let task_manager = shell.context.task_manager;
     task_manager.set_user(shell.task, user).unwrap();

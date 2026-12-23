@@ -45,6 +45,8 @@ const LIGHT: &str = include_str!("../../home_assistant/tests/fixtures/light.json
 const SWITCH: &str = include_str!("../../home_assistant/tests/fixtures/switch.json");
 const SENSOR: &str = include_str!("../../home_assistant/tests/fixtures/sensor.json");
 const MEDIA_PLAYER: &str = include_str!("../../home_assistant/tests/fixtures/media_player.json");
+const CLIMATE: &str = include_str!("../../home_assistant/tests/fixtures/climate.json");
+const COVER: &str = include_str!("../../home_assistant/tests/fixtures/cover.json");
 const SERVICE: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[]";
 const SERVICE_ERROR: &str =
     "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n\r\n{}";
@@ -161,6 +163,10 @@ impl ScriptedHomeAssistant {
             response("HTTP/1.1 200 OK", SWITCH)
         } else if line.starts_with("GET /api/states/sensor.outdoor_temperature ") {
             response("HTTP/1.1 200 OK", SENSOR)
+        } else if line.starts_with("GET /api/states/climate.living_room ") {
+            response("HTTP/1.1 200 OK", CLIMATE)
+        } else if line.starts_with("GET /api/states/cover.garage ") {
+            response("HTTP/1.1 200 OK", COVER)
         } else if line.starts_with("GET /api/states/media_player.television ") {
             response("HTTP/1.1 200 OK", MEDIA_PLAYER)
         } else {
@@ -301,6 +307,39 @@ unsafe fn find_field(root: *mut lvgl::lv_obj_t, caption: &str) -> *mut lvgl::lv_
             }
         }
         core::ptr::null_mut()
+    }
+}
+
+/// Whether a label or a text field in the subtree of `object` holds `text`.
+unsafe fn holds_text(object: *mut lvgl::lv_obj_t, text: &str) -> bool {
+    unsafe {
+        let content = if lvgl::lv_obj_has_class(object, &lvgl::lv_textarea_class) {
+            Some(lvgl::lv_textarea_get_text(object))
+        } else if lvgl::lv_obj_has_class(object, &lvgl::lv_label_class) {
+            Some(lvgl::lv_label_get_text(object).cast_const())
+        } else {
+            None
+        };
+        content.is_some_and(|content| CStr::from_ptr(content).to_string_lossy().contains(text))
+            || (0..lvgl::lv_obj_get_child_count(object))
+                .any(|index| holds_text(lvgl::lv_obj_get_child(object, index as i32), text))
+    }
+}
+
+/// The settings say that a token is saved, without a field and without the token.
+async fn assert_token_not_shown(manager: &Manager, token: &str) {
+    wait_label(manager, &text("settings.token_set")).await;
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        assert!(
+            !holds_text(root, token),
+            "the settings hold the saved token"
+        );
+        assert!(find_button(root, &text("settings.show")).is_null());
     }
 }
 
@@ -679,7 +718,6 @@ impl Fixture {
         let administrator = context
             .users_manager
             .get_user_identifier("administrator")
-            .await
             .unwrap();
         virtual_file_system
             .ensure_user_home(task, administrator)
@@ -840,11 +878,12 @@ async fn imports_token_and_displays_configured_entities() {
         select(manager, import_path, Selection::Confirm(path)).await;
         wait_label(manager, &text(message)).await;
     }
-    wait_field_text(manager, &text("settings.token"), "imported-token").await;
+    // The imported token never goes into the field, so Show cannot reveal it.
+    wait_field_text(manager, &text("settings.token"), "").await;
     tap(manager, &import).await;
     select(manager, import_path, Selection::Cancel("/b.txt")).await;
     xila::task::sleep(Duration::from_millis(60)).await;
-    wait_field_text(manager, &text("settings.token"), "imported-token").await;
+    wait_field_text(manager, &text("settings.token"), "").await;
     assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
 
     tap(manager, &text("settings.save")).await;
@@ -985,7 +1024,7 @@ async fn closes_during_refresh() {
 }
 
 #[task::test]
-async fn edits_hidden_token_and_saves_token() {
+async fn replaces_saved_token_without_showing_it() {
     let fixture = Fixture::new().await;
     let manager = fixture.manager;
     let guest = fixture.launch_configured(b"test-token\n").await;
@@ -995,7 +1034,10 @@ async fn edits_hidden_token_and_saves_token() {
 
     fixture.open_settings().await;
     let token = text("settings.token");
-    wait_field_text(manager, &token, "test-token").await;
+    assert_token_not_shown(manager, "test-token").await;
+    tap(manager, &text("settings.replace")).await;
+    wait_label(manager, &text("settings.hide")).await;
+    wait_field_text(manager, &token, "").await;
     type_into(manager, &token, "hacked").await;
     wait_field_text(manager, &token, "hacked").await;
     assert_eq!(field_max_length(manager, &token).await, 512);
@@ -1021,10 +1063,10 @@ async fn cancelling_token_edit_keeps_saved_token() {
 
     fixture.open_settings().await;
     let token = text("settings.token");
-    tap(manager, &text("settings.show")).await;
-    // The field holds the token while hidden, so wait for the guest to handle Show.
+    assert_token_not_shown(manager, "a*b").await;
+    tap(manager, &text("settings.replace")).await;
     wait_label(manager, &text("settings.hide")).await;
-    wait_field_text(manager, &token, "a*b").await;
+    wait_field_text(manager, &token, "").await;
     type_into(manager, &token, "zzz").await;
     wait_field_text(manager, &token, "zzz").await;
     tap(manager, &text("settings.cancel")).await;
@@ -1037,6 +1079,80 @@ async fn cancelling_token_edit_keeps_saved_token() {
         let request = core::str::from_utf8(&request).unwrap();
         assert!(!request.contains("Bearer zzz"), "{request}");
     }
+}
+
+#[task::test]
+async fn saved_token_is_not_sent_to_another_server() {
+    let fixture = Fixture::with_files(&[("/t.txt", b"saved-token\n")]).await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"saved-token").await;
+    let url = text("settings.url");
+    let refused = text("errors.token_for_new_server");
+
+    fixture.open_settings().await;
+    type_into(manager, &url, "http://other.local").await;
+    tap(manager, &text("settings.save")).await;
+    wait_label(manager, &refused).await;
+    tap(manager, &text("settings.cancel")).await;
+    wait_no_label(manager, &text("settings.title")).await;
+
+    // A file that holds the saved token is not a new input either.
+    fixture.open_settings().await;
+    type_into(manager, &url, "http://other.local").await;
+    tap(manager, &text("settings.import")).await;
+    file_browser::select(manager, "/", file_browser::Selection::Confirm("/t.txt")).await;
+    wait_label(manager, &text("settings.imported")).await;
+    tap(manager, &text("settings.add_from_server")).await;
+    wait_label(manager, &refused).await;
+    wait_settings_ready(manager).await;
+    fixture.server.requests(4);
+    assert_eq!(fixture.read_file(CONFIGURATION_PATH).await, CONFIGURATION);
+
+    tap(manager, &text("settings.replace")).await;
+    wait_label(manager, &text("settings.hide")).await;
+    type_into(manager, &text("settings.token"), "other-token").await;
+    tap(manager, &text("settings.save")).await;
+    // The hidden cards hold their names, so wait for the settings to close.
+    wait_no_label(manager, &text("settings.title")).await;
+    wait_refresh_finished(manager).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"other-token");
+    close_and_join(manager, guest).await;
+
+    let requests = fixture.server.requests(8);
+    assert_state_requests(&requests[4..], "other-token");
+    let request = core::str::from_utf8(&requests[4]).unwrap();
+    assert!(request.contains("\r\nHost: other.local\r\n"), "{request}");
+}
+
+#[task::test]
+async fn deletes_saved_token_on_save() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    let guest = fixture.launch_configured(b"saved-token").await;
+
+    fixture.open_settings().await;
+    tap(manager, &text("settings.delete")).await;
+    wait_label(manager, &text("settings.token_deleted_on_save")).await;
+    tap(manager, &text("settings.cancel")).await;
+    wait_no_label(manager, &text("settings.title")).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"saved-token");
+
+    fixture.open_settings().await;
+    tap(manager, &text("settings.delete")).await;
+    wait_label(manager, &text("settings.token_deleted_on_save")).await;
+    tap(manager, &text("settings.save")).await;
+    wait_no_label(manager, &text("settings.title")).await;
+    let mut buffer = Vec::new();
+    xila::virtual_file_system::File::read_from_path(
+        fixture.standard.context.virtual_file_system,
+        fixture.task,
+        TOKEN_PATH,
+        &mut buffer,
+    )
+    .await
+    .expect_err("the token file is deleted");
+    close_and_join(manager, guest).await;
+    fixture.server.requests(4);
 }
 
 #[task::test]
@@ -1130,4 +1246,81 @@ async fn closes_during_picker_call() {
     send_close(manager).await;
     fixture.server.release_response();
     wait_join(manager, guest).await;
+}
+
+/// Whether the button with `caption` is hidden.
+async fn is_hidden(manager: &Manager, caption: &str) -> bool {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        let button = find_button(root, caption);
+        assert!(!button.is_null(), "no button with caption {caption:?}");
+        lvgl::lv_obj_has_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+    }
+}
+
+#[task::test]
+async fn controls_a_thermostat_and_a_cover() {
+    const MINUS: &str = "\u{F068}";
+    const PLUS: &str = "\u{F067}";
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(Some(b"test-token")).await;
+    fixture
+        .write_file(
+            CONFIGURATION_PATH,
+            br#"{"url": "http://homeassistant.local:8123", "refresh_seconds": 86400,
+                "entities": ["climate.living_room", "cover.garage"]}"#,
+        )
+        .await;
+    let guest = fixture.launch().await;
+    wait_label(manager, "Thermostat").await;
+    wait_refresh_finished(manager).await;
+    let present = text("climate.current")
+        .replace("{temperature}", "20.1°")
+        .replace("{state}", "heat");
+    wait_label(manager, &present).await;
+    wait_label(manager, "21.5°").await;
+    wait_label(manager, "closed").await;
+    // The cover cannot stop.
+    assert!(is_hidden(manager, "\u{F04D}").await);
+    assert!(!is_hidden(manager, "\u{F077}").await);
+
+    // Three fast taps make one request, with the last value.
+    for _ in 0..3 {
+        tap(manager, PLUS).await;
+    }
+    wait_label(manager, "23°").await;
+    fixture.server.requests(2);
+    tap(manager, MINUS).await;
+    wait_label(manager, "22.5°").await;
+    // The answer of the server replaces the chosen value after the send.
+    wait_label(manager, "21.5°").await;
+    wait_refresh_finished(manager).await;
+    let requests = fixture.server.requests(5);
+    let post = core::str::from_utf8(&requests[2]).unwrap();
+    assert!(
+        post.starts_with("POST /api/services/climate/set_temperature HTTP/1.1\r\n"),
+        "{post}"
+    );
+    assert!(
+        post.ends_with("\r\n\r\n{\"entity_id\":\"climate.living_room\",\"temperature\":22.5}"),
+        "{post}"
+    );
+
+    fixture.server.hold_next_response();
+    tap(manager, "\u{F078}").await;
+    fixture
+        .finish_refresh("POST /api/services/cover/close_cover ")
+        .await;
+    close_and_join(manager, guest).await;
+    let requests = fixture.server.requests(8);
+    let post = core::str::from_utf8(&requests[5]).unwrap();
+    assert!(
+        post.ends_with("\r\n\r\n{\"entity_id\":\"cover.garage\"}"),
+        "{post}"
+    );
 }

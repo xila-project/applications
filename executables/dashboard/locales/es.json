@@ -27,6 +27,7 @@
     "query": "Error de consulta: {message}",
     "storage": "No se pudieron leer ni guardar los ajustes",
     "timeout": "Grafana no respondió a tiempo",
+    "token_for_new_server": "Vuelve a introducir el token para usarlo con otro servidor",
     "too_large": "La respuesta es demasiado grande",
     "unauthorized": "Grafana rechazó el token (401 o 403)"
   },

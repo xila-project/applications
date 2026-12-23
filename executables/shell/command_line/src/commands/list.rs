@@ -92,11 +92,9 @@ async fn write_long_entry<C: CommandContext>(
     let users_manager = &context.executable_context().users_manager;
     let user = users_manager
         .get_user_name(statistics.user)
-        .await
         .unwrap_or_else(|_| statistics.user.as_u16().to_string());
     let group = users_manager
         .get_group_name(statistics.group)
-        .await
         .unwrap_or_else(|_| statistics.group.as_u16().to_string());
 
     context

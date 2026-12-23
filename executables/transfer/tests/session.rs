@@ -289,7 +289,6 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     context
         .users_manager
         .add_group(guest_group, "transfer_guest", &[guest])
-        .await
         .unwrap();
     context
         .users_manager
@@ -299,7 +298,6 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
             guest_group,
             "/users/transfer_guest",
         )
-        .await
         .unwrap();
     let input = frames(&[
         Message::WriteBegin {
@@ -691,9 +689,13 @@ async fn root_keeps_the_target_when_the_staging_path_cannot_be_chowned_safely() 
     let (status, output) = transfer(context, task, &["serve"], &input).await;
     assert_eq!(status, 0);
     let answers = responses(&output);
+    assert!(
+        matches!(&answers[1], Response::Failure(FailureCode::PermissionDenied, text) if text.contains("keep the file owner")),
+        "WriteBegin must refuse the write and name the reason: {answers:?}"
+    );
     assert!(matches!(
         answers[2],
-        Response::Failure(FailureCode::PermissionDenied, _)
+        Response::Failure(FailureCode::InvalidRequest, _)
     ));
     assert_eq!(answers[3], Response::Data(b"original".to_vec()));
     assert!(matches!(
@@ -703,6 +705,161 @@ async fn root_keeps_the_target_when_the_staging_path_cannot_be_chowned_safely() 
         Err(io_error::Kind::NotFound)
     ));
 }
+
+#[task::test]
+async fn root_refuses_to_keep_the_owner_through_a_symbolic_link_before_the_data() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    file_system
+        .create_directory(task, &"/transfer-test/real")
+        .await
+        .unwrap();
+    file_system
+        .create_symlink(
+            task,
+            Path::from_str("/transfer-test/real"),
+            Path::from_str("/transfer-test/link"),
+        )
+        .await
+        .unwrap();
+    let real = "/transfer-test/real/owned";
+    File::write_to_path(file_system, task, real, b"original")
+        .await
+        .unwrap();
+    file_system
+        .set_ownership(task, real, Some(UserIdentifier::new(263)), None)
+        .await
+        .unwrap();
+
+    let input = frames(&[
+        Message::WriteBegin {
+            path: "/transfer-test/link/owned",
+            size: 1,
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    assert!(
+        matches!(
+            answers[1],
+            Response::Failure(FailureCode::PermissionDenied, _)
+        ),
+        "{answers:?}"
+    );
+    assert!(matches!(
+        file_system
+            .get_link_statistics_for_task(task, &"/transfer-test/real/owned.transfer")
+            .await,
+        Err(io_error::Kind::NotFound)
+    ));
+}
+
+#[task::test]
+async fn the_staging_file_has_the_mode_of_the_target_before_the_data() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let target = "/transfer-test/private";
+    File::write_to_path(file_system, task, target, b"original")
+        .await
+        .unwrap();
+    file_system
+        .set_permissions(task, target, Permissions::from_octal(0o600).unwrap())
+        .await
+        .unwrap();
+
+    let console = OpenConsole(Box::leak(Box::default()));
+    console.0.lock().unwrap().input = frames(&[Message::WriteBegin {
+        path: target,
+        size: 1,
+    }])
+    .into();
+    let console_path = "/transfer-test/open-console";
+    file_system
+        .mount_character_device(task, console_path, console)
+        .await
+        .unwrap();
+    let open = |access: AccessFlags| File::open(file_system, task, console_path, access.into());
+    let standard = Standard::new(
+        context,
+        open(AccessFlags::Read).await.unwrap(),
+        open(AccessFlags::Write).await.unwrap(),
+        File::open(file_system, task, "/errors", AccessFlags::Write.into())
+            .await
+            .unwrap(),
+    );
+    let handle = execute(
+        context,
+        "/applications/executables/transfer",
+        vec!["serve".into()],
+        standard,
+        None,
+    )
+    .await
+    .unwrap();
+    // The greeting and the answer to `WriteBegin`.
+    for _ in 0..1000 {
+        if responses(&console.0.lock().unwrap().output).len() >= 2 {
+            break;
+        }
+        task::sleep(core::time::Duration::from_millis(1)).await;
+    }
+    assert_eq!(
+        responses(&console.0.lock().unwrap().output).get(1),
+        Some(&Response::Done)
+    );
+    let staged = file_system
+        .get_link_statistics_for_task(task, &"/transfer-test/private.transfer")
+        .await
+        .unwrap();
+    assert_eq!(staged.size, 0);
+    assert_eq!(staged.permissions.as_u16(), 0o600);
+
+    console
+        .0
+        .lock()
+        .unwrap()
+        .input
+        .extend(frames(&[Message::End]));
+    assert_eq!(handle.join().await, 0);
+}
+
+/// A console that stays open: it has no result while it has no input, so that
+/// the test can inspect the device in the middle of a session.
+#[derive(Clone, Copy)]
+struct OpenConsole(&'static Mutex<DownloadState>);
+
+impl DirectBaseOperations for OpenConsole {
+    fn read(
+        &self,
+        context: &mut Context<'_>,
+        buffer: &mut [u8],
+        _: Size,
+    ) -> Poll<io_error::Result<usize>> {
+        let mut state = self.0.lock().unwrap();
+        let count = state.input.len().min(buffer.len());
+        for (byte, value) in buffer.iter_mut().zip(state.input.drain(..count)) {
+            *byte = value;
+        }
+        if count == 0 {
+            context.waker().wake_by_ref();
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(count))
+        }
+    }
+
+    fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
+        self.0.lock().unwrap().output.extend_from_slice(buffer);
+        Poll::Ready(Ok(buffer.len()))
+    }
+}
+
+impl MountOperations for OpenConsole {}
+impl DirectCharacterDevice for OpenConsole {}
 
 #[task::test]
 async fn read_rejects_devices_pipes_and_directories() {
@@ -896,7 +1053,11 @@ impl DirectBaseOperations for DownloadConsole {
     fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
         let mut state = self.0.lock().unwrap();
         state.output.extend_from_slice(buffer);
-        if !state.interrupted && matches!(responses(&state.output).last(), Some(Response::Data(_)))
+        if !state.interrupted
+            && matches!(
+                responses(&state.output).last(),
+                Some(Response::Data(_) | Response::Entry(_))
+            )
         {
             state.input.push_back(INTERRUPT);
             state.interrupted = true;
@@ -911,6 +1072,80 @@ impl MountOperations for DownloadConsole {
     }
 }
 impl DirectCharacterDevice for DownloadConsole {}
+
+#[task::test]
+async fn control_c_stops_a_directory_list_after_the_first_entry() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let directory = "/transfer-test/list";
+    file_system
+        .create_directory(task, &directory)
+        .await
+        .unwrap();
+    for name in ["first", "second", "third"] {
+        File::write_to_path(
+            file_system,
+            task,
+            format!("{directory}/{name}").as_str(),
+            b"",
+        )
+        .await
+        .unwrap();
+    }
+
+    let console = DownloadConsole(Box::leak(Box::default()));
+    console.0.lock().unwrap().input = frames(&[Message::List { path: directory }]).into();
+    let terminal_path = "/transfer-test/list-terminal";
+    let output_path = "/transfer-test/list-output";
+    file_system
+        .mount_character_device(
+            task,
+            terminal_path,
+            TerminalInputDevice::new(console, console),
+        )
+        .await
+        .unwrap();
+    file_system
+        .mount_character_device(task, output_path, console)
+        .await
+        .unwrap();
+    let standard = Standard::new(
+        context,
+        File::open(file_system, task, terminal_path, AccessFlags::Read.into())
+            .await
+            .unwrap(),
+        File::open(file_system, task, output_path, AccessFlags::Write.into())
+            .await
+            .unwrap(),
+        File::open(file_system, task, "/errors", AccessFlags::Write.into())
+            .await
+            .unwrap(),
+    );
+    let status = execute(
+        context,
+        "/applications/executables/transfer",
+        vec!["serve".into()],
+        standard,
+        None,
+    )
+    .await
+    .unwrap()
+    .join()
+    .await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&console.0.lock().unwrap().output);
+    assert!(
+        matches!(
+            answers.as_slice(),
+            [Response::Welcome { .. }, Response::Entry(_)]
+        ),
+        "a stopped list must omit the other entries and the final answer: {answers:?}"
+    );
+    file_system.unmount(terminal_path, false).await.unwrap();
+    file_system.unmount(output_path, false).await.unwrap();
+}
 
 #[task::test]
 async fn control_c_stops_a_download_after_the_first_data_frame() {

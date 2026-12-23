@@ -18,6 +18,7 @@
     "no_write": "Nie trwa żadna operacja zapisu",
     "open_directory": "Nie można otworzyć katalogu",
     "open_file": "Nie można otworzyć pliku",
+    "ownership_path": "Nie można zachować właściciela pliku: ścieżka zawiera dowiązanie lub katalog, którego nie kontroluje root",
     "privilege": "Ta operacja wymaga konta root lub członkostwa w grupie sudo",
     "read_directory": "Nie można odczytać katalogu",
     "read_file": "Nie można odczytać pliku",

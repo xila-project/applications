@@ -94,12 +94,10 @@ pub(crate) mod tests {
         context
             .users_manager
             .add_group(group, "appearance-test", &[])
-            .await
             .unwrap();
         context
             .users_manager
             .add_user(user, "appearance-test", group, "/users/appearance-test")
-            .await
             .unwrap();
         let home = vfs.ensure_user_home(task, user).await.unwrap();
         assert_eq!(home.as_str(), "/users/appearance-test");

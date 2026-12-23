@@ -72,7 +72,7 @@ pub fn run() -> wasm::Result<()> {
                         ui.revision = ui.revision.wrapping_add(1);
                         repaint = true;
                     } else {
-                        ui.drawing.end_stroke();
+                        ui.drawing.interrupt_stroke();
                     }
                 } else if code == EventCode::Released as u32 || code == EventCode::PressLost as u32
                 {

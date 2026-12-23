@@ -18,6 +18,7 @@
     "no_write": "No write in progress",
     "open_directory": "Cannot open the directory",
     "open_file": "Cannot open the file",
+    "ownership_path": "Cannot keep the file owner: the path has a link or a directory that root does not control",
     "privilege": "This operation requires root or membership in the sudo group",
     "read_directory": "Cannot read the directory",
     "read_file": "Cannot read the file",

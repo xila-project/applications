@@ -1,6 +1,6 @@
 //! Settings screen: the server connection, the long-lived access token (typed
-//! in a field hidden until Show is pressed, or imported from a
-//! file such as one on an SD card) and the entity list with a picker on the
+//! in a field hidden until Show is pressed, or imported from a file such as one
+//! on an SD card; a saved token never shows again) and the entity list with a picker on the
 //! server. It edits a draft of the configuration and writes the same files as
 //! the terminal route when saved.
 
@@ -10,10 +10,11 @@ use home_assistant::{
     configuration::{
         Configuration, DEFAULT_REFRESH_SECONDS, Invalid, MAXIMUM_ENTITIES, is_valid_entity_id,
     },
+    credential::{self, Input, Saved},
     error::Error,
     net::{Endpoint, device::Devices},
     picker::{self, Entry},
-    storage::{MAXIMUM_TOKEN_LENGTH, Storage, validate_token},
+    storage::{MAXIMUM_TOKEN_LENGTH, Storage},
     text::{error_message, invalid_message},
 };
 use std::{path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
@@ -43,6 +44,8 @@ enum Action {
     Save,
     Cancel,
     ToggleToken,
+    ReplaceToken,
+    DeleteToken,
     Import,
     AddManual,
     OpenPicker,
@@ -77,13 +80,23 @@ pub struct Settings {
     message: ObjectHandle,
     url: ObjectHandle,
     refresh: ObjectHandle,
+    /// The token row and its hint, rebuilt when the saved token is replaced or
+    /// deleted.
+    token_section: ObjectHandle,
+    token_content: ObjectHandle,
+    /// The token field, or 0 while the row shows that a token is saved.
     token_field: ObjectHandle,
     token_toggle_label: ObjectHandle,
-    /// The token of the token field.
-    token: String,
     token_visible: bool,
     /// Hint under the token field, shown while the field is hidden.
     token_hint: ObjectHandle,
+    /// The saved token and the server of the saved configuration.
+    saved_token: Option<String>,
+    saved_endpoint: Option<Endpoint>,
+    /// The token of the imported file. It never goes into the field.
+    imported: Option<String>,
+    /// The user asked to delete the saved token; Save does it.
+    delete_token: bool,
     import_picker: Option<ObjectHandle>,
     import_pending: bool,
     entities_section: ObjectHandle,
@@ -144,12 +157,15 @@ unsafe fn page(window: ObjectHandle, title: &str) -> wasm::Result<Page> {
 
 impl Settings {
     /// Opens the settings over the main screen, from `configuration` or empty
-    /// fields when there is none, and the saved `token` in the token field.
+    /// fields when there is none. With a saved `token`, the screen only says
+    /// that there is one.
     pub unsafe fn open(
         window: ObjectHandle,
         configuration: Option<&Configuration>,
         token: Option<&str>,
     ) -> wasm::Result<Self> {
+        let saved_endpoint =
+            configuration.and_then(|configuration| Endpoint::parse(&configuration.url).ok());
         let draft = configuration.cloned().unwrap_or_else(|| Configuration {
             url: String::from("http://"),
             refresh_seconds: DEFAULT_REFRESH_SECONDS,
@@ -177,13 +193,8 @@ impl Settings {
 
             section(root, t!("settings.advanced"))?;
             caption(root, t!("settings.token"))?;
-            let token_row = flex(root, FlexFlow::Row)?;
-            let token_field = field(token_row, "", MAXIMUM_TOKEN_LENGTH as u32)?;
-            object_set_width(token_field, 0)?;
-            object_set_flex_grow(token_field, 1)?;
-            let (token_toggle, token_toggle_label) =
-                labelled_button(token_row, t!("settings.show"), OUTLINE)?;
-            let token_hint = caption(root, t!("settings.token_hint"))?;
+            let token_section = flex(root, FlexFlow::Column)?;
+            let token_content = container(token_section)?;
             let import_row = flex(root, FlexFlow::Row)?;
             paragraph(root, t!("settings.token_help_create"), FONT_SMALL)?;
             paragraph(root, t!("settings.token_help_terminal"), FONT_SMALL)?;
@@ -194,7 +205,6 @@ impl Settings {
             caption(root, t!("settings.entity_id"))?;
             let manual_field = field(root, "", 64)?;
 
-            let token = token.unwrap_or("");
             let mut settings = Self {
                 window,
                 root: root_page,
@@ -202,12 +212,16 @@ impl Settings {
                 message,
                 url,
                 refresh,
-                token_field,
-                token_toggle_label,
-                token: String::from(token),
-                // An empty token starts visible, so it can be typed directly.
-                token_visible: token.is_empty(),
-                token_hint,
+                token_section,
+                token_content,
+                token_field: 0,
+                token_toggle_label: 0,
+                token_visible: false,
+                token_hint: 0,
+                saved_token: token.map(String::from),
+                saved_endpoint,
+                imported: None,
+                delete_token: false,
                 import_picker: None,
                 import_pending: false,
                 entities_section,
@@ -216,24 +230,11 @@ impl Settings {
                 picker: None,
                 actions,
             };
-            settings.actions.push((token_toggle, Action::ToggleToken));
             settings.actions.push((
                 button(import_row, t!("settings.import"), OUTLINE)?,
                 Action::Import,
             ));
-            set_field_bounded(
-                settings.token_field,
-                &settings.token,
-                MAXIMUM_TOKEN_LENGTH as u32,
-            )?;
-            textarea_set_password_mode(settings.token_field, !settings.token_visible)?;
-            let caption = if settings.token_visible {
-                t!("settings.hide")
-            } else {
-                t!("settings.show")
-            };
-            set_text(settings.token_toggle_label, caption)?;
-            set_hidden(settings.token_hint, settings.token_visible)?;
+            settings.build_token(false)?;
             settings.build_entities()?;
             Ok(settings)
         }
@@ -246,6 +247,62 @@ impl Settings {
             }
             delete(self.root)
         }
+    }
+
+    /// Token row: "Token set" with the replace and delete actions, or an empty
+    /// field. The field starts visible, so the token can be typed directly;
+    /// Show and Hide only act on the text typed here.
+    unsafe fn build_token(&mut self, replace: bool) -> wasm::Result<()> {
+        unsafe {
+            delete(self.token_content)?;
+            self.actions.retain(|(_, action)| {
+                !matches!(
+                    action,
+                    Action::ToggleToken | Action::ReplaceToken | Action::DeleteToken
+                )
+            });
+            let content = flex(self.token_section, FlexFlow::Column)?;
+            self.token_content = content;
+            let row = flex(content, FlexFlow::Row)?;
+            if self.saved_token.is_some() && !self.delete_token && !replace {
+                let text = label(row, t!("settings.token_set"), FONT_MEDIUM)?;
+                object_set_width(text, 0)?;
+                object_set_flex_grow(text, 1)?;
+                self.actions.push((
+                    button(row, t!("settings.replace"), OUTLINE)?,
+                    Action::ReplaceToken,
+                ));
+                self.actions.push((
+                    button(row, t!("settings.delete"), DESTRUCTIVE)?,
+                    Action::DeleteToken,
+                ));
+                self.token_field = 0;
+                self.token_toggle_label = 0;
+                self.token_hint = 0;
+            } else {
+                self.build_token_field(row)?;
+                if self.delete_token {
+                    caption(content, t!("settings.token_deleted_on_save"))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    unsafe fn build_token_field(&mut self, row: ObjectHandle) -> wasm::Result<()> {
+        unsafe {
+            let token_field = field(row, "", MAXIMUM_TOKEN_LENGTH as u32)?;
+            object_set_width(token_field, 0)?;
+            object_set_flex_grow(token_field, 1)?;
+            let (toggle, toggle_label) = labelled_button(row, t!("settings.hide"), OUTLINE)?;
+            self.token_field = token_field;
+            self.token_toggle_label = toggle_label;
+            self.token_visible = true;
+            self.token_hint = caption(self.token_content, t!("settings.token_hint"))?;
+            set_hidden(self.token_hint, true)?;
+            self.actions.push((toggle, Action::ToggleToken));
+        }
+        Ok(())
     }
 
     /// Entity list: one row per entity with reorder and remove actions, then
@@ -340,15 +397,30 @@ impl Settings {
         }
     }
 
-    /// The token of the token field, checked: the picker and the save both
-    /// need a token the header can carry.
-    unsafe fn token(&mut self) -> wasm::Result<core::result::Result<String, Error>> {
-        self.token = unsafe { field_text(self.token_field)? };
-        let token = self.token.trim();
-        if token.is_empty() {
-            return Ok(Err(Error::MissingToken));
-        }
-        Ok(validate_token(token).map(|()| String::from(token)))
+    /// The token of a request to `endpoint`: the picker and the save both need
+    /// one that the header can carry and that may go to this server.
+    unsafe fn token(
+        &mut self,
+        endpoint: &Endpoint,
+    ) -> wasm::Result<core::result::Result<String, Error>> {
+        let typed = if self.token_field == 0 {
+            String::new()
+        } else {
+            unsafe { field_text(self.token_field)? }
+        };
+        let input = match &self.imported {
+            Some(token) if typed.trim().is_empty() => Input::Imported(token),
+            _ => Input::Typed(&typed),
+        };
+        let saved = self
+            .saved_token
+            .as_deref()
+            .filter(|_| !self.delete_token)
+            .map(|token| Saved {
+                token,
+                endpoint: self.saved_endpoint.as_ref(),
+            });
+        Ok(credential::select(input, saved, endpoint).map(String::from))
     }
 
     /// Shows a message and lets the display catch up before a blocking call.
@@ -419,13 +491,11 @@ impl Settings {
         unsafe { self.drain_events(context)? };
         match result {
             Ok(token) => {
-                self.token = token;
-                self.token_visible = false;
+                self.imported = Some(token);
                 unsafe {
-                    set_field_bounded(self.token_field, &self.token, MAXIMUM_TOKEN_LENGTH as u32)?;
-                    textarea_set_password_mode(self.token_field, true)?;
-                    set_text(self.token_toggle_label, t!("settings.show"))?;
-                    set_hidden(self.token_hint, false)?;
+                    if self.token_field != 0 {
+                        set_field_bounded(self.token_field, "", MAXIMUM_TOKEN_LENGTH as u32)?;
+                    }
                     self.show_message(t!("settings.imported"), SUCCESS_COLOR)
                 }
             }
@@ -439,7 +509,7 @@ impl Settings {
             Ok(endpoint) => endpoint,
             Err(message) => return unsafe { self.show_message(&message, ERROR_COLOR) },
         };
-        let token = match unsafe { self.token()? } {
+        let token = match unsafe { self.token(&endpoint)? } {
             Ok(token) => token,
             Err(error) => return unsafe { self.show_message(&error_message(&error), ERROR_COLOR) },
         };
@@ -540,7 +610,7 @@ impl Settings {
             Ok(endpoint) => endpoint,
             Err(message) => return unsafe { self.show_message(&message, ERROR_COLOR) },
         };
-        let token = match unsafe { self.token()? } {
+        let token = match unsafe { self.token(&endpoint)? } {
             Ok(token) => token,
             Err(error) => return unsafe { self.show_message(&error_message(&error), ERROR_COLOR) },
         };
@@ -639,20 +709,29 @@ impl Settings {
                 self.show_message(&error_message(&Error::Storage), ERROR_COLOR)?;
                 return Ok(Outcome::Stay);
             };
-            let token = match self.token()? {
-                Ok(token) => token,
+            let endpoint = match Endpoint::parse(&self.draft.url) {
+                Ok(endpoint) => endpoint,
                 Err(error) => {
                     self.show_message(&error_message(&error), ERROR_COLOR)?;
                     return Ok(Outcome::Stay);
                 }
             };
-            // The configuration is written first, the token second: a failed
-            // token write leaves the previous token file in place.
-            if let Err(error) = storage.save(&self.draft) {
-                self.show_message(&error_message(&error), ERROR_COLOR)?;
-                return Ok(Outcome::Stay);
-            }
-            if let Err(error) = storage.save_token(&token) {
+            // A deleted token needs no replacement.
+            let token = match self.token(&endpoint)? {
+                Ok(token) => Some(token),
+                Err(Error::MissingToken) if self.delete_token => None,
+                Err(error) => {
+                    self.show_message(&error_message(&error), ERROR_COLOR)?;
+                    return Ok(Outcome::Stay);
+                }
+            };
+            // The token is written first: a failed write then cannot leave the
+            // old token beside the address of a new server.
+            let written = match &token {
+                Some(token) => storage.save_token(token),
+                None => storage.remove_token(),
+            };
+            if let Err(error) = written.and_then(|()| storage.save(&self.draft)) {
                 self.show_message(&error_message(&error), ERROR_COLOR)?;
                 return Ok(Outcome::Stay);
             }
@@ -672,10 +751,6 @@ impl Settings {
         }
         unsafe {
             if code == EventCode::ValueChanged as u32 {
-                if target == self.token_field {
-                    self.token = field_text(self.token_field)?;
-                    return Ok(Outcome::Stay);
-                }
                 if let Some(picker) = &self.picker
                     && let Some((_, identifier)) =
                         picker.switches.iter().find(|(switch, _)| *switch == target)
@@ -719,6 +794,13 @@ impl Settings {
                     set_text(self.token_toggle_label, caption)?;
                     textarea_set_password_mode(self.token_field, !self.token_visible)?;
                     set_hidden(self.token_hint, self.token_visible)?;
+                }
+                // The saved token stays in use until the user gives another one.
+                Action::ReplaceToken => self.build_token(true)?,
+                Action::DeleteToken => {
+                    self.delete_token = true;
+                    self.imported = None;
+                    self.build_token(false)?;
                 }
                 Action::Import => self.choose_import_file()?,
                 Action::AddManual => {

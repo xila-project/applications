@@ -41,6 +41,7 @@ Swipe up from the bottom edge of an application to lift it. The window and
 the pill follow the finger. Release past a quarter of the height, or flick, to
 show the desk. Release earlier to return to the application. Hold the finger
 still for 300 milliseconds during the lift to go to the overview instead.
+A tap or a click on the pill also shows the desk.
 
 The desk shows a strip with one icon for each open application. Tap an icon
 to switch to that application. Drag up anywhere on the desk to pull the
@@ -59,6 +60,10 @@ Use the arrow keys to select a shortcut or card. Press Enter to open it.
 Delete or Backspace requests that the selected application close in the
 overview. Escape returns to the previous view.
 
+The shell keeps the first key, click or gesture until the desk acts on it, on
+its next pass. It discards the ones that arrive in that time, and a discarded
+gesture moves its panel, window or card back.
+
 A focused application widget keeps Page Down and Page Up, which move the
 focus inside the application. Home and End always reach the shell, so a device
 with only a keypad can leave every application. One exception exists: a
@@ -72,12 +77,11 @@ A Core modal, for example a dialog or a file browser, keeps the keypad while it
 is open. The shell takes no key and does not move the keypad until the modal
 closes.
 
-See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md) and [0027. Keep a way out of every application on a keypad and leave modal keys to the modal](decisions/0027-keypad-shortcuts-and-modal-ownership.md).
+See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md), [0056. Show the desk on a tap on the home indicator](decisions/0056-show-the-desk-on-a-tap-on-the-home-indicator.md) and [0027. Keep a way out of every application on a keypad and leave modal keys to the modal](decisions/0027-keypad-shortcuts-and-modal-ownership.md).
 
 The pages, the strip and the cards exist only while their panel is visible,
 also during a gesture. The shell moves objects and changes the opacity of the
 strip and of one card. It does not allocate an LVGL layer and does not keep
 snapshots. Panel tracking can be disabled for slow displays with the
-`TRACK_PANELS_DURING_GESTURE` shell constant. The mouse wheel does not move
-between the panels yet, because the pointer input has no wheel
-([Core issue #1014](https://github.com/xila-project/core/issues/1014)).
+`TRACK_PANELS_DURING_GESTURE` shell constant. The shell does not handle the
+mouse wheel, so the wheel does not move between the panels.

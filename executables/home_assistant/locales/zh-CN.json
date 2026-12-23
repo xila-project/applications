@@ -4,6 +4,9 @@
     "minutes": "{count}分钟",
     "seconds": "{count}秒"
   },
+  "climate": {
+    "current": "当前 {temperature}，{state}"
+  },
   "controls": {
     "turn_on": "打开"
   },
@@ -23,6 +26,7 @@
     "not_found": "未找到 (404)",
     "storage": "无法读取配置",
     "timeout": "Home Assistant未及时响应",
+    "token_for_new_server": "要用于其他服务器，请重新输入令牌",
     "too_large": "响应过大",
     "unauthorized": "Home Assistant 拒绝了该令牌 (401)"
   },
@@ -47,6 +51,7 @@
     "back": "返回",
     "cancel": "取消",
     "connection": "连接",
+    "delete": "删除",
     "down": "下移",
     "entities": "实体",
     "entity_id": "实体标识符",
@@ -60,13 +65,16 @@
     "picker_title": "从服务器添加实体",
     "refresh": "刷新间隔（秒）",
     "remove": "移除",
+    "replace": "替换",
     "save": "保存",
     "show": "显示",
     "title": "设置",
     "token": "长期访问令牌",
+    "token_deleted_on_save": "保存时将删除令牌。",
     "token_help_create": "在 Home Assistant 中创建令牌：个人资料，然后安全，然后长期访问令牌。",
     "token_help_terminal": "或在 Xila 终端中：echo '<token>' > /users/<user>/applications/dev.xila.home-assistant/configuration/token",
     "token_hint": "按“显示”可输入或修改。",
+    "token_set": "已设置令牌",
     "too_many_entities": "最多显示 {count} 个实体：请先移除一个",
     "up": "上移",
     "url": "服务器 URL",

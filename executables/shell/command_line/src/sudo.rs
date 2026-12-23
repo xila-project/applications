@@ -351,7 +351,6 @@ impl Shell {
             .map_err(Error::FailedToGetTaskUser)?;
         let caller_name = users_manager
             .get_user_name(caller)
-            .await
             .map_err(|_| Error::SudoNotAllowed)?;
 
         let request = match Request::parse(arguments) {
@@ -368,7 +367,7 @@ impl Shell {
         // - Authorization comes first, so that a refused caller learns nothing
         //   about users or commands and is never prompted.
         if caller != UserIdentifier::ROOT {
-            let allowed = match users_manager.get_group_identifier(SUDO_GROUP_NAME).await {
+            let allowed = match users_manager.get_group_identifier(SUDO_GROUP_NAME) {
                 Ok(group) => users_manager.is_in_group(caller, group),
                 Err(_) => false,
             };
@@ -379,11 +378,11 @@ impl Shell {
         }
 
         // - Target identity.
-        let Ok(target) = users_manager.get_user_identifier(target_name).await else {
+        let Ok(target) = users_manager.get_user_identifier(target_name) else {
             audit(Outcome::UnknownTargetUser);
             return Err(Error::SudoUnknownUser(target_name.to_string()));
         };
-        if matches!(users_manager.is_login_disabled(target).await, Ok(true)) {
+        if matches!(users_manager.is_login_disabled(target), Ok(true)) {
             audit(Outcome::TargetLoginDisabled);
             return Err(Error::AuthenticationFailed(
                 authentication::Error::LoginDisabled,
@@ -391,7 +390,7 @@ impl Shell {
         }
         let (Ok(target_group), Ok(target_home)) = (
             users_manager.get_user_primary_group(target),
-            users_manager.get_user_home(target).await,
+            users_manager.get_user_home(target),
         ) else {
             audit(Outcome::UnknownTargetUser);
             return Err(Error::SudoUnknownUser(target_name.to_string()));

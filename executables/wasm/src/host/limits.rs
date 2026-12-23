@@ -41,7 +41,7 @@ impl fmt::Display for Limit {
             Self::SourceGrew => formatter.write_str("it grew while it was read"),
             Self::MemorySize { required, maximum } => write!(
                 formatter,
-                "its initial linear memory ({required} bytes) exceeds the board limit of {maximum} bytes per guest"
+                "its initial linear memory ({required} bytes) exceeds the board limit of {maximum} bytes per guest; link it with a smaller stack and initial memory"
             ),
             Self::OutOfMemory { bytes } => {
                 write!(formatter, "the board cannot allocate {bytes} bytes for it")

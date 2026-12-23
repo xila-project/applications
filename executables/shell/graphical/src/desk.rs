@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result, ShortcutDirectoryFailure},
     home::{Action, Home},
     shortcut::{SHORTCUT_PATH, Shortcut},
-    views::{self, FULL, Grid, Panels, Views},
+    views::{self, FULL, Grid, Panels, View, Views},
 };
 use xila::{
     executable::{self, ExecutableContext, Standard},
@@ -25,13 +25,6 @@ use xila::{
 pub(crate) enum Direction {
     Older,
     Newer,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum View {
-    Desk,
-    Overview,
-    Application,
 }
 
 type Object = *mut lvgl::lv_obj_t;
@@ -149,22 +142,16 @@ impl Stack {
         // SAFETY: the lock is held. The panels outlive the stack callbacks.
         unsafe {
             let panels = &mut *self.panels;
-            panels.application = self.view == View::Application;
-            match self.view {
-                View::Application => {
-                    if panels.lift > 0 {
-                        panels.window = self.active;
-                    }
-                    panels.animate(Some(0), Some(0));
+            panels.view = self.view;
+            if self.view == View::Application {
+                if panels.lift > 0 {
+                    panels.window = self.active;
                 }
-                View::Desk | View::Overview => {
-                    if panels.window.is_null() && panels.lift < FULL {
-                        panels.window = leaving;
-                    }
-                    let pull = if self.view == View::Overview { FULL } else { 0 };
-                    panels.animate(Some(FULL), Some(pull));
-                }
+            } else if panels.window.is_null() && panels.lift < FULL {
+                panels.window = leaving;
             }
+            let (lift, pull) = self.view.positions();
+            panels.animate(Some(lift), Some(pull));
         }
     }
 
@@ -201,15 +188,11 @@ impl Stack {
             } else {
                 self.keyboard
             };
-            Self::assign_keyboard(group, None, &*self.panels);
+            Self::assign_keyboard(group, &*self.panels);
         }
     }
 
-    unsafe fn assign_keyboard(
-        group: *mut lvgl::lv_group_t,
-        previous: Option<*mut lvgl::lv_group_t>,
-        panels: &Panels,
-    ) {
+    unsafe fn assign_keyboard(group: *mut lvgl::lv_group_t, panels: &Panels) {
         // SAFETY: the caller holds the lock and keeps the input groups live.
         unsafe {
             let mut device = lvgl::lv_indev_get_next(null_mut());
@@ -217,10 +200,7 @@ impl Stack {
                 if lvgl::lv_indev_get_type(device) == lvgl::lv_indev_type_t_LV_INDEV_TYPE_KEYPAD {
                     let current = lvgl::lv_indev_get_group(device);
                     let movable = current.is_null() || panels.owns_keypad(current);
-                    if movable
-                        && current != group
-                        && previous.is_none_or(|previous| current == previous)
-                    {
+                    if movable && current != group {
                         lvgl::lv_indev_set_group(device, group);
                     }
                 }
@@ -563,13 +543,8 @@ impl Desk {
                     }
                 }
                 Action::Switch(direction) => stack.switch(direction),
-                Action::Close | Action::CloseWindow(_) if stack.view == View::Overview => {
-                    let identifier = match action {
-                        Action::CloseWindow(identifier) => identifier,
-                        _ => self.views.focused_card(),
-                    };
-                    if identifier != 0
-                        && stack.windows().any(|window| window as usize == identifier)
+                Action::CloseWindow(identifier) if stack.view == View::Overview => {
+                    if stack.windows().any(|window| window as usize == identifier)
                         && let Err(error) = guard
                             .with_lvgl(|lvgl| {
                                 self.manager.send_window_close_request(lvgl, identifier)
@@ -583,11 +558,6 @@ impl Desk {
                     let columns = self.grid.map_or(1, |grid| grid.columns);
                     self.views
                         .move_focus(key, columns, stack.view == View::Overview);
-                }
-                Action::Activate if stack.view != View::Application => {
-                    if let Some(action) = self.views.focused_action(stack.view == View::Overview) {
-                        return self.apply(guard, action);
-                    }
                 }
                 Action::Launch(index) if stack.view == View::Desk => {
                     return self.shortcuts.get(index).cloned();
@@ -908,11 +878,7 @@ impl Drop for Desk {
                 lvgl::lv_obj_set_y(window, 0);
             }
             // An open modal keeps its devices and restores focus when it closes.
-            Stack::assign_keyboard(
-                lvgl::lv_group_get_default(),
-                Some(stack.keyboard),
-                &self.views.panels,
-            );
+            Stack::assign_keyboard(lvgl::lv_group_get_default(), &self.views.panels);
             self.views.delete(&mut guard);
         }
     }

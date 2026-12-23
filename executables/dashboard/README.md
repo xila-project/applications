@@ -73,7 +73,10 @@ is no configuration yet. They hold:
 - **Token:** a field that starts visible while it is empty and hides behind a
   mask once it holds a token, with a show and hide button and a hint while it
   is hidden, so a set token is not displayed. A saved token is never shown
-  again: the settings show "Token set" with a **Replace** action.
+  again: the settings show "Token set" with a **Replace** action. A saved
+  token stays with its server: if the scheme, host, port or base path of the
+  URL differs from the saved configuration, you must give the token again
+  before **Test connection**, **Reload dashboard** or **Save**.
 - **Panels:** the imported panels with their visibility switch, **Reload
   dashboard** and **Convert to manual**; or the manual panels with **Edit**,
   **Delete** and **Add panel**. The panel editor holds the title, the PromQL

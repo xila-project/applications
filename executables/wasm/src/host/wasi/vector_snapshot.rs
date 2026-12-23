@@ -48,9 +48,6 @@ pub(super) fn checked_range(
     offset: u64,
     length: u64,
 ) -> Result<core::ops::Range<usize>, Error> {
-    if offset == 0 && length != 0 {
-        return Err(Error::Fault);
-    }
     let start = usize::try_from(offset).map_err(|_| Error::Fault)?;
     let length = usize::try_from(length).map_err(|_| Error::Fault)?;
     let end = start

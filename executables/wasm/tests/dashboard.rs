@@ -415,7 +415,6 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     virtual_file_system
         .ensure_user_home(task, administrator)
@@ -527,6 +526,48 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
         b"a*b"
     );
     close_and_join(manager, fourth).await;
+
+    // The saved token stays with its server.
+    let configuration_path = format!("{directory}/configuration.json");
+    let configuration = read_file(virtual_file_system, task, &configuration_path).await;
+    let sent_to_other_server = || {
+        grafana.requests.lock().unwrap().iter().any(|request| {
+            String::from_utf8_lossy(request).contains("\r\nHost: other.example.com\r\n")
+        })
+    };
+    let fifth = launch(standard.duplicate().await.unwrap()).await.unwrap();
+    wait_label(manager, "CPU").await;
+    wait_idle(manager).await;
+    tap(manager, "\u{F013}").await;
+    wait_label(manager, &text("settings.title")).await;
+    wait_label(manager, &text("settings.add")).await;
+    type_into(manager, &text("settings.url"), "https://other.example.com").await;
+    tap(manager, &text("settings.test")).await;
+    task::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !sent_to_other_server(),
+        "Test sent the saved token to another server"
+    );
+    wait_label(manager, &text("errors.token_for_new_server")).await;
+    tap(manager, &text("settings.save")).await;
+    task::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !sent_to_other_server(),
+        "Save sent the saved token to another server"
+    );
+    assert_eq!(
+        read_file(virtual_file_system, task, &configuration_path).await,
+        configuration
+    );
+    // A token that the user types can go to the new server.
+    tap(manager, &text("settings.replace")).await;
+    wait_field_text(manager, &text("settings.token"), "").await;
+    type_into(manager, &text("settings.token"), "new").await;
+    tap(manager, &text("settings.save")).await;
+    wait_request_containing(grafana, "Host: other.example.com\r\n").await;
+    wait_request_containing(grafana, "Bearer new\r\n").await;
+    wait_idle(manager).await;
+    close_and_join(manager, fifth).await;
 
     let requests = grafana.requests.lock().unwrap();
     let request = String::from_utf8(requests[0].clone()).unwrap();

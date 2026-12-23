@@ -38,3 +38,4 @@ starts when the assistant closes. See the
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
 - [0052. Run a first boot assistant after the first account](../../../documentation/decisions/0052-run-a-first-boot-assistant-after-the-first-account.md)
 - [0053. Report application failures on the desk](../../../documentation/decisions/0053-report-application-failures-on-the-desk.md)
+- [0056. Show the desk on a tap on the home indicator](../../../documentation/decisions/0056-show-the-desk-on-a-tap-on-the-home-indicator.md)

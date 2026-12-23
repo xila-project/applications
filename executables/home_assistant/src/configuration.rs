@@ -26,7 +26,7 @@ pub enum Invalid {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Configuration {
-    /// Home Assistant base URL, such as `http://homeassistant.local:8123`.
+    /// Home Assistant base URL, such as `http://192.168.1.20:8123`.
     pub url: String,
     pub refresh_seconds: u32,
     /// Entity identifiers to show, in order.

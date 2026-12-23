@@ -4,6 +4,9 @@
     "minutes": "{count} min",
     "seconds": "{count} s"
   },
+  "climate": {
+    "current": "Now {temperature}, {state}"
+  },
   "controls": {
     "turn_on": "Turn on"
   },
@@ -23,6 +26,7 @@
     "not_found": "Not found (404)",
     "storage": "The configuration could not be read",
     "timeout": "Home Assistant did not answer in time",
+    "token_for_new_server": "Enter the token again to use it with another server",
     "too_large": "The answer is too large",
     "unauthorized": "Home Assistant refused the token (401)"
   },
@@ -47,6 +51,7 @@
     "back": "Back",
     "cancel": "Cancel",
     "connection": "Connection",
+    "delete": "Delete",
     "down": "Down",
     "entities": "Entities",
     "entity_id": "Entity identifier",
@@ -60,13 +65,16 @@
     "picker_title": "Add entities from the server",
     "refresh": "Refresh period (seconds)",
     "remove": "Remove",
+    "replace": "Replace",
     "save": "Save",
     "show": "Show",
     "title": "Settings",
     "token": "Long-lived access token",
+    "token_deleted_on_save": "The token will be deleted when you save.",
     "token_help_create": "Create the token in Home Assistant: Profile, then Security, then Long-Lived Access Tokens.",
     "token_help_terminal": "Or from the Xila terminal: echo '<token>' > /users/<user>/applications/dev.xila.home-assistant/configuration/token",
     "token_hint": "Press Show to enter or change it.",
+    "token_set": "Token set",
     "too_many_entities": "At most {count} entities show: remove one first",
     "up": "Up",
     "url": "Server URL",

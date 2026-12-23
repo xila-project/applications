@@ -21,7 +21,7 @@ impl<'a> GuestMemory<'a> {
     }
 
     fn range<T: GuestValue>(&self, slice: GuestSlice<T>) -> Option<Range<usize>> {
-        if T::SIZE == 0 || (slice.offset == 0 && !slice.is_empty()) {
+        if T::SIZE == 0 {
             return None;
         }
         let start = usize::try_from(slice.offset).ok()?;
@@ -39,7 +39,7 @@ impl<'a> GuestMemory<'a> {
         self.range(slice).map(|_| ())
     }
 
-    /// Borrows guest bytes without copying them. Nonempty null ranges are rejected.
+    /// Borrows guest bytes without copying them.
     pub fn bytes(&self, slice: GuestSlice<u8>) -> Option<&[u8]> {
         Some(&self.bytes[self.range(slice)?])
     }

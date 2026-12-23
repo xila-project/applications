@@ -68,20 +68,61 @@ its first installation on this device.
 No signature verification happens at launch. The OS protects installed
 package contents and manifests from unprivileged writes.
 
-The installer saves the accepted root and index versions with the minimum
-signature policy for the root, repository and package roles. It uses those
-values when it verifies the next publication, including after a restart.
+The installer saves the accepted root and index versions, the root and
+repository keys of the accepted root, and the minimum signature policy for the
+root, repository and package roles. It uses those values when it verifies the
+next publication, including after a restart.
+
+The key in the configuration only authenticates the first root. After that, the
+saved root keys authenticate `root.json`. When none of them signed it, the
+installer reads `roots/<version>.json` for each version from the saved one, and
+each version must have a signature of the version before it. So a repository can
+replace its root key, and a removed root key no longer authorizes anything. The
+installer refuses the repository when a version is missing.
+
+The installer authenticates the root first, then the signature, the version and
+the expiry of the index. `package install` and `package upgrade` save a new root
+before they read the index, so an expired index does not keep a removed root key
+in use. The commands that only read, such as `package search`, save nothing.
+
+When a new root removes a repository key, the installer accepts an index of any
+version once. The holder of the removed key can have signed an index with a very
+high version, which must not block the new key.
+
+A repository file in the system image can have a `root_version` other than 0. It
+is the version that the configured key signed. A device with this file can follow
+the versions after it. With 0, the configured key must sign the current root.
+
+The saved state has its own `format_version`. The installer refuses another format
+and a damaged state. Remove the repository with `package repository remove`, then
+add it again. The installed packages stay.
+
+`package repository list` reports such a state as a warning and lists the other
+repositories.
+
+The installer also refuses the origin record of an older system or a damaged one,
+because it pins the package key. `package list` and `package search` report it as
+a warning. `package remove` removes the package and the record. Then install the
+package again. The user data stays.
+
+The installer refuses a registry index after its expiry date. It compares the
+date with the system clock. Board firmware starts this clock at its build date
+or later, and the verified HTTPS client does not connect with an earlier time.
+An index that expired before the build is therefore always refused. When the
+clock is late, the installer can accept an index that expired after the build.
+When the clock is too far in the future, the installer refuses a valid index,
+and the message says to compare the clock with `date`. The installer accepts
+the index again when the clock is correct.
+
 A repository that requires a hybrid root needs a hybrid root pin. Supply
 a repository pin as a suite name and canonical Base64 payload, for example
 `ed25519:<base64>`.
 
 The installer reads only a registry `root.json` of format 3. It refuses a root
-of another format and reports both formats. The saved state of a repository
-does not change with the format: the new root needs a version that is not
-older than the saved one, and a signature of the pinned root key. The
-installer does not install firmware and does not enable the `firmware-update`
-feature of `xila-package-manager`. It still requires that a key of the
-`firmware_keys` list has no other role.
+of another format and reports both formats. The installer does not install
+firmware and does not enable the `firmware-update` feature of
+`xila-package-manager`. It still requires that a key of the `firmware_keys` list
+has no other role.
 
 Enable the `slh-dsa-sha2-128s` Cargo feature to verify SLH-DSA-SHA2-128s
 signatures and the Ed25519 hybrid. It is off by default. Check the target
@@ -204,26 +245,35 @@ They launch the installed file through the launcher with a recording stand-in
 for the loader. A test with the real loader needs the SDK toolchain and stays
 in Core.
 
-## Move installed packages from format 2 to format 3
+## Move installed packages from format 2 or 3 to format 4
+
+The installer reads only package format 4. It also refuses the repository
+configuration that the system of a format 2 package wrote. Remove the old
+packages and repositories with the old system.
 
 Before you update the system, record each affected package identifier, its
-repository or local archive, and the key you used to verify it. Make sure a
-trusted format 3 release is available for each package. Record the replacement
+repository or local archive, and the key you used to verify it. Record the name
+and the URL of each repository. Make sure a
+trusted format 4 release is available for each package. Record the replacement
 identifier if it differs from the installed one.
 
 1. Close the application. Back up its user data outside
    `/applications/bundles/`.
 2. Run `package remove <old-package-id>` while the installer still accepts
-   that identifier. Removal deletes the bundle and its recorded origin.
-3. Update the system and install the format 3 release from the same trusted
-   repository with `package install <package-id> --repository <repository>`.
-   The configured repository root stays in place. For an offline install,
-   use `package install <archive.xpk> --public-key <trusted-key-file>`.
-   Keep the previously trusted key file. If a signing key changed, verify the
-   new key through the repository's approved rotation or another trusted
-   channel before installing.
+   that identifier. Removal deletes the bundle and its recorded origin. Then
+   remove each old repository with `package repository remove <repository>`.
+3. Update the system. If the new system does not provide the repository, add
+   it with `package repository add <repository> <url>`. Give a suite-tagged
+   root key with `--root-key`, or compare the fingerprint that the command
+   shows with the one that the repository owner publishes. Install the format 4 release with
+   `package install <package-id> --repository <repository>`. For an offline
+   install, use
+   `package install <archive.xpk> --public-key <suite-tagged-key-file>`. A key
+   file of the old format does not work. Verify the new file through the
+   publisher of the package or another trusted channel before you install.
 4. Restore the user data before you launch the replacement. Official package
-   identifiers change from `xila.<name>` to `dev.xila.<name>`. For each user,
+   identifiers of format 2 were `xila.<name>`. They are now `dev.xila.<name>`.
+   For each user,
    copy the backed-up files from `<home>/applications/xila.<name>/` into
    `<home>/applications/dev.xila.<name>/`. Keep the same relative paths,
    owner, group and permissions. Use the home directory of the account that
@@ -238,10 +288,10 @@ to `<home>/applications/dev.xila.dashboard/configuration/token`. Keep the
 configuration directory private to its owner (`0700`) and restrict the token
 to its owner (`0600`).
 
-The installer preserves data outside the bundle. If you leave a format 2
-bundle installed during the system update, its files stay on disk. The
-Shell ignores its bundle-root `shortcut.json`, and the Wasm loader
-refuses to run its executables.
+The installer preserves data outside the bundle. If you leave a format 2 or
+format 3 bundle installed during the system update, its files stay on disk.
+The Wasm loader refuses to run its executables. The Shell also ignores the
+bundle-root `shortcut.json` of a format 2 bundle.
 Keep the original archives until you verify the replacement.
 
 ## Information and search

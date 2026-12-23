@@ -11,11 +11,9 @@
 
 [![vulnerabilities](https://vulnerabilities.xila.dev/badges/ec9da1ebba70393a71cca07212ab2d8e.svg)](https://vulnerabilities.xila.dev/public/f0ccd3bd9ad5911664c0bed8fd1c3af4)
 
-Official Xila applications live in this workspace. The guest binaries are calculator, clock, pixel painter, serpent, story writer, text editor, synth, weather, digits, dashboard, home assistant, Tile Merge and Hardware Lab; the other crates are native applications linked into a platform runtime. `xila-wasm` provides the host runtime and guest API in this workspace; Platforms selects its host feature when assembling runtimes. Core and the Platforms test harness are pinned to Git revisions in `Cargo.toml`.
+Official Xila applications live in this workspace. The guest binaries are calculator, clock, pixel painter, serpent, story writer, text editor, synth, weather, digits, dashboard, home assistant, Tile Merge, Hardware Lab and shortcuts; the other crates are native applications linked into a platform runtime. `xila-wasm` provides the host runtime and guest API in this workspace; Platforms selects its host feature when assembling runtimes. Core and `package_manager` are branch dependencies in `Cargo.toml`, and `Cargo.lock` holds the commits.
 
-Development and CI use Rust 1.100.0. The minimum supported Rust version is 1.100. Install [mise](https://mise.jdx.dev/) and the native development packages listed in the Core development instructions. `mise run build:applications` produces the Wasm guests in `target/wasm32-wasip1/release-wasm` and shrinks them with `wasm-opt`, restricted to the WebAssembly proposals the host engine enables; build the release bundles through this task. The task rebuilds the standard library for size and the released guests trap on panic without a message (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-builds)). Every guest is linked with 1-byte linear memory pages and a 32 KiB stack (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-linear-memory)). `mise run check:guest` checks the guest target. `mise run test:workspace` runs host tests; install Node.js 24 and run `npm ci` first for Core's graphics font converter. The Platforms seed generator accepts the built binaries through its `--applications-dir` option.
-
-This branch is part of a coordinated migration. The package publication workflow, local multi-repository overrides, and full integration and deployment checks are being completed before the migration can be considered ready.
+Development and CI use Rust 1.100.0. The minimum supported Rust version is 1.100. Install [mise](https://mise.jdx.dev/) and the native development packages listed in the Core development instructions. `mise run build:applications` produces the Wasm guests in `target/wasm32-wasip1/release-wasm` and shrinks them with `wasm-opt`, restricted to the WebAssembly proposals the host engine enables; build the release bundles through this task. The task rebuilds the standard library for size and the released guests trap on panic without a message (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-builds)). Every guest is linked with 1-byte linear memory pages. The stack size is set for each application: 16 KiB, or 32 KiB for Calculator and Story Writer (see [`executables/wasm/README.md`](executables/wasm/README.md#guest-linear-memory)). `mise run check:guest` checks the guest target. `mise run test:workspace` runs host tests; install Node.js 24 and run `npm ci` first for Core's graphics font converter. The Platforms seed images use the released bundles. To use local guests, package them with `tools/bundle_applications.sh` in the Platforms repository, set `XILA_BUNDLES_DIR` to the output directory and run `mise run image:native`.
 
 For adjacent local checkouts, generate a Cargo config without changing the committed lockfile permanently:
 
@@ -44,8 +42,8 @@ and skips the bundles that are already there.
 Before Xila 1.0, the package requires the same Xila minor version. From
 Xila 1.0 onward, the package requires the same major version and at least
 its declared minor version. See the
-[format 3 publication order](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-the-format-3-cutover)
-and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-to-format-3).
+[publication order of replacement releases](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-replacement-releases)
+and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-or-3-to-format-4).
 
 Each `packaging/<app>.json` also holds the catalog `metadata` of its application: `summary` (one line), `license` (SPDX expression, equal to the `license` of the application crate) and `source` (the HTTPS URL of the application's directory in this repository). `homepage` is optional. The signed manifest carries these values, and `xila-package registry entry` copies them into the registry entry of a release. Registry entries that exist already keep `"metadata": null`; the next release of each application carries the metadata. `tools/validate_manifests.py` fails if an application has no metadata or if its catalog `license` differs from the crate license, and `tools/ci/verify_package.sh` fails if the registry entry of a built package does not carry it.
 
@@ -83,7 +81,7 @@ guest's window title and icon.
 
 ## Native package manager
 
-The `executables/package` crate implements the **native Xila CLI-only** command `package install` / `package list` (registered in the native Platforms example), with bounded-memory TAR + SHA-256 verification at **installation**, not at launch. It trusts `/configuration/system/packages/trusted.pub` by default, accepts an explicitly supplied `--public-key`, and has an explicit `--allow-untrusted` override for unknown/unsigned publishers. Even with that override, invalid TARs or SHA-256 mismatches always fail. See [package CLI documentation](executables/package/README.md). CLI installation does not yet create launcher shortcuts, manage updates or download packages.
+The `executables/package` crate implements the native `package` command, which installs, lists, upgrades and removes packages. The device trusts the root keys of its configured repositories, never a developer key on its own; see the [package README](executables/package/README.md#trust) for the trust checks and the commands.
 
 <!-- xila:footer:start -->
 

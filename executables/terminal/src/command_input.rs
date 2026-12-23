@@ -266,6 +266,11 @@ impl CommandOutput {
                             character.encode_utf8(&mut [0; 4]),
                         );
                         *cursor += character.len_utf8();
+                    } else if character == '\t' {
+                        // The label does not show a tab: advance to the next
+                        // multiple of eight columns.
+                        let column = scrollback.chars().rev().take_while(|&c| c != '\n').count();
+                        scrollback.extend(core::iter::repeat_n(' ', 8 - column % 8));
                     } else {
                         scrollback.push(character);
                     }
@@ -313,6 +318,25 @@ mod tests {
         output.write("\x1b8\x1b[J界な\r\n", &mut scrollback, true);
         assert_eq!(output.edit(), None);
         assert_eq!(scrollback, "prompt$ 界な\n");
+    }
+
+    #[test]
+    fn tabs_advance_to_the_next_multiple_of_eight_columns() {
+        let mut output = CommandOutput::default();
+        let mut scrollback = alloc::string::String::new();
+        output.write(
+            "a\tb\n12345678\tc\n1234567\td\né界\te\n\tf",
+            &mut scrollback,
+            false,
+        );
+        assert_eq!(
+            scrollback,
+            "a       b\n12345678        c\n1234567 d\né界      e\n        f"
+        );
+        // The column continues from the output of an earlier write.
+        output.write("g\n123", &mut scrollback, false);
+        output.write("\th", &mut scrollback, false);
+        assert!(scrollback.ends_with("fg\n123     h"), "{scrollback:?}");
     }
 
     #[test]

@@ -18,6 +18,7 @@
     "no_write": "Kein Schreibvorgang aktiv",
     "open_directory": "Das Verzeichnis kann nicht geöffnet werden",
     "open_file": "Die Datei kann nicht geöffnet werden",
+    "ownership_path": "Der Dateieigentümer kann nicht erhalten werden: Der Pfad enthält eine Verknüpfung oder ein Verzeichnis, das root nicht kontrolliert",
     "privilege": "Dieser Vorgang erfordert root-Rechte oder die Mitgliedschaft in der Gruppe sudo",
     "read_directory": "Das Verzeichnis kann nicht gelesen werden",
     "read_file": "Die Datei kann nicht gelesen werden",

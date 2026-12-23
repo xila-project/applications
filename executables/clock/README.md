@@ -51,17 +51,24 @@ open **Clock** from the launcher. See the
 and the
 [browser instructions](https://github.com/xila-project/platforms/blob/main/examples/wasm/README.md).
 
-Other hosts can load `target/wasm32-wasip1/release-wasm/clock.wasm` into the VFS
-at `/applications/executables/clock`, then run these commands in **Xila's shell**:
+An installed Clock runs from its bundle. Run this command in **Xila's shell**:
 
 ```sh
-wasm /applications/executables/clock
+wasm /applications/bundles/dev.xila.clock/executables/clock.wasm
+```
+
+For a development launch, load `target/wasm32-wasip1/release-wasm/clock.wasm`
+into the VFS at `/applications/executables/clock`. The runner refuses a file
+outside an installed package without `--developer-mode`:
+
+```sh
+wasm --developer-mode /applications/executables/clock
 ```
 
 The launcher discovers Clock from its installed bundle's `shortcuts/main.json` (see
 [Shell shortcuts](../../documentation/shell-shortcuts.md)); running the guest never
-installs or creates a shortcut. The launcher provisions a writable
-`<home>/applications/clock/configuration` directory in each user's home
+installs or creates a shortcut. The runner provisions a writable
+`<home>/applications/dev.xila.clock/configuration` directory in each user's home
 (`/users/<user name>` for new accounts).
 
 ## Timing and lifecycle
@@ -93,24 +100,25 @@ Alerts are **in-app**: the banner, plus a tone while the alarm rings or the time
 is finished. The tone (two 150 ms, 880 Hz beeps per second, `src/sound.rs`) plays
 through `/devices/audio/playback` and stops on dismiss or snooze; without an audio
 device the alert stays visual. While it plays, the event loop waits 5 ms between
-turns instead of 100 ms to keep the device queue filled. Alerts keep counting when
+turns to keep the device queue filled. Alerts keep counting when
 another tab/window is focused while the process runs, but a hidden window does not
 provide a system notification. Closing Clock stops delivery; after relaunch, saved
 overdue alarms are handled as described above. Timers, stopwatch, laps and snooze
 are deliberately not restored after process exit or reboot. There is no
 wake-from-sleep, powered-off alarm, or host background alarm service in this increment.
 
-The guest currently lacks a blocking window-event wait API. Clock cooperatively
-sleeps between event checks: 250 ms normally, 100 ms while the visible stopwatch
-runs. Normal display updates occur once per second; the visible stopwatch uses
-tenths of a second. Only changed labels in the active view and the alert banner
+Between events, Clock waits for a window event with a timeout. The timeout ends
+at the next second, at the next tenth while the visible stopwatch runs, or at the
+end of the running timer, whichever is first. It is 5 ms while the tone plays.
+Normal display updates occur once per second; the visible stopwatch uses tenths
+of a second. Only changed labels in the active view and the alert banner
 are sent to LVGL. Input work per turn and retained laps are bounded. Delivery is
 subject to executor scheduling; this is not a real-time alarm guarantee.
 
 ## Settings and storage
 
 The initial settings are shared by the device, in
-`<home>/applications/clock/configuration/settings.0` and `settings.1`; use a single Clock
+`<home>/applications/dev.xila.clock/configuration/settings.0` and `settings.1`; use a single Clock
 instance when editing settings. Each record is 38 bytes (generation, versioned
 payload, checksum), and reads use fixed buffers. Writes alternate slots so a torn
 or corrupt latest record can fall back to the previous valid one. Settings are

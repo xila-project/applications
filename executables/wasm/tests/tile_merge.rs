@@ -94,7 +94,13 @@ unsafe fn center(object: Object) -> Point {
     )
 }
 
-async fn wait_for<T>(manager: &Manager, inspect: impl Fn(Object) -> Option<T>) -> T {
+/// Waits until `inspect` returns a value. `expected` names that state in the
+/// timeout message.
+async fn wait_for<T>(
+    manager: &Manager,
+    expected: &str,
+    inspect: impl Fn(Object) -> Option<T>,
+) -> T {
     for _ in 0..400 {
         if let Some(result) = manager
             .with_lvgl(|access| {
@@ -112,7 +118,7 @@ async fn wait_for<T>(manager: &Manager, inspect: impl Fn(Object) -> Option<T>) -
         }
         task::sleep(Duration::from_millis(5)).await;
     }
-    panic!("Tile Merge did not reach the expected state");
+    panic!("Tile Merge did not reach the expected state: {expected}");
 }
 
 async fn pump_input(manager: &Manager) {
@@ -126,7 +132,7 @@ async fn pump_input(manager: &Manager) {
 }
 
 async fn status(manager: &Manager, expected: &str) {
-    wait_for(manager, |root| unsafe {
+    wait_for(manager, &format!("status {expected:?}"), |root| unsafe {
         find_label(root, expected).map(|_| ())
     })
     .await;
@@ -184,7 +190,7 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     let best_title = text("scores.best");
     let restart_title = text("controls.restart");
     status(manager, &ready).await;
-    let (initial, point) = wait_for(manager, |root| unsafe {
+    let (initial, point) = wait_for(manager, "a first board", |root| unsafe {
         let grid = grid(root)?;
         let mut grid_bounds = lvgl::lv_area_t::default();
         let mut window_bounds = lvgl::lv_area_t::default();
@@ -222,7 +228,7 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
         .await
         .unwrap();
     pump_input(manager).await;
-    let after_swipe = wait_for(manager, |root| {
+    let after_swipe = wait_for(manager, "a board that the swipe moved", |root| {
         let current = unsafe { board(root)? };
         (current != initial).then_some(current)
     })
@@ -232,7 +238,7 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
         .await
         .unwrap();
     pump_input(manager).await;
-    wait_for(manager, |root| unsafe {
+    wait_for(manager, "a board that the arrow key moved", |root| unsafe {
         (board(root)? != after_swipe).then_some(())
     })
     .await;
@@ -247,14 +253,17 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     {
         manager.inject_key_press(key).await.unwrap();
         pump_input(manager).await;
-        best = wait_for(manager, |root| unsafe { counter(root, &best_title) }).await;
+        best = wait_for(manager, "a best score after a move", |root| unsafe {
+            counter(root, &best_title)
+        })
+        .await;
         if best > 0 {
             break;
         }
     }
     assert!(best >= 4, "a merge must increase the best score");
 
-    let (before_restart, restart) = wait_for(manager, |root| unsafe {
+    let (before_restart, restart) = wait_for(manager, "the restart button", |root| unsafe {
         let button = lvgl::lv_obj_get_parent(find_label(root, &restart_title)?);
         Some((board(root)?, center(button)))
     })
@@ -263,13 +272,16 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     pump_input(manager).await;
     status(manager, &confirm).await;
     assert_eq!(
-        wait_for(manager, |root| unsafe { board(root) }).await,
+        wait_for(manager, "a board during the confirmation", |root| unsafe {
+            board(root)
+        })
+        .await,
         before_restart
     );
     manager.inject_pointer_click(restart).await.unwrap();
     pump_input(manager).await;
     status(manager, &ready).await;
-    wait_for(manager, |root| unsafe {
+    wait_for(manager, "a new board", |root| unsafe {
         let cells = board(root)?;
         assert_eq!(cells.iter().filter(|&&tile| tile != 0).count(), 2);
         assert_eq!(counter(root, &score_title), Some(0));
@@ -289,7 +301,10 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     let guest = launch(standard).await;
     status(manager, &ready).await;
     assert_eq!(
-        wait_for(manager, |root| unsafe { counter(root, &best_title) }).await,
+        wait_for(manager, "the kept best score", |root| unsafe {
+            counter(root, &best_title)
+        })
+        .await,
         best
     );
     close(manager, guest).await;

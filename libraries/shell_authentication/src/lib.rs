@@ -194,7 +194,7 @@ pub async fn authenticate_login(
     name: &str,
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
-    let account = match context.users_manager.get_user_identifier(name).await {
+    let account = match context.users_manager.get_user_identifier(name) {
         Ok(user) => Account::Registered(user),
         Err(_) => Account::unknown(name),
     };

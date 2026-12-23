@@ -76,60 +76,67 @@ unsafe fn find_key(root: *mut lvgl::lv_obj_t, text: &str) -> *mut lvgl::lv_obj_t
 /// Turns on the angle mode switch, the second child of the display card's
 /// first row; off means radians.
 async fn select_degrees(manager: &Manager) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+    manager
+        .with_lvgl(|access| {
+            let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+            // SAFETY: this session holds the graphics lock from the lookup to
+            // the last use of the window.
+            unsafe {
+                let card = lvgl::lv_obj_get_child(root, 0);
+                let switch = lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(card, 0), 1);
+                assert!(lvgl::lv_obj_check_type(switch, &lvgl::lv_switch_class));
+                lvgl::lv_obj_add_state(switch, lvgl::LV_STATE_CHECKED as lvgl::lv_state_t);
+                lvgl::lv_obj_send_event(
+                    switch,
+                    lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+                    core::ptr::null_mut(),
+                );
+            }
+            Ok(())
+        })
         .await
-        .unwrap() as *mut lvgl::lv_obj_t;
-    let _lock = manager.synchronous_lock();
-    unsafe {
-        let card = lvgl::lv_obj_get_child(root, 0);
-        let switch = lvgl::lv_obj_get_child(lvgl::lv_obj_get_child(card, 0), 1);
-        assert!(lvgl::lv_obj_check_type(switch, &lvgl::lv_switch_class));
-        lvgl::lv_obj_add_state(switch, lvgl::LV_STATE_CHECKED as lvgl::lv_state_t);
-        lvgl::lv_obj_send_event(
-            switch,
-            lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
-            core::ptr::null_mut(),
-        );
-    }
+        .unwrap();
 }
 
 async fn press(manager: &Manager, key: &str) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+    manager
+        .with_lvgl(|access| {
+            let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+            // SAFETY: this session holds the graphics lock from the lookup to
+            // the last use of the window.
+            unsafe {
+                lvgl::lv_obj_send_event(
+                    find_key(root, key),
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    core::ptr::null_mut(),
+                );
+            }
+            Ok(())
+        })
         .await
-        .unwrap() as *mut lvgl::lv_obj_t;
-    let _lock = manager.synchronous_lock();
-    unsafe {
-        lvgl::lv_obj_send_event(
-            find_key(root, key),
-            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
-            core::ptr::null_mut(),
-        );
-    }
+        .unwrap();
 }
 
 /// Waits for the page markers and for the guest to drain the window event queue.
 async fn wait_for_keys(manager: &Manager, keys: &[&str]) {
     for _ in 0..200 {
-        let root = manager
-            .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        let ready = manager
+            .with_lvgl(|access| {
+                let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+                // SAFETY: this session holds the graphics lock and the
+                // identifier points to the live window, so the raw peek sees
+                // the queue the guest drains.
+                Ok(unsafe {
+                    keys.iter().all(|key| visible_keys(root, key).len() == 1)
+                        && Window::from_raw(root)
+                            .and_then(|window| Window::peek_event(window))
+                            .is_none()
+                })
+            })
             .await
-            .unwrap() as *mut lvgl::lv_obj_t;
-        {
-            let _lock = manager.synchronous_lock();
-            // SAFETY: the guard's session holds the graphics lock and the
-            // identifier points to the live window, so the raw peek sees the
-            // queue the guest drains.
-            let ready = unsafe {
-                keys.iter().all(|key| visible_keys(root, key).len() == 1)
-                    && Window::from_raw(root)
-                        .and_then(|window| Window::peek_event(window))
-                        .is_none()
-            };
-            if ready {
-                return;
-            }
+            .unwrap();
+        if ready {
+            return;
         }
         xila::task::sleep(Duration::from_millis(5)).await;
     }
@@ -148,28 +155,28 @@ async fn wait_for_display_exactly(manager: &Manager, expected: &str) {
 
 async fn wait_for_display_text(manager: &Manager, expected: &str, exact: bool) {
     for _ in 0..200 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            > 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let _lock = manager.synchronous_lock();
-            unsafe {
-                if label_text(display_label(root)).is_some_and(|text| {
-                    if exact {
-                        text == expected.as_bytes()
-                    } else {
-                        text.starts_with(expected.as_bytes())
-                    }
-                }) {
-                    return;
+        let shown = manager
+            .with_lvgl(|access| {
+                if manager.get_window_count(access)? == 0 {
+                    return Ok(false);
                 }
-            }
+                let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+                // SAFETY: this session holds the graphics lock from the lookup
+                // to the last use of the window.
+                Ok(
+                    unsafe { label_text(display_label(root)) }.is_some_and(|text| {
+                        if exact {
+                            text == expected.as_bytes()
+                        } else {
+                            text.starts_with(expected.as_bytes())
+                        }
+                    }),
+                )
+            })
+            .await
+            .unwrap();
+        if shown {
+            return;
         }
         xila::task::sleep(Duration::from_millis(5)).await;
     }
@@ -304,12 +311,11 @@ async fn start_calculator(options: &[&str]) -> (&'static Manager, JoinHandle<isi
 
 /// Requests the window to close and waits for the guest to exit successfully.
 async fn close_calculator(manager: &Manager, handle: JoinHandle<isize>) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap();
     manager
-        .with_lvgl(|lvgl| manager.send_window_close_request(lvgl, root))
+        .with_lvgl(|access| {
+            let root = manager.get_window_identifier(access, 0)?;
+            manager.send_window_close_request(access, root)
+        })
         .await
         .unwrap();
     let mut join = core::pin::pin!(handle.join());

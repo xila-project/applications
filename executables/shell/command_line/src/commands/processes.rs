@@ -38,7 +38,7 @@ pub(super) async fn list<'a, I: Iterator<Item = &'a str>, C: CommandContext>(
         let Ok((owner, name)) = task.owner_and_name() else {
             continue;
         };
-        match executable.users_manager.get_user_name(owner).await {
+        match executable.users_manager.get_user_name(owner) {
             Ok(user) => {
                 context
                     .write_out_fmt(format_args!("{identifier}\t{user}\t-\t{name:?}\n"))

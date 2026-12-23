@@ -42,7 +42,7 @@ are disabled.
 The WebAssembly runner gives each application a private configuration
 directory for each user, created with owner-only permissions (`0700`) and
 passed in `XILA_APPLICATION_CONFIGURATION`. Installed from its package, the
-directory is `/users/<user>/applications/shortcuts/configuration`. It holds:
+directory is `/users/<user>/applications/dev.xila.shortcuts/configuration`. It holds:
 
 - `settings.json` (optional): the active profile, the keyboard layout and
   the mouse pad switch;
@@ -152,7 +152,7 @@ Platforms' `tools/dev/serial_shell.py`, log in as the user who runs the
 application and write the files. Single quotes keep the JSON literal:
 
 ```text
-cd /users/<user>/applications/shortcuts/configuration
+cd /users/<user>/applications/dev.xila.shortcuts/configuration
 echo '{"profile": "macos", "layout": "qwerty", "mouse_pad": true}' > settings.json
 ```
 

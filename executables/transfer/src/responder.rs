@@ -42,11 +42,21 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// Directory of the executables that `Run` finds by name.
 const EXECUTABLES_DIRECTORY: &str = "/applications/executables/";
 
+/// Retries while another task holds the file system lock, one for each
+/// [`POLL_INTERVAL`].
+const LOCK_RETRIES: usize = 100;
+
 /// Suffix of the temporary file that a write fills before the rename.
 const TEMPORARY_SUFFIX: &str = ".transfer";
 
 #[cfg(feature = "development_debugging")]
 mod debugging;
+
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod tests;
 
 type Failure = (FailureCode, String);
 
@@ -219,13 +229,12 @@ async fn is_privileged(users: &users::Manager, user: UserIdentifier) -> bool {
     if user == UserIdentifier::ROOT {
         return true;
     }
-    let Ok(groups) = users.get_user_groups(user).await else {
+    let Ok(groups) = users.get_user_groups(user) else {
         return false;
     };
     for group in groups {
         if users
             .get_group_name(group)
-            .await
             .is_ok_and(|name| name == users::names::SUDO_GROUP_NAME)
         {
             return true;
@@ -276,6 +285,18 @@ fn absolute(path: &str) -> Result<&Path, Failure> {
         ));
     }
     Ok(parsed)
+}
+
+/// Core only tries the file system lock for a change through an open file.
+/// Retry while another task holds it.
+async fn set_permissions(file: &mut File<'_>, permissions: Permissions) -> io_error::Result<()> {
+    for _ in 0..LOCK_RETRIES {
+        match file.set_permissions(permissions).await {
+            Err(io_error::Kind::WouldBlock) => task::sleep(POLL_INTERVAL).await,
+            result => return result,
+        }
+    }
+    file.set_permissions(permissions).await
 }
 
 async fn write_console(output: &mut File<'_>, bytes: &[u8]) -> Result<(), String> {
@@ -367,6 +388,13 @@ impl Session<'_> {
         .await
     }
 
+    /// Whether the host sent Control+C to stop the current answer.
+    fn interrupted(&mut self) -> Result<bool, String> {
+        self.input
+            .interrupt_pending(self.standard.input())
+            .map_err(|error| t!("errors.console_read", error = error).to_string())
+    }
+
     fn require_privilege(&self) -> Result<(), Failure> {
         if self.privileged {
             Ok(())
@@ -399,7 +427,10 @@ impl Session<'_> {
                 return Ok(Flow::End);
             }
             Message::Statistics { path } => self.statistics(path).await,
-            Message::List { path } => self.list(path).await,
+            Message::List { path } => match self.list(path).await {
+                Ok(result) => return result,
+                Err(failure) => Err(failure),
+            },
             Message::Read { path } => match self.read(path).await {
                 Ok(result) => return result,
                 Err(failure) => Err(failure),
@@ -439,7 +470,7 @@ impl Session<'_> {
             .await)
     }
 
-    async fn list(&mut self, path: &str) -> Result<Result<(), String>, Failure> {
+    async fn list(&mut self, path: &str) -> Result<Result<Flow, String>, Failure> {
         let path = absolute(path)?;
         let virtual_file_system = self.virtual_file_system();
         let mut directory = Directory::open(virtual_file_system, self.task, path)
@@ -448,7 +479,7 @@ impl Session<'_> {
         let result = loop {
             let entry = match directory.read().await {
                 Ok(Some(entry)) => entry,
-                Ok(None) => break self.send(&Message::Done).await,
+                Ok(None) => break self.send(&Message::Done).await.map(|()| Flow::Continue),
                 Err(error) => {
                     let _ = directory.close(virtual_file_system).await;
                     return Err(failure(t!("errors.read_directory"), error));
@@ -456,6 +487,11 @@ impl Session<'_> {
             };
             if entry.name == "." || entry.name == ".." {
                 continue;
+            }
+            match self.interrupted() {
+                Ok(false) => {}
+                Ok(true) => break Ok(Flow::End),
+                Err(error) => break Err(error),
             }
             let name = list_entry_name(&entry.name);
             let message = Message::Entry {
@@ -515,10 +551,10 @@ impl Session<'_> {
                     break Err(failure(t!("errors.read_file"), error));
                 }
             };
-            match self.input.interrupt_pending(self.standard.input()) {
-                Ok(true) => break Ok(Ok(Flow::End)),
+            match self.interrupted() {
                 Ok(false) => {}
-                Err(error) => break Ok(Err(t!("errors.console_read", error = error).to_string())),
+                Ok(true) => break Ok(Ok(Flow::End)),
+                Err(error) => break Ok(Err(error)),
             }
             if count == 0 {
                 let digest: [u8; 32] = hasher.finalize().into();
@@ -614,9 +650,9 @@ impl Session<'_> {
             written: 0,
             hasher: Sha256::new(),
         });
-        if let Err(error) = self.prepare_staging_file(target, path).await {
+        if let Err(failure) = self.prepare_staging_file(target, path).await {
             self.abort_write().await;
-            return Err(failure(t!("errors.temporary_metadata"), error));
+            return Err(failure);
         }
         Ok(self.send(&Message::Done).await)
     }
@@ -625,26 +661,28 @@ impl Session<'_> {
         &mut self,
         target: Option<Statistics>,
         path: &str,
-    ) -> io_error::Result<()> {
+    ) -> Result<(), Failure> {
+        let metadata = |error| failure(t!("errors.temporary_metadata"), error);
         let write = self.write.as_mut().unwrap();
         let mode = target
             .as_ref()
             .map_or(0o644, |target| target.permissions.as_u16() & 0o777);
-        write
-            .file
-            .set_permissions(Permissions::from_octal(mode).unwrap())
-            .await?;
-        if let Some(target) = target
-            && self.standard.context.task_manager.get_user(self.task)? == UserIdentifier::ROOT
-        {
-            let staged = write.file.get_statistics().await?;
-            if (target.user, target.group) != (staged.user, staged.group) {
-                write.ownership = Some((
-                    format!("{path}{TEMPORARY_SUFFIX}"),
-                    target.user,
-                    target.group,
-                ));
-            }
+        set_permissions(&mut write.file, Permissions::from_octal(mode).unwrap())
+            .await
+            .map_err(metadata)?;
+        let Some(target) = target else {
+            return Ok(());
+        };
+        let user = self.standard.context.task_manager.get_user(self.task);
+        if user.map_err(|error| metadata(error.into()))? != UserIdentifier::ROOT {
+            return Ok(());
+        }
+        let staged = write.file.get_statistics().await.map_err(metadata)?;
+        if (target.user, target.group) != (staged.user, staged.group) {
+            let staged_path = format!("{path}{TEMPORARY_SUFFIX}");
+            // Refuse before the data. `write_end` checks again.
+            self.check_ownership_path(&staged_path).await?;
+            self.write.as_mut().unwrap().ownership = Some((staged_path, target.user, target.group));
         }
         Ok(())
     }
@@ -721,10 +759,9 @@ impl Session<'_> {
         };
         let temporary = Path::from_str(&temporary);
         let check = match (check, ownership) {
-            (Ok(()), Some((path, user, group))) => self
-                .preserve_ownership(&path, user, group)
-                .await
-                .map_err(|error| failure(t!("errors.temporary_metadata"), error)),
+            (Ok(()), Some((path, user, group))) => {
+                self.preserve_ownership(&path, user, group).await
+            }
             (result, _) => result,
         };
         let result = match check {
@@ -748,21 +785,35 @@ impl Session<'_> {
         path: &str,
         user: UserIdentifier,
         group: GroupIdentifier,
-    ) -> io_error::Result<()> {
-        let file_system = self.virtual_file_system();
-        let (parent, _) = path.rsplit_once('/').unwrap();
-        // Core only supports changing ownership by path. Each component
-        // must be a directory controlled by root to protect the lookup.
-        self.check_root_directory("/").await?;
-        for (index, _) in parent.match_indices('/').skip(1) {
-            self.check_root_directory(&parent[..index]).await?;
-        }
-        if !parent.is_empty() {
-            self.check_root_directory(parent).await?;
-        }
-        file_system
+    ) -> Result<(), Failure> {
+        self.check_ownership_path(path).await?;
+        self.virtual_file_system()
             .set_ownership(self.task, path, Some(user), Some(group))
             .await
+            .map_err(|error| failure(t!("errors.temporary_metadata"), error))
+    }
+
+    /// Core only supports changing ownership by path. Each component must be a
+    /// directory controlled by root to protect the lookup.
+    async fn check_ownership_path(&self, path: &str) -> Result<(), Failure> {
+        let (parent, _) = path.rsplit_once('/').unwrap();
+        let check = async {
+            self.check_root_directory("/").await?;
+            for (index, _) in parent.match_indices('/').skip(1) {
+                self.check_root_directory(&parent[..index]).await?;
+            }
+            if !parent.is_empty() {
+                self.check_root_directory(parent).await?;
+            }
+            Ok(())
+        };
+        check.await.map_err(|error| match error {
+            io_error::Kind::PermissionDenied => (
+                FailureCode::PermissionDenied,
+                String::from(t!("errors.ownership_path")),
+            ),
+            error => failure(t!("errors.temporary_metadata"), error),
+        })
     }
 
     async fn check_root_directory(&self, path: &str) -> io_error::Result<()> {

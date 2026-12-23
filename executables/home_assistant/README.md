@@ -31,7 +31,20 @@ of the server, the token, and the entities to show.
     (`attributes.media_title`, `attributes.media_artist`), the state with the
     volume in percent, and the previous, play or pause, next, volume down and
     volume up buttons, which call `media_previous_track`, `media_play_pause`,
-    `media_next_track`, `volume_down` and `volume_up`.
+    `media_next_track`, `volume_down` and `volume_up`;
+  - `climate`: the present temperature
+    (`attributes.current_temperature`) with the state, and the target
+    (`attributes.temperature`) between a minus and a plus button. The target
+    stays between `attributes.min_temp` and `attributes.max_temp`, in steps of
+    `attributes.target_temp_step`, or else 0.5 degrees (1 degree when
+    `attributes.temperature_unit` is `°F`). The application calls
+    `set_temperature` with the last value, 0.8 seconds after the last tap. A
+    mode with a temperature range shows the range and disables the buttons.
+    There is no control for the mode or the presets;
+  - `cover`: the state, and the open, stop and close buttons, which call
+    `open_cover`, `stop_cover` and `close_cover`. A button that
+    `attributes.supported_features` does not declare is hidden. There is no
+    control for the position or the tilt.
   - Any other domain shows its value only.
 - **Refresh:** on the configured period, after each action, and when the
   reload button is tapped.
@@ -49,13 +62,16 @@ holds:
 
 - **Connection:** the base URL of the Home Assistant server and the refresh
   period in seconds;
-- **Advanced:** the long-lived access token in a field hidden behind a mask,
-  with a Show button to reveal it (the token is never logged). **Import from
-  file** opens the system file browser. It starts at
+- **Advanced:** the long-lived access token. A saved token is never shown
+  again: the settings show "Token set" with **Replace** and **Delete** actions.
+  **Replace** opens an empty field, and the saved token stays until you save
+  another one. **Delete** removes the saved token when you save. Show and Hide
+  act only on the text that you type, and the token is never logged. **Import
+  from file** opens the system file browser. It starts at
   `/media/sd_card/home_assistant_token.txt` if the SD card directory exists,
   or at the root of the filesystem. Import trims and validates the
-  first non-empty line of the selected file. Choose **Save** to store the
-  imported token. The source file stays unchanged. Cancelling the file browser
+  first non-empty line of the selected file. The imported token does not go
+  into the field. Choose **Save** to store it. The source file stays unchanged. Cancelling the file browser
   keeps the token and the other settings unchanged;
 - **Entities:** the ordered list of entity identifiers, with buttons to add
   an identifier by hand, remove an entry, and move an entry up or down. An
@@ -66,8 +82,13 @@ holds:
   token must belong to an administrator account. The picker does not
   download all the states of the installation.
 
-Saving writes `configuration.json` and the `token` file atomically (a
-temporary file, then a rename) and returns to the cards.
+Saving writes the `token` file and then `configuration.json`, each atomically
+(a temporary file, then a rename), and returns to the cards.
+
+A saved token stays with its server. If the scheme, host, port or base path of
+the URL differs from the saved configuration, you must give the token again,
+before you save and before the picker reads from the server. This also applies
+to an imported file that holds the saved token.
 
 ## Files
 
@@ -87,7 +108,7 @@ A hand-written configuration looks like this:
 
 ```json
 {
-  "url": "http://homeassistant.local:8123",
+  "url": "http://192.168.1.20:8123",
   "refresh_seconds": 30,
   "entities": [
     "light.living_room",
@@ -106,7 +127,10 @@ The fields are:
 
 - `url` (required): the base URL of the server, starting with `http://` or
   `https://`, with an optional port and sub-path, such as
-  `https://homeassistant.example.com:8123`;
+  `https://homeassistant.example.com:8123`. Use an IP address or a name that
+  the DNS server of the network knows. The device usually cannot resolve
+  `homeassistant.local`, the default name of Home Assistant
+  ([core#1374](https://github.com/xila-project/core/issues/1374));
 - `refresh_seconds` (optional, 30 by default, at least 10): the period
   between two refreshes;
 - `entities` (required): the entity identifiers to show, in order, such as
@@ -144,7 +168,7 @@ creates or truncates the file. Single quotes keep the JSON literal:
 
 ```text
 cd /users/<user>/applications/dev.xila.home-assistant/configuration
-echo '{"url": "http://homeassistant.local:8123", "refresh_seconds": 30, "entities": ["light.living_room", "sensor.outdoor_temperature"]}' > configuration.json
+echo '{"url": "http://192.168.1.20:8123", "refresh_seconds": 30, "entities": ["light.living_room", "sensor.outdoor_temperature"]}' > configuration.json
 echo '<token>' > token
 chmod 600 token
 ```
@@ -155,9 +179,14 @@ that sends it: feed the command from a private file.
 ## Security
 
 The token travels in an `Authorization: Bearer` header on every request.
-It is never written to logs or error messages; the settings screen can show
-it through the Show button, but it is hidden by default, and the file sits in
-the owner-only configuration directory. A URL that starts with `http://`
+It is never written to logs or error messages. The settings screen does not
+show a saved token, and does not send it to a new server. The file sits in the
+owner-only configuration directory. The settings have no lock: a person at the
+screen can still change the entity list, delete the token, or import a file
+that the user can read. After **Delete** and **Save**, the application no
+longer knows the old token, so it accepts a copy of it for any server. Remove
+token files from removable media after the import. A URL that starts with
+`http://`
 sends it unencrypted: use it only on a network you trust.
 
 Use an HTTPS endpoint and a platform build that verifies server

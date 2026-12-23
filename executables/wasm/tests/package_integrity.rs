@@ -210,7 +210,7 @@ async fn package_executable_above_the_source_limit_is_refused_before_reading() {
 }
 
 #[task::test]
-async fn format_two_is_refused_until_the_bundle_is_replaced() {
+async fn older_formats_are_refused_until_the_bundle_is_replaced() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;
     let task = standard
@@ -220,20 +220,31 @@ async fn format_two_is_refused_until_the_bundle_is_replaced() {
         .await;
     let binary = guest();
     let current = manifest_for(IDENTIFIER, EXECUTABLE, &binary);
-    let legacy = std::str::from_utf8(&current).unwrap().replace(
-        &format!(r#""format_version":{FORMAT_VERSION}"#),
+    install(file_system, task, Some(&current), &binary).await;
+    for older in [
         r#""format_version":2,"application":null"#,
-    );
-    assert_ne!(current, legacy.as_bytes());
-    install(file_system, task, Some(legacy.as_bytes()), &binary).await;
+        r#""format_version":3"#,
+    ] {
+        let legacy = std::str::from_utf8(&current)
+            .unwrap()
+            .replace(&format!(r#""format_version":{FORMAT_VERSION}"#), older);
+        assert_ne!(current, legacy.as_bytes());
+        overwrite(
+            file_system,
+            task,
+            &format!("{BUNDLE}/{MANIFEST_PATH}"),
+            legacy.as_bytes(),
+        )
+        .await;
+        assert_eq!(
+            read(file_system, task).await,
+            Err(IntegrityError::InvalidManifest),
+            "{older}"
+        );
+        assert_eq!(run(&standard, &[PATH]).await, Err(1), "{older}");
+    }
 
-    assert_eq!(
-        read(file_system, task).await,
-        Err(IntegrityError::InvalidManifest)
-    );
-    assert_eq!(run(&standard, &[PATH]).await, Err(1));
-
-    // Replace the bundle with the layout that a format 3 reinstall publishes.
+    // Replace the manifest with the one that a reinstallation publishes.
     overwrite(
         file_system,
         task,

@@ -281,7 +281,6 @@ impl Shell {
                         .get_user(self.task)
                         .map_err(Error::FailedToSetTaskUser)?,
                 )
-                .await
                 .map_err(|_| Error::FailedToGetTaskIdentifier)?,
             Err(_) => loop {
                 // Keep the login state out of the idle future (applications#491).

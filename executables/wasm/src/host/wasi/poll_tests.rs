@@ -105,9 +105,9 @@ fn polling_rejects_invalid_requests_without_output_side_effects() {
         .write(GuestPointer::new(1), subscription(1, 0, 0))
         .unwrap();
     for (input, events, count, written, errno) in [
-        (0, 100, 1, 200, PollError::Fault),
-        (1, 0, 1, 200, PollError::Fault),
-        (1, 100, 1, 0, PollError::Fault),
+        (4096, 100, 1, 200, PollError::Fault),
+        (1, 4065, 1, 200, PollError::Fault),
+        (1, 100, 1, 4093, PollError::Fault),
         (1, 100, 0, 200, PollError::Invalid),
         (1, 100, 65, 200, PollError::Invalid),
         (WasmUsize::MAX, 100, 1, 200, PollError::Fault),
