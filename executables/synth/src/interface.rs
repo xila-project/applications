@@ -116,6 +116,12 @@ fn note_name(note: u8) -> String {
     )
 }
 
+/// Opens the window and handles its events until the window closes.
+pub fn run() -> wasm::Result<()> {
+    let mut interface = Interface::new()?;
+    unsafe { interface.run() }
+}
+
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {

@@ -71,6 +71,10 @@ This also applies to a failed `unwrap`, `expect` or `assert!`. The runner
 writes the trap (`UnreachableCodeReached`) to standard error and exits with
 status 1.
 
+The host can refuse a graphics call, for example with status 6 when it has not
+enough memory. Do not `unwrap` such a result. Return it to `main`, write it to
+standard error and exit with status 1, as the bundled guests do.
+
 To get the panic message, build the guest with a plain Cargo command, then run
 it with `--developer-mode`:
 

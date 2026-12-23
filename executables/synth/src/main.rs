@@ -7,9 +7,9 @@ mod interface;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    let mut interface = interface::Interface::new().unwrap();
-    unsafe {
-        interface.run().unwrap();
+    if let Err(error) = interface::run() {
+        eprintln!("Synth graphics error: {error}");
+        std::process::exit(1);
     }
 }
 

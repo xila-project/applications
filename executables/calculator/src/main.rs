@@ -11,9 +11,9 @@ mod interface;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    let mut calculator_gui = interface::Interface::new().unwrap();
-    unsafe {
-        calculator_gui.run().unwrap();
+    if let Err(error) = interface::run() {
+        eprintln!("Calculator graphics error: {error}");
+        std::process::exit(1);
     }
 }
 
