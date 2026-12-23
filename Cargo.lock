@@ -2938,6 +2938,7 @@ dependencies = [
  "embassy-sync",
  "fnv",
  "xila-authentication",
+ "xila-task",
  "xila-time",
  "xila-users",
 ]

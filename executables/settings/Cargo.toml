@@ -28,6 +28,7 @@ drivers_peripherals = { workspace = true, features = ["power"] }
 peripherals = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
+shell_authentication = { workspace = true, features = ["test-harness"] }
 critical-section = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

@@ -160,7 +160,7 @@ pub(crate) mod tests {
         // time zone test expects that no setting is stored.
         #[cfg(feature = "first-boot-assistant")]
         crate::first_boot::tests::exercise_ui(context, graphics).await;
-        crate::settings::tests::exercise_short_password(context, graphics).await;
+        crate::settings::tests::exercise_password_change(context, graphics).await;
         crate::settings::tests::exercise_suspended_password_change(context, graphics).await;
         // Run last because the lifecycle controller accepts one restart per process.
         #[cfg(feature = "factory-reset")]

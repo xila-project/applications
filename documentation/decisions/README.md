@@ -59,3 +59,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0053](0053-report-application-failures-on-the-desk.md) | Report application failures on the desk | Proposed | 2026-12-18 |
 | [0054](0054-lay-out-applications-for-compact-displays.md) | Lay out applications for compact displays | Proposed | 2026-12-20 |
 | [0055](0055-share-shell-password-retry-limits.md) | Share the password retry limit between shells | Proposed | 2026-12-22 |
+| [0057](0057-change-the-own-password-in-a-root-task.md) | Change the own password in a short-lived root task | Proposed | 2026-12-23 |

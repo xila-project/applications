@@ -100,6 +100,10 @@
     },
     "warnings": {
       "short_password": "Hasło zmienione. Uwaga: mniej niż 8 znaków łatwo odgadnąć."
+    },
+    "errors": {
+      "system": "Błąd systemu: hasło nie zostało zmienione.",
+      "wait": "Odczekaj przed ponowną próbą."
     }
   },
   "general": {

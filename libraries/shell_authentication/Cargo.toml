@@ -15,6 +15,7 @@ test-harness = []
 authentication = { workspace = true }
 embassy-sync = { workspace = true }
 fnv = { version = "1", default-features = false }
+task = { workspace = true }
 time = { workspace = true }
 users = { workspace = true }
 

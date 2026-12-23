@@ -41,9 +41,13 @@ disk; an in-memory or newly formatted disk starts with the default appearance.
 ## Password
 
 The Password tab accepts a new password of fewer than 8 characters and then
-shows a warning. It refuses an empty password. The tab cannot change the
-password of a normal user
-([#608](https://github.com/xila-project/applications/issues/608)).
+shows a warning. It refuses an empty password.
+
+The tab changes only the password of the user that runs Settings. Account
+records are readable by root only, so a short-lived root task checks the
+current password and then sets the new one. The check counts against the retry
+limit of the logins. The root account has no password record
+([decision 0057](../../documentation/decisions/0057-change-the-own-password-in-a-root-task.md)).
 
 ## Screen idle
 

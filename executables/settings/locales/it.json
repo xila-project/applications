@@ -100,6 +100,10 @@
     },
     "warnings": {
       "short_password": "Password modificata. Attenzione: con meno di 8 caratteri è facile indovinarla."
+    },
+    "errors": {
+      "system": "Errore di sistema: la password non è stata modificata.",
+      "wait": "Attendi prima di riprovare."
     }
   },
   "general": {

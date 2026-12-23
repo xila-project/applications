@@ -1,5 +1,10 @@
 use crate::error::Result;
-use alloc::{ffi::CString, string::String};
+use alloc::{
+    borrow::Cow,
+    ffi::CString,
+    string::{String, ToString},
+};
+use shell_authentication::PasswordChangeError;
 use xila::authentication;
 use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
@@ -17,6 +22,12 @@ pub struct PasswordTab {
 
 /// A copy of a password field, overwritten with zeros when dropped.
 struct Secret(String);
+
+impl AsRef<str> for Secret {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
 
 impl Drop for Secret {
     fn drop(&mut self) {
@@ -94,37 +105,22 @@ impl PasswordTab {
         Ok((Secret(String::from(current)), Secret(String::from(new))))
     }
 
-    /// Change the password of the current user. This function does not use
-    /// LVGL.
+    /// Change the password of the user that runs Settings. This function does
+    /// not use LVGL.
     async fn change_password(
         &self,
-        current: &str,
-        new: &str,
-    ) -> core::result::Result<(), &'static str> {
-        let task_manager = &self.context.task_manager;
-        let task = task_manager.get_current_task_identifier().await;
-        let user = task_manager
-            .get_user(task)
-            .map_err(|_| "Failed to get current user")?;
-        let users_manager = &self.context.users_manager;
-        let user_name = users_manager
-            .get_user_name(user)
-            .await
-            .map_err(|_| "Failed to get username")?;
-
-        let authentication_context = authentication::Context {
+        current: Secret,
+        new: Secret,
+    ) -> core::result::Result<(), PasswordChangeError> {
+        let task_manager = self.context.task_manager;
+        let context = authentication::Context {
             virtual_file_system: self.context.virtual_file_system,
             task_manager,
-            users_manager,
-            task,
+            users_manager: self.context.users_manager,
+            task: task_manager.get_current_task_identifier().await,
         };
-        authentication::user::authenticate_user(&authentication_context, &user_name, current)
+        shell_authentication::change_own_password(context, self.context.time_manager, current, new)
             .await
-            .map_err(|_| "Current password is incorrect")?;
-        authentication::user::change_user_password(&authentication_context, &user_name, new)
-            .await
-            .map_err(|_| "Failed to change password")?;
-        Ok(())
     }
 
     /// Change the password if an event asked for it. The caller must not hold
@@ -137,12 +133,19 @@ impl PasswordTab {
             let _guard = graphics_manager.lock().await;
             self.read_passwords()
         };
-        let result = match passwords {
-            Ok((current, new)) => self
-                .change_password(&current.0, &new.0)
-                .await
-                .map(|()| shell_authentication::is_short_password(&new.0)),
-            Err(message) => Err(message),
+        let result: core::result::Result<bool, Cow<'static, str>> = match passwords {
+            Ok((current, new)) => {
+                let is_short = shell_authentication::is_short_password(&new.0);
+                match self.change_password(current, new).await {
+                    Ok(()) => Ok(is_short),
+                    Err(PasswordChangeError::Wait) => Err(t!("password.errors.wait").into()),
+                    Err(PasswordChangeError::WrongPassword) => {
+                        Err(authentication::Error::InvalidPassword.to_string().into())
+                    }
+                    Err(PasswordChangeError::System) => Err(t!("password.errors.system").into()),
+                }
+            }
+            Err(message) => Err(message.into()),
         };
 
         let _guard = graphics_manager.lock().await;
@@ -157,7 +160,7 @@ impl PasswordTab {
                 self.set_password_status(message, false);
                 self.clear_password_fields();
             }
-            Err(message) => self.set_password_status(message, true),
+            Err(message) => self.set_password_status(&message, true),
         }
     }
 
