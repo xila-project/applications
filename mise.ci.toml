@@ -133,7 +133,10 @@ tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
 test -d "${XILA_APPLICATIONS_DIRECTORY:?Set XILA_APPLICATIONS_DIRECTORY to the directory of the released guests}"
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test calculator --test clock --test dashboard --test digits --test hardware_lab --test home_assistant --test pixel_painter --test serpent --test serpent_memory --test shortcuts --test synth --test text_editor --test tile_merge
+# Each test file that loads a guest with `tests/support/applications.rs`.
+tests=$(grep -l "support/applications.rs" executables/wasm/tests/*.rs | sed "s|.*/|--test |; s|[.]rs$||")
+test -n "$tests"
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics $tests
 """
 
 [tasks."ci:test-shell-feature-sets"]
