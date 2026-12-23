@@ -412,30 +412,51 @@ async fn status<C: CommandContext>(
     Ok(())
 }
 
-/// The strongest access point of the latest scan with this name.
+/// The security that `connect` asks for on this radio. A WPA2/WPA3 network
+/// also accepts WPA2.
+fn requested_authentication(
+    authentication: WifiAuthentication,
+    capabilities: &WifiCapabilities,
+) -> WifiAuthentication {
+    if authentication == WifiAuthentication::WPA2_WPA3_PERSONAL
+        && !capabilities.supports(authentication)
+    {
+        WifiAuthentication::WPA2_PERSONAL
+    } else {
+        authentication
+    }
+}
+
+/// The access point of the latest scan that `connect` joins for this name.
+///
+/// A secured access point comes first, also when the radio does not support it:
+/// a name that the scan shows as secured never connects as open. A supported
+/// access point comes next, then the strongest one.
 async fn find_access_point(
     interface: &mut File<'_>,
     name: &str,
+    capabilities: &WifiCapabilities,
 ) -> Result<Option<WifiAccessPoint>, WifiError> {
     let count = interface.control(GET_WIFI_SCAN_RESULT_COUNT, &()).await?;
-    let mut strongest: Option<WifiAccessPoint> = None;
+    // Compare one integer: a tuple comparison costs more flash.
+    let rank = |access_point: &WifiAccessPoint| {
+        let authentication = access_point.authentication;
+        let secured = i16::from(authentication != WifiAuthentication::OPEN);
+        let supported = i16::from(
+            capabilities.supports(requested_authentication(authentication, capabilities)),
+        );
+        secured * 1024 + supported * 512 + i16::from(access_point.rssi)
+    };
+    let mut best: Option<WifiAccessPoint> = None;
     for index in 0..count.count {
         let candidate = access_point(interface, count.generation, index).await?;
         if candidate.ssid.as_bytes().ok() == Some(name.as_bytes())
-            && strongest.is_none_or(|current| {
-                (
-                    candidate.authentication != WifiAuthentication::OPEN,
-                    candidate.rssi,
-                ) > (
-                    current.authentication != WifiAuthentication::OPEN,
-                    current.rssi,
-                )
-            })
+            && best.is_none_or(|current| rank(&candidate) > rank(&current))
         {
-            strongest = Some(candidate);
+            best = Some(candidate);
         }
     }
-    Ok(strongest)
+    Ok(best)
 }
 
 async fn connect<C: CommandContext>(
@@ -452,7 +473,7 @@ async fn connect<C: CommandContext>(
     // The scan of an earlier command or of Settings names the security of the
     // network. A hidden network is not in the results: its security follows
     // from the password.
-    let known = find_access_point(interface, name).await?;
+    let known = find_access_point(interface, name, &capabilities).await?;
     let mut password = Password::with_capacity(MAXIMUM_PASSWORD_BYTES);
     if known.is_none_or(|known| known.authentication != WifiAuthentication::OPEN) {
         read_secret_line(context, &mut password, display_name).await?;
@@ -467,13 +488,7 @@ async fn connect<C: CommandContext>(
         },
         |known| known.authentication,
     );
-    let authentication = if authentication == WifiAuthentication::WPA2_WPA3_PERSONAL
-        && !capabilities.supports(authentication)
-    {
-        WifiAuthentication::WPA2_PERSONAL
-    } else {
-        authentication
-    };
+    let authentication = requested_authentication(authentication, &capabilities);
     if !capabilities.supports(authentication) {
         return Err(WifiError::UnsupportedSecurity);
     }
@@ -494,10 +509,12 @@ async fn connect<C: CommandContext>(
         // The controller accepts a connection only while it is disconnected.
         disconnect(interface).await?;
     }
+    // Name the security, so that an open network is never joined unnoticed.
     context
         .write_out_fmt(format_args!(
-            "{}\n",
-            t!("wifi.connecting_to", arg0 = display_name)
+            "{} ({})\n",
+            t!("wifi.connecting_to", arg0 = display_name),
+            security_label(authentication)
         ))
         .await?;
     interface

@@ -1,15 +1,24 @@
 //! Tests of the `wifi` command on the deterministic mock Wi-Fi interface.
 use super::*;
 use crate::execution::write_all;
-use core::time::Duration;
-use device::wifi::{
-    CONNECT_WIFI_CLIENT, SET_WIFI_RADIO_STATE, START_WIFI_SCAN, WifiAccessPoint,
-    WifiAuthentication, WifiClientConfiguration, WifiConnectionErrorKind, WifiPassword,
-    WifiRadioState, WifiScanConfiguration, WifiSsid,
+use core::{
+    task::{Context, Poll},
+    time::Duration,
 };
-use drivers_core::wifi::{MockWifiAccessPoint, MockWifiConfiguration, MockWifiController};
+use device::wifi::{
+    CONNECT_WIFI_CLIENT, GET_WIFI_CAPABILITIES, GET_WIFI_SCAN_RESULT, SET_WIFI_RADIO_STATE,
+    START_WIFI_SCAN, WifiAccessPoint, WifiAuthentication, WifiClientConfiguration,
+    WifiConnectionErrorKind, WifiPassword, WifiRadioState, WifiScanConfiguration, WifiSsid,
+};
+use drivers_core::wifi::{
+    MockWifiAccessPoint, MockWifiConfiguration, MockWifiController, MockWifiRunner,
+};
 use xila::{
-    file_system::{CreateFlags, Flags},
+    file_system::{
+        ControlCommand, ControlCommandIdentifier, CreateFlags, DirectBaseOperations,
+        DirectCharacterDevice, Flags, MountOperations, Size,
+    },
+    shared::AnyByLayout,
     task,
     users::UserIdentifier,
 };
@@ -28,10 +37,85 @@ async fn shell_with_fixture(input: &[u8], mut fixture: MockWifiConfiguration) ->
 /// The same shell, with the latencies of the fixture as given, so a test can
 /// hold the radio busy for a known time.
 async fn shell_with_fixture_timings(input: &[u8], fixture: MockWifiConfiguration) -> Shell {
+    let (controller, runner) = MockWifiController::new(fixture).unwrap();
+    shell_with_controller(input, controller, runner).await
+}
+
+/// A radio with the security of the Espressif driver: open and WPA2 only. The
+/// mock radio supports every security, so this wrapper changes its answers.
+struct Wpa2Radio {
+    mock: MockWifiController,
+    /// Report the WPA2 access points as WPA2/WPA3 access points. The mock
+    /// behind them still accepts WPA2 only, as they do from this radio.
+    transition: bool,
+}
+
+impl DirectBaseOperations for Wpa2Radio {
+    fn read(
+        &self,
+        context: &mut Context<'_>,
+        buffer: &mut [u8],
+        position: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        self.mock.read(context, buffer, position)
+    }
+
+    fn write(
+        &self,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+        position: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        self.mock.write(context, buffer, position)
+    }
+
+    fn control(
+        &self,
+        context: &mut Context<'_>,
+        command: ControlCommandIdentifier,
+        input: &AnyByLayout,
+        output: &mut AnyByLayout,
+    ) -> Poll<xila::io_error::Result<()>> {
+        let result = self.mock.control(context, command, input, output);
+        if matches!(result, Poll::Ready(Ok(()))) {
+            if command == GET_WIFI_CAPABILITIES::IDENTIFIER {
+                GET_WIFI_CAPABILITIES::cast_output(output)
+                    .unwrap()
+                    .authentication_mask = 0b0011;
+            } else if self.transition && command == GET_WIFI_SCAN_RESULT::IDENTIFIER {
+                let access_point = GET_WIFI_SCAN_RESULT::cast_output(output).unwrap();
+                if access_point.authentication == WifiAuthentication::WPA2_PERSONAL {
+                    access_point.authentication = WifiAuthentication::WPA2_WPA3_PERSONAL;
+                }
+            }
+        }
+        result
+    }
+}
+
+impl MountOperations for Wpa2Radio {}
+impl DirectCharacterDevice for Wpa2Radio {}
+
+/// The shell of [`shell_with_fixture`] on a [`Wpa2Radio`].
+async fn shell_with_wpa2_radio(
+    input: &[u8],
+    mut fixture: MockWifiConfiguration,
+    transition: bool,
+) -> Shell {
+    fixture.scan_latency = Duration::from_millis(10);
+    fixture.connect_latency = Duration::from_millis(10);
+    let (mock, runner) = MockWifiController::new(fixture).unwrap();
+    shell_with_controller(input, Wpa2Radio { mock, transition }, runner).await
+}
+
+async fn shell_with_controller(
+    input: &[u8],
+    controller: impl DirectCharacterDevice + 'static,
+    runner: MockWifiRunner,
+) -> Shell {
     let mut standard = testing::initialize(false, true).await;
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
-    let (controller, runner) = MockWifiController::new(fixture).unwrap();
     let (packets, _) = xila::network::create_loopback_device();
     context
         .network_manager
@@ -578,5 +662,97 @@ async fn a_busy_radio_rejects_new_requests_cleanly() {
         contents(&shell, "/shell-output")
             .await
             .contains("Xila demo")
+    );
+}
+
+/// The demonstration fixture with a second, stronger access point that has the
+/// name of the WPA2 one.
+fn twin_fixture(authentication: WifiAuthentication, credential: &[u8]) -> MockWifiConfiguration {
+    let mut fixture = MockWifiConfiguration::demo();
+    let mut access_point = fixture.access_points[0].access_point;
+    access_point.bssid = [2, 0, 0, 0, 0, 3];
+    access_point.rssi = -15;
+    access_point.authentication = authentication;
+    fixture.access_points.push(MockWifiAccessPoint {
+        access_point,
+        credential: WifiPassword::new(credential).unwrap(),
+        outcome: WifiConnectionErrorKind::NONE,
+    });
+    fixture
+}
+
+#[task::test]
+async fn connect_prefers_a_supported_twin() {
+    let fixture = twin_fixture(WifiAuthentication::WPA3_PERSONAL, b"xila-demo");
+    let mut shell = shell_with_wpa2_radio(b"xila-demo\n", fixture, false).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    let status = shell
+        .execute_line("wifi connect 'Xila demo'")
+        .await
+        .unwrap();
+    assert_eq!(status, 0, "{}", contents(&shell, "/shell-errors").await);
+    assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.ends_with("-42 dBm, channel 6, WPA2\n"), "{output}");
+}
+
+#[task::test]
+async fn connect_keeps_an_unsupported_secured_network_over_an_open_twin() {
+    let mut fixture = twin_fixture(WifiAuthentication::OPEN, b"");
+    fixture.access_points[0].access_point.authentication = WifiAuthentication::WPA3_PERSONAL;
+    let mut shell = shell_with_wpa2_radio(b"xila-demo\n", fixture, false).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    assert_ne!(
+        shell
+            .execute_line("wifi connect 'Xila demo'")
+            .await
+            .unwrap(),
+        0
+    );
+    let errors = contents(&shell, "/shell-errors").await;
+    assert!(errors.contains("does not support the security"), "{errors}");
+    let output = contents(&shell, "/shell-output").await;
+    assert!(!output.contains("Connecting to"), "{output}");
+}
+
+#[task::test]
+async fn connect_says_that_a_network_is_open() {
+    // The name is in the scan results, or the user submits an empty password
+    // for a name that is not there: the results can miss an access point.
+    for (input, scan) in [(b"".as_slice(), true), (b"\n".as_slice(), false)] {
+        let mut shell = shell(input).await;
+        if scan {
+            assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+        }
+        assert_eq!(
+            shell
+                .execute_line("wifi connect 'Xila open'")
+                .await
+                .unwrap(),
+            0
+        );
+        let output = contents(&shell, "/shell-output").await;
+        assert!(
+            output.contains("Connecting to Xila open... (open)\n"),
+            "{output}"
+        );
+    }
+}
+
+#[task::test]
+async fn connect_uses_wpa2_on_a_wpa2_wpa3_network_without_wpa3() {
+    let fixture = MockWifiConfiguration::demo();
+    let mut shell = shell_with_wpa2_radio(b"xila-demo\n", fixture, true).await;
+    assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
+    let status = shell
+        .execute_line("wifi connect 'Xila demo'")
+        .await
+        .unwrap();
+    assert_eq!(status, 0, "{}", contents(&shell, "/shell-errors").await);
+    let output = contents(&shell, "/shell-output").await;
+    assert!(output.contains("WPA2/WPA3  Xila demo"), "{output}");
+    assert!(
+        output.contains("Connecting to Xila demo... (WPA2)\n"),
+        "{output}"
     );
 }
