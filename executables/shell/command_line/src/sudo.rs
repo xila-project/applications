@@ -537,11 +537,7 @@ impl Shell {
                     .with_environment(environment)
                     .with_identity(target, target_group);
                 #[cfg(feature = "terminal-interrupt")]
-                let launch = {
-                    let mut launch = launch;
-                    launch.follow_interrupts = true;
-                    launch
-                };
+                let launch = launch.with_parent_interrupts();
                 let handle = match execute_with(
                     context,
                     &path,

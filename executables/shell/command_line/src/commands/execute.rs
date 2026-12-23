@@ -52,15 +52,19 @@ impl Shell {
         let arguments: Vec<String> = arguments.into_iter().map(|s| s.to_string()).collect();
 
         #[cfg(not(feature = "terminal-interrupt"))]
-        let command = xila::executable::execute(self.context, path, arguments, standard, None);
+        let command =
+            xila::executable::execute(self.context, path, arguments, standard, None).await;
         #[cfg(feature = "terminal-interrupt")]
-        let command = {
-            let mut launch = xila::executable::Launch::default();
-            launch.follow_interrupts = true;
-            xila::executable::execute_with(self.context, path, arguments, standard, None, launch)
-        };
+        let command = xila::executable::execute_with(
+            self.context,
+            path,
+            arguments,
+            standard,
+            None,
+            xila::executable::Launch::default().with_parent_interrupts(),
+        )
+        .await;
         let status = command
-            .await
             .map_err(|error| match error {
                 xila::executable::Error::PermissionDenied
                 | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {
