@@ -27,6 +27,7 @@
     "query": "Błąd zapytania: {message}",
     "storage": "Nie można odczytać ani zapisać ustawień",
     "timeout": "Grafana nie odpowiedziała na czas",
+    "token_for_new_server": "Wpisz token ponownie, aby użyć go z innym serwerem",
     "too_large": "Odpowiedź jest za duża",
     "unauthorized": "Grafana odrzuciła token (401 lub 403)"
   },

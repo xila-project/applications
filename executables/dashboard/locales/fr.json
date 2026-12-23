@@ -27,6 +27,7 @@
     "query": "Erreur de requête : {message}",
     "storage": "Impossible de lire ou d’enregistrer les réglages",
     "timeout": "Grafana n’a pas répondu à temps",
+    "token_for_new_server": "Saisissez à nouveau le jeton pour l’utiliser avec un autre serveur",
     "too_large": "La réponse est trop volumineuse",
     "unauthorized": "Grafana a refusé le jeton (401 ou 403)"
   },

@@ -27,6 +27,7 @@
     "query": "クエリエラー: {message}",
     "storage": "設定を読み込めないか保存できません",
     "timeout": "Grafana が時間内に応答しませんでした",
+    "token_for_new_server": "別のサーバーで使うには、トークンをもう一度入力してください",
     "too_large": "応答が大きすぎます",
     "unauthorized": "Grafana がトークンを拒否しました (401 または 403)"
   },

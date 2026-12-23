@@ -27,6 +27,7 @@
     "query": "Errore della query: {message}",
     "storage": "Impossibile leggere o salvare le impostazioni",
     "timeout": "Grafana non ha risposto in tempo",
+    "token_for_new_server": "Inserisci di nuovo il token per usarlo con un altro server",
     "too_large": "La risposta è troppo grande",
     "unauthorized": "Grafana ha rifiutato il token (401 o 403)"
   },

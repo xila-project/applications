@@ -27,6 +27,7 @@
     "query": "Erro de consulta: {message}",
     "storage": "Não foi possível ler ou salvar as configurações",
     "timeout": "O Grafana não respondeu a tempo",
+    "token_for_new_server": "Digite o token novamente para usá-lo com outro servidor",
     "too_large": "A resposta é grande demais",
     "unauthorized": "O Grafana recusou o token (401 ou 403)"
   },
