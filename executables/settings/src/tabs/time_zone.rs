@@ -21,12 +21,13 @@
 
 use crate::error::Result;
 use alloc::string::String;
-use core::fmt::Write;
+use core::{fmt::Write, future::Future};
 use xila::executable::ExecutableContext;
 use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
 use xila::io_error::Kind;
 use xila::local_time::{self, Setting, SettingError, TimeZone};
+use xila::shared::future::{SingleCopy, single_copy};
 
 /// Why a setting was not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,7 +362,19 @@ impl TimeZoneSection {
     /// Store the recorded setting, then show the result. The caller must not
     /// hold the graphics lock: the write runs without it, and the result is
     /// shown under it. Return true when the setting is stored.
-    pub async fn save_pending(&mut self, graphics_manager: &'static graphics::Manager) -> bool {
+    ///
+    /// The first boot assistant in the login of the graphical shell awaits
+    /// this function too. [`single_copy`] keeps one copy of its code in the
+    /// firmware.
+    #[inline(never)]
+    pub fn save_pending(
+        &mut self,
+        graphics_manager: &'static graphics::Manager,
+    ) -> SingleCopy<impl Future<Output = bool>> {
+        single_copy(self.save_pending_body(graphics_manager))
+    }
+
+    async fn save_pending_body(&mut self, graphics_manager: &'static graphics::Manager) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
