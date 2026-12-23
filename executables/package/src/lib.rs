@@ -25,7 +25,9 @@ use alloc::{
 };
 use core::num::NonZeroUsize;
 use xila::executable::{self, ExecutableTrait, Standard};
+use xila::task::TaskIdentifier;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
+use xila_package_manifest::Origin;
 
 pub struct PackageExecutable;
 
@@ -82,6 +84,22 @@ async fn read_line(standard: &mut Standard<'static>) -> Result<Option<String>, S
     }
 }
 
+/// The recorded origin of a package, to describe it. An origin that cannot be
+/// read is a warning here. An upgrade refuses it.
+async fn described_origin(
+    standard: &mut Standard<'static>,
+    task: TaskIdentifier,
+    name: &str,
+) -> Option<Origin> {
+    match repository::origin(standard.context.virtual_file_system, task, name).await {
+        Ok(origin) => origin,
+        Err(problem) => {
+            write_error_line(standard, &format!("package: warning: {problem}")).await;
+            None
+        }
+    }
+}
+
 async fn repository_command(
     standard: &mut Standard<'static>,
     operation: cli::RepositoryOperation<'_>,
@@ -94,7 +112,14 @@ async fn repository_command(
         .await;
     match operation {
         cli::RepositoryOperation::List => {
-            for repository in repository::list(vfs, task).await? {
+            for name in repository::names(vfs, task).await? {
+                let repository = match repository::read(vfs, task, &name).await {
+                    Ok(repository) => repository,
+                    Err(problem) => {
+                        write_error_line(standard, &format!("package: warning: {problem}")).await;
+                        continue;
+                    }
+                };
                 let key = repository
                     .root_key_bytes()
                     .map(|key| xila_package_manager::trust::fingerprint(&key))
@@ -314,7 +339,6 @@ async fn search_command(
     standard: &mut Standard<'static>,
     options: cli::Search<'_>,
 ) -> Result<(), String> {
-    let vfs = standard.context.virtual_file_system;
     let task = standard
         .context
         .task_manager
@@ -340,7 +364,7 @@ async fn search_command(
         };
         for package in packages {
             found = true;
-            let installed = match repository::origin(vfs, task, &package.name).await? {
+            let installed = match described_origin(standard, task, &package.name).await {
                 Some(origin) => format!("\tinstalled {}", origin.version),
                 None => String::new(),
             };
@@ -503,6 +527,11 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
             install_command(standard, &mut session, options, Mode::Upgrade).await
         }
         cli::Command::Remove { name } => {
+            // The removal deletes the origin, so it does not have to be valid.
+            if let Err(problem) = repository::origin(vfs, task, name).await {
+                write_error_line(standard, &format!("package: warning: {problem}")).await;
+                session.storage.ignored_record = Some(transaction::LAYOUT.origin(name));
+            }
             let removed = installation::remove(&mut session.storage, &transaction::LAYOUT, name)
                 .await
                 .map_err(|e| format!("cannot remove {name}: {e}"))?;
@@ -570,7 +599,7 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                 .await;
             }
             for name in install::list(vfs, task).await? {
-                let origin = match repository::origin(vfs, task, &name).await? {
+                let origin = match described_origin(standard, task, &name).await {
                     Some(origin) => format!(
                         "\t{}\t{}",
                         origin.version,

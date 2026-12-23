@@ -36,11 +36,17 @@ pub static FAILED_ORIGIN_WRITES: portable_atomic::AtomicUsize =
 pub struct VirtualStorage {
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
+    /// A damaged record that reads as missing, so that a removal can delete it.
+    pub ignored_record: Option<String>,
 }
 
 impl VirtualStorage {
     pub fn new(vfs: &'static VirtualFileSystem, task: TaskIdentifier) -> Self {
-        Self { vfs, task }
+        Self {
+            vfs,
+            task,
+            ignored_record: None,
+        }
     }
 }
 
@@ -90,6 +96,9 @@ impl Storage for VirtualStorage {
     }
 
     async fn read(&mut self, path: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
+        if self.ignored_record.as_deref() == Some(path) {
+            return Ok(None);
+        }
         repository::read_file(self.vfs, self.task, path, limit).await
     }
 

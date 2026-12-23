@@ -224,6 +224,16 @@ impl RepositoryState {
     }
 }
 
+/// One configured repository, or why its saved state is refused.
+pub async fn read(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    name: &str,
+) -> Result<Repository, String> {
+    Ok(load(vfs, task, name).await?.repository)
+}
+
+#[cfg(all(test, target_os = "linux"))]
 pub async fn list(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -249,7 +259,7 @@ async fn list_states(
 }
 
 /// The name of every configured repository, sorted.
-async fn names(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<String>, String> {
+pub async fn names(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<String>, String> {
     let mut directory = match Directory::open(vfs, task, Path::from_str(REPOSITORIES)).await {
         Ok(directory) => directory,
         Err(xila::io_error::Kind::NotFound) => {
@@ -848,7 +858,14 @@ pub async fn origin(
 ) -> Result<Option<Origin>, String> {
     installation::origin(&mut VirtualStorage::new(vfs, task), &LAYOUT, package)
         .await
-        .map_err(|e| error(&format!("invalid origin of {package}"), e))
+        .map_err(|e| invalid_origin(package, e))
+}
+
+/// Why an origin record is refused, with the command that deletes it.
+pub fn invalid_origin(package: &str, problem: installation::Error<String>) -> String {
+    format!(
+        "invalid origin of {package}: {problem}; `package remove {package}` removes the package and this record"
+    )
 }
 
 /// What was installed, and from where.

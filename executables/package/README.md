@@ -97,6 +97,14 @@ The installer refuses the saved state of an older system or a damaged one. Remov
 the repository with `package repository remove`, then add it again. The installed
 packages stay.
 
+`package repository list` reports such a state as a warning and lists the other
+repositories.
+
+The installer also refuses the origin record of an older system or a damaged one,
+because it pins the package key. `package list` and `package search` report it as
+a warning. `package remove` removes the package and the record. Then install the
+package again. The user data stays.
+
 The installer refuses a registry index after its expiry date. It compares the
 date with the system clock. Board firmware starts this clock at its build date
 or later, and the verified HTTPS client does not connect with an earlier time.
