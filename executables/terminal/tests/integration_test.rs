@@ -76,6 +76,9 @@ async fn stops_on_a_termination_request() {
     .unwrap();
     let task_manager = standard.context.task_manager;
     let parent = task_manager.get_current_task_identifier().await;
+    let graphics_manager = xila::graphics::ffi_manager();
+    let windows = || graphics_manager.with_lvgl(|lvgl| graphics_manager.get_window_count(lvgl));
+    let baseline_windows = windows().await.unwrap();
     let (application, identifier) = task_manager
         .spawn(parent, "Terminal", None, move |_| {
             terminal::TerminalExecutable::main(standard, vec![])
@@ -100,4 +103,9 @@ async fn stops_on_a_termination_request() {
         "the application ignored the request"
     );
     assert!(application.join().await.is_ok());
+    assert_eq!(
+        windows().await.unwrap(),
+        baseline_windows,
+        "the window stays after the application"
+    );
 }

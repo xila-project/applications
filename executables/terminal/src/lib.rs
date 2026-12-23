@@ -85,9 +85,29 @@ async fn mount_and_open(
 
 async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Result<()> {
     let terminal = Terminal::new(graphics::ffi_manager()).await?;
-
     let terminal = Box::leak(Box::new(terminal));
-    let virtual_file_system = standard.context.virtual_file_system;
+
+    let result = run_shell(task, terminal, standard).await;
+
+    // The leaked terminal never drops, so the window is deleted here. This
+    // also ends the input of the child shell, after a stop request too.
+    terminal.shut_down().await;
+
+    let _ = standard
+        .context
+        .virtual_file_system
+        .remove(task, &device_path(task).as_str())
+        .await;
+
+    result
+}
+
+/// Run the shell on the terminal until the window closes or a stop request.
+async fn run_shell(
+    task: TaskIdentifier,
+    terminal: &'static Terminal,
+    standard: &Standard<'static>,
+) -> Result<()> {
     let task_manager = standard.context.task_manager;
 
     let standard = mount_and_open(task, terminal, standard).await?;
@@ -104,12 +124,6 @@ async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Resul
     while !task_manager.termination_requested(task) && terminal.handle_events().await? {
         task::Manager::sleep(Duration::from_millis(20)).await;
     }
-    // The child shell reads the end of its input, also after a stop request.
-    terminal.close_input();
-
-    let _ = virtual_file_system
-        .remove(task, &device_path(task).as_str())
-        .await;
 
     Ok(())
 }
