@@ -77,9 +77,12 @@ define_wasi_module! {
         let Ok(resolution) = u64::try_from(resolution.as_nanos()) else {
             return Ok(Error::Overflow.into());
         };
-        memory
+        if memory
             .write(GuestPointer::new(resolution_ptr), resolution)
-            .ok_or(Interrupt::Trap(c"invalid output pointer"))?;
+            .is_none()
+        {
+            return Ok(Error::Fault.into());
+        }
         Ok(0)
     }
 
@@ -90,8 +93,9 @@ define_wasi_module! {
             Ok(now) => now,
             Err(error) => return Ok(i32::from(error)),
         };
-        write_clock(memory.as_mut_slice(), time_ptr.into(), now)
-            .ok_or(Interrupt::Trap(c"invalid output pointer"))?;
+        if write_clock(memory.as_mut_slice(), time_ptr.into(), now).is_none() {
+            return Ok(Error::Fault.into());
+        }
         Ok(0)
     }
 }
