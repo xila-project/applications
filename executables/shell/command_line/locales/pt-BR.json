@@ -8,6 +8,9 @@
       "password": "Senha: ",
       "username": "Nome de usuário: ",
       "create_account": "Nenhuma conta existe. Crie uma conta."
+    },
+    "warnings": {
+      "short_password": "Atenção: uma senha com menos de 8 caracteres é fácil de adivinhar."
     }
   },
   "completion": {

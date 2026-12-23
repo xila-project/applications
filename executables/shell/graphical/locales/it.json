@@ -35,7 +35,10 @@
       "password": "Password",
       "username": "Nome utente"
     },
-    "title": "Crea il tuo account"
+    "title": "Crea il tuo account",
+    "warnings": {
+      "short_password": "Attenzione: una password di meno di 8 caratteri è facile da indovinare."
+    }
   },
   "overview": {
     "title": "Applicazioni aperte",
