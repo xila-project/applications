@@ -111,3 +111,47 @@ fn native_stack_margin_is_capped_at_half_the_stack() {
         end + 12 * 1024
     );
 }
+
+#[test]
+fn a_runner_without_graphics_refuses_the_graphics_import() {
+    let refusal = admission::check_import("host", "xila_graphics_call_retry", false);
+    assert!(
+        matches!(refusal, Err(Error::UnsupportedModule(message)) if message.contains("no graphics"))
+    );
+    assert!(admission::check_import("host", "xila_graphics_call_retry", true).is_ok());
+    assert!(admission::check_import("host", "xila_task_metrics", false).is_ok());
+}
+
+#[test]
+fn refusals_of_wamr_say_what_the_board_lacks() {
+    let error = instantiation_error(
+        InterpreterError::Instantiation(
+            "WASM module instantiate failed: allocate linear memory failed".into(),
+        ),
+        131_072,
+    );
+    assert!(matches!(
+        error,
+        Error::Limit(Limit::OutOfMemory { bytes: 131_072 })
+    ));
+    assert!(matches!(
+        instantiation_error(InterpreterError::ExecutionEnvironment, 0),
+        Error::Wamr(InterpreterError::ExecutionEnvironment)
+    ));
+    assert!(matches!(
+        load_error(InterpreterError::UnlinkedImport),
+        Error::UnsupportedModule(message) if message.contains("does not provide")
+    ));
+}
+
+/// The block size in a refusal is the whole maximum of the module, or the
+/// initial memory plus the growth allowance.
+#[test]
+fn memory_block_has_the_size_of_the_reservation() {
+    let options = LaunchOptions::with_limits(64 * 1024, 128 * 1024, 64 * 1024, 16);
+    let block =
+        |module: &str| admission::memory_block(&wat::parse_str(module).unwrap(), options).unwrap();
+    assert_eq!(block("(module (memory 1))"), (2, 131_072));
+    assert_eq!(block("(module (memory 1 1))"), (1, 65_536));
+    assert_eq!(block("(module)"), (0, 0));
+}

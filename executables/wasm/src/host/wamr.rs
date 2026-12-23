@@ -16,6 +16,7 @@ use super::metrics_call::{
 use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
+use wamr_rust_sdk::interpreter::Error as InterpreterError;
 use wamr_rust_sdk::interpreter::{
     Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
     Module as RuntimeModule, Runtime,
@@ -29,6 +30,7 @@ use xila::{
 use super::{
     CallStatus, Engine, EngineSettings, ExecutionControl, GuestLaunch, LaunchOptions, Translation,
     error::{Error, Result},
+    limits::Limit,
     operations::Stop,
     wasi::{
         DirectoryVariant, Pending, WasiContext,
@@ -170,11 +172,39 @@ impl WamrEngine {
 pub struct Source {
     bytes: alloc::vec::Vec<u8>,
     maximum_pages: u32,
+    memory_block: usize,
 }
 
 pub struct Module<'runtime> {
     module: RuntimeModule<'runtime, State>,
     maximum_pages: u32,
+    memory_block: usize,
+}
+
+/// Says why WAMR cannot load a module.
+fn load_error(error: InterpreterError) -> Error {
+    match error {
+        InterpreterError::UnlinkedImport => Error::UnsupportedModule(
+            "it imports a function that this board does not provide, or with another type",
+        ),
+        error => error.into(),
+    }
+}
+
+/// Says why WAMR cannot instantiate a module with a linear memory block of
+/// `memory_block` bytes.
+fn instantiation_error(error: InterpreterError, memory_block: usize) -> Error {
+    match error {
+        InterpreterError::Instantiation(message)
+            if message.ends_with("allocate linear memory failed") =>
+        {
+            Limit::OutOfMemory {
+                bytes: memory_block,
+            }
+            .into()
+        }
+        error => error.into(),
+    }
 }
 
 pub struct Instance<'module, 'runtime> {
@@ -206,13 +236,14 @@ impl Engine for WamrEngine {
         options: LaunchOptions,
         _: EngineSettings,
     ) -> Result<(Self::Runtime, Self::Source)> {
-        let maximum_pages = admission::maximum_pages(&bytes, options)?;
+        let (maximum_pages, memory_block) = admission::memory_block(&bytes, options)?;
         let runtime = Runtime::new(IMPORTS)?;
         Ok((
             runtime,
             Source {
                 bytes,
                 maximum_pages,
+                memory_block,
             },
         ))
     }
@@ -223,10 +254,11 @@ impl Engine for WamrEngine {
         source: Self::Source,
         _: LaunchOptions,
     ) -> Result<Module<'runtime>> {
-        let module = runtime.load(source.bytes)?;
+        let module = runtime.load(source.bytes).map_err(load_error)?;
         Ok(Module {
             module,
             maximum_pages: source.maximum_pages,
+            memory_block: source.memory_block,
         })
     }
 
@@ -264,7 +296,8 @@ impl Engine for WamrEngine {
         #[allow(unused_mut, reason = "The native stack boundary is set on Xtensa")]
         let mut instance = module
             .module
-            .instantiate(state, stack_size, module.maximum_pages)?;
+            .instantiate(state, stack_size, module.maximum_pages)
+            .map_err(|error| instantiation_error(error, module.memory_block))?;
         instance.data_mut().in_start_function = false;
         // Linux keeps the default of the SDK. See #424.
         #[cfg(all(target_os = "none", target_arch = "xtensa"))]
