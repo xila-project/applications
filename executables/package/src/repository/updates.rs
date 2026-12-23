@@ -13,9 +13,7 @@ use xila::{executable::ExecutableContext, task::TaskIdentifier};
 use xila_package_manager::installation::Mode;
 use xila_package_manifest::SemanticVersion;
 
-use super::{
-    Match, Metadata, Persist, apply, find, load, origin, rotation_records, save, synchronize,
-};
+use super::{Match, Metadata, Persist, apply, find, load, origin, rotation_records, synchronize};
 use crate::{http, transaction::Session};
 
 pub enum Status {
@@ -69,9 +67,15 @@ impl Repositories {
             Some(found) => Metadata::Authenticated(found.repository, found.trusted, found.index),
             None => {
                 let state = load(vfs, task, repository).await?;
+                let persist = if session.is_some() {
+                    Persist::Save
+                } else {
+                    Persist::ReadOnly
+                };
                 // Only the root and the index show that a repository is
                 // unreachable. Another file can redirect to another server.
-                let (state, trusted, index) = match synchronize(context, task, state).await {
+                let (state, trusted, index) = match synchronize(context, task, state, persist).await
+                {
                     Ok(synchronized) => synchronized,
                     Err(problem) => {
                         if http::is_connection_failure(&problem) {
@@ -80,9 +84,6 @@ impl Repositories {
                         return Err(problem);
                     }
                 };
-                if session.is_some() {
-                    save(vfs, task, &state).await?;
-                }
                 Metadata::Authenticated(state.repository, trusted, index)
             }
         };

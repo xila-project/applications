@@ -1115,6 +1115,59 @@ async fn an_expired_index_is_refused() {
     assert_eq!(device.installed_version().await, None);
 }
 
+/// The root comes before the index, and it is saved when the index is refused.
+/// So a server with an old index cannot keep a removed root key in use.
+#[task::test]
+async fn an_expired_index_does_not_stop_a_new_root_key() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+    let upgrade = ["upgrade", NAME];
+
+    let release = Fixture::native("2.0.0", &developer);
+    registry.index_expires = 1_700_000_000;
+    replace_the_root_key(&mut registry, &release);
+    let error = package(&mut device.standard, &upgrade).await.unwrap_err();
+    assert!(error.contains("registry index has expired"), "{error}");
+    let saved = repository::list(device.vfs, device.task).await.unwrap();
+    assert_eq!(saved[0].root_version, 3);
+    assert_eq!(saved[0].root_key_bytes().unwrap(), public_key(&signer(12)));
+    assert_eq!(saved[0].index_version, 1);
+
+    // The signature is checked before the expiry: without it, the date of the
+    // index means nothing.
+    let signature = format!("{REGISTRY}/{INDEX_PATH}{SIGNATURE_SUFFIX}");
+    let index = registry.pages.lock().unwrap().files[&format!("{REGISTRY}/{INDEX_PATH}")].clone();
+    let forged = sign(&signer(11), INDEX_DOMAIN, &index);
+    registry
+        .pages
+        .lock()
+        .unwrap()
+        .files
+        .insert(signature, forged);
+    let error = package(&mut device.standard, &upgrade).await.unwrap_err();
+    assert_eq!(
+        error,
+        "xila: index.json rejected: signature not made by a trusted key"
+    );
+
+    // The saved key authenticates the root without the versions before it.
+    registry.index_expires = 4_000_000_000;
+    registry.publish(&[&release]);
+    registry
+        .pages
+        .lock()
+        .unwrap()
+        .files
+        .retain(|url, _| !url.contains("/roots/"));
+    package(&mut device.standard, &upgrade).await.unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+}
+
 #[task::test]
 async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     let mut device = Device::new().await;

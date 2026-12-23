@@ -80,6 +80,11 @@ each version must have a signature of the version before it. So a repository can
 replace its root key, and a removed root key no longer authorizes anything. The
 installer refuses the repository when a version is missing.
 
+The installer authenticates the root first, then the signature, the version and
+the expiry of the index. `package install` and `package upgrade` save a new root
+before they read the index, so an expired index does not keep a removed root key
+in use. The commands that only read, such as `package search`, save nothing.
+
 When a new root removes a repository key, the installer accepts an index of any
 version once. The holder of the removed key can have signed an index with a very
 high version, which must not block the new key.
@@ -106,9 +111,10 @@ a repository pin as a suite name and canonical Base64 payload, for example
 `ed25519:<base64>`.
 
 The installer reads only a registry `root.json` of format 3. It refuses a root
-of another format and reports both formats. The installer does not install firmware and does not enable the `firmware-update`
-feature of `xila-package-manager`. It still requires that a key of the
-`firmware_keys` list has no other role.
+of another format and reports both formats. The installer does not install
+firmware and does not enable the `firmware-update` feature of
+`xila-package-manager`. It still requires that a key of the `firmware_keys` list
+has no other role.
 
 Enable the `slh-dsa-sha2-128s` Cargo feature to verify SLH-DSA-SHA2-128s
 signatures and the Ed25519 hybrid. It is off by default. Check the target

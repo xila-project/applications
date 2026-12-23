@@ -484,7 +484,9 @@ pub async fn add(
     {
         return Err(format!("repository {} already exists", pending.name()));
     }
-    let (state, _, _) = synchronize(context, task, pending.state).await?;
+    // Save nothing before the index is accepted: a refused repository must not
+    // stay configured.
+    let (state, _, _) = synchronize(context, task, pending.state, Persist::ReadOnly).await?;
     save(vfs, task, &state).await?;
     Ok(state.repository)
 }
@@ -552,13 +554,22 @@ async fn synchronize_root(
 
 /// Authenticate the current root and index, refusing anything older than
 /// what this device already accepted.
+///
+/// With [`Persist::Save`], a new root is saved before the index is read. An
+/// index that is refused, for example an expired one, must not keep a removed
+/// root key in use.
 async fn synchronize(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     mut state: RepositoryState,
+    persist: Persist,
 ) -> Result<(RepositoryState, TrustedRoot, Index), String> {
     let vfs = context.virtual_file_system;
+    let saved_version = state.repository.root_version;
     let trusted = synchronize_root(vfs, task, &mut state).await?;
+    if persist == Persist::Save && state.repository.root_version != saved_version {
+        save(vfs, task, &state).await?;
+    }
     let repository = &mut state.repository;
     let name = &repository.name;
     let (index, index_signature) = fetch_signed(
@@ -595,6 +606,9 @@ async fn synchronize(
             rejected(name, INDEX_PATH, e) + hint
         })?;
     repository.index_version = index.version;
+    if persist == Persist::Save {
+        save(vfs, task, &state).await?;
+    }
     Ok((state, trusted, index))
 }
 
@@ -635,10 +649,7 @@ async fn find(
     let vfs = context.virtual_file_system;
     let (repository, trusted, index) = match metadata {
         Metadata::Fetch(state) => {
-            let (state, trusted, index) = synchronize(context, task, state).await?;
-            if persist == Persist::Save {
-                save(vfs, task, &state).await?;
-            }
+            let (state, trusted, index) = synchronize(context, task, state, persist).await?;
             (state.repository, trusted, index)
         }
         #[cfg(feature = "package-updates")]
@@ -1106,7 +1117,7 @@ pub async fn search(
     let mut results = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let name = repository.repository.name.clone();
-        let packages = synchronize(context, task, repository)
+        let packages = synchronize(context, task, repository, Persist::ReadOnly)
             .await
             .map(|(_, _, index)| matching(&index, query));
         results.push(Searched {
