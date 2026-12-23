@@ -46,6 +46,9 @@ log = { package = "xila-log", git = "https://github.com/xila-project/core", bran
 debug_protocol = { package = "xila-debug-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 console_protocol = { package = "xila-console-protocol", git = "https://github.com/xila-project/core", branch = "main" }
 peripherals = { package = "xila-peripherals", git = "https://github.com/xila-project/core", branch = "main" }
+# The open upstream pull requests, merged on a branch of the fork. Use the
+# crates.io release that contains them: https://github.com/Mubelotix/calendrier/pulls
+calendrier = { git = "https://github.com/AlixANNERAUD/calendrier", tag = "integration-2026-12-23", default-features = false }
 embedded-i18n = { version = "=0.2.1", default-features = false, features = [
   "backend-json",
 ] }

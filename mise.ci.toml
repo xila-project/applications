@@ -79,7 +79,11 @@ run = "python3 tools/ci/check_lvgl_header.py"
 
 [tasks."ci:clippy-guest"]
 extends = "ci:rust-wasi"
-run = "cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-story-writer -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -p xila-hardware-lab -- -D warnings"
+run = """
+set -eu
+cargo clippy --locked --target wasm32-wasip1 -p xila-clock --no-default-features -- -D warnings
+cargo clippy --locked --target wasm32-wasip1 -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-story-writer -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -p xila-hardware-lab -- -D warnings
+"""
 
 [tasks."ci:clippy-host"]
 extends = "ci:rust-wasi"

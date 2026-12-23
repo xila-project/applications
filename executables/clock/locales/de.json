@@ -37,6 +37,9 @@
   },
   "clock": {
     "controls": {
+      "close": "Schließen",
+      "show_republican_date": "Republikanisches Datum anzeigen",
+      "today": "Heute",
       "toggle_hour_format": "12-/24-Stunden-Format"
     },
     "errors": {

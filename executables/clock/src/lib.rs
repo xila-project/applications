@@ -1,7 +1,9 @@
 #![no_std]
 
+extern crate alloc;
 #[cfg(any(test, target_arch = "wasm32"))]
 extern crate std;
+pub mod date;
 pub mod sound;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub mod storage;
@@ -293,6 +295,8 @@ impl Alarm {
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub twelve_hour: bool,
+    /// Show the French Republican date below the date.
+    pub republican_date: bool,
     pub alarm: Option<Alarm>,
 }
 
@@ -301,7 +305,7 @@ impl Settings {
     pub fn encode(&self) -> [u8; SETTINGS_SIZE] {
         let mut bytes = [0; SETTINGS_SIZE];
         bytes[..4].copy_from_slice(b"CLK1");
-        bytes[4] = u8::from(self.twelve_hour);
+        bytes[4] = u8::from(self.twelve_hour) | u8::from(self.republican_date) << 1;
         if let Some(alarm) = self.alarm {
             bytes[5] = 1;
             bytes[6] = alarm.hour;
@@ -314,11 +318,12 @@ impl Settings {
         bytes
     }
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != SETTINGS_SIZE || &bytes[..4] != b"CLK1" || bytes[4] > 1 || bytes[5] > 1 {
+        if bytes.len() != SETTINGS_SIZE || &bytes[..4] != b"CLK1" || bytes[4] > 3 || bytes[5] > 1 {
             return None;
         }
         let mut settings = Self {
-            twelve_hour: bytes[4] != 0,
+            twelve_hour: bytes[4] & 1 != 0,
+            republican_date: bytes[4] & 2 != 0,
             alarm: None,
         };
         if bytes[5] != 0 {
