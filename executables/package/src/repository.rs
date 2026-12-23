@@ -26,7 +26,7 @@ use xila_package_manifest::{
     SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key, decode_repository, decode_rotation,
     decode_sha256, encode_public_key, index_packages, index_versions, root_version_path,
 };
-use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES};
+use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
 
 use crate::{
     http::{self, Sink},
@@ -126,10 +126,14 @@ fn configuration_path(name: &str) -> String {
     format!("{REPOSITORIES}/{name}.json")
 }
 
+/// Format of [`RepositoryState`]. Increment it with each change of the record.
+const STATE_FORMAT_VERSION: u32 = 1;
+
 /// Keep the policy floor, the keys and the versions in one record so a failed
 /// write cannot leave one updated without the other.
 #[derive(Serialize, Deserialize)]
 struct RepositoryState {
+    format_version: u32,
     /// Its `root_key` is a root key of the last accepted root.
     repository: Repository,
     minimum_root_policy: SuitePolicy,
@@ -147,6 +151,7 @@ impl RepositoryState {
     fn new(repository: Repository) -> Self {
         let floor = PolicyFloor::default();
         Self {
+            format_version: STATE_FORMAT_VERSION,
             repository,
             minimum_root_policy: floor.root,
             minimum_repository_policy: floor.repository,
@@ -211,6 +216,11 @@ impl RepositoryState {
     fn decode(bytes: &[u8]) -> Option<Self> {
         let text = core::str::from_utf8(bytes).ok()?;
         if let Ok(state) = miniserde::json::from_str::<Self>(text) {
+            // The parser ignores an unknown field, so only the version shows
+            // that another system wrote this record.
+            if state.format_version != STATE_FORMAT_VERSION {
+                return None;
+            }
             state.repository.validate().ok()?;
             return Some(state);
         }
@@ -291,7 +301,7 @@ async fn load(
         .await?
         .ok_or_else(|| format!("unknown repository {name}"))?;
     let state =
-        RepositoryState::decode(&bytes).ok_or_else(|| format!("the saved state of repository {name} is damaged or from an older system; run `package repository remove {name}`, then add the repository again"))?;
+        RepositoryState::decode(&bytes).ok_or_else(|| format!("the saved state of repository {name} is damaged or from another version of the system; run `package repository remove {name}`, then add the repository again"))?;
     if state.repository.name != name {
         return Err(format!(
             "repository file {name}.json names {}",
@@ -392,6 +402,22 @@ fn root_rejected(repository: &str, root: &[u8], problem: trust::Error) -> String
     }
 }
 
+/// The pin of a repository without an accepted root. Refuse a suite that this
+/// build cannot verify before the download, because its longer signature would
+/// only look like a response that is too large.
+fn pinned_key(repository: &Repository) -> Result<SuitePublicKey, String> {
+    let key = repository
+        .root_key_bytes()
+        .map_err(|_| format!("{}: invalid root key", repository.name))?;
+    if !cfg!(feature = "slh-dsa-sha2-128s") && key.suite() != Suite::Ed25519 {
+        return Err(format!(
+            "{}: this system cannot verify the signature suite of the root key",
+            repository.name
+        ));
+    }
+    Ok(key)
+}
+
 /// A repository whose root key the user still has to confirm.
 pub struct Pending {
     state: RepositoryState,
@@ -432,13 +458,7 @@ pub async fn prepare(
         root_key.unwrap_or(placeholder),
     )
     .map_err(|_| "invalid repository name, HTTPS URL or suite-tagged root key".to_string())?;
-    let pinned_key = root_key
-        .map(|_| {
-            repository
-                .root_key_bytes()
-                .map_err(|_| "invalid --root-key")
-        })
-        .transpose()?;
+    let pinned_key = root_key.map(|_| pinned_key(&repository)).transpose()?;
     let (bytes, signature) = fetch_signed(
         vfs,
         task,
@@ -502,6 +522,9 @@ async fn synchronize_root(
     state: &mut RepositoryState,
 ) -> Result<TrustedRoot, String> {
     let name = state.repository.name.clone();
+    if state.root_keys.is_empty() {
+        pinned_key(&state.repository)?;
+    }
     // A later root key can have a longer signature than the known keys.
     let (root, signature) = fetch_signed(
         vfs,
@@ -1161,7 +1184,6 @@ pub async fn install_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xila_package_verification::SuitePublicKey;
 
     #[test]
     fn decodes_lowercase_hex_digests_only() {
@@ -1192,6 +1214,39 @@ mod tests {
         assert_eq!(state.repository.root_version, 4);
         repository.index_version = 8;
         let old = xila_package_manifest::encode_repository(&repository).unwrap();
+        assert!(RepositoryState::decode(old.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn refuses_a_state_of_another_format() {
+        let key = encode_public_key(&SuitePublicKey::from_ed25519(&[7; 32]));
+        let repository = Repository::new("xila", "https://registry.xila.dev", &key).unwrap();
+        let seed = xila_package_manifest::encode_repository(&repository).unwrap();
+        let state = miniserde::json::to_string(&RepositoryState::new(repository));
+        assert!(RepositoryState::decode(state.as_bytes()).is_some());
+
+        // A newer format can add a field, which the parser ignores.
+        let field = format!(r#""format_version":{STATE_FORMAT_VERSION},"#);
+        let newer = format!(
+            r#""format_version":{},"added":1,"#,
+            STATE_FORMAT_VERSION + 1
+        );
+        for replacement in ["", r#""format_version":0,"#, &newer] {
+            let other = state.replacen(&field, replacement, 1);
+            assert_ne!(other, state);
+            assert!(
+                RepositoryState::decode(other.as_bytes()).is_none(),
+                "{other}"
+            );
+        }
+
+        // The descriptor of a system image has its own format.
+        let current = format!(
+            r#""format_version":{}"#,
+            xila_package_manifest::REPOSITORY_FORMAT_VERSION
+        );
+        let old = seed.replacen(&current, r#""format_version":1"#, 1);
+        assert_ne!(old, seed);
         assert!(RepositoryState::decode(old.as_bytes()).is_none());
     }
 
