@@ -669,6 +669,27 @@ async fn desktop_pages_open_windows_and_close_requests() {
     .await;
     active(first.as_object(), "short lift returns").await;
 
+    // A tap on the home indicator shows the desk. A tap beside it, or on the
+    // window above it, does not.
+    for (x, y) in [(40, 233), (160, 222)] {
+        manager
+            .inject_pointer_click(Point::new(x, y))
+            .await
+            .unwrap();
+        observe_unchanged(async || {
+            active(first.as_object(), "tap beside the home indicator").await;
+        })
+        .await;
+    }
+    manager
+        .inject_pointer_click(Point::new(160, 233))
+        .await
+        .unwrap();
+    active(null_mut(), "tap on the home indicator").await;
+    overview(false, "tap on the home indicator").await;
+    manager.inject_key_press(Key::Escape).await.unwrap();
+    active(first.as_object(), "escape after the tap").await;
+
     swipe_and_hold(manager, Point::new(150, 237), Point::new(150, 170)).await;
     active(null_mut(), "overview").await;
     overview(true, "hold opens the overview").await;

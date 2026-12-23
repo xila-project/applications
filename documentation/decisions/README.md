@@ -58,3 +58,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0052](0052-run-a-first-boot-assistant-after-the-first-account.md) | Run a first boot assistant after the first account | Accepted | 2026-12-18 |
 | [0053](0053-report-application-failures-on-the-desk.md) | Report application failures on the desk | Proposed | 2026-12-18 |
 | [0054](0054-lay-out-applications-for-compact-displays.md) | Lay out applications for compact displays | Proposed | 2026-12-20 |
+| [0056](0056-show-the-desk-on-a-tap-on-the-home-indicator.md) | Show the desk on a tap on the home indicator | Proposed | 2026-12-22 |

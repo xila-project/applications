@@ -41,6 +41,7 @@ Swipe up from the bottom edge of an application to lift it. The window and
 the pill follow the finger. Release past a quarter of the height, or flick, to
 show the desk. Release earlier to return to the application. Hold the finger
 still for 300 milliseconds during the lift to go to the overview instead.
+A tap or a click on the pill also shows the desk.
 
 The desk shows a strip with one icon for each open application. Tap an icon
 to switch to that application. Drag up anywhere on the desk to pull the
@@ -76,7 +77,7 @@ A Core modal, for example a dialog or a file browser, keeps the keypad while it
 is open. The shell takes no key and does not move the keypad until the modal
 closes.
 
-See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md) and [0027. Keep a way out of every application on a keypad and leave modal keys to the modal](decisions/0027-keypad-shortcuts-and-modal-ownership.md).
+See [0019. Use full-screen applications with edge navigation](decisions/0019-full-screen-shell-with-edge-gestures.md), [0056. Show the desk on a tap on the home indicator](decisions/0056-show-the-desk-on-a-tap-on-the-home-indicator.md) and [0027. Keep a way out of every application on a keypad and leave modal keys to the modal](decisions/0027-keypad-shortcuts-and-modal-ownership.md).
 
 The pages, the strip and the cards exist only while their panel is visible,
 also during a gesture. The shell moves objects and changes the opacity of the
