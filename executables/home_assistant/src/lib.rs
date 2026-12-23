@@ -9,6 +9,7 @@ embedded_i18n::i18n!("locales");
 
 pub mod api;
 pub mod configuration;
+pub mod credential;
 pub mod error;
 pub mod json;
 pub mod net;

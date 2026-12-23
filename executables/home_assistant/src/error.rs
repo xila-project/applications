@@ -6,6 +6,8 @@ pub enum Error {
     Configuration,
     /// No token file, or an empty one.
     MissingToken,
+    /// The saved token is for another server than the one in the settings.
+    TokenForNewServer,
     /// The network device could not be opened, or the connection failed.
     Network,
     /// The server did not answer in time.
