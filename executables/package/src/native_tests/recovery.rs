@@ -8,6 +8,7 @@ use xila::{
     shared::AnyByLayout,
     virtual_file_system,
 };
+use xila_package_manager::installation::RECORD_SUFFIX;
 
 const DISK_SIZE: usize = 512 * 1024;
 const DATA: &str = "/users/root/applications/example.xila.native/data/notes";
@@ -137,132 +138,262 @@ async fn recover(device: &mut Device) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+const UPGRADE: &[&str] = &["upgrade", ARCHIVE, "--public-key", KEY_PATH];
+const NEW_PROGRAM: &[u8] = b"\x7fELF native program, second version";
+
+/// A disk with version 1.0.0 installed and the archive of version 2.0.0.
+struct UpgradeTest {
+    standard: Standard<'static>,
+    disk: &'static UpgradeDisk,
+    image: Vec<u8>,
+}
+
+impl UpgradeTest {
+    async fn new() -> Self {
+        let standard = testing::initialize(false, false).await;
+        let disk = UpgradeDisk::new();
+        let filesystem = little_fs::FileSystem::new_format(disk, Self::options()).unwrap();
+        let mut device = mount(&standard, filesystem).await;
+        device
+            .standard
+            .context
+            .task_manager
+            .set_user(device.task, UserIdentifier::ROOT)
+            .unwrap();
+        virtual_file_system::hierarchy::create_default_hierarchy(device.vfs, device.task)
+            .await
+            .unwrap();
+        device
+            .vfs
+            .ensure_user_application_directories(device.task, UserIdentifier::ROOT, NAME)
+            .await
+            .unwrap();
+        write(device.vfs, device.task, DATA, b"user notes").await;
+        let developer = signer(1);
+        let key = public_key(&developer);
+        write(device.vfs, device.task, KEY_PATH, key.as_bytes()).await;
+        let archive = Fixture::native("1.0.0", &developer).archive();
+        device.install("install", &archive, KEY_PATH).await.unwrap();
+        let mut upgrade = Fixture::native("2.0.0", &developer);
+        upgrade.program_bytes = NEW_PROGRAM;
+        write(device.vfs, device.task, ARCHIVE, &upgrade.archive()).await;
+        // The install and archive write close their files before taking the image.
+        let image = disk.image();
+        Self {
+            standard,
+            disk,
+            image,
+        }
+    }
+
+    fn options() -> little_fs::Options {
+        little_fs::Options::new(256)
+    }
+
+    /// Mount what is on the disk, as after a restart.
+    async fn restart(&self) -> Device {
+        self.disk.writes_left.store(usize::MAX, Ordering::Relaxed);
+        let filesystem = little_fs::FileSystem::new(self.disk, Self::options()).unwrap();
+        mount(&self.standard, filesystem).await
+    }
+
+    /// Upgrade the installed version until `writes` disk writes are done.
+    async fn upgrade(&self, writes: usize) -> Result<(), String> {
+        self.disk.restore(&self.image);
+        let mut device = self.restart().await;
+        assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+        self.disk.writes_left.store(writes, Ordering::Relaxed);
+        // The interrupted mount stays unused.
+        package(&mut device.standard, UPGRADE).await
+    }
+
+    /// Verify that the upgrade works on this disk and count its writes.
+    async fn write_count(&self) -> usize {
+        let starting_count = usize::MAX - 1;
+        self.upgrade(starting_count).await.unwrap();
+        starting_count - self.disk.writes_left.load(Ordering::Relaxed)
+    }
+
+    /// Stop the creation of `path` before its attributes are on the disk.
+    async fn stop_creation(&self, path: &str, directory: bool) {
+        let image = self.disk.image();
+        let path = Path::from_str(path);
+        for writes in 0..1024 {
+            self.disk.restore(&image);
+            let device = self.restart().await;
+            self.disk.writes_left.store(writes, Ordering::Relaxed);
+            let _ = if directory {
+                Directory::create(device.vfs, device.task, path).await
+            } else {
+                File::write_to_path(device.vfs, device.task, path, b"data").await
+            };
+            let device = self.restart().await;
+            let problem = device.vfs.get_statistics(&path).await.err();
+            if problem == Some(Kind::MissingAttribute) {
+                return;
+            }
+        }
+        panic!("No cut leaves {path:?} without attributes");
+    }
+
+    /// A device that restarted after an upgrade stopped between its renames.
+    async fn stop_between_the_renames(&self) -> Device {
+        // Before the first rename the old version is installed. After the
+        // second rename the new version is installed. Bisect the write counts
+        // to find the interval between those operations.
+        let write_count = self.write_count().await;
+        let mut candidates = 0..write_count;
+        while candidates.start < candidates.end {
+            let writes = candidates.start + (candidates.end - candidates.start) / 2;
+            let result = self.upgrade(writes).await;
+            let device = self.restart().await;
+            match device.installed_version().await.as_deref() {
+                Some("1.0.0") => candidates.start = writes + 1,
+                Some("2.0.0") => candidates.end = writes,
+                Some(version) => {
+                    panic!("Unexpected installed version after {writes} writes: {version}")
+                }
+                None => {
+                    assert!(
+                        result.is_err(),
+                        "Upgrade returned success after {writes} writes"
+                    );
+                    assert!(on_disk(&device, transaction::JOURNAL).await);
+                    let previous = LAYOUT.bundle(&format!(".previous-{NAME}"));
+                    assert!(on_disk(&device, &previous).await);
+                    return device;
+                }
+            }
+        }
+        panic!("No cut in {write_count} writes left a journal and the previous bundle on disk");
+    }
+}
+
+async fn on_disk(device: &Device, path: &str) -> bool {
+    transaction::VirtualStorage::new(device.vfs, device.task)
+        .exists(path)
+        .await
+        .unwrap()
+}
+
+/// Assert that `version` is installed with its own files and origin.
+async fn assert_complete(device: &Device, version: &str) {
+    assert_eq!(device.installed_version().await.as_deref(), Some(version));
+    let origin = repository::origin(device.vfs, device.task, NAME).await;
+    assert_eq!(origin.unwrap().unwrap().version, version);
+    let program = if version == "1.0.0" {
+        PROGRAM
+    } else {
+        NEW_PROGRAM
+    };
+    let installed = LAYOUT.bundle(NAME);
+    let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
+    for (path, expected) in [
+        (format!("{installed}/executables/hello"), program),
+        (format!("{installed}/shortcuts/main.json"), SHORTCUT),
+        (String::from(DATA), b"user notes".as_slice()),
+    ] {
+        let bytes = storage.read(&path, 512).await.unwrap();
+        assert_eq!(bytes.as_deref(), Some(expected), "{path}");
+    }
+}
+
+/// Assert that no trace of an operation remains.
+async fn assert_clean(device: &Device) {
+    let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
+    assert!(!storage.exists(transaction::JOURNAL).await.unwrap());
+    assert_eq!(storage.list(install::INSTALLED_ROOT).await.unwrap(), [NAME]);
+}
+
 #[task::test]
 async fn recover_finishes_an_interrupted_upgrade_after_remount() {
-    let standard = testing::initialize(false, false).await;
-    let disk = UpgradeDisk::new();
-    let options = || little_fs::Options::new(256);
-    let mut device = mount(
-        &standard,
-        little_fs::FileSystem::new_format(disk, options()).unwrap(),
-    )
-    .await;
-    device
-        .standard
-        .context
-        .task_manager
-        .set_user(device.task, UserIdentifier::ROOT)
-        .unwrap();
-    virtual_file_system::hierarchy::create_default_hierarchy(device.vfs, device.task)
-        .await
-        .unwrap();
+    let test = UpgradeTest::new().await;
+    let mut device = test.stop_between_the_renames().await;
+    let output = recover(&mut device).await;
+    assert!(output.contains("completed."), "{output}");
+    assert_complete(&device, "2.0.0").await;
+    assert_clean(&device).await;
+    assert_eq!(recover(&mut device).await.trim(), "Nothing to recover.");
+}
+
+/// A power cut during a creation can leave an entry without attributes, which
+/// the virtual file system refuses to open.
+#[task::test]
+async fn entries_without_attributes_do_not_stop_a_recovery() {
+    let test = UpgradeTest::new().await;
+    drop(test.stop_between_the_renames().await);
+    let interrupted = test.disk.image();
+    for journal in [true, false] {
+        test.disk
+            .restore(if journal { &interrupted } else { &test.image });
+        let device = test.restart().await;
+        let staging = LAYOUT.bundle(".incoming-b");
+        Directory::create(device.vfs, device.task, Path::from_str(&staging))
+            .await
+            .unwrap();
+        for path in [".incoming-a", ".incoming-b/executables"] {
+            test.stop_creation(&LAYOUT.bundle(path), true).await;
+        }
+        for path in [
+            &LAYOUT.bundle(".incoming-b/file"),
+            &format!("{}.new", transaction::JOURNAL),
+            &format!("{}.new", LAYOUT.origin(NAME)),
+        ] {
+            test.stop_creation(path, false).await;
+        }
+        let mut device = test.restart().await;
+        recover(&mut device).await;
+        assert_complete(&device, if journal { "2.0.0" } else { "1.0.0" }).await;
+        assert_clean(&device).await;
+    }
+}
+
+/// The origin pins the package key. A record that lost its attributes must not
+/// read as missing, because an upgrade then accepts another key.
+#[task::test]
+async fn an_origin_without_attributes_is_refused() {
+    let test = UpgradeTest::new().await;
+    let path = LAYOUT.origin(NAME);
+    let sibling = format!("{path}{RECORD_SUFFIX}");
+    for incomplete in [&path, &sibling] {
+        test.disk.restore(&test.image);
+        let device = test.restart().await;
+        device
+            .vfs
+            .remove(device.task, Path::from_str(&path))
+            .await
+            .unwrap();
+        test.stop_creation(incomplete, false).await;
+
+        let mut device = test.restart().await;
+        let other = signer(2);
+        write(
+            device.vfs,
+            device.task,
+            OTHER_KEY_PATH,
+            public_key(&other).as_bytes(),
+        )
+        .await;
+        let archive = Fixture::native("2.0.0", &other).archive();
+        let problem = device
+            .install("upgrade", &archive, OTHER_KEY_PATH)
+            .await
+            .unwrap_err();
+        assert!(problem.contains("invalid origin"), "{problem}");
+        assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    }
+    // A removal deletes the damaged record.
+    test.disk.restore(&test.image);
+    let mut device = test.restart().await;
     device
         .vfs
-        .ensure_user_application_directories(device.task, UserIdentifier::ROOT, NAME)
+        .remove(device.task, Path::from_str(&path))
         .await
         .unwrap();
-    write(device.vfs, device.task, DATA, b"user notes").await;
-    let developer = signer(1);
-    write(
-        device.vfs,
-        device.task,
-        KEY_PATH,
-        public_key(&developer).as_bytes(),
-    )
-    .await;
-    device
-        .install(
-            "install",
-            &Fixture::native("1.0.0", &developer).archive(),
-            KEY_PATH,
-        )
+    test.stop_creation(&path, false).await;
+    device = test.restart().await;
+    package(&mut device.standard, &["remove", NAME])
         .await
         .unwrap();
-    let mut upgrade = Fixture::native("2.0.0", &developer);
-    upgrade.program_bytes = b"\x7fELF native program, second version";
-    write(device.vfs, device.task, ARCHIVE, &upgrade.archive()).await;
-    // The install and archive write close their files before taking the image.
-    let image = disk.image();
-    let previous = LAYOUT.bundle(&format!(".previous-{NAME}"));
-    let installed = LAYOUT.bundle(NAME);
-
-    // Verify that the upgrade works on this disk and count its writes.
-    let arguments = ["upgrade", ARCHIVE, "--public-key", KEY_PATH];
-    let mut device = mount(
-        &standard,
-        little_fs::FileSystem::new(disk, options()).unwrap(),
-    )
-    .await;
-    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
-    let starting_count = usize::MAX - 1;
-    disk.writes_left.store(starting_count, Ordering::Relaxed);
-    package(&mut device.standard, &arguments).await.unwrap();
-    let write_count = starting_count - disk.writes_left.load(Ordering::Relaxed);
-
-    // Before the first rename the old version is installed. After the second
-    // rename the new version is installed. Bisect the write counts to find
-    // the interval between those operations.
-    let mut candidates = 0..write_count;
-    while candidates.start < candidates.end {
-        let writes = candidates.start + (candidates.end - candidates.start) / 2;
-        disk.restore(&image);
-        let mut device = mount(
-            &standard,
-            little_fs::FileSystem::new(disk, options()).unwrap(),
-        )
-        .await;
-        disk.writes_left.store(writes, Ordering::Relaxed);
-        let result = package(&mut device.standard, &arguments).await;
-        // The interrupted mount stays unused. Reopen the data that reached
-        // the disk before the write failure.
-        disk.writes_left.store(usize::MAX, Ordering::Relaxed);
-
-        let mut device = mount(
-            &standard,
-            little_fs::FileSystem::new(disk, options()).unwrap(),
-        )
-        .await;
-        let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
-        if let Some(version) = device.installed_version().await {
-            match version.as_str() {
-                "1.0.0" => candidates.start = writes + 1,
-                "2.0.0" => candidates.end = writes,
-                _ => panic!("Unexpected installed version after {writes} writes: {version}"),
-            }
-            continue;
-        }
-        assert!(storage.exists(transaction::JOURNAL).await.unwrap());
-        assert!(storage.exists(&previous).await.unwrap());
-        assert!(
-            result.is_err(),
-            "Upgrade returned success after {writes} writes"
-        );
-
-        let output = recover(&mut device).await;
-        assert!(output.contains("completed."), "{output}");
-        assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
-        let origin = repository::origin(device.vfs, device.task, NAME)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(origin.version, "2.0.0");
-        for (path, expected) in [
-            (
-                format!("{installed}/executables/hello"),
-                upgrade.program_bytes,
-            ),
-            (format!("{installed}/shortcuts/main.json"), SHORTCUT),
-            (String::from(DATA), b"user notes".as_slice()),
-        ] {
-            assert_eq!(
-                storage.read(&path, 512).await.unwrap().as_deref(),
-                Some(expected)
-            );
-        }
-        assert!(!storage.exists(transaction::JOURNAL).await.unwrap());
-        assert_eq!(storage.list(install::INSTALLED_ROOT).await.unwrap(), [NAME]);
-        assert_eq!(recover(&mut device).await.trim(), "Nothing to recover.");
-        return;
-    }
-    panic!("No cut in {write_count} writes left a journal and the previous bundle on disk");
+    assert!(!on_disk(&device, &path).await);
 }
