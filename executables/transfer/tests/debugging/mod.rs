@@ -24,12 +24,10 @@ async fn add_user(
     context
         .users_manager
         .add_group(group, name, &[user])
-        .await
         .unwrap();
     context
         .users_manager
         .add_user(user, name, group, "/")
-        .await
         .unwrap();
 }
 
@@ -96,7 +94,6 @@ async fn each_missing_gate_and_identity_check_prevents_debugging() {
     context
         .users_manager
         .add_to_group(ADMINISTRATOR, SUDO_GROUP_IDENTIFIER)
-        .await
         .unwrap();
     assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
 
@@ -514,7 +511,6 @@ async fn an_allowed_session_captures_the_screen_and_injects_input() {
     context
         .users_manager
         .add_to_group(ADMINISTRATOR, SUDO_GROUP_IDENTIFIER)
-        .await
         .unwrap();
     for arguments in [&["enable"][..], &["enable", "debugging"]] {
         assert_eq!(transfer(context, task, arguments, b"").await.0, 0);

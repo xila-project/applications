@@ -415,7 +415,6 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     virtual_file_system
         .ensure_user_home(task, administrator)

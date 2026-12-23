@@ -25,7 +25,6 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
     let group = context
         .users_manager
         .get_group_identifier(users::names::SUDO_GROUP_NAME)
-        .await
         .unwrap();
     let authentication_context = authentication::Context {
         virtual_file_system,
@@ -36,7 +35,6 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     let second = authentication::user::create_user(
         &authentication_context,
@@ -46,11 +44,7 @@ async fn setup() -> (&'static ExecutableContext, TaskIdentifier) {
     )
     .await
     .unwrap();
-    context
-        .users_manager
-        .add_to_group(second, group)
-        .await
-        .unwrap();
+    context.users_manager.add_to_group(second, group).unwrap();
     for user in [administrator, second] {
         virtual_file_system
             .ensure_user_home(task, user)
@@ -131,12 +125,10 @@ async fn linked_c_demo_prints_and_writes_its_home_file() {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     let group = context
         .users_manager
         .get_group_identifier("administrator")
-        .await
         .unwrap();
     let standard = streams(context, task, "single").await;
     let handle = execute_with(
@@ -171,18 +163,12 @@ async fn two_linked_c_demo_instances_run_concurrently() {
     let group = context
         .users_manager
         .get_group_identifier("administrator")
-        .await
         .unwrap();
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
-    let second = context
-        .users_manager
-        .get_user_identifier("second")
-        .await
-        .unwrap();
+    let second = context.users_manager.get_user_identifier("second").unwrap();
 
     // Start both before joining either: they run concurrently on this executor.
     let first = execute_with(

@@ -718,7 +718,6 @@ impl Fixture {
         let administrator = context
             .users_manager
             .get_user_identifier("administrator")
-            .await
             .unwrap();
         virtual_file_system
             .ensure_user_home(task, administrator)

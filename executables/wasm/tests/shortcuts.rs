@@ -517,7 +517,6 @@ async fn launch(
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     context
         .virtual_file_system

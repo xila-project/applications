@@ -177,7 +177,6 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     context
         .virtual_file_system

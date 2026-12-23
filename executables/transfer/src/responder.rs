@@ -229,13 +229,12 @@ async fn is_privileged(users: &users::Manager, user: UserIdentifier) -> bool {
     if user == UserIdentifier::ROOT {
         return true;
     }
-    let Ok(groups) = users.get_user_groups(user).await else {
+    let Ok(groups) = users.get_user_groups(user) else {
         return false;
     };
     for group in groups {
         if users
             .get_group_name(group)
-            .await
             .is_ok_and(|name| name == users::names::SUDO_GROUP_NAME)
         {
             return true;
