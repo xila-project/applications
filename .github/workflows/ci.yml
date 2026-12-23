@@ -119,10 +119,14 @@ jobs:
           path: ${{ runner.temp }}/wasi-applications
       - name: "Test | WAMR host"
         env:
-          XILA_CALCULATOR_WASM: ${{ runner.temp }}/wasi-applications/calculator.wasm
+          XILA_APPLICATIONS_DIRECTORY: ${{ runner.temp }}/wasi-applications
         run: mise run ci:test-wamr
       - name: "Test | Run a guest on both engines"
         run: mise run ci:test-wasm-engines
+      - name: "Test | Released guests on Wasmi"
+        env:
+          XILA_APPLICATIONS_DIRECTORY: ${{ runner.temp }}/wasi-applications
+        run: mise run ci:test-released-guests
   abi:
     name: "Test / ABI (${{ matrix.memory }})"
     runs-on: ubuntu-latest

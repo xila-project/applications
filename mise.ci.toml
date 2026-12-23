@@ -107,7 +107,7 @@ extends = "ci:rust-wasi"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-test -f "${XILA_CALCULATOR_WASM:?Set XILA_CALCULATOR_WASM to the Calculator release guest}"
+test -f "${XILA_APPLICATIONS_DIRECTORY:?Set XILA_APPLICATIONS_DIRECTORY to the directory of the released guests}/calculator.wasm"
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
@@ -123,6 +123,17 @@ set -eu
 cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test engine_parity --test guest_address_zero
 cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr_fast_interpreter,graphics --test engine_parity --test guest_address_zero
 cargo check --locked -p xila-wasm --all-features --features xila/graphics_rendering_xrgb8888
+"""
+
+[tasks."ci:test-released-guests"]
+description = "Run the guest tests on Wasmi with the released guest modules"
+extends = "ci:rust-wasi"
+tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
+# The features of `ci:test-wasm-engines`, so that both tasks share one build.
+run = """
+set -eu
+test -d "${XILA_APPLICATIONS_DIRECTORY:?Set XILA_APPLICATIONS_DIRECTORY to the directory of the released guests}"
+cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test calculator --test clock --test dashboard --test digits --test hardware_lab --test home_assistant --test pixel_painter --test serpent --test serpent_memory --test shortcuts --test synth --test text_editor --test tile_merge
 """
 
 [tasks."ci:test-shell-feature-sets"]
