@@ -19,5 +19,7 @@ mod docs;
 pub mod model;
 pub mod net;
 pub mod state;
+// The event values come from the guest SDK, which host builds link only for tests.
+#[cfg(any(target_arch = "wasm32", test))]
 pub mod trigger;
 pub mod view;
