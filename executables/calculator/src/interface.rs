@@ -66,6 +66,12 @@ unsafe fn make_transparent(object: ObjectHandle) -> wasm::Result<()> {
     }
 }
 
+/// Opens the window and handles its events until the window closes.
+pub fn run() -> wasm::Result<()> {
+    let mut interface = Interface::new()?;
+    unsafe { interface.run() }
+}
+
 impl Interface {
     pub fn new() -> wasm::Result<Self> {
         unsafe {
