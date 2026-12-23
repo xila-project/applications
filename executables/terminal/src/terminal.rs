@@ -405,9 +405,9 @@ impl Terminal {
 
     /// End the input, delete the window and free the output.
     ///
-    /// The device node needs a `'static` terminal, so this value is never
-    /// dropped. Programs can keep the device open after the application ends:
-    /// their writes and control calls then fail.
+    /// Programs can keep the device open after the application ends: their
+    /// writes and control calls then fail. A call that runs at this moment
+    /// keeps the value alive.
     pub(crate) async fn shut_down(&self) {
         self.close_input();
         {
@@ -521,6 +521,8 @@ mod setup_failure_tests {
     };
 
     use super::{Error, Terminal};
+    use crate::device::TerminalDevice;
+    use portable_atomic_util::Arc;
     use xila::task;
 
     struct HeadlessScreen;
@@ -736,38 +738,51 @@ mod setup_failure_tests {
         let manager = headless_graphics_manager().await;
         let windows = || manager.with_lvgl(|lvgl| manager.get_window_count(lvgl));
         let baseline_windows = windows().await.unwrap();
-        let terminal = Terminal::new(manager).await.unwrap();
+        let terminal = Arc::new(Terminal::new(manager).await.unwrap());
+        let node = TerminalDevice::new(terminal.clone());
         let mut device = DeviceContext::new_empty();
-        terminal.open(&mut device).unwrap();
+        node.open(&mut device).unwrap();
         let mut task = Context::from_waker(Waker::noop());
 
         terminal.shut_down().await;
 
         assert_eq!(windows().await.unwrap(), baseline_windows);
-        assert_eq!(
-            terminal.write(&mut device, &mut task, b"late output", 0),
-            Poll::Ready(Err(Kind::BrokenPipe))
-        );
-        let attributes = TerminalAttributes::RAW;
-        assert_eq!(
-            terminal.control(
-                &mut device,
-                &mut task,
-                SET_TERMINAL_ATTRIBUTES::IDENTIFIER,
-                AnyByLayout::from(&attributes),
-                AnyByLayout::from_mutable(&mut ()),
-            ),
-            Poll::Ready(Err(Kind::BrokenPipe))
-        );
-        // The input is at its end, and the events of the window are gone.
-        assert_eq!(
-            terminal.read(&mut device, &mut task, &mut [0; 4], 0),
-            Poll::Ready(Ok(0))
-        );
-        assert!(terminal.handle_events().await.unwrap());
-        // A second shutdown finds no window.
-        terminal.shut_down().await;
-        terminal.close(&mut device).unwrap();
+        // Before and after the release, the program gets the same answers.
+        let weak = Arc::downgrade(&terminal);
+        let mut terminal = Some(terminal);
+        for released in [false, true] {
+            if released {
+                node.release();
+                terminal = None;
+                assert!(weak.upgrade().is_none(), "the terminal stays allocated");
+            }
+            assert_eq!(
+                node.write(&mut device, &mut task, b"late output", 0),
+                Poll::Ready(Err(Kind::BrokenPipe))
+            );
+            let attributes = TerminalAttributes::RAW;
+            assert_eq!(
+                node.control(
+                    &mut device,
+                    &mut task,
+                    SET_TERMINAL_ATTRIBUTES::IDENTIFIER,
+                    AnyByLayout::from(&attributes),
+                    AnyByLayout::from_mutable(&mut ()),
+                ),
+                Poll::Ready(Err(Kind::BrokenPipe))
+            );
+            // The input is at its end, and the events of the window are gone.
+            assert_eq!(
+                node.read(&mut device, &mut task, &mut [0; 4], 0),
+                Poll::Ready(Ok(0))
+            );
+            if let Some(terminal) = &terminal {
+                assert!(terminal.handle_events().await.unwrap());
+                // A second shutdown finds no window.
+                terminal.shut_down().await;
+            }
+        }
+        node.close(&mut device).unwrap();
     }
 
     #[task::test]

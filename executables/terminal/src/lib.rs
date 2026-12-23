@@ -28,13 +28,14 @@ use alloc::{
 };
 use core::{num::NonZeroUsize, time::Duration};
 use error::*;
+use portable_atomic_util::Arc;
 use xila::executable::Standard;
 use xila::graphics;
 use xila::log;
 use xila::task::{self, TaskIdentifier};
 use xila::virtual_file_system::ItemStatic;
 
-use crate::{error::Result, terminal::Terminal};
+use crate::{device::TerminalDevice, error::Result, terminal::Terminal};
 
 pub const SHORTCUT: &str = r#"
 {
@@ -56,7 +57,7 @@ fn device_path(task: TaskIdentifier) -> String {
 
 async fn mount_and_open(
     task: TaskIdentifier,
-    terminal: &'static Terminal,
+    device: &'static TerminalDevice,
     standard: &Standard<'static>,
 ) -> Result<Standard<'static>> {
     let virtual_file_system = &standard.context.virtual_file_system;
@@ -67,7 +68,7 @@ async fn mount_and_open(
     let _ = virtual_file_system.remove(task, &path).await;
 
     virtual_file_system
-        .mount_static(task, &path, ItemStatic::CharacterDevice(terminal))
+        .mount_static(task, &path, ItemStatic::CharacterDevice(device))
         .await?;
 
     let standard = Standard::open(
@@ -88,14 +89,17 @@ async fn inner_main(
     standard: &Standard<'static>,
     arguments: Vec<String>,
 ) -> Result<()> {
-    let terminal = Terminal::new(graphics::ffi_manager()).await?;
-    let terminal = Box::leak(Box::new(terminal));
+    let terminal = Arc::new(Terminal::new(graphics::ffi_manager()).await?);
+    // The node needs a `'static` value. It is small, and it frees the terminal.
+    let device: &'static TerminalDevice =
+        Box::leak(Box::new(TerminalDevice::new(terminal.clone())));
 
-    let result = run_shell(task, terminal, standard, arguments).await;
+    let result = run_shell(task, &terminal, device, standard, arguments).await;
 
-    // The leaked terminal never drops, so the window is deleted here. This
+    // A program can still use the terminal, so the window is deleted here. This
     // also ends the input of the child shell, after a stop request too.
     terminal.shut_down().await;
+    device.release();
 
     let _ = standard
         .context
@@ -112,13 +116,14 @@ async fn inner_main(
 /// is interactive. The window stays open after the command ends.
 async fn run_shell(
     task: TaskIdentifier,
-    terminal: &'static Terminal,
+    terminal: &Terminal,
+    device: &'static TerminalDevice,
     standard: &Standard<'static>,
     arguments: Vec<String>,
 ) -> Result<()> {
     let task_manager = standard.context.task_manager;
 
-    let standard = mount_and_open(task, terminal, standard).await?;
+    let standard = mount_and_open(task, device, standard).await?;
 
     xila::executable::execute(
         standard.context,
