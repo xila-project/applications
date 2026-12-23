@@ -73,8 +73,9 @@ pub struct View {
 
 impl View {
     pub async fn new(graphics: &'static graphics::Manager) -> Result<Self, NonZeroUsize> {
-        // The guard queues the window deletion when the lock is busy, so a
-        // construction error can drop OwnedWindow while the guard is held.
+        // `OwnedWindow::drop` queues the window deletion when the lock is
+        // busy, so a construction error can drop the window while the guard is
+        // held.
         let mut guard = graphics.lock().await;
         let mut window = guard
             .with_lvgl(|lvgl| graphics.create_window(lvgl).map_err(|_| crate::code(1)))
@@ -546,8 +547,10 @@ impl View {
         embassy_futures::select::select(
             xila::task::suspend(|context| {
                 self.window.register_waker(context.waker());
-                // The atomic waker does not remember a wake that arrived before
-                // registration: check the queue again before returning pending.
+                // The window keeps the last waker, so only an event before the
+                // first registration wakes nothing: check the queue after the
+                // registration. The check is skipped when another task holds
+                // the lock. Such an event then waits for the next wake.
                 if let Some(mut guard) = self.graphics.try_lock() {
                     let pending = guard
                         .with_lvgl(|lvgl| self.window.peek_event(lvgl))
