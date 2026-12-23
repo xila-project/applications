@@ -827,15 +827,10 @@ impl Desk {
             (standard, error)
         };
 
-        let result = executable::execute(
-            self.context,
-            &*shortcut.command,
-            shortcut.arguments,
-            standard,
-            None,
-        )
-        .await
-        .map_err(Error::FailedToExecuteShortcut);
+        let (command, arguments) = shortcut.take_launch();
+        let result = executable::execute(self.context, &*command, arguments, standard, None)
+            .await
+            .map_err(Error::FailedToExecuteShortcut);
 
         #[cfg(not(feature = "application-failures"))]
         result?;

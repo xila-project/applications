@@ -109,3 +109,83 @@ async fn stops_on_a_termination_request() {
         "the window stays after the application"
     );
 }
+
+/// Whether a label at or below `object` contains `text`. The caller holds the
+/// graphics lock.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+unsafe fn labels_contain(object: *mut xila::graphics::lvgl::lv_obj_t, text: &str) -> bool {
+    use xila::graphics::lvgl;
+    unsafe {
+        if lvgl::lv_obj_has_class(object, &lvgl::lv_label_class)
+            && core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(object))
+                .to_string_lossy()
+                .contains(text)
+        {
+            return true;
+        }
+        (0..lvgl::lv_obj_get_child_count(object))
+            .any(|index| labels_contain(lvgl::lv_obj_get_child(object, index as i32), text))
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn runs_its_arguments_as_a_command_and_keeps_the_output() {
+    use alloc::{string::ToString, vec};
+    use core::time::Duration;
+    use xila::executable::ExecutableTrait;
+    use xila::executable::mount_executables;
+    use xila::graphics::lvgl;
+
+    let standard = testing::initialize(true, false).await;
+    let context = standard.context;
+    mount_executables!(
+        context,
+        &context.virtual_file_system,
+        context.task_manager.get_current_task_identifier().await,
+        &[(
+            &"/applications/executables/command_line_shell",
+            command_line_shell::ShellExecutable
+        ),]
+    )
+    .await
+    .unwrap();
+    let task_manager = standard.context.task_manager;
+    let parent = task_manager.get_current_task_identifier().await;
+    let graphics_manager = xila::graphics::ffi_manager();
+    let (application, identifier) = task_manager
+        .spawn(parent, "Terminal", None, move |_| {
+            terminal::TerminalExecutable::main(
+                standard,
+                vec!["echo".to_string(), "output of the shortcut".to_string()],
+            )
+        })
+        .await
+        .unwrap();
+
+    let mut shown = false;
+    for _ in 0..500 {
+        shown = graphics_manager
+            // SAFETY: the session holds the graphics lock.
+            .with_lvgl(|_lvgl| unsafe {
+                Ok(labels_contain(
+                    lvgl::lv_screen_active(),
+                    "output of the shortcut\n",
+                ))
+            })
+            .await
+            .unwrap();
+        if shown {
+            break;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(shown, "the output of the command is not in the window");
+    // The window stays after the command ends.
+    assert!(!application.is_finished());
+
+    task_manager
+        .send_signal(identifier, task::signal::Signal::Termination)
+        .unwrap();
+    assert!(application.join().await.is_ok());
+}
