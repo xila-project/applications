@@ -92,12 +92,12 @@ pub(crate) struct Grid {
     tile_width: i32,
     tile_height: i32,
     gap: i32,
-    /// The space over, between and under the rows.
-    row_gap: i32,
     pad: i32,
     compact: bool,
     strip: i32,
     bottom: i32,
+    /// The space under the dots when no strip and no icons need more.
+    pill: i32,
 }
 
 fn tile_font(compact: bool) -> &'static lvgl::lv_font_t {
@@ -135,11 +135,8 @@ impl Grid {
                 .filter(|strip| height - strip - 2 * gap - dots / 2 >= row)
                 .unwrap_or(0);
             // Without the strip, keep the dots above the pill.
-            let bottom = if strip > 0 {
-                strip
-            } else {
-                Metrics::pixels(PILL_REST + PILL_HEIGHT + 2)
-            };
+            let pill = Metrics::pixels(PILL_REST + PILL_HEIGHT + 2);
+            let bottom = if strip > 0 { strip } else { pill };
             let area = (height - bottom).max(1);
             let smallest = Metrics::pixels(width_minimum).max(line * TILE_TEXT_HALF_LINES / 2);
             let columns = ((width - gap) / (smallest + gap)).max(1);
@@ -148,7 +145,6 @@ impl Grid {
             let usable = (area - dots / 2).max(1);
             let rows = ((usable - gap) / (row + gap)).max(1);
             let tile_height = row.min(usable - 2 * gap).max(1);
-            let row_gap = ((usable - rows * tile_height) / (rows + 1)).max(0);
             let icon = icon
                 .min(tile_width - 2 * pad)
                 .min(tile_height - line - 3 * pad)
@@ -163,11 +159,11 @@ impl Grid {
                 tile_width,
                 tile_height,
                 gap,
-                row_gap,
                 pad,
                 compact,
                 strip,
                 bottom,
+                pill,
             };
             // The icon holds a line of text. Without that space, the tile is
             // the name only.
@@ -194,9 +190,19 @@ impl Grid {
             dots,
             gap,
             rows,
-            row_gap: ((self.height - dots - rows as i32 * tile_height) / (rows as i32 + 1)).max(0),
             ..self
         }
+    }
+
+    /// The height of the pages, the space under the dots and the space over,
+    /// between and under the rows. An empty strip gives its space to the rows.
+    /// The number of rows does not change, so no tile moves to another page.
+    fn rows_layout(&self, strip_used: bool) -> (i32, i32, i32) {
+        let bottom = if strip_used { self.bottom } else { self.pill };
+        let height = (self.height + self.bottom - bottom).max(1);
+        let rows = self.rows as i32;
+        let row_gap = ((height - self.dots - rows * self.tile_height) / (rows + 1)).max(0);
+        (height, bottom, row_gap)
     }
 }
 
@@ -520,6 +526,8 @@ pub(crate) struct Views {
     pub(crate) panels: Box<Panels>,
     keyboard: Option<InputGroup>,
     dots: Object,
+    /// Whether the last layout of the rows left space for strip icons.
+    strip_used: Cell<Option<bool>>,
 }
 
 impl Views {
@@ -557,6 +565,9 @@ impl Views {
 
             let strip = checked(lvgl::lv_obj_create(desk))?;
             flatten(strip);
+            // The strip covers the rows while it is empty: only its icons
+            // take taps.
+            lvgl::lv_obj_remove_flag(strip, CLICK);
             lvgl::lv_obj_add_flag(strip, BUBBLE);
             lvgl::lv_obj_set_width(strip, lvgl::lv_pct(100));
             lvgl::lv_obj_set_height(strip, Metrics::pixels(STRIP_HEIGHT));
@@ -664,6 +675,7 @@ impl Views {
                 panels,
                 keyboard: Some(keyboard),
                 dots,
+                strip_used: Cell::new(None),
             })
         }
     }
@@ -755,55 +767,75 @@ impl Views {
             let pages = panels.pages;
             show(panels.strip, grid.strip > 0);
             panels.place();
-            lvgl::lv_obj_set_height(pages, grid.height);
             lvgl::lv_obj_set_height(self.dots, grid.dots);
-            lvgl::lv_obj_align(
-                self.dots,
-                lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID,
-                0,
-                -grid.bottom,
-            );
+            // No rows are placed yet, also if a tile fails.
+            self.strip_used.set(None);
             let per_page = grid.rows * grid.columns;
             let mut page = pages;
-            for shortcut in entries {
-                let index = paths.len();
-                if index.is_multiple_of(per_page) {
-                    page = checked(lvgl::lv_obj_create(pages))?;
-                    flatten(page);
-                    lvgl::lv_obj_add_flag(page, BUBBLE);
-                    lvgl::lv_obj_set_size(page, grid.width, grid.height);
-                    lvgl::lv_obj_set_x(page, (index / per_page) as i32 * grid.width);
+            // LVGL cannot show a text that holds a null character.
+            let entries = entries
+                .into_iter()
+                .filter(|shortcut| !shortcut.name.contains('\0') && !shortcut.icon.contains('\0'));
+            let built = 'build: {
+                for shortcut in entries {
+                    let index = paths.len();
+                    if index.is_multiple_of(per_page) {
+                        page = match checked(lvgl::lv_obj_create(pages)) {
+                            Ok(page) => page,
+                            Err(error) => break 'build Err(error),
+                        };
+                        flatten(page);
+                        lvgl::lv_obj_add_flag(page, BUBBLE);
+                        lvgl::lv_obj_set_width(page, grid.width);
+                        lvgl::lv_obj_set_x(page, (index / per_page) as i32 * grid.width);
+                    }
+                    let button = match self.button(page, index) {
+                        Ok(button) => button,
+                        Err(error) => break 'build Err(error),
+                    };
+                    if let Err(error) = fill_tile(button, &shortcut, grid, index % per_page) {
+                        lvgl::lv_obj_delete(button);
+                        break 'build Err(error);
+                    }
+                    paths.push(shortcut.path);
                 }
-                let button = self.button(page, index)?;
-                lvgl::lv_obj_set_style_pad_all(button, grid.pad, DEFAULT);
-                let position = index % per_page;
-                let width = grid.tile_width;
-                let height = grid.tile_height;
-                lvgl::lv_obj_set_size(button, width, height);
-                lvgl::lv_obj_set_pos(
-                    button,
-                    grid.gap + (position % grid.columns) as i32 * (width + grid.gap),
-                    grid.row_gap + (position / grid.columns) as i32 * (height + grid.row_gap),
-                );
-                lvgl::lv_theme_shadcn_set_variant(
-                    button,
-                    lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
-                );
-                lvgl::lv_obj_set_style_pad_row(button, grid.pad, DEFAULT);
-                if grid.icon == 0 {
-                    // The theme minimum can be higher than one line.
-                    lvgl::lv_obj_set_style_min_height(button, 0, DEFAULT);
-                } else {
-                    create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
-                }
-                label(button, &shortcut.name, tile_font(grid.compact))?;
-                paths.push(shortcut.path);
-            }
+                Ok(())
+            };
             lvgl::lv_obj_scroll_to_x(pages, 0, false);
+            self.place_rows(grid);
+            built
+        }
+    }
+
+    /// Set the vertical positions of the rows and of the dots. Call it after a
+    /// change of the strip icons.
+    pub(crate) unsafe fn place_rows(&self, grid: Grid) {
+        // SAFETY: the graphics lock is held and the pages belong to Views.
+        unsafe {
+            let used = lvgl::lv_obj_get_child_count(self.panels.strip) != 0;
+            if self.strip_used.replace(Some(used)) == Some(used) {
+                return;
+            }
+            let (height, bottom, row_gap) = grid.rows_layout(used);
+            let pages = self.panels.pages;
+            lvgl::lv_obj_set_height(pages, height);
+            lvgl::lv_obj_align(self.dots, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID, 0, -bottom);
+            for index in 0..lvgl::lv_obj_get_child_count(pages) as i32 {
+                let page = lvgl::lv_obj_get_child(pages, index);
+                lvgl::lv_obj_set_height(page, height);
+                for tile in 0..lvgl::lv_obj_get_child_count(page) as usize {
+                    let row = (tile / grid.columns) as i32;
+                    lvgl::lv_obj_set_y(
+                        lvgl::lv_obj_get_child(page, tile as i32),
+                        row_gap + row * (grid.tile_height + row_gap),
+                    );
+                }
+            }
             lvgl::lv_obj_invalidate(self.dots);
+            // The logo takes the space under the last row.
+            lvgl::lv_obj_update_layout(pages);
             self.panels.place_logo();
         }
-        Ok(())
     }
 
     /// Size the card row below the overview title.
@@ -1143,6 +1175,41 @@ unsafe fn carousel(parent: Object, snap: lvgl::lv_scroll_snap_t) -> Result<Objec
     }
 }
 
+/// Set the size, the column and the content of a new shortcut tile.
+///
+/// # Safety
+///
+/// The caller holds the graphics lock and `button` is live.
+unsafe fn fill_tile(
+    button: Object,
+    shortcut: &ShortcutEntry,
+    grid: Grid,
+    position: usize,
+) -> Result<()> {
+    unsafe {
+        lvgl::lv_obj_set_style_pad_all(button, grid.pad, DEFAULT);
+        let width = grid.tile_width;
+        lvgl::lv_obj_set_size(button, width, grid.tile_height);
+        lvgl::lv_obj_set_pos(
+            button,
+            grid.gap + (position % grid.columns) as i32 * (width + grid.gap),
+            0,
+        );
+        lvgl::lv_theme_shadcn_set_variant(
+            button,
+            lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
+        );
+        lvgl::lv_obj_set_style_pad_row(button, grid.pad, DEFAULT);
+        if grid.icon == 0 {
+            // The theme minimum can be higher than one line.
+            lvgl::lv_obj_set_style_min_height(button, 0, DEFAULT);
+        } else {
+            create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
+        }
+        label(button, &shortcut.name, tile_font(grid.compact))
+    }
+}
+
 unsafe fn label(parent: Object, text: &str, font: &'static lvgl::lv_font_t) -> Result<()> {
     // SAFETY: the lock is held. LVGL copies the text into its label.
     unsafe {
@@ -1217,5 +1284,28 @@ mod tests {
         assert_eq!(scale(FULL, 298), 298);
         assert_eq!(scale(FULL / 2, 298), 149);
         assert_eq!(scale(FULL - 300, 302), 211);
+    }
+
+    #[test]
+    fn an_empty_strip_gives_its_space_to_the_rows() {
+        let grid = super::Grid {
+            width: 480,
+            height: 250,
+            columns: 4,
+            rows: 3,
+            icon: 40,
+            dots: 12,
+            tile_width: 100,
+            tile_height: 70,
+            gap: 4,
+            pad: 3,
+            compact: false,
+            strip: 43,
+            bottom: 43,
+            pill: 11,
+        };
+        // Pages height, space under the dots, space over and between rows.
+        assert_eq!(grid.rows_layout(true), (250, 43, 7));
+        assert_eq!(grid.rows_layout(false), (282, 11, 15));
     }
 }

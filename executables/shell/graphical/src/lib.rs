@@ -392,6 +392,41 @@ mod tests {
         }
 
         #[task::test]
+        async fn empty_strip_does_not_take_taps_from_the_last_row() {
+            let names = [
+                "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
+            ];
+            with_desk(320, 244, &names, |views| unsafe {
+                let page = lvgl::lv_obj_get_child(views.panels.pages, 0);
+                let tile = lvgl::lv_obj_get_child(page, -1);
+                let strip = area(views.panels.strip);
+                assert!(area(tile).y2 > strip.y1, "the strip overlaps the last row");
+                let mut point = lvgl::lv_point_t {
+                    x: (area(tile).x1 + area(tile).x2) / 2,
+                    y: area(tile).y2,
+                };
+                assert_eq!(
+                    lvgl::lv_indev_search_obj(views.panels.root, &mut point),
+                    tile
+                );
+            })
+            .await;
+        }
+
+        #[task::test]
+        async fn shortcut_with_an_unusable_name_does_not_break_the_grid() {
+            let names = ["a", "b", "c", "d", "e\0", "f"];
+            with_desk(200, 240, &names, |views| unsafe {
+                let page = lvgl::lv_obj_get_child(views.panels.pages, 0);
+                assert_eq!(lvgl::lv_obj_get_child_count(page), 5);
+                let first = lvgl::lv_obj_get_child(page, 0);
+                let last = lvgl::lv_obj_get_child(page, -1);
+                assert!(area(last).y1 > area(first).y2, "the rows are apart");
+            })
+            .await;
+        }
+
+        #[task::test]
         async fn dialog_restores_keypad_focus_to_the_live_shell_group() {
             use graphics::modal_dialog::{Dialog, DialogOptions, DialogStatus};
 

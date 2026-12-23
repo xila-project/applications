@@ -669,6 +669,9 @@ impl Desk {
             {
                 warning!("Failed to build application strip: {error:?}");
             }
+            if let Some(grid) = self.grid {
+                self.views.place_rows(grid);
+            }
 
             lvgl::lv_obj_update_layout(panels.root);
             if overview {
