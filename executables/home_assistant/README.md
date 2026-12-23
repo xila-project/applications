@@ -31,7 +31,20 @@ of the server, the token, and the entities to show.
     (`attributes.media_title`, `attributes.media_artist`), the state with the
     volume in percent, and the previous, play or pause, next, volume down and
     volume up buttons, which call `media_previous_track`, `media_play_pause`,
-    `media_next_track`, `volume_down` and `volume_up`.
+    `media_next_track`, `volume_down` and `volume_up`;
+  - `climate`: the present temperature
+    (`attributes.current_temperature`) with the state, and the target
+    (`attributes.temperature`) between a minus and a plus button. The target
+    stays between `attributes.min_temp` and `attributes.max_temp`, in steps of
+    `attributes.target_temp_step`, or else 0.5 degrees (1 degree when
+    `attributes.temperature_unit` is `°F`). The application calls
+    `set_temperature` with the last value, 0.8 seconds after the last tap. A
+    mode with a temperature range shows the range and disables the buttons.
+    There is no control for the mode or the presets;
+  - `cover`: the state, and the open, stop and close buttons, which call
+    `open_cover`, `stop_cover` and `close_cover`. A button that
+    `attributes.supported_features` does not declare is hidden. There is no
+    control for the position or the tilt.
   - Any other domain shows its value only.
 - **Refresh:** on the configured period, after each action, and when the
   reload button is tapped.

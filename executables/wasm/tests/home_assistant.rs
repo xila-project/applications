@@ -45,6 +45,8 @@ const LIGHT: &str = include_str!("../../home_assistant/tests/fixtures/light.json
 const SWITCH: &str = include_str!("../../home_assistant/tests/fixtures/switch.json");
 const SENSOR: &str = include_str!("../../home_assistant/tests/fixtures/sensor.json");
 const MEDIA_PLAYER: &str = include_str!("../../home_assistant/tests/fixtures/media_player.json");
+const CLIMATE: &str = include_str!("../../home_assistant/tests/fixtures/climate.json");
+const COVER: &str = include_str!("../../home_assistant/tests/fixtures/cover.json");
 const SERVICE: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[]";
 const SERVICE_ERROR: &str =
     "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n\r\n{}";
@@ -161,6 +163,10 @@ impl ScriptedHomeAssistant {
             response("HTTP/1.1 200 OK", SWITCH)
         } else if line.starts_with("GET /api/states/sensor.outdoor_temperature ") {
             response("HTTP/1.1 200 OK", SENSOR)
+        } else if line.starts_with("GET /api/states/climate.living_room ") {
+            response("HTTP/1.1 200 OK", CLIMATE)
+        } else if line.starts_with("GET /api/states/cover.garage ") {
+            response("HTTP/1.1 200 OK", COVER)
         } else if line.starts_with("GET /api/states/media_player.television ") {
             response("HTTP/1.1 200 OK", MEDIA_PLAYER)
         } else {
@@ -1130,4 +1136,81 @@ async fn closes_during_picker_call() {
     send_close(manager).await;
     fixture.server.release_response();
     wait_join(manager, guest).await;
+}
+
+/// Whether the button with `caption` is hidden.
+async fn is_hidden(manager: &Manager, caption: &str) -> bool {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        let button = find_button(root, caption);
+        assert!(!button.is_null(), "no button with caption {caption:?}");
+        lvgl::lv_obj_has_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+    }
+}
+
+#[task::test]
+async fn controls_a_thermostat_and_a_cover() {
+    const MINUS: &str = "\u{F068}";
+    const PLUS: &str = "\u{F067}";
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(Some(b"test-token")).await;
+    fixture
+        .write_file(
+            CONFIGURATION_PATH,
+            br#"{"url": "http://homeassistant.local:8123", "refresh_seconds": 86400,
+                "entities": ["climate.living_room", "cover.garage"]}"#,
+        )
+        .await;
+    let guest = fixture.launch().await;
+    wait_label(manager, "Thermostat").await;
+    wait_refresh_finished(manager).await;
+    let present = text("climate.current")
+        .replace("{temperature}", "20.1°")
+        .replace("{state}", "heat");
+    wait_label(manager, &present).await;
+    wait_label(manager, "21.5°").await;
+    wait_label(manager, "closed").await;
+    // The cover cannot stop.
+    assert!(is_hidden(manager, "\u{F04D}").await);
+    assert!(!is_hidden(manager, "\u{F077}").await);
+
+    // Three fast taps make one request, with the last value.
+    for _ in 0..3 {
+        tap(manager, PLUS).await;
+    }
+    wait_label(manager, "23°").await;
+    fixture.server.requests(2);
+    tap(manager, MINUS).await;
+    wait_label(manager, "22.5°").await;
+    // The answer of the server replaces the chosen value after the send.
+    wait_label(manager, "21.5°").await;
+    wait_refresh_finished(manager).await;
+    let requests = fixture.server.requests(5);
+    let post = core::str::from_utf8(&requests[2]).unwrap();
+    assert!(
+        post.starts_with("POST /api/services/climate/set_temperature HTTP/1.1\r\n"),
+        "{post}"
+    );
+    assert!(
+        post.ends_with("\r\n\r\n{\"entity_id\":\"climate.living_room\",\"temperature\":22.5}"),
+        "{post}"
+    );
+
+    fixture.server.hold_next_response();
+    tap(manager, "\u{F078}").await;
+    fixture
+        .finish_refresh("POST /api/services/cover/close_cover ")
+        .await;
+    close_and_join(manager, guest).await;
+    let requests = fixture.server.requests(8);
+    let post = core::str::from_utf8(&requests[5]).unwrap();
+    assert!(
+        post.ends_with("\r\n\r\n{\"entity_id\":\"cover.garage\"}"),
+        "{post}"
+    );
 }

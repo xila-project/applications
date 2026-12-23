@@ -4,6 +4,9 @@
     "minutes": "{count}分",
     "seconds": "{count}秒"
   },
+  "climate": {
+    "current": "現在 {temperature}、{state}"
+  },
   "controls": {
     "turn_on": "オンにする"
   },

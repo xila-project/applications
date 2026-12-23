@@ -8,6 +8,7 @@
 embedded_i18n::i18n!("locales");
 
 pub mod api;
+pub mod climate;
 pub mod configuration;
 pub mod error;
 pub mod json;

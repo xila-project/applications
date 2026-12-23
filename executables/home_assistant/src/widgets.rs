@@ -19,6 +19,11 @@ pub const SYMBOL_PREVIOUS: &str = "\u{F048}";
 pub const SYMBOL_PLAY: &str = "\u{F04B}";
 pub const SYMBOL_PAUSE: &str = "\u{F04C}";
 pub const SYMBOL_NEXT: &str = "\u{F051}";
+pub const SYMBOL_STOP: &str = "\u{F04D}";
+pub const SYMBOL_PLUS: &str = "\u{F067}";
+pub const SYMBOL_MINUS: &str = "\u{F068}";
+pub const SYMBOL_UP: &str = "\u{F077}";
+pub const SYMBOL_DOWN: &str = "\u{F078}";
 
 /// Plain container without the card styling `object_create` gets from the theme.
 pub unsafe fn container(parent: ObjectHandle) -> wasm::Result<ObjectHandle> {

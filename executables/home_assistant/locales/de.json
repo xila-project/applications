@@ -4,6 +4,9 @@
     "minutes": "{count} Min.",
     "seconds": "{count} Sek."
   },
+  "climate": {
+    "current": "Ist {temperature}, {state}"
+  },
   "controls": {
     "turn_on": "Einschalten"
   },

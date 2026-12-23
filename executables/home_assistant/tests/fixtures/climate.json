@@ -1,0 +1,22 @@
+{
+  "entity_id": "climate.living_room",
+  "state": "heat",
+  "attributes": {
+    "friendly_name": "Thermostat",
+    "hvac_modes": ["off", "heat"],
+    "min_temp": 7,
+    "max_temp": 35,
+    "target_temp_step": 0.5,
+    "current_temperature": 20.1,
+    "temperature": 21.5,
+    "temperature_unit": "°C",
+    "supported_features": 385
+  },
+  "last_changed": "2026-11-25T10:00:00.000000+00:00",
+  "last_updated": "2026-11-25T10:00:00.000000+00:00",
+  "context": {
+    "id": "01KJ6V0Z0T8Y4W2Q3M9X1B7C5D",
+    "parent_id": null,
+    "user_id": null
+  }
+}
