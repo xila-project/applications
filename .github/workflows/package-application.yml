@@ -4,6 +4,7 @@ on:
   workflow_call:
     inputs:
       application:
+        # An application name, or `all` for all applications with throwaway keys.
         required: true
         type: string
     secrets:
@@ -39,12 +40,6 @@ jobs:
         with:
           name: wasi-applications
           path: ${{ runner.temp }}/wasi-applications
-      - name: "Validate | Manifest and shortcut, then stage package source"
-        env:
-          CI_APPLICATION: ${{ inputs.application }}
-          CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
-          CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
-        run: mise run ci:stage-package
       - name: "Setup | Locked package builder commit"
         id: package_manager
         run: mise run ci:package-manager-revision
@@ -55,28 +50,24 @@ jobs:
           ref: ${{ steps.package_manager.outputs.revision }}
           persist-credentials: false
           path: package-manager
-      - name: "Setup | Install linker packages"
-        run: mise run ci:packages-linker
       - name: "Build | Package builder"
         run: mise run ci:build-package-builder
-      - name: "Package | Build and sign"
+      - name: "Package | Stage, sign and verify"
         env:
+          CI_APPLICATION: ${{ inputs.application }}
+          CI_WASM_DIRECTORY: ${{ runner.temp }}/wasi-applications
           CI_PACKAGE_STAGING: ${{ runner.temp }}/package-source
           CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
+          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, package signing key' || 'verified, throwaway key (not published)' }}
           PACKAGE_SIGNING_KEY: ${{ env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed || '' }}
           XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
-        run: mise run ci:build-signed-package
-      - name: "Verify | Package signature and digest"
-        env:
-          CI_PACKAGE_DIRECTORY: ${{ runner.temp }}/package-output
-          CI_PACKAGE_MANIFEST: packaging/${{ inputs.application }}.json
-          CI_PACKAGE_SIGNATURE: ${{ env.SIGN_WITH_SECRET == 'true' && 'verified, package signing key' || 'verified, throwaway key (not published)' }}
-          XILA_PACKAGE_EXECUTABLE: ${{ github.workspace }}/package-manager/target/release/xila-package
-        run: mise run ci:verify-package
+        run: mise run ci:package-applications
       - name: "Report | Upload application package"
         uses: actions/upload-artifact@v7
         with:
-          name: package-${{ inputs.application }}
-          path: ${{ runner.temp }}/package-output/*
+          # `package-<application>` holds the files of one application: the
+          # release job reads it. `packages` holds one directory for each.
+          name: ${{ inputs.application == 'all' && 'packages' || format('package-{0}', inputs.application) }}
+          path: ${{ runner.temp }}/package-output/${{ inputs.application != 'all' && inputs.application || '' }}
           if-no-files-found: error
           retention-days: 14

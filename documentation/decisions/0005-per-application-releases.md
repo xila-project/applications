@@ -75,3 +75,23 @@ each signed archive.
 Before merging this update, provision the Base64-encoded tagged seed files
 in the ten signing secrets. The existing public keys keep the same Ed25519
 payload. Publish the new bundle format under fresh application versions.
+
+## Update for packaging on pull requests
+
+On a push to `main`, each application has its own packaging job. The job
+receives the signing secret of its application only. In all other runs, one
+job packages and verifies all applications with throwaway keys. This job has
+no signing secret. It installs the toolchain and builds `xila-package` one
+time, and not one time for each application. It tries each application and
+then reports all applications that failed.
+
+The list of applications is in the matrix of the `package` job in
+`.github/workflows/ci.yml`, for the runs on `main`. The other runs use the list
+of `tools/validate_manifests.py`. A test compares the two lists.
+
+The job of a run on `main` uploads the artifact `package-<application>`, which
+the `release` job reads. The job of the other runs uploads one artifact,
+`packages`, with one directory for each application.
+
+The packaging jobs link `xila-package` with the C compiler of the runner. They
+install no system package.

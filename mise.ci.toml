@@ -222,9 +222,16 @@ run = "npm ci"
 description = "Validate one application's manifest and shortcut and stage the package source"
 run = 'python3 tools/ci/stage_package.py --application "${CI_APPLICATION:?}" --wasm-directory "${CI_WASM_DIRECTORY:?}" --output "${CI_PACKAGE_STAGING:?}"'
 
+[tasks."ci:package-applications"]
+description = "Stage, sign and verify one application or all of them"
+run = "bash tools/ci/package_applications.sh"
+
 [tasks."ci:build-package-builder"]
 description = "Build the pinned package builder"
 tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+# Use the linker of the runner, and not `clang` and `mold` from
+# .cargo/config.toml, so that packaging installs no system package.
+env = { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "cc", RUSTFLAGS = "" }
 run = "cargo build --locked --release --manifest-path package-manager/Cargo.toml -p xila-package-builder"
 
 [tasks."ci:build-signed-package"]

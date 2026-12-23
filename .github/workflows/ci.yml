@@ -187,13 +187,19 @@ jobs:
           CI_LOCALES: ${{ matrix.locales }}
           XILA_JAPANESE_FONT_PATH: ${{ github.workspace }}/.ci-core-fonts/subsystems/graphics/fonts/SourceHanSansJP-Regular.otf
         run: mise run ci:localization-group
+  # One job packages all applications with throwaway keys. On a push to main,
+  # each application has its own job, so that a job receives the signing key of
+  # its application only (decision record 0005).
   package:
     name: "Package / ${{ matrix.app }}"
     needs: guest
     strategy:
       fail-fast: false
       matrix:
-        app: [calculator, clock, weather, pixel_painter, tile_merge, serpent, text_editor, synth, digits, story_writer, dashboard, home_assistant, shortcuts, hardware_lab]
+        app: >-
+          ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          '["calculator","clock","weather","pixel_painter","tile_merge","serpent","text_editor","synth","digits","story_writer","dashboard","home_assistant","shortcuts","hardware_lab"]' ||
+          '["all"]') }}
     uses: ./.github/workflows/package-application.yml
     with:
       application: ${{ matrix.app }}
