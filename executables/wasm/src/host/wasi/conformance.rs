@@ -2996,3 +2996,41 @@ async fn random_get_fills_the_guest_buffer_in_fixed_chunks() {
     );
     assert_eq!(guest.backend.suspensions(), suspensions);
 }
+
+#[task::test]
+async fn paths_that_are_not_utf8_are_rejected_before_the_call_waits() {
+    let mut guest = Guest::new().await;
+    let [pointer, length] = guest.text(0, "valid");
+    guest.put(5000, b"a\xff");
+    let invalid = [i(5000), i(2)];
+    let expected = errno(Error::Ilseq);
+    for name in [
+        "path_remove_directory",
+        "path_unlink_file",
+        "path_create_directory",
+    ] {
+        assert_eq!(
+            guest.call(name, &[i(ROOT), invalid[0], invalid[1]]),
+            expected,
+            "{name}"
+        );
+    }
+    // Both paths of a two-path call are checked.
+    for [target, link] in [[invalid, [pointer, length]], [[pointer, length], invalid]] {
+        assert_eq!(
+            guest.call(
+                "path_symlink",
+                &[target[0], target[1], i(ROOT), link[0], link[1]]
+            ),
+            expected
+        );
+        assert_eq!(
+            guest.call(
+                "path_rename",
+                &[i(ROOT), target[0], target[1], i(ROOT), link[0], link[1]]
+            ),
+            expected
+        );
+    }
+    assert_eq!(guest.backend.suspensions(), 0);
+}

@@ -112,7 +112,7 @@ fn as_sudo() -> Launch {
     Launch::default()
         .with_environment(vec![
             EnvironmentVariable::new("User", "root"),
-            EnvironmentVariable::new("Paths", "/applications/executables"),
+            EnvironmentVariable::new("PATH", "/applications/executables"),
             EnvironmentVariable::new(command_line_shell::SUDO_USER_VARIABLE, "administrator"),
         ])
         .with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT)
