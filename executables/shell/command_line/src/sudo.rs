@@ -33,7 +33,7 @@ use core::{fmt, time::Duration};
 use shell_authentication::{Attempt, Refusal};
 use xila::{
     authentication,
-    executable::{Standard, execute_with},
+    executable::{Launch, Standard, execute_with},
     file_system::{
         Kind, Path, PathOwned,
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
@@ -533,9 +533,15 @@ impl Shell {
                     .duplicate()
                     .await
                     .map_err(Error::FailedToOpenFile)?;
-                let launch = Self::command_launch()
+                let launch = Launch::default()
                     .with_environment(environment)
                     .with_identity(target, target_group);
+                #[cfg(feature = "terminal-interrupt")]
+                let launch = {
+                    let mut launch = launch;
+                    launch.follow_interrupts = true;
+                    launch
+                };
                 let handle = match execute_with(
                     context,
                     &path,

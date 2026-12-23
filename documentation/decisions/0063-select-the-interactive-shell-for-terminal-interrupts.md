@@ -32,3 +32,9 @@ Keep other stop signals pending. Leave the input mode under program control.
 The shell uses the existing tasks and streams. It needs no extra reader
 or pipe for terminal input. A terminal without this control keeps its
 usual behavior. A command that ignores signals can continue to run.
+
+Keep the default launch path when the feature is off. On 2026-12-23 the
+STM32F746G Discovery build used 379204 bytes of flash with that path.
+A shared launch helper used 381820 bytes with the feature off. Both builds
+used 5800 bytes of static RAM. These measurements include link-time
+optimization of the complete firmware.

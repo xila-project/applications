@@ -7,25 +7,9 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use xila::{
-    executable::{Launch, execute_with},
-    file_system::Path,
-};
+use xila::file_system::Path;
 
 impl Shell {
-    pub(crate) fn command_launch() -> Launch {
-        #[cfg(not(feature = "terminal-interrupt"))]
-        {
-            Launch::default()
-        }
-        #[cfg(feature = "terminal-interrupt")]
-        {
-            let mut launch = Launch::default();
-            launch.follow_interrupts = true;
-            launch
-        }
-    }
-
     pub async fn execute<'a, I>(&mut self, input: I, paths: &str) -> Result<usize>
     where
         I: IntoIterator<Item = &'a str>,
@@ -67,8 +51,15 @@ impl Shell {
 
         let arguments: Vec<String> = arguments.into_iter().map(|s| s.to_string()).collect();
 
-        let launch = Self::command_launch();
-        let status = execute_with(self.context, path, arguments, standard, None, launch)
+        #[cfg(not(feature = "terminal-interrupt"))]
+        let command = xila::executable::execute(self.context, path, arguments, standard, None);
+        #[cfg(feature = "terminal-interrupt")]
+        let command = {
+            let mut launch = xila::executable::Launch::default();
+            launch.follow_interrupts = true;
+            xila::executable::execute_with(self.context, path, arguments, standard, None, launch)
+        };
+        let status = command
             .await
             .map_err(|error| match error {
                 xila::executable::Error::PermissionDenied
