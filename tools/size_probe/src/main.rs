@@ -28,6 +28,8 @@ use activity::ActivityExecutable as Executable;
 use graphical_shell::ShellExecutable as Executable;
 #[cfg(feature = "installer")]
 use installer::PackageExecutable as Executable;
+#[cfg(feature = "settings")]
+use settings::SettingsExecutable as Executable;
 #[cfg(feature = "shell")]
 use shell::ShellExecutable as Executable;
 #[cfg(feature = "transfer")]
