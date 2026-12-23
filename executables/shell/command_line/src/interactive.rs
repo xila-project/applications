@@ -110,9 +110,7 @@ impl Shell {
     ) -> Result<Action> {
         let mut output = OutputBuffer::default();
         let prompt = alloc::format!("{}@{}:{}$ ", self.user, self.host, self.current_directory);
-        // No device control reports the terminal size yet, so the redraw
-        // assumes 80 columns.
-        let columns = screen::ASSUMED_TERMINAL_COLUMNS;
+        let columns = screen::columns(full_line_redraw);
         // ESC 7 marks the start of the edited line for the graphical terminal.
         // On a serial console it only saves the cursor position, which the
         // redraw never restores. When the prompt fills a row exactly, the
@@ -263,7 +261,7 @@ impl Shell {
         matches: &Matches,
         full_line_redraw: bool,
     ) {
-        let columns = screen::ASSUMED_TERMINAL_COLUMNS;
+        let columns = screen::columns(full_line_redraw);
         let file = self.standard.out();
         let mut sequence = String::new();
         screen::finish_line(

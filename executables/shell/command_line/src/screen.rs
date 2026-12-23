@@ -14,6 +14,20 @@ use core::fmt::Write;
 /// columns, the usual default.
 pub(crate) const ASSUMED_TERMINAL_COLUMNS: usize = 80;
 
+/// Return the terminal width to use for the redraw.
+///
+/// The graphical Terminal needs a full line redraw. Its widget wraps the text
+/// itself and keeps the edited command as one line, so the shell must not
+/// break the line: a line feed would commit the command to the scrollback
+/// (applications#540).
+pub(crate) const fn columns(full_line_redraw: bool) -> usize {
+    if full_line_redraw {
+        usize::MAX
+    } else {
+        ASSUMED_TERMINAL_COLUMNS
+    }
+}
+
 /// Display width of one character. East Asian Wide and Fullwidth characters
 /// take two columns, combining marks and zero-width characters take none,
 /// other printable characters take one, and control characters take none.

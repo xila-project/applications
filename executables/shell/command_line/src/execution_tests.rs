@@ -1425,6 +1425,8 @@ struct LoginTerminalState {
     pause_after: std::sync::Mutex<Option<usize>>,
     /// When set, setting attributes reports success but changes nothing.
     ignores_changes: bool,
+    /// While set, the device is a graphical terminal and records its output.
+    graphical_output: std::sync::Mutex<Option<Vec<u8>>>,
 }
 
 impl LoginTerminalState {
@@ -1463,7 +1465,16 @@ impl LoginTerminalState {
             read_error_after: std::sync::Mutex::new(None),
             pause_after: std::sync::Mutex::new(None),
             ignores_changes,
+            graphical_output: std::sync::Mutex::new(None),
         }))
+    }
+
+    /// A graphical terminal, which needs a full line redraw.
+    #[cfg(feature = "line-editing")]
+    fn graphical(input: &[u8]) -> &'static Self {
+        let state = Self::new(input);
+        *state.graphical_output.lock().unwrap() = Some(Vec::new());
+        state
     }
 
     fn set_blocked(&self, blocked: bool) {
@@ -1539,6 +1550,9 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         buffer: &[u8],
         _: xila::file_system::Size,
     ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        if let Some(output) = &mut *self.0.graphical_output.lock().unwrap() {
+            output.extend_from_slice(buffer);
+        }
         core::task::Poll::Ready(Ok(buffer.len()))
     }
 
@@ -1551,9 +1565,16 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
     ) -> core::task::Poll<xila::io_error::Result<()>> {
         use xila::file_system::{
             ControlCommand,
-            character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES},
+            character_device::{GET_TERMINAL_ATTRIBUTES, IS_A_TERMINAL, SET_TERMINAL_ATTRIBUTES},
         };
+        let graphical = self.0.graphical_output.lock().unwrap().is_some();
         xila::file_system::ready(|| match command {
+            IS_A_TERMINAL::IDENTIFIER if graphical => {
+                *IS_A_TERMINAL::cast_output(output)? = 1;
+                Ok(())
+            }
+            #[cfg(feature = "line-editing")]
+            crate::interactive::REQUIRES_FULL_LINE_REDRAW::IDENTIFIER if graphical => Ok(()),
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 if let Some(error) = self.0.get_error {
                     return Err(error);
@@ -1759,6 +1780,35 @@ async fn shell_with_scripted_terminal(
             .await
             .unwrap();
     (shell, state)
+}
+
+/// The graphical Terminal commits the edited command to its scrollback when it
+/// receives a line feed. A line feed before the end of the edit therefore
+/// repeats the command for each new character (applications#540).
+#[cfg(feature = "line-editing")]
+#[task::test]
+async fn graphical_terminal_receives_a_long_command_without_line_breaks() {
+    let command = format!("true {}", "x".repeat(200));
+    let path = "/devices/graphical_terminal";
+    let state = LoginTerminalState::graphical(format!("{command}\n").as_bytes());
+    let (mut shell, state) = shell_with_scripted_terminal(path, state).await;
+    shell.standard.standard_out = File::open(
+        shell.context.virtual_file_system,
+        shell.task,
+        path,
+        AccessFlags::Write.into(),
+    )
+    .await
+    .unwrap();
+
+    shell.main_interactive().await.unwrap();
+
+    let output = state.graphical_output.lock().unwrap().take().unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let (_, edit) = output.split_once("\x1b7").unwrap();
+    let (edit, _) = edit.split_once("\r\n").unwrap();
+    assert!(!edit.contains('\n'));
+    assert!(edit.ends_with(&command));
 }
 
 #[task::test]
