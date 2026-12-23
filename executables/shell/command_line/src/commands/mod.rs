@@ -103,6 +103,12 @@ use self::{
 pub trait CommandContext {
     fn executable_context(&self) -> &'static ExecutableContext;
     fn task_id(&self) -> TaskIdentifier;
+    #[cfg(feature = "terminal-interrupt")]
+    fn termination_requested(&self) -> bool {
+        self.executable_context()
+            .task_manager
+            .termination_requested(self.task_id())
+    }
     fn current_directory(&self) -> &Path;
     fn set_current_directory(&mut self, directory: PathOwned);
     fn stop(&mut self);
@@ -543,6 +549,10 @@ mod tests {
     }
 
     impl super::CommandContext for HelpContext {
+        #[cfg(feature = "terminal-interrupt")]
+        fn termination_requested(&self) -> bool {
+            false
+        }
         fn executable_context(&self) -> &'static xila::executable::ExecutableContext {
             self.executable_context
                 .expect("help must not access OS services")

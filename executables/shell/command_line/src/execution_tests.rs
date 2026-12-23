@@ -3982,3 +3982,29 @@ async fn foreground_selection_is_cleared_on_launch_failure() {
     assert!(terminal.foreground.lock().unwrap().is_none());
     assert_ne!(shell.last_status, 0);
 }
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_wakes_sleep_before_its_deadline() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/interrupt_sleep", b"").await;
+    let interrupt = async {
+        task::yield_now().await;
+        let target = terminal
+            .foreground
+            .lock()
+            .unwrap()
+            .expect("sleep has started");
+        target.interrupt().unwrap();
+    };
+    let result = select(
+        join(shell.execute_submitted("sleep 3"), interrupt),
+        task::Manager::sleep(core::time::Duration::from_secs(1)),
+    )
+    .await;
+    assert!(matches!(result, Either::First((Ok(130), ()))));
+    assert!(terminal.foreground.lock().unwrap().is_none());
+}
