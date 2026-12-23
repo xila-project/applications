@@ -93,6 +93,9 @@ class ApplicationPolicy(unittest.TestCase):
         keys = re.findall(r"matrix\.app == '([a-z_]+)' && secrets\.(XILA_PACKAGE_SIGNING_SEED_[A-Z_]+_B64)", package_job)
         self.assertCountEqual(keys, [(app, f'XILA_PACKAGE_SIGNING_SEED_{app.upper()}_B64') for app in GUESTS])
         self.assertNotIn('secrets[', package_job)
+        # One job for each application on main, one job for all of them elsewhere.
+        matrix = re.search(r"fromJSON\(" + re.escape(main_push) + r" &&\s+'(\[[^']*\])' \|\|\s+'\[\"all\"\]'\)", package_job)
+        self.assertCountEqual(json.loads(matrix[1]), GUESTS)
 
         packaging = (ROOT / '.github/workflows/package-application.yml').read_text()
         self.assertIn('SIGN_WITH_SECRET: ${{ ' + main_push + ' }}', packaging)
@@ -100,7 +103,8 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertNotIn('secrets[', packaging)
         self.assertIn("env.SIGN_WITH_SECRET == 'true' && secrets.signing_seed", packaging)
         self.assertIn('mise run ci:build-package-builder', packaging)
-        self.assertIn('mise run ci:build-signed-package', packaging)
+        self.assertIn('mise run ci:package-applications', packaging)
+        self.assertNotIn('ci:packages-linker', packaging)
         build_package = (ROOT / 'tools/ci/build_signed_package.sh').read_text()
         self.assertIn('key generate', build_package)
         self.assertIn('check_signing_key.py', build_package)
@@ -115,7 +119,9 @@ class ApplicationPolicy(unittest.TestCase):
             packaging)
         self.assertIn('permissions:\n  contents: read', packaging)
         self.assertNotIn('contents: write', packaging)
-        self.assertIn('mise run ci:verify-package', packaging)
+        loop = (ROOT / 'tools/ci/package_applications.sh').read_text()
+        for task in ('ci:stage-package', 'ci:build-signed-package', 'ci:verify-package'):
+            self.assertIn(f'mise run {task}', loop)
         # Only the release jobs write, and only on pushes to main.
         release = ci.split('\n  release:\n', 1)[1]
         release_job, release_pr_job = release.split('\n  release-pr:\n', 1)
@@ -125,6 +131,43 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertEqual(ci.count('contents: write'), 2)
         self.assertIn('/dev.xila.$name-$version-wasm32-wasip1.xpk', release_job)
         self.assertNotIn('gh workflow run', release_job)
+
+    def run_packaging(self, application, signing):
+        """Run the packaging loop with a `mise` that fails to sign `clock`."""
+        with tempfile.TemporaryDirectory() as directory:
+            mock = Path(directory) / 'mise'
+            mock.write_text(
+                '#!/bin/sh\necho "$2 ${CI_PACKAGE_STAGING##*/} seed=${PACKAGE_SIGNING_KEY:-}"\n'
+                'test "$2 ${CI_PACKAGE_STAGING##*/}" != "ci:build-signed-package clock"\n'
+            )
+            mock.chmod(0o755)
+            return subprocess.run(
+                ['bash', 'tools/ci/package_applications.sh'], text=True, capture_output=True, cwd=ROOT,
+                env=os.environ | {
+                    'PATH': f'{directory}:{os.environ["PATH"]}', 'CI_APPLICATION': application,
+                    'CI_PACKAGE_STAGING': f'{directory}/source', 'CI_PACKAGE_DIRECTORY': f'{directory}/output',
+                    'SIGN_WITH_SECRET': signing, 'PACKAGE_SIGNING_KEY': 'key' if signing == 'true' else '',
+                },
+            )
+
+    def test_packaging_of_all_applications_continues_after_a_failure(self):
+        result = self.run_packaging('all', 'false')
+        self.assertEqual(result.returncode, 1)
+        for application in GUESTS:
+            self.assertIn(f'ci:stage-package {application} ', result.stdout)
+        self.assertNotIn('ci:verify-package clock', result.stdout)
+        self.assertIn('::error::packaging failed for: clock\n', result.stdout)
+
+    def test_packaging_gives_the_seed_to_the_signing_task_only(self):
+        result = self.run_packaging('weather', 'true')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('ci:stage-package weather seed=\n', result.stdout)
+        self.assertIn('ci:build-signed-package weather seed=key\n', result.stdout)
+
+    def test_one_seed_does_not_sign_all_applications(self):
+        result = self.run_packaging('all', 'true')
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('ci:', result.stdout)
 
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
