@@ -841,6 +841,27 @@ mod tests {
         }
 
         #[task::test]
+        async fn login_form_that_is_too_high_starts_at_the_top_of_its_window() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let login = Login::new(standard.context).await.unwrap();
+
+            manager
+                .lock_function_sync(|| unsafe {
+                    let screen = lvgl::lv_screen_active();
+                    let window = lvgl::lv_obj_get_child(screen, -1);
+                    // The height that the on-screen keyboard leaves.
+                    lvgl::lv_obj_set_height(window, 80);
+                    lvgl::lv_obj_update_layout(window);
+                    assert!(lvgl::lv_obj_get_y(lvgl::lv_obj_get_child(window, 0)) >= 0);
+                    Ok(())
+                })
+                .unwrap();
+
+            drop(login);
+        }
+
+        #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
             static PILL_DELETE: &str = "pill";

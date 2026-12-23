@@ -40,6 +40,30 @@ fn wipe(text: &mut String) {
     bytes.clear();
 }
 
+/// Center the card in the form only while it fits.
+///
+/// LVGL centers a card that is too high partly above the window, where no
+/// scroll reaches it, for example while the on-screen keyboard is open.
+unsafe extern "C" fn place_card(event: *mut lvgl::lv_event_t) {
+    // SAFETY: LVGL calls this with a live form, under the graphics lock.
+    unsafe {
+        let form = lvgl::lv_event_get_current_target_obj(event);
+        let card = lvgl::lv_obj_get_child(form, 0);
+        if card.is_null() {
+            return;
+        }
+        let place = if lvgl::lv_obj_get_height(card) > lvgl::lv_obj_get_content_height(form) {
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START
+        } else {
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER
+        };
+        // A style change starts a new layout, which sends this event again.
+        if lvgl::lv_obj_get_style_flex_main_place(form, lvgl::LV_PART_MAIN) != place {
+            lvgl::lv_obj_set_style_flex_main_place(form, place, lvgl::LV_STATE_DEFAULT);
+        }
+    }
+}
+
 pub(crate) struct LoginWidgets {
     user_name_text_area: *mut lvgl::lv_obj_t,
     password_text_area: *mut lvgl::lv_obj_t,
@@ -177,6 +201,13 @@ impl Login {
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
+            // The window or the card can change its height.
+            for code in [
+                lvgl::lv_event_code_t_LV_EVENT_SIZE_CHANGED,
+                lvgl::lv_event_code_t_LV_EVENT_CHILD_CHANGED,
+            ] {
+                lvgl::lv_obj_add_event_cb(root, Some(place_card), code, core::ptr::null_mut());
+            }
 
             let card = lvgl::lv_obj_create(root);
             if card.is_null() {
