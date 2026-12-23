@@ -1,12 +1,13 @@
 use super::{Error, rights};
 use alloc::{
+    boxed::Box,
     collections::btree_map::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
 use xila::{
     executable::{ExecutableContext, Standard},
-    file_system::{Path, PathOwned},
+    file_system::{Entry, Path, PathOwned},
     task::TaskIdentifier,
     virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
@@ -196,6 +197,17 @@ pub struct DirectoryVariant {
     pub confinement_root: Option<PathOwned>,
     pub path: PathOwned,
     pub directory: SynchronousDirectory<'static>,
+    /// The entry that the last `fd_readdir` wrote in part.
+    pub(crate) partial_entry: Option<Box<PartialEntry>>,
+}
+
+/// An entry that did not fit the guest buffer. The guest reads it again with
+/// the same cookie, so the host keeps it: a seek of LittleFS starts at the
+/// first metadata block of the directory (xila-project/applications#330).
+pub(crate) struct PartialEntry {
+    pub(super) cookie: u64,
+    pub(super) next: u64,
+    pub(super) entry: Entry,
 }
 
 impl DirectoryVariant {
@@ -221,6 +233,7 @@ impl DirectoryVariant {
             confinement_root: Some(root.clone()),
             path: root,
             directory,
+            partial_entry: None,
         })
     }
 }

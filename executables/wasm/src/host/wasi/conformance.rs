@@ -18,6 +18,7 @@ use xila::{
 
 use super::rights::right;
 use super::conformance_backend::{Backend as _, Val};
+use crate::host::wasi::context::PartialEntry;
 use crate::host::wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext};
 use xila::task;
 
@@ -709,8 +710,39 @@ async fn fd_readdir_truncates_a_name_longer_than_the_buffer() {
     let truncated = readdir(&mut guest, 40, 2);
     assert_eq!(truncated.len(), 40);
     assert_eq!(truncated, whole[..40]);
-    // Retrying from the same cookie with a larger buffer returns it whole.
+    // Retrying from the same cookie with a larger buffer returns it whole. The
+    // host keeps the entry, so the directory does not seek.
+    assert_eq!(partial_cookie(&mut guest, directory), Some(2));
     assert_eq!(readdir(&mut guest, 24 + 100, 2), whole);
+    assert_eq!(partial_cookie(&mut guest, directory), None);
+
+    // The retry uses the kept entry: a changed name in the host reaches the guest.
+    readdir(&mut guest, 40, 2);
+    let kept = "k".repeat(100);
+    partial_entry(&mut guest, directory).as_mut().unwrap().entry.name = kept.clone();
+    assert_eq!(directory_records(&readdir(&mut guest, 24 + 100, 2))[0].2, kept);
+
+    // Another cookie drops the entry that the host kept.
+    readdir(&mut guest, 40, 2);
+    assert_eq!(directory_records(&readdir(&mut guest, 26, 1))[0].2, "..");
+    assert_eq!(partial_cookie(&mut guest, directory), None);
+
+    // A new scan starts at cookie 0 and reads the directory again.
+    readdir(&mut guest, 4, 0);
+    assert_eq!(partial_cookie(&mut guest, directory), None);
+}
+
+/// The entry that the host keeps for the next `fd_readdir`.
+fn partial_entry(guest: &mut Guest, directory: i32) -> &mut Option<Box<PartialEntry>> {
+    let item = guest.backend.wasi().get_file_system_item(directory as u32);
+    let Some(FileSystemItem::Directory(variant)) = item else {
+        panic!("not a directory");
+    };
+    &mut variant.partial_entry
+}
+
+fn partial_cookie(guest: &mut Guest, directory: i32) -> Option<u64> {
+    partial_entry(guest, directory).as_ref().map(|partial| partial.cookie)
 }
 
 #[task::test]

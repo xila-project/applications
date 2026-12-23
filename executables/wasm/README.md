@@ -237,7 +237,7 @@ conformance tests (`src/host/wasi/conformance.rs`) run on both engines.
 | `fd_read`, `fd_write`, `fd_control` | Wait for the device when it is not ready. A descriptor with `NONBLOCK` returns `EAGAIN`, and so does a call in the start function on WAMR, which cannot wait. A transfer that waited moves at most 256 bytes |
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
 | `fd_tell` | Current cursor. `FD_SEEK` implies `FD_TELL`. Standard streams return `ESPIPE`. |
-| `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. Retrying a partial record can require a backend seek. |
+| `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. The host keeps the entry of a partial record for the retry with the same cookie. Another cookie can require a backend seek. |
 | `fd_sync`, `fd_datasync` | Flush the file (a directory has nothing to flush) |
 | `fd_advise` | Validates the advice (`EINVAL` outside 0-5) and succeeds: there is no page cache |
 | `fd_allocate` | Like `posix_fallocate`: grows to `offset + len`, never shrinks, `len == 0` is `EINVAL`, overflow `EFBIG`, read-only `EBADF` |
