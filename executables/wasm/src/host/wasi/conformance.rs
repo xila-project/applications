@@ -2883,6 +2883,109 @@ async fn a_blocking_write_waits_for_space() {
     assert_eq!(received[..16], [b'b'; 16]);
 }
 
+#[task::test]
+async fn a_stop_during_a_wait_ends_the_call_and_closes_the_file() {
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let control = guest.backend.control();
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    let arguments = [i(0), vectors, count, moved];
+    let (result, ()) = embassy_futures::join::join(
+        guest.backend.run("fd_read", &arguments, false),
+        async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            control.request_stop();
+        },
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(guest.backend.suspensions(), 1);
+    assert!(!guest.backend.wasi().files.contains_key(&0));
+    // The pipe has no reader any more.
+    assert_eq!(
+        writer.write(b"late").await,
+        Err(xila::io_error::Kind::BrokenPipe)
+    );
+}
+
+#[task::test]
+async fn a_transfer_that_waited_moves_at_most_256_bytes() {
+    const LIMIT: usize = 256;
+    let sent: Vec<u8> = (0..300).map(|index| index as u8).collect();
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    for descriptor in [0, 1] {
+        let mut guest = Guest::new().await;
+        let blocking = xila::file_system::StateFlags::empty();
+        let (mut reader, mut writer) = File::create_unnamed_pipe(guest.vfs, 512, blocking)
+            .await
+            .unwrap();
+        guest.put(1100, &1200u32.to_le_bytes());
+        guest.put(1104, &300u32.to_le_bytes());
+        guest.put(1200, &[0xee; 300]);
+        let arguments = [i(descriptor), vectors, count, moved];
+        let pause = || xila::task::sleep(core::time::Duration::from_millis(20));
+        if descriptor == 0 {
+            let file = reader.into_synchronous_file();
+            let item = FileSystemItem::StandardInput(FileVariant { file });
+            guest.backend.wasi().files.insert(0, item.into());
+            let (status, written) =
+                embassy_futures::join::join(guest.call_waiting("fd_read", &arguments), async {
+                    pause().await;
+                    writer.write(&sent).await
+                })
+                .await;
+            assert_eq!((status, written), (0, Ok(300)));
+            assert_eq!(guest.get(1200, LIMIT), sent[..LIMIT]);
+            assert_eq!(guest.get(1200 + LIMIT, 44), [0xee; 44]);
+        } else {
+            assert_eq!(writer.write(&[0; 512]).await, Ok(512));
+            let file = writer.into_synchronous_file();
+            let item = FileSystemItem::StandardOutput(FileVariant { file });
+            guest.backend.wasi().files.insert(1, item.into());
+            guest.put(1200, &sent);
+            let mut received = [0; 512];
+            let (status, read) =
+                embassy_futures::join::join(guest.call_waiting("fd_write", &arguments), async {
+                    pause().await;
+                    reader.read(&mut received).await
+                })
+                .await;
+            assert_eq!((status, read), (0, Ok(512)));
+            assert_eq!(reader.read(&mut received).await, Ok(LIMIT));
+            assert_eq!(received[..LIMIT], sent[..LIMIT]);
+        }
+        assert_eq!(guest.u32_at(1108), LIMIT as u32);
+        assert_eq!(guest.backend.suspensions(), 1);
+    }
+}
+
+#[task::test]
+async fn empty_vectors_do_not_wait_and_are_skipped() {
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    // Two vectors: an empty one, then 16 bytes at 1200.
+    guest.put(1092, &5000u32.to_le_bytes());
+    guest.put(1096, &0u32.to_le_bytes());
+    guest.put(1100, &1200u32.to_le_bytes());
+    guest.put(1104, &16u32.to_le_bytes());
+    for count in [0, 1] {
+        guest.put(1108, &7u32.to_le_bytes());
+        assert_eq!(guest.call("fd_read", &[i(0), i(1092), i(count), i(1108)]), 0);
+        assert_eq!(guest.u32_at(1108), 0);
+    }
+    assert_eq!(guest.backend.suspensions(), 0);
+
+    let (status, written) = embassy_futures::join::join(
+        guest.call_waiting("fd_read", &[i(0), i(1092), i(2), i(1108)]),
+        async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            writer.write(b"typed").await
+        },
+    )
+    .await;
+    assert_eq!((status, written), (0, Ok(5)));
+    assert_eq!(guest.get(1200, 5), b"typed");
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
 /// A device whose control doubles its input, 20 milliseconds after the first
 /// probe. `busy` devices answer `WouldBlock` and never wait.
 struct SlowDevice {

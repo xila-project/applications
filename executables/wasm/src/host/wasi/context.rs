@@ -234,7 +234,7 @@ pub enum FileSystemItem {
 }
 
 /// Builds the variant of [`FileSystemItem`] that holds a file.
-type ItemConstructor = fn(FileVariant) -> FileSystemItem;
+pub(crate) type ItemConstructor = fn(FileVariant) -> FileSystemItem;
 
 impl FileSystemItem {
     pub fn file_type(&self) -> u8 {

@@ -9,6 +9,8 @@ use alloc::string::String;
 use xila::executable::ExecutableContext;
 
 use super::WasiContext;
+use crate::host::ExecutionControl;
+use portable_atomic_util::Arc;
 
 /// A scalar argument of an export.
 #[derive(Clone, Copy)]
@@ -38,6 +40,9 @@ pub(super) trait Backend: Sized {
 
     /// The number of WASI calls that suspended the guest.
     fn suspensions(&self) -> usize;
+
+    /// Stops the guest. A call that waits then returns an error.
+    fn control(&self) -> Arc<ExecutionControl>;
 }
 
 /// Completes `pending`. See [`Backend::run`] for `blocking`.
@@ -45,14 +50,14 @@ async fn complete(
     caller: &mut impl super::WasiCaller,
     pending: super::Pending,
     blocking: bool,
-) -> i32 {
+) -> crate::host::error::Result<i32> {
     match pending {
         super::Pending::Path(operation) if blocking => {
             let result = operation.0.await;
-            super::path::complete(caller, result)
+            Ok(super::path::complete(caller, result))
         }
         _ if blocking => panic!("a timer wait needs the executor: use call_waiting"),
-        pending => super::complete(caller, pending).await.unwrap(),
+        pending => super::complete(caller, pending).await,
     }
 }
 
@@ -137,7 +142,9 @@ pub(super) mod wasmi {
                 };
                 self.suspensions += 1;
                 let store = &mut self.store;
-                let status = complete(&mut WasmiStore { store, memory }, pending, blocking).await;
+                let status = complete(&mut WasmiStore { store, memory }, pending, blocking)
+                    .await
+                    .map_err(|error| error.to_string())?;
                 call = trap
                     .resume(&mut self.store, &[::wasmi::Val::I32(status)], results)
                     .map_err(|error| error.to_string())?;
@@ -156,6 +163,10 @@ pub(super) mod wasmi {
 
         fn suspensions(&self) -> usize {
             self.suspensions
+        }
+
+        fn control(&self) -> Arc<ExecutionControl> {
+            self.store.data().control.clone()
         }
     }
 }
@@ -277,8 +288,9 @@ pub(super) mod wamr {
                         };
                         self.suspensions += 1;
                         call = if blocking {
-                            let status =
-                                complete(&mut SuspendedCaller { instance }, pending, true).await;
+                            let status = complete(&mut SuspendedCaller { instance }, pending, true)
+                                .await
+                                .unwrap();
                             instance.resume_with_result(status, budget)
                         } else {
                             wamr_adapter::resume(instance, pending, budget)
@@ -304,6 +316,10 @@ pub(super) mod wamr {
 
         fn suspensions(&self) -> usize {
             self.suspensions
+        }
+
+        fn control(&self) -> Arc<ExecutionControl> {
+            self.instance.data().control.clone()
         }
     }
 }

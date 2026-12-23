@@ -169,7 +169,7 @@ define_wasi_module! {
                 .map_err(kind_error)
             {
                 Err(Error::Again) => return device_wait::control(
-                    caller, descriptor_number, command, input, input_length, output_slice,
+                    caller, descriptor_number, command, &input.0[..input_length], output_slice,
                 ),
                 result => result?,
             }

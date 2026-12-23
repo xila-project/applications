@@ -37,11 +37,16 @@ fn text(key: &str) -> String {
     localization::text("dashboard", key)
 }
 
-/// Answers every request with the same response and keeps the requests.
+/// Answers every request with the same response and keeps the requests. The
+/// response is ready [`RESPONSE_DELAY`] after the request, so the guest waits.
 struct ScriptedGrafana {
     requests: Mutex<Vec<Vec<u8>>>,
     pending: Mutex<Vec<u8>>,
+    ready_at: Mutex<std::time::Instant>,
+    waits: Mutex<usize>,
 }
+
+const RESPONSE_DELAY: Duration = Duration::from_millis(20);
 
 const RESPONSE: &str = concat!(
     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
@@ -56,10 +61,21 @@ impl DirectCharacterDevice for ScriptedGrafana {}
 impl DirectBaseOperations for ScriptedGrafana {
     fn read(
         &self,
-        _: &mut Context<'_>,
+        context: &mut Context<'_>,
         buffer: &mut [u8],
         _: Size,
     ) -> Poll<xila::io_error::Result<usize>> {
+        let ready_at = *self.ready_at.lock().unwrap();
+        let delay = ready_at.saturating_duration_since(std::time::Instant::now());
+        if !delay.is_zero() {
+            *self.waits.lock().unwrap() += 1;
+            let waker = context.waker().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(delay);
+                waker.wake();
+            });
+            return Poll::Pending;
+        }
         let mut pending = self.pending.lock().unwrap();
         let count = buffer.len().min(pending.len());
         buffer[..count].copy_from_slice(&pending[..count]);
@@ -75,6 +91,7 @@ impl DirectBaseOperations for ScriptedGrafana {
     ) -> Poll<xila::io_error::Result<usize>> {
         self.requests.lock().unwrap().push(buffer.to_vec());
         *self.pending.lock().unwrap() = RESPONSE.as_bytes().to_vec();
+        *self.ready_at.lock().unwrap() = std::time::Instant::now() + RESPONSE_DELAY;
         Poll::Ready(Ok(buffer.len()))
     }
 }
@@ -397,6 +414,8 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
         .unwrap();
     let grafana: &'static ScriptedGrafana = Box::leak(Box::new(ScriptedGrafana {
         requests: Mutex::new(Vec::new()),
+        ready_at: Mutex::new(std::time::Instant::now()),
+        waits: Mutex::new(0),
         pending: Mutex::new(Vec::new()),
     }));
     virtual_file_system
@@ -569,6 +588,7 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     wait_idle(manager).await;
     close_and_join(manager, fifth).await;
 
+    assert_ne!(*grafana.waits.lock().unwrap(), 0);
     let requests = grafana.requests.lock().unwrap();
     let request = String::from_utf8(requests[0].clone()).unwrap();
     assert!(request.starts_with("POST /api/ds/query HTTP/1.1\r\nHost: grafana.example.com\r\n"));

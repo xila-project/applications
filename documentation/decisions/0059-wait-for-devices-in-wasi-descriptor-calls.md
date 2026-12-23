@@ -22,7 +22,8 @@
 
 ## Impact on the design priorities
 
-- RAM: one heap allocation during the wait, with the file and two payloads of 256 bytes. No static data.
+- RAM: heap only during the wait, and no static data. On `thumbv7em-none-eabihf` with Wasmi, a transfer that waits uses 488 bytes: the future with the open file (232 bytes) and one payload of 256 bytes. `fd_control` uses a second payload. The completion adds a box of 144 bytes, so the peak is 632 bytes, or 888 bytes for `fd_control`. These figures do not include the overhead of the allocator.
+- Flash memory: 2600 bytes on the same target.
 - CPU time: a guest that waits for a device does not poll.
 - Security and stability: the checks of rights, access mode and guest addresses run before the wait. The address checks run again after it.
 
@@ -36,6 +37,8 @@
 - A read of an empty standard input waits. A guest that needs `EAGAIN` must set `NONBLOCK`.
 - A driver that reports contention as an error, such as the audio mixer, still returns `EAGAIN` after the wait starts.
 - On WAMR, the start function receives `EAGAIN` from a device that is not ready, as before this decision. The other WASI calls that must wait there still trap: they have no result for this case.
+- A write that waits can stop in the middle of a UTF-8 character, because the host does not decode the bytes. A device that decodes text must keep an incomplete character until the next write.
+- The network guests keep their retry loops for hosts without this decision. A loop repeats a read only after `EAGAIN` or "resource busy", so it does not run when the host waits. The time limit of the loop does not apply to a read that waits. The HTTP devices of Platforms end that wait: a DNS query stops after 10 seconds for each server, and each connection, transmission and reception stops after 15 seconds.
 - `fd_sync`, `fd_pread` and `fd_pwrite` keep the single attempt.
 
 ## References

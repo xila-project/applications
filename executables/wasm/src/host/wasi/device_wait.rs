@@ -11,6 +11,7 @@
 //! the descriptor back, also after an error.
 
 use alloc::boxed::Box;
+use core::future::Future;
 use xila::{
     file_system::{ControlCommandIdentifier, StateFlags},
     shared::AnyByLayout,
@@ -19,7 +20,7 @@ use xila::{
 
 use super::{
     Error, Pending, WasiCaller, WasiContext,
-    context::{Descriptor, FileVariant},
+    context::{Descriptor, FileVariant, ItemConstructor},
     error::{CombinedError, kind_error},
     path::{Completion, PendingPathCall},
 };
@@ -33,10 +34,18 @@ pub(super) const MAXIMUM_PAYLOAD: usize = 256;
 #[repr(align(16))]
 pub(super) struct Payload(pub [u8; MAXIMUM_PAYLOAD]);
 
+/// The heap holds the bytes, so the operation and its completion pass a
+/// pointer and do not copy them.
+fn copy_of(bytes: &[u8]) -> Box<Payload> {
+    let mut payload = Box::new(Payload([0; MAXIMUM_PAYLOAD]));
+    payload.0[..bytes.len()].copy_from_slice(bytes);
+    payload
+}
+
 /// The operation that waits, with the guest offsets of its outputs.
 enum Operation {
     Read {
-        buffer: GuestSlice<u8>,
+        output: GuestSlice<u8>,
         moved: GuestPointer<WasmUsize>,
     },
     Write {
@@ -45,6 +54,7 @@ enum Operation {
     },
     Control {
         command: ControlCommandIdentifier,
+        input: Box<Payload>,
         input_length: usize,
         output: GuestSlice<u8>,
     },
@@ -59,48 +69,47 @@ pub(super) fn transfer(
     moved: WasmUsize,
     write: bool,
 ) -> Result<(), CombinedError> {
+    check_wait(caller, descriptor)?;
     let vector = vectors
         .iter()
         .find(|vector| vector.length != 0)
         .ok_or(Error::Again)?;
     let length = vector.length.min(MAXIMUM_PAYLOAD as WasmUsize);
-    let buffer = GuestSlice::<u8>::new(vector.buffer, length);
+    let guest = GuestSlice::<u8>::new(vector.buffer, length);
     let moved = GuestPointer::new(moved);
-    let mut payload = Payload([0; MAXIMUM_PAYLOAD]);
-    let operation = if write {
-        let length = length as usize;
-        let guest = caller.memory()?;
-        payload.0[..length].copy_from_slice(guest.bytes(buffer).ok_or(Error::Fault)?);
-        Operation::Write { length, moved }
+    let length = length as usize;
+    let (operation, buffer) = if write {
+        let memory = caller.memory()?;
+        let bytes = memory.bytes(guest).ok_or(Error::Fault)?;
+        (Operation::Write { length, moved }, copy_of(bytes))
     } else {
-        Operation::Read { buffer, moved }
+        let output = guest;
+        (Operation::Read { output, moved }, copy_of(&[]))
     };
-    wait(caller, descriptor, operation, payload)
+    wait(caller, descriptor, operation, buffer)
 }
 
-/// Send `command` with the first `input_length` bytes of `input`.
+/// Send `command` with `input`.
 pub(super) fn control(
     caller: &mut impl WasiCaller,
     descriptor: u32,
     command: ControlCommandIdentifier,
-    input: Payload,
-    input_length: usize,
+    input: &[u8],
     output: GuestSlice<u8>,
 ) -> Result<(), CombinedError> {
+    check_wait(caller, descriptor)?;
     let operation = Operation::Control {
         command,
-        input_length,
+        input: copy_of(input),
+        input_length: input.len(),
         output,
     };
-    wait(caller, descriptor, operation, input)
+    let answer = copy_of(&[]);
+    wait(caller, descriptor, operation, answer)
 }
 
-fn wait(
-    caller: &mut impl WasiCaller,
-    number: u32,
-    operation: Operation,
-    payload: Payload,
-) -> Result<(), CombinedError> {
+/// Return `EAGAIN` if the call must not wait.
+fn check_wait(caller: &mut impl WasiCaller, number: u32) -> Result<(), CombinedError> {
     let can_suspend = caller.can_suspend();
     let wasi = caller.wasi();
     let file = wasi.get_synchronous_file(number).ok_or(Error::Badf)?;
@@ -108,68 +117,86 @@ fn wait(
     if !can_suspend || state.contains(StateFlags::NonBlocking) {
         return Err(Error::Again.into());
     }
-    let descriptor = wasi.files.remove(&number).ok_or(Error::Badf)?;
-    let future = Box::pin(run(number, descriptor, operation, payload));
+    Ok(())
+}
+
+fn wait(
+    caller: &mut impl WasiCaller,
+    number: u32,
+    operation: Operation,
+    buffer: Box<Payload>,
+) -> Result<(), CombinedError> {
+    let descriptor = caller.wasi().files.remove(&number).ok_or(Error::Badf)?;
+    let Descriptor { item, rights } = descriptor;
+    let (FileVariant { file }, variant) = item.into_file().ok_or(Error::Isdir)?;
+    let file = File::from_synchronous_file(file);
+    let future = Box::pin(run(number, file, variant, rights, operation, buffer));
     Err(caller
         .suspend(Pending::Path(PendingPathCall(future)))
         .into())
 }
 
 /// Run `operation`, then return what completes the call.
-async fn run(
+#[expect(
+    clippy::manual_async_fn,
+    reason = "an `async fn` stores each argument two times in its future"
+)]
+fn run(
     number: u32,
-    descriptor: Descriptor,
-    operation: Operation,
-    mut payload: Payload,
-) -> Result<Completion, Error> {
-    let Descriptor { item, rights } = descriptor;
-    let (FileVariant { file }, variant) = item.into_file().ok_or(Error::Isdir)?;
-    let mut file = File::from_synchronous_file(file);
-    let result = match &operation {
-        Operation::Read { buffer, .. } => {
-            let length = buffer.len() as usize;
-            file.read(&mut payload.0[..length]).await
-        }
-        Operation::Write { length, .. } => file.write(&payload.0[..*length]).await,
-        Operation::Control {
-            command,
-            input_length,
-            output,
-        } => {
-            let length = output.len() as usize;
-            let mut answer = Payload([0; MAXIMUM_PAYLOAD]);
-            // Both payloads have 16-byte alignment, and outlive the wait.
-            // `fd_control` checked that both lengths fit the payload.
-            let result = unsafe {
-                let input = AnyByLayout::from_raw_parts(payload.0.as_mut_ptr(), *input_length);
-                let output = AnyByLayout::from_raw_parts(answer.0.as_mut_ptr(), length);
-                file.control_raw(*command, input, output).await
-            };
-            payload = answer;
-            result.map(|()| length)
-        }
-    };
-    let file = file.into_synchronous_file();
-    let item = variant(FileVariant { file });
-    let descriptor = Descriptor { item, rights };
-    Ok(Completion::Finish(Box::new(
-        move |wasi: &mut WasiContext, bytes: &mut [u8]| {
-            wasi.files.insert(number, descriptor);
-            let count = result.map_err(kind_error)?;
-            let mut guest = GuestMemory::new(bytes);
-            let (output, moved) = match operation {
-                Operation::Read { buffer, moved } => (Some(buffer), Some(moved)),
-                Operation::Write { moved, .. } => (None, Some(moved)),
-                Operation::Control { output, .. } => (Some(output), None),
-            };
-            if let Some(output) = output {
-                guest.bytes_mut(output).ok_or(Error::Fault)?[..count]
-                    .copy_from_slice(&payload.0[..count]);
+    mut file: File<'static>,
+    variant: ItemConstructor,
+    rights: (u32, u32),
+    mut operation: Operation,
+    mut buffer: Box<Payload>,
+) -> impl Future<Output = Result<Completion, Error>> {
+    async move {
+        let result = match &mut operation {
+            Operation::Read { output, .. } => {
+                let length = output.len() as usize;
+                file.read(&mut buffer.0[..length]).await
             }
-            if let Some(moved) = moved {
-                guest.write(moved, count as WasmUsize).ok_or(Error::Fault)?;
+            Operation::Write { length, .. } => file.write(&buffer.0[..*length]).await,
+            Operation::Control {
+                command,
+                input,
+                input_length,
+                output,
+            } => {
+                let length = output.len() as usize;
+                // SAFETY: both buffers are aligned for any payload, hold at
+                // least the given length and outlive the wait.
+                let result = unsafe {
+                    let input = input.0.as_mut_ptr();
+                    let input = AnyByLayout::from_raw_parts(input, *input_length);
+                    let answer = buffer.0.as_mut_ptr();
+                    let answer = AnyByLayout::from_raw_parts(answer, length);
+                    file.control_raw(*command, input, answer).await
+                };
+                result.map(|()| length)
             }
-            Ok(())
-        },
-    )))
+        };
+        let file = file.into_synchronous_file();
+        let item = variant(FileVariant { file });
+        let descriptor = Descriptor { item, rights };
+        Ok(Completion::Finish(Box::new(
+            move |wasi: &mut WasiContext, bytes: &mut [u8]| {
+                wasi.files.insert(number, descriptor);
+                let count = result.map_err(kind_error)?;
+                let mut guest = GuestMemory::new(bytes);
+                let (output, moved) = match operation {
+                    Operation::Read { output, moved } => (Some(output), Some(moved)),
+                    Operation::Write { moved, .. } => (None, Some(moved)),
+                    Operation::Control { output, .. } => (Some(output), None),
+                };
+                if let Some(output) = output {
+                    guest.bytes_mut(output).ok_or(Error::Fault)?[..count]
+                        .copy_from_slice(&buffer.0[..count]);
+                }
+                if let Some(moved) = moved {
+                    guest.write(moved, count as WasmUsize).ok_or(Error::Fault)?;
+                }
+                Ok(())
+            },
+        )))
+    }
 }
