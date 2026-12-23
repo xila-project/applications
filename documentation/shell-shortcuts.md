@@ -24,6 +24,12 @@ Example placed at `/applications/bundles/dev.xila.calculator/shortcuts/main.json
 }
 ```
 
+With `"terminal": true`, the desk starts Terminal with the command and its
+arguments. The command line Shell in Terminal runs them as they are, without
+shell syntax. The window stays open after the command ends, so that the user
+can read the output. With `false`, the desk starts the command itself, and its
+standard output goes nowhere.
+
 The Shell expands arguments (or commands) beginning with `@bundle/` relative
 to the bundle root, and rejects `.`/`..`/empty
 components and backslashes. Other arguments are passed unchanged.

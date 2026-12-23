@@ -33,12 +33,14 @@ pub fn bundle_root(path: &Path) -> Result<&Path> {
         .ok_or(Error::FailedToGetShortcutFilePath)
 }
 
+/// The application that shows the output of a shortcut with `"terminal": true`.
+const TERMINAL_PATH: &str = "/applications/executables/terminal";
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Shortcut {
     pub name: String,
     pub command: String,
-    #[serde(rename = "terminal")]
-    pub _terminal: bool,
+    pub terminal: bool,
     pub arguments: Vec<String>,
     pub icon_string: String,
     icon_color: [u8; 3],
@@ -130,18 +132,46 @@ impl Shortcut {
         Ok(())
     }
 
+    /// Take the program and the arguments that the desk starts.
+    ///
+    /// A shortcut with `"terminal": true` starts Terminal with the command and
+    /// its arguments, so that the user sees the output.
+    pub fn take_launch(&mut self) -> (String, Vec<String>) {
+        let command = core::mem::take(&mut self.command);
+        let mut arguments = core::mem::take(&mut self.arguments);
+        if !self.terminal {
+            return (command, arguments);
+        }
+        arguments.insert(0, command);
+        (TERMINAL_PATH.to_string(), arguments)
+    }
+
     pub fn get_icon_color(&self) -> Color {
         Color::new(self.icon_color[0], self.icon_color[1], self.icon_color[2])
     }
-
-    // pub fn is_terminal(&self) -> bool {
-    //     self._Terminal
-    // }
 }
 
 #[cfg(test)]
 mod shortcut_tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_shortcut_starts_terminal_with_the_command() {
+        let shortcut = |terminal: bool| {
+            Shortcut::from_str(&alloc::format!(
+                r#"{{"name":"List","command":"/binaries/list","arguments":["-l","a b"],"terminal":{terminal},"icon_string":"L","icon_color":[0,0,0]}}"#
+            ))
+            .unwrap()
+        };
+
+        let (command, arguments) = shortcut(false).take_launch();
+        assert_eq!(command, "/binaries/list");
+        assert_eq!(arguments, ["-l", "a b"]);
+
+        let (command, arguments) = shortcut(true).take_launch();
+        assert_eq!(command, "/applications/executables/terminal");
+        assert_eq!(arguments, ["/binaries/list", "-l", "a b"]);
+    }
 
     const SHORTCUT: &str = r#"{
         "$schema": "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json",

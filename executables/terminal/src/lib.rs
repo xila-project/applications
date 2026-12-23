@@ -23,7 +23,6 @@ pub use executable::*;
 
 use alloc::{
     string::{String, ToString},
-    vec,
     vec::Vec,
 };
 use core::{num::NonZeroUsize, time::Duration};
@@ -83,11 +82,15 @@ async fn mount_and_open(
     Ok(standard)
 }
 
-async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Result<()> {
+async fn inner_main(
+    task: TaskIdentifier,
+    standard: &Standard<'static>,
+    arguments: Vec<String>,
+) -> Result<()> {
     let terminal = Terminal::new(graphics::ffi_manager()).await?;
     let terminal = Box::leak(Box::new(terminal));
 
-    let result = run_shell(task, terminal, standard).await;
+    let result = run_shell(task, terminal, standard, arguments).await;
 
     // The leaked terminal never drops, so the window is deleted here. This
     // also ends the input of the child shell, after a stop request too.
@@ -103,10 +106,14 @@ async fn inner_main(task: TaskIdentifier, standard: &Standard<'static>) -> Resul
 }
 
 /// Run the shell on the terminal until the window closes or a stop request.
+///
+/// `arguments` is the command that the shell runs. Without arguments, the shell
+/// is interactive. The window stays open after the command ends.
 async fn run_shell(
     task: TaskIdentifier,
     terminal: &'static Terminal,
     standard: &Standard<'static>,
+    arguments: Vec<String>,
 ) -> Result<()> {
     let task_manager = standard.context.task_manager;
 
@@ -115,7 +122,7 @@ async fn run_shell(
     xila::executable::execute(
         standard.context,
         "/applications/executables/command_line_shell",
-        vec![],
+        arguments,
         standard,
         None,
     )
@@ -130,12 +137,12 @@ async fn run_shell(
 
 pub async fn main(
     mut standard: Standard<'static>,
-    _: Vec<String>,
+    arguments: Vec<String>,
 ) -> core::result::Result<(), NonZeroUsize> {
     let task_manager = &standard.context.task_manager;
     let task = task_manager.get_current_task_identifier().await;
 
-    if let Err(error) = inner_main(task, &standard).await {
+    if let Err(error) = inner_main(task, &standard, arguments).await {
         let _ = standard
             .error()
             .write_line(error.to_string().as_bytes())
