@@ -38,6 +38,10 @@ home screen had one set of tile sizes for each display class.
   moves with the overview, and it rises with the finger when the window does not
   follow the finger.
 - First start has a page background and a large title, without a card.
+- The rows of the home grid divide the free height of the display. Without the
+  strip, they also use its place, and the page dots are near the bottom edge.
+- The form that creates the first account has a title. A form that is higher
+  than its window starts at the top, so that a scroll reaches each field.
 
 ## Impact on the design priorities
 
