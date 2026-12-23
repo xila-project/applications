@@ -32,8 +32,8 @@ The compact handles retain guest offsets and element counts. Resolve them with:
 - `validate_pointer` / `validate_slice`: validate outputs before side effects.
 - `GuestSlice::pointer_at`: retain table bounds when calculating an element offset.
 
-Nonempty ranges at guest offset zero remain invalid, matching the existing null
-pointer convention. Empty ranges at zero and at the end of memory are valid.
+A range at guest offset zero is valid, because zero is the first byte of the
+linear memory. An empty range at the end of memory is valid.
 No operation relies on native alignment, native structure padding, or native byte
 order. There are no raw-pointer outputs, `FromGuest`/`IntoGuest` overloads, or
 reference-to-pointer reverse conversions. `offset_of` borrows memory immutably,

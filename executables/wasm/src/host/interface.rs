@@ -81,7 +81,7 @@ pub trait Engine: Copy + Send + Sync + 'static {
 }
 
 /// Checked copy access for host imports. Offsets refer to the current linear
-/// memory. Offset zero is a null pointer for nonempty transfers.
+/// memory, and offset zero is its first byte.
 /// An invalid range returns `None` and transfers no bytes.
 pub trait GuestMemoryAccess {
     fn byte_len(&self) -> usize;
@@ -114,13 +114,14 @@ mod tests {
     use super::GuestMemoryAccess;
 
     #[test]
-    fn guest_memory_rejects_nonempty_transfers_at_zero() {
+    fn guest_memory_transfers_at_zero() {
         let mut memory = [1, 2, 3];
         let mut output = [0];
-        assert_eq!(memory.read_bytes(0, &mut output), None);
-        assert_eq!(memory.write_bytes(0, &[9]), None);
-        assert_eq!(output, [0]);
-        assert_eq!(memory, [1, 2, 3]);
+        assert_eq!(memory.read_bytes(0, &mut output), Some(()));
+        assert_eq!(output, [1]);
+        assert_eq!(memory.write_bytes(0, &[9]), Some(()));
+        assert_eq!(memory, [9, 2, 3]);
+        assert_eq!(memory.write_bytes(0, &[1]), Some(()));
 
         assert_eq!(memory.read_bytes(0, &mut []), Some(()));
         assert_eq!(memory.write_bytes(0, &[]), Some(()));
@@ -138,6 +139,8 @@ mod tests {
         assert_eq!(memory.read_bytes(u64::MAX, &mut output), None);
         assert_eq!(memory.write_bytes(u64::MAX, &[9]), None);
         assert_eq!(memory.read_bytes(4, &mut []), None);
+        assert_eq!(memory.read_bytes(0, &mut [0; 4]), None);
+        assert_eq!(memory.write_bytes(0, &[9; 4]), None);
         assert_eq!(memory, [1, 2, 3]);
     }
 }
