@@ -1,6 +1,6 @@
 use super::*;
 use crate::repository::updates::{Repositories, Status};
-use xila::{file_system::AccessFlags, task::signal::Signal};
+use xila::task::signal::Signal;
 
 const FIRST: &str = "example.xila.first";
 const LAST: &str = "example.xila.ticker";
@@ -26,37 +26,6 @@ async fn installed(device: &Device, name: &str, version: &str) {
         .unwrap()
         .unwrap();
     assert_eq!(manifest.version(), version);
-}
-
-/// Run a command with its standard output and error in files. Return whether
-/// it succeeded and both texts.
-async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
-    const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
-    let mut files = Vec::new();
-    for path in PATHS {
-        write(device.vfs, device.task, path, b"").await;
-        let path = Path::from_str(path);
-        let access = AccessFlags::READ_WRITE.into();
-        files.push(
-            File::open(device.vfs, device.task, path, access)
-                .await
-                .unwrap(),
-        );
-    }
-    let [input, output, errors] = files.try_into().ok().unwrap();
-    let standard = Standard::new(device.standard.context, input, output, errors);
-    let arguments = words.iter().map(|word| word.to_string()).collect();
-    let succeeded = crate::main(standard, arguments).await.is_ok();
-    let mut texts = Vec::new();
-    for path in &PATHS[1..] {
-        let mut bytes = Vec::new();
-        File::read_from_path(device.vfs, device.task, Path::from_str(path), &mut bytes)
-            .await
-            .unwrap();
-        texts.push(String::from_utf8(bytes).unwrap());
-    }
-    let errors = texts.pop().unwrap();
-    (succeeded, texts.pop().unwrap(), errors)
 }
 
 async fn setup(names: &[&str]) -> (Device, Registry) {

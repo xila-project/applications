@@ -23,7 +23,8 @@ use xila::{
         Standard,
     },
     file_system::{
-        DirectBaseOperations, DirectCharacterDevice, MountOperations, Path, Permissions, Size,
+        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Path,
+        Permissions, Size,
     },
     task,
     task::TaskIdentifier,
@@ -33,10 +34,11 @@ use xila::{
 use xila_package_manager::installation::{Mode, Storage};
 use xila_package_manifest::{
     Archive, ENTRY_DOMAIN, FORMAT_VERSION, INDEX_DOMAIN, INDEX_FORMAT_VERSION, INDEX_PATH,
-    INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, PackageKey, ROOT_DOMAIN,
-    ROOT_PATH, ROOT_SCHEMA_URL, ROTATION_DOMAIN, ROTATION_FORMAT_VERSION, ROTATION_SCHEMA_URL,
-    RegistryEntry, Repository, Root, Rotation, SIGNATURE_SUFFIX, SIGNED_DOMAIN, SuitePolicy,
-    SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion, root_version_path,
+    INDEX_SCHEMA_URL, Index, IndexFile, Manifest, ManifestFile, NamedKey, ORIGIN_FORMAT_VERSION,
+    PackageKey, ROOT_DOMAIN, ROOT_PATH, ROOT_SCHEMA_URL, ROTATION_DOMAIN, ROTATION_FORMAT_VERSION,
+    ROTATION_SCHEMA_URL, RegistryEntry, Repository, Root, Rotation, SIGNATURE_SUFFIX,
+    SIGNED_DOMAIN, SuitePolicy, SuitePublicKey, TRUST_FORMAT_VERSION, XilaVersion,
+    root_version_path,
 };
 use xila_package_verification::Sha256Verifier;
 use xila_package_writer::{SourceFile, write_package};
@@ -173,6 +175,37 @@ async fn write(vfs: &'static VirtualFileSystem, task: TaskIdentifier, path: &str
 async fn package(standard: &mut Standard<'static>, words: &[&str]) -> Result<(), String> {
     let arguments: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     crate::run(standard, &arguments).await
+}
+
+/// Run a command with its standard output and error in files. Return whether
+/// it succeeded and both texts.
+async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
+    const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
+    let mut files = Vec::new();
+    for path in PATHS {
+        write(device.vfs, device.task, path, b"").await;
+        let path = Path::from_str(path);
+        let access = AccessFlags::READ_WRITE.into();
+        files.push(
+            File::open(device.vfs, device.task, path, access)
+                .await
+                .unwrap(),
+        );
+    }
+    let [input, output, errors] = files.try_into().ok().unwrap();
+    let standard = Standard::new(device.standard.context, input, output, errors);
+    let arguments = words.iter().map(|word| word.to_string()).collect();
+    let succeeded = crate::main(standard, arguments).await.is_ok();
+    let mut texts = Vec::new();
+    for path in &PATHS[1..] {
+        let mut bytes = Vec::new();
+        File::read_from_path(device.vfs, device.task, Path::from_str(path), &mut bytes)
+            .await
+            .unwrap();
+        texts.push(String::from_utf8(bytes).unwrap());
+    }
+    let errors = texts.pop().unwrap();
+    (succeeded, texts.pop().unwrap(), errors)
 }
 
 struct Device {
@@ -763,6 +796,7 @@ impl Registry {
 }
 
 mod recovery;
+mod unreadable_records;
 #[cfg(feature = "package-updates")]
 mod updates;
 

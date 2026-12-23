@@ -561,7 +561,7 @@ async fn developer_key(
 ) -> Result<PackageKey, String> {
     let installed = installation::origin(&mut session.storage, &LAYOUT, name)
         .await
-        .map_err(|e| error(&format!("invalid origin of {name}"), e))?;
+        .map_err(|e| repository::invalid_origin(name, e))?;
     let generation = installed
         .and_then(|origin| origin.package_key)
         .map_or(1, |pin| pin.generation.saturating_add(rotations as u32));
