@@ -2,10 +2,12 @@
 
 testing_support::instantiate_global_allocator!();
 
+mod support;
+
 use core::{ptr::null_mut, time::Duration};
 use device::screen::Point;
 use graphical_shell::ShellExecutable;
-use std::time::Instant;
+use support::{observe_unchanged, wait_for, wait_for_graphics};
 use xila::{
     executable::{self, ExecutableTrait, Standard, mount_executables},
     graphics::{
@@ -64,41 +66,6 @@ async fn swipe(manager: &graphics::Manager, from: Point, to: Point) {
 
 async fn settle() {
     task::sleep(Duration::from_millis(100)).await;
-}
-
-// A negative result can be true before the desk handles the input.
-// Check it throughout several desk updates and a panel animation.
-async fn observe_unchanged(mut check: impl AsyncFnMut()) {
-    let deadline = Instant::now() + Duration::from_millis(400);
-    loop {
-        check().await;
-        if Instant::now() >= deadline {
-            return;
-        }
-        task::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-async fn wait_for<T>(phase: &str, mut condition: impl AsyncFnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(value) = condition().await {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "Timed out waiting for {phase}");
-        task::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-async fn wait_for_graphics<T>(
-    manager: &graphics::Manager,
-    phase: &str,
-    mut condition: impl FnMut() -> Option<T>,
-) -> T {
-    wait_for(phase, async || {
-        manager.lock_function(|| Ok(condition())).await.unwrap()
-    })
-    .await
 }
 
 async fn wait_for_close_request(
