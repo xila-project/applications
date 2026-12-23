@@ -2315,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "xila-calculator"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "critical-section",
  "embedded-i18n",
@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "xila-clock"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "xila-dashboard"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2434,7 +2434,7 @@ dependencies = [
 
 [[package]]
 name = "xila-digits"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "xila-hardware-lab"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2640,7 +2640,7 @@ dependencies = [
 
 [[package]]
 name = "xila-home-assistant"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "xila-pixel-painter"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -2893,7 +2893,7 @@ dependencies = [
 
 [[package]]
 name = "xila-serpent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "xila-shortcuts"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "embedded-i18n",
  "miniserde",
@@ -2953,7 +2953,7 @@ dependencies = [
 
 [[package]]
 name = "xila-story-writer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "xila-synth"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "embedded-i18n",
  "nanoaudio",
@@ -3071,7 +3071,7 @@ dependencies = [
 
 [[package]]
 name = "xila-text-editor"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -3080,7 +3080,7 @@ dependencies = [
 
 [[package]]
 name = "xila-tile-merge"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "embedded-i18n",
  "xila-wasm",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "xila-weather"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "critical-section",
  "embedded-i18n",
