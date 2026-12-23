@@ -48,8 +48,9 @@ impl Settings {
             Tab::About(about),
         ];
 
-        // The guard queues the window deletion when the lock is busy, so a
-        // construction error can drop OwnedWindow while the guard is held.
+        // `OwnedWindow::drop` queues the window deletion when the lock is
+        // busy, so a construction error can drop the window while the guard is
+        // held.
         let mut guard = graphics_manager.lock().await;
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
 
@@ -152,9 +153,10 @@ impl Settings {
             }
         }
 
-        // The atomic waker does not remember a wake that arrived before
-        // registration: register it, then check the queue again before
-        // returning pending.
+        // The window keeps the last waker, so only an event before the first
+        // registration wakes nothing: register, then check the queue. The check
+        // is skipped when another task holds the lock. Such an event then waits
+        // for the next wake.
         let events = task::suspend(|ctx| {
             self.window.register_waker(ctx.waker());
             if let Some(mut guard) = self.graphics_manager.try_lock() {

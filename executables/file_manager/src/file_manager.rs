@@ -93,6 +93,10 @@ impl FileManager {
     pub(super) fn wait_for_window_event(&self) -> impl Future<Output = ()> + '_ {
         task::suspend(move |ctx| {
             self.window.register_waker(ctx.waker());
+            // The window keeps the last waker, so only an event before the
+            // first registration wakes nothing: check the queue after the
+            // registration. The check is skipped when another task holds the
+            // lock. Such an event then waits for the next wake.
             if let Some(mut guard) = self.graphics_manager.try_lock()
                 && guard
                     .with_lvgl(|lvgl| self.window.peek_event(lvgl))
