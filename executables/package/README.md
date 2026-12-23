@@ -142,6 +142,9 @@ The installer reads the archive in 512-byte blocks through the Xila VFS and
 `tar-no-std`, using the shared incremental verification of
 `xila-project/package_manager`, into a newly created private quarantine
 directory (`/applications/bundles/.incoming-*`), then seals it read-only.
+The directory gets `.xila/manifest.json` after the signature check. It does not
+get `.xila/manifest.sig`, because nothing checks the signature after the
+installation.
 The installed origin records the SHA-256 of the blocks that it extracted.
 
 It then hands it to package_manager's crash-consistent installation

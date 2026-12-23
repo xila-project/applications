@@ -47,28 +47,28 @@ use xila_package_writer::{SourceFile, write_package};
 
 const NAME: &str = "example.xila.native";
 const PROGRAM: &[u8] = b"\x7fELF native program";
-const SHORTCUT: &[u8] = br#"{"name":"Native","command":"@bundle/executables/hello","arguments":[],"terminal":true,"icon_string":"N","icon_color":[1,2,3]}"#;
+pub(crate) const SHORTCUT: &[u8] = br#"{"name":"Native","command":"@bundle/executables/hello","arguments":[],"terminal":true,"icon_string":"N","icon_color":[1,2,3]}"#;
 const PROGRAM_MODE: Permissions = Permissions::from_octal(0o555).unwrap();
 const DATA_MODE: Permissions = Permissions::from_octal(0o444).unwrap();
 const KEY_PATH: &str = "/temporary/developer.pub";
 const OTHER_KEY_PATH: &str = "/temporary/other.pub";
 
 /// A test archive and what it declares.
-struct Fixture<'a> {
+pub(crate) struct Fixture<'a> {
     name: &'a str,
     previous: Option<&'a SigningKey>,
     version: &'a str,
     target: &'a str,
     xila_version: XilaVersion,
     program: &'a str,
-    program_bytes: &'a [u8],
+    pub(crate) program_bytes: &'a [u8],
     signer: Option<&'a SigningKey>,
     /// Extra data files, to make a large inventory.
     resources: usize,
 }
 
 impl<'a> Fixture<'a> {
-    fn native(version: &'a str, signer: &'a SigningKey) -> Self {
+    pub(crate) fn native(version: &'a str, signer: &'a SigningKey) -> Self {
         Self {
             name: NAME,
             previous: None,
@@ -105,7 +105,7 @@ impl<'a> Fixture<'a> {
         payloads
     }
 
-    fn manifest(&self) -> Manifest {
+    pub(crate) fn manifest(&self) -> Manifest {
         let files = self
             .payloads()
             .iter()
@@ -124,7 +124,7 @@ impl<'a> Fixture<'a> {
         }
     }
 
-    fn archive(&self) -> Vec<u8> {
+    pub(crate) fn archive(&self) -> Vec<u8> {
         let manifest = self.manifest();
         let payloads = self.payloads();
         let payloads: Vec<SourceFile<'_>> = payloads
@@ -159,15 +159,20 @@ fn describe(path: &str, bytes: &[u8]) -> ManifestFile {
     }
 }
 
-fn signer(seed: u8) -> SigningKey {
+pub(crate) fn signer(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
 }
 
-fn public_key(signer: &SigningKey) -> SuitePublicKey {
+pub(crate) fn public_key(signer: &SigningKey) -> SuitePublicKey {
     SuitePublicKey::from_ed25519(signer.verifying_key().as_bytes())
 }
 
-async fn write(vfs: &'static VirtualFileSystem, task: TaskIdentifier, path: &str, bytes: &[u8]) {
+pub(crate) async fn write(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    path: &str,
+    bytes: &[u8],
+) {
     File::write_to_path(vfs, task, Path::from_str(path), bytes)
         .await
         .unwrap();
@@ -210,15 +215,15 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
     (succeeded, texts.pop().unwrap(), errors)
 }
 
-struct Device {
+pub(crate) struct Device {
     standard: Standard<'static>,
-    vfs: &'static VirtualFileSystem,
-    task: TaskIdentifier,
+    pub(crate) vfs: &'static VirtualFileSystem,
+    pub(crate) task: TaskIdentifier,
 }
 
 impl Device {
     /// A device that trusts the key of `signer(1)` for the archives it installs.
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let standard = testing::initialize(false, false).await;
         let vfs = standard.context.virtual_file_system;
         let task = standard
