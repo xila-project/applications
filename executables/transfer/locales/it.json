@@ -18,6 +18,7 @@
     "no_write": "Nessuna scrittura in corso",
     "open_directory": "Impossibile aprire la cartella",
     "open_file": "Impossibile aprire il file",
+    "ownership_path": "Impossibile conservare il proprietario del file: il percorso contiene un collegamento o una directory non controllata da root",
     "privilege": "Questa operazione richiede root o l’appartenenza al gruppo sudo",
     "read_directory": "Impossibile leggere la cartella",
     "read_file": "Impossibile leggere il file",

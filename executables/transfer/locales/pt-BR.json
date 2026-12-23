@@ -18,6 +18,7 @@
     "no_write": "Não há gravação em andamento",
     "open_directory": "Não foi possível abrir o diretório",
     "open_file": "Não foi possível abrir o arquivo",
+    "ownership_path": "Não é possível manter o proprietário do arquivo: o caminho tem um link ou um diretório que o root não controla",
     "privilege": "Esta operação exige root ou associação ao grupo sudo",
     "read_directory": "Não foi possível ler o diretório",
     "read_file": "Não foi possível ler o arquivo",

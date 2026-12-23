@@ -22,12 +22,16 @@ The run command also accepts a name from `/applications/executables`.
 
 During `xila device pull`, the responder checks for Control+C between data
 frames. When it sees Control+C, it closes the source file and returns control
-to the shell. The host discards the incomplete download.
+to the shell. The host discards the incomplete download. During a directory
+list, the responder checks before each entry and stops in the same way.
 
 The responder reserves the `.transfer` suffix for staging. It writes each
 upload to an exclusive temporary file in the destination directory. After
 the size and SHA-256 digest checks pass, Core replaces the destination in one
-rename. If a reset leaves a staging entry behind, verify that no session is
+rename. When root replaces the file of another user, the responder keeps the
+owner. Every directory of the path must then belong to root and allow writes
+only by root or the root group, without a symbolic link. The responder refuses
+the upload before the data when this is not true. If a reset leaves a staging entry behind, verify that no session is
 writing to that destination. Remove the entry with `rm /path/to/file.transfer`
 in the device shell, then retry the upload.
 
