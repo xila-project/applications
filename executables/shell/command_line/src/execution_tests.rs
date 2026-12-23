@@ -1579,9 +1579,8 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
                     *xila::file_system::character_device::SET_FOREGROUND_TASK::cast_input(input)?;
                 let mut foreground = self.0.foreground.lock().unwrap();
                 if generation == 0 {
-                    assert!(foreground.take().is_some());
+                    *foreground = None;
                 } else {
-                    assert!(foreground.is_none());
                     *foreground = Some(task::get_instance().foreground_task(_context, generation)?);
                 }
                 Ok(())
@@ -2250,10 +2249,9 @@ impl ExecutableTrait for Identify {
             };
             IDENTIFY_RUNS.lock().unwrap().push(run);
             #[cfg(feature = "terminal-interrupt")]
-            if arguments
-                .first()
-                .is_some_and(|argument| argument == "wait_interrupt")
-            {
+            if arguments.first().is_some_and(|argument| {
+                matches!(argument.as_str(), "wait_interrupt" | "wait_nested")
+            }) {
                 core::future::poll_fn(|_| {
                     if manager.termination_requested(task) {
                         core::task::Poll::Ready(())
@@ -4003,6 +4001,59 @@ async fn interrupt_wakes_sleep_before_its_deadline() {
     let result = select(
         join(shell.execute_submitted("sleep 3"), interrupt),
         task::Manager::sleep(core::time::Duration::from_secs(1)),
+    )
+    .await;
+    assert!(matches!(result, Either::First((Ok(130), ()))));
+    assert!(terminal.foreground.lock().unwrap().is_none());
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_reaches_the_next_command_after_a_nested_shell() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/nested_shell", b"exit\n").await;
+    let context = shell.context;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        shell.task,
+        &[
+            (&"/applications/executables/shell", crate::ShellExecutable),
+            (&"/applications/executables/identify", Identify)
+        ]
+    )
+    .await
+    .unwrap();
+    for (name, value) in [
+        ("User", "root"),
+        ("Host", "test"),
+        ("PATH", "/applications/executables"),
+    ] {
+        context
+            .task_manager
+            .set_environment_variable(shell.task, name, value)
+            .unwrap();
+    }
+    let interrupt = async {
+        while identify_runs("wait_nested").is_empty() {
+            task::yield_now().await;
+        }
+        let target = terminal
+            .foreground
+            .lock()
+            .unwrap()
+            .expect("outer selection");
+        target.interrupt().unwrap();
+    };
+    let result = select(
+        join(
+            shell.execute_submitted("shell; identify wait_nested"),
+            interrupt,
+        ),
+        task::Manager::sleep(core::time::Duration::from_secs(2)),
     )
     .await;
     assert!(matches!(result, Either::First((Ok(130), ()))));

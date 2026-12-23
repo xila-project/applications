@@ -39,32 +39,49 @@ impl Shell {
     // stages and background jobs must not replace its selection.
     #[cfg(feature = "terminal-interrupt")]
     pub(super) async fn execute_submitted(&mut self, source: &str) -> Result<usize> {
-        use xila::file_system::character_device::SET_FOREGROUND_TASK;
-        let manager = self.context.task_manager;
-        let generation = manager
-            .authority(self.task)
-            .map_err(|_| Error::FailedToGetTaskIdentifier)?
-            .generation();
-        let selected = self
-            .standard
-            .input()
-            .control(SET_FOREGROUND_TASK, &generation)
-            .await
-            .is_ok();
-        // Keep the original terminal across command redirections. Clear it
-        // before reporting any parse, launch or execution error.
+        self.interactive_line = true;
         let result = self.execute_line(source).await;
+        self.interactive_line = false;
+        if self
+            .context
+            .task_manager
+            .take_interrupt(self.task)
+            .unwrap_or(false)
+        {
+            self.last_status = 130;
+            write_all(self.standard.out(), b"\n").await?;
+            return Ok(self.last_status);
+        }
+        result
+    }
+
+    // A nested shell can replace and then clear the selection. The outer
+    // shell must select itself before each pipeline, with its own waker.
+    #[cfg(feature = "terminal-interrupt")]
+    async fn run_selected_pipeline(&mut self, tokens: &[Token<'_>]) -> Result<usize> {
+        use xila::file_system::character_device::SET_FOREGROUND_TASK;
+        let selected = if self.interactive_line {
+            let generation = self
+                .context
+                .task_manager
+                .authority(self.task)
+                .map_err(|_| Error::FailedToGetTaskIdentifier)?
+                .generation();
+            self.standard
+                .input()
+                .control(SET_FOREGROUND_TASK, &generation)
+                .await
+                .is_ok()
+        } else {
+            false
+        };
+        let result = self.run_pipeline(tokens).await;
         if selected {
             self.standard
                 .input()
                 .control(SET_FOREGROUND_TASK, &0)
                 .await
                 .map_err(Error::FailedToReadFile)?;
-            if manager.take_interrupt(self.task).unwrap_or(false) {
-                self.last_status = 130;
-                write_all(self.standard.out(), b"\n").await?;
-                return Ok(self.last_status);
-            }
         }
         result
     }
@@ -184,7 +201,11 @@ impl Shell {
                 _ => true,
             };
             if should_run && self.running {
-                match self.run_pipeline(&tokens[start..end]).await {
+                #[cfg(feature = "terminal-interrupt")]
+                let result = self.run_selected_pipeline(&tokens[start..end]).await;
+                #[cfg(not(feature = "terminal-interrupt"))]
+                let result = self.run_pipeline(&tokens[start..end]).await;
+                match result {
                     Ok(status) => self.last_status = status,
                     Err(error) => {
                         self.last_status = 1;

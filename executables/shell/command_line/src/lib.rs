@@ -73,6 +73,8 @@ pub struct Shell {
     standard: Standard<'static>,
     current_directory: PathOwned,
     running: bool,
+    #[cfg(feature = "terminal-interrupt")]
+    interactive_line: bool,
     user: String,
     host: String,
     last_status: usize,
@@ -185,6 +187,8 @@ impl Shell {
                 task,
                 current_directory,
                 running: true,
+                #[cfg(feature = "terminal-interrupt")]
+                interactive_line: false,
                 user: String::new(),
                 host: String::new(),
                 last_status: 0,
