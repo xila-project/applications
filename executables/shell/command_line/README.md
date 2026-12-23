@@ -419,3 +419,13 @@ to interrupt a foreground command or pipeline in canonical mode. The shell
 starts a new prompt line and sets `$?` to 130. Background jobs keep running.
 A command must check its signals to stop. In raw mode, the command receives
 the byte `0x03` unchanged.
+
+Limits:
+
+- While a command runs in canonical mode and the input queue is full, the
+  console waits up to 200 ms for each packet, or each host line on Unix. Then
+  it drops the data. A command that pauses longer loses input, for example a
+  paste into `cat > file` during a long flash write.
+- A large paste into a command that does not read delays the interrupt.
+- A process that a program starts itself, native or WebAssembly, does not
+  receive the interrupt.
