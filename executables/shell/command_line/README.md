@@ -312,6 +312,8 @@ The default `process-control` Cargo feature adds two built-in commands.
 When the device has no account, login first prints an account setup prompt.
 Enter a user name, a password, and the password confirmation. The new account
 is added to the `sudo` group and the Shell starts its session after creation.
+A new password of fewer than 8 characters gives a warning. The Shell accepts
+the password. A first password for a seeded account gives the same warning.
 
 `sudo [-u USER] COMMAND [ARGUMENT]...` runs a command as root or as
 `USER`. For example, run `sudo package install dev.xila.text-editor`.

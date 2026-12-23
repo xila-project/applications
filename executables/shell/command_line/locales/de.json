@@ -6,6 +6,9 @@
       "password": "Passwort: ",
       "username": "Benutzername: ",
       "create_account": "Kein Konto vorhanden. Konto erstellen."
+    },
+    "warnings": {
+      "short_password": "Achtung: Ein Passwort mit weniger als 8 Zeichen ist leicht zu erraten."
     }
   },
   "completion": {

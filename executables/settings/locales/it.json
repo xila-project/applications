@@ -97,6 +97,9 @@
       "current": "Password attuale",
       "new": "Nuova password",
       "password": "Password"
+    },
+    "warnings": {
+      "short_password": "Password modificata. Attenzione: con meno di 8 caratteri è facile indovinarla."
     }
   },
   "general": {

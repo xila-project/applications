@@ -33,6 +33,9 @@
       "new_password": "Contraseña nueva",
       "password": "Contraseña",
       "username": "Nombre de usuario"
+    },
+    "warnings": {
+      "short_password": "Aviso: una contraseña de menos de 8 caracteres es fácil de adivinar."
     }
   },
   "overview": {

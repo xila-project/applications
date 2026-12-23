@@ -2916,6 +2916,7 @@ dependencies = [
  "xila-drivers-peripherals",
  "xila-little-fs",
  "xila-peripherals",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",

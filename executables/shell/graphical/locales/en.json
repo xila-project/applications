@@ -33,6 +33,9 @@
       "new_password": "New password",
       "password": "Password",
       "username": "User name"
+    },
+    "warnings": {
+      "short_password": "Warning: a password of fewer than 8 characters is easy to guess."
     }
   },
   "overview": {

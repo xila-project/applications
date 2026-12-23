@@ -33,6 +33,9 @@
       "new_password": "Nouveau mot de passe",
       "password": "Mot de passe",
       "username": "Nom d’utilisateur"
+    },
+    "warnings": {
+      "short_password": "Attention : un mot de passe de moins de 8 caractères est facile à deviner."
     }
   },
   "overview": {

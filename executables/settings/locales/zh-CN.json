@@ -142,6 +142,9 @@
       "current": "当前密码",
       "new": "新密码",
       "password": "密码"
+    },
+    "warnings": {
+      "short_password": "密码已更改。警告：少于 8 个字符容易被猜到。"
     }
   },
   "tabs": {

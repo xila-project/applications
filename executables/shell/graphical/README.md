@@ -7,6 +7,10 @@ first account. The Shell starts the session after the account is created.
 Devices seeded with an account without a password keep the first-password form
 until the account receives a password.
 
+Each of these forms accepts a new password of fewer than 8 characters. While
+the password is shorter, the form shows a warning. The normal login shows no
+warning.
+
 ## Application failures
 
 Enable the `application-failures` Cargo feature to show errors from desk

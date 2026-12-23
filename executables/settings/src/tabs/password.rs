@@ -58,6 +58,16 @@ impl PasswordTab {
         }
     }
 
+    /// The text of the status label. The caller holds the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn status(&self) -> String {
+        // SAFETY: the label is live and the caller holds the lock.
+        let status = unsafe {
+            core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(self.password_status_label))
+        };
+        status.to_string_lossy().into_owned()
+    }
+
     /// Check the fields and copy the current and the new password. The caller
     /// holds the graphics lock.
     fn read_passwords(&self) -> core::result::Result<(Secret, Secret), &'static str> {
@@ -80,9 +90,6 @@ impl PasswordTab {
         }
         if new != confirm {
             return Err("New passwords do not match");
-        }
-        if new.len() < 4 {
-            return Err("Password must be at least 4 characters");
         }
         Ok((Secret(String::from(current)), Secret(String::from(new))))
     }
@@ -131,14 +138,23 @@ impl PasswordTab {
             self.read_passwords()
         };
         let result = match passwords {
-            Ok((current, new)) => self.change_password(&current.0, &new.0).await,
+            Ok((current, new)) => self
+                .change_password(&current.0, &new.0)
+                .await
+                .map(|()| shell_authentication::is_short_password(&new.0)),
             Err(message) => Err(message),
         };
 
         let _guard = graphics_manager.lock().await;
         match result {
-            Ok(()) => {
-                self.set_password_status("Password changed successfully!", false);
+            Ok(is_short) => {
+                // A short password gives a warning only: it is already set.
+                let message = if is_short {
+                    t!("password.warnings.short_password")
+                } else {
+                    "Password changed successfully!"
+                };
+                self.set_password_status(message, false);
                 self.clear_password_fields();
             }
             Err(message) => self.set_password_status(message, true),
@@ -151,6 +167,9 @@ impl PasswordTab {
             lvgl::lv_label_set_text(self.password_status_label, message_cstr.as_ptr());
 
             lvgl::lv_theme_shadcn_set_error(self.password_status_label, is_error);
+            // The label is the last object of the form, below the fold of a
+            // small screen.
+            lvgl::lv_obj_scroll_to_view_recursive(self.password_status_label, false);
         }
     }
 

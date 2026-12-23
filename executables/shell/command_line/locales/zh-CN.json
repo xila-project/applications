@@ -6,6 +6,9 @@
       "password": "密码： ",
       "username": "用户名： ",
       "create_account": "不存在账户。请创建账户。"
+    },
+    "warnings": {
+      "short_password": "警告：少于 8 个字符的密码容易被猜到。"
     }
   },
   "completion": {

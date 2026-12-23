@@ -33,6 +33,9 @@
       "new_password": "Neues Passwort",
       "password": "Passwort",
       "username": "Benutzername"
+    },
+    "warnings": {
+      "short_password": "Achtung: Ein Passwort mit weniger als 8 Zeichen ist leicht zu erraten."
     }
   },
   "overview": {

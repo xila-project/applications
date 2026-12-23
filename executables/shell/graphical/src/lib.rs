@@ -1044,6 +1044,41 @@ mod tests {
         }
 
         #[task::test]
+        async fn login_warns_about_a_short_new_password_and_accepts_it() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let warning = xila::internationalization::t!("login.warnings.short_password");
+            let mut login = Login::new(context).await.unwrap();
+
+            login.set_fields(c"alice", c"eight888", c"eight888").await;
+            login.event_handler().await;
+            assert_eq!(login.shown_message().await, None);
+            login.set_fields(c"alice", c"seven77", c"seven77").await;
+            login.event_handler().await;
+            assert_eq!(login.shown_message().await.as_deref(), Some(warning));
+
+            // The warning does not block the account.
+            login.authenticate().await.unwrap();
+            #[cfg(feature = "first-boot-assistant")]
+            skip_first_boot_assistant(&mut login, manager).await;
+            assert!(login.get_logged_user().is_some());
+            drop(login);
+
+            // The same password at the normal login gives no warning.
+            context
+                .task_manager
+                .set_user(task, xila::users::UserIdentifier::ROOT)
+                .unwrap();
+            let mut login = Login::new(context).await.unwrap();
+            assert!(!login.is_creating_first_account());
+            login.set_fields(c"alice", c"seven77", c"").await;
+            login.event_handler().await;
+            assert_eq!(login.shown_message().await, None);
+        }
+
+        #[task::test]
         async fn login_refuses_invalid_first_account_fields() {
             use xila::authentication::Error as AuthenticationError;
 

@@ -1645,6 +1645,27 @@ async fn login_creates_the_first_account_and_starts_its_session() {
 }
 
 #[task::test]
+async fn login_warns_about_a_short_new_password_and_accepts_it() {
+    let warning = xila::internationalization::t!("authentication.warnings.short_password");
+    for (password, warnings) in [("seven77", 1), ("eight888", 0)] {
+        // The first account, then a normal login with its password.
+        let input = format!("alice\n{password}\n{password}\nalice\n{password}\n");
+        let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+        for _ in 0..2 {
+            assert_eq!(
+                shell.authenticate().await.unwrap().as_deref(),
+                Some("alice")
+            );
+            become_root(&shell);
+        }
+        shell.standard.out().flush().await.unwrap();
+        // An existing password gives no warning.
+        let output = contents(&shell, "/shell-output").await;
+        assert_eq!(output.matches(warning).count(), warnings, "{output}");
+    }
+}
+
+#[task::test]
 async fn login_refuses_invalid_first_account_fields() {
     for input in [
         "\npassword\npassword\n",

@@ -33,6 +33,9 @@
       "new_password": "Nova senha",
       "password": "Senha",
       "username": "Nome de usuário"
+    },
+    "warnings": {
+      "short_password": "Atenção: uma senha com menos de 8 caracteres é fácil de adivinhar."
     }
   },
   "overview": {

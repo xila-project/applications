@@ -38,6 +38,13 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## Password
+
+The Password tab accepts a new password of fewer than 8 characters and then
+shows a warning. It refuses an empty password. The tab cannot change the
+password of a normal user
+([#608](https://github.com/xila-project/applications/issues/608)).
+
 ## Screen idle
 
 The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**

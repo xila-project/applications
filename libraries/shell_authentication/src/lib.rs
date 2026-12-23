@@ -1,6 +1,7 @@
 #![no_std]
 
-//! Retry limits for password checks in the shells.
+//! Password rules that the shells and Settings share: the retry limit of the
+//! password checks and the warning for a short new password.
 
 extern crate alloc;
 
@@ -8,6 +9,18 @@ use alloc::vec::Vec;
 use core::{cell::RefCell, hash::Hasher, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use users::UserIdentifier;
+
+/// A new password with fewer characters gives a warning.
+const RECOMMENDED_PASSWORD_CHARACTERS: usize = 8;
+
+/// Whether a new password needs a warning because it is short.
+///
+/// This is a warning only: each interface accepts the password, because a
+/// device without private data can use a short code. Do not call it for the
+/// password of an existing account.
+pub fn is_short_password(password: &str) -> bool {
+    password.chars().count() < RECOMMENDED_PASSWORD_CHARACTERS
+}
 
 const MAXIMUM_ENTRIES: usize = 16;
 const FAILURES_BEFORE_DELAY: u8 = 3;

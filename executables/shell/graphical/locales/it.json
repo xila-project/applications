@@ -33,6 +33,9 @@
       "new_password": "Nuova password",
       "password": "Password",
       "username": "Nome utente"
+    },
+    "warnings": {
+      "short_password": "Attenzione: una password di meno di 8 caratteri è facile da indovinare."
     }
   },
   "overview": {

@@ -19,6 +19,7 @@ embedded-io = { workspace = true }
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 time_zone = { workspace = true }
+shell_authentication = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 little_fs = { workspace = true }

@@ -97,6 +97,9 @@
       "current": "Obecne hasło",
       "new": "Nowe hasło",
       "password": "Hasło"
+    },
+    "warnings": {
+      "short_password": "Hasło zmienione. Uwaga: mniej niż 8 znaków łatwo odgadnąć."
     }
   },
   "general": {

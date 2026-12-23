@@ -223,6 +223,94 @@ pub(crate) mod tests {
         }
     }
 
+    /// A short new password gives a warning and is accepted.
+    pub(crate) async fn exercise_short_password(
+        context: &'static xila::executable::ExecutableContext,
+        graphics: &'static graphics::Manager,
+    ) {
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let name = "password-test";
+        let user = xila::authentication::user::create_user(
+            &authentication_context,
+            name,
+            "first-password",
+            None,
+        )
+        .await
+        .unwrap();
+        // Workaround for https://github.com/xila-project/applications/issues/608: a
+        // normal user has no access to the account records. Give the test
+        // user the directories and the record that a password change uses.
+        let file_system = context.virtual_file_system;
+        let paths = [
+            "/system/accounts",
+            "/system/accounts/users",
+            "/system/accounts/users/password-test",
+        ];
+        for path in paths {
+            file_system
+                .set_ownership(task, &path, Some(user), None)
+                .await
+                .unwrap();
+        }
+        context.task_manager.set_user(task, user).unwrap();
+        let mut settings = Settings::new(context).await.unwrap();
+        let warning = xila::internationalization::t!("password.warnings.short_password");
+
+        for (current, new, warns) in [
+            (c"first-password", c"seven77", true),
+            (c"seven77", c"eight888", false),
+        ] {
+            {
+                let _guard = graphics.lock().await;
+                for tab in &settings.tabs {
+                    if let Tab::Password(password) = tab {
+                        password.submit(current, new);
+                    }
+                }
+            }
+            assert!(settings.handle_events().await);
+            {
+                let _guard = graphics.lock().await;
+                for tab in &settings.tabs {
+                    if let Tab::Password(password) = tab {
+                        let status = password.status();
+                        assert_eq!(status == warning, warns, "{status}");
+                    }
+                }
+            }
+            // The new password is set.
+            xila::authentication::user::authenticate_user(
+                &authentication_context,
+                name,
+                new.to_str().unwrap(),
+            )
+            .await
+            .unwrap();
+        }
+        drop(settings);
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        for path in paths {
+            file_system
+                .set_ownership(task, &path, Some(UserIdentifier::ROOT), None)
+                .await
+                .unwrap();
+        }
+    }
+
     /// Destructors take the graphics lock with `block_on`. On the same
     /// executor, that wait never ends if a suspended task holds the lock.
     pub(crate) async fn exercise_suspended_password_change(

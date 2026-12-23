@@ -36,4 +36,8 @@ An independent limit in each shell would let the same user make more attempts
 by switching interfaces. A uniform delay after every failure would also
 delay a user who makes one mistake.
 
-The minimum password length remains open in [Applications #595](https://github.com/xila-project/applications/issues/595).
+Password length has no minimum. A new password of fewer than 8 characters
+gives a warning, and the shells and Settings accept it
+([Applications #595](https://github.com/xila-project/applications/issues/595)).
+A device without private data can use a short code. The library of this
+decision holds that rule.
