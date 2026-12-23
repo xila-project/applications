@@ -234,6 +234,7 @@ async fn names_a_package_with_an_unfinished_operation() {
     registry.publish(&[&Fixture::native("1.1.0", &signer(1))]);
     transaction::FAILED_ORIGIN_WRITES.store(usize::MAX, Ordering::Release);
     assert!(package(&mut device.standard, UPGRADE).await.is_err());
+    transaction::FAILED_ORIGIN_WRITES.store(0, Ordering::Release);
     let line = transaction::unfinished(device.vfs, device.task).await;
     let line = line.unwrap().unwrap();
     assert!(line.starts_with(NAME), "{line}");
