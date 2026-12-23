@@ -34,6 +34,12 @@ pub(crate) trait WasiCaller {
     /// The conditions that stop the guest while a pending call waits.
     fn stop(&self) -> Stop<'_>;
 
+    /// Whether the engine can suspend the guest now. A call that has a result
+    /// for an operation that would wait checks this before [`Self::suspend`].
+    fn can_suspend(&self) -> bool {
+        true
+    }
+
     /// Keeps `pending` until the engine suspends the guest. Returns the
     /// interrupt that suspends it.
     fn suspend(&mut self, pending: Pending) -> Interrupt;
@@ -53,8 +59,9 @@ pub enum Pending {
     Yield,
     /// `poll_oneoff` with clock subscriptions.
     ClockPoll(ClockPoll),
-    /// An operation on the virtual file system: a path call, or the open of
-    /// the random device for `random_get`.
+    /// An operation on the virtual file system: a path call, the open of the
+    /// random device for `random_get`, or a device operation that waits
+    /// (`device_wait`).
     Path(PendingPathCall),
 }
 

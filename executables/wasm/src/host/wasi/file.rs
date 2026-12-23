@@ -12,6 +12,7 @@ use crate::{
         wasi::{
             Error, WasiCaller,
             context::{FileSystemItem, FileVariant},
+            device_wait::{self, MAXIMUM_PAYLOAD, Payload},
             error::{CombinedError, kind_error, status, wrap_function},
             limits::MAXIMUM_IOVECS,
             path::make_filestat,
@@ -22,13 +23,7 @@ use crate::{
     },
 };
 
-/// Maximum input or output payload size accepted by the generic descriptor control ABI.
-const MAX_CONTROL_PAYLOAD: usize = 256;
-
-#[repr(align(16))]
-struct AlignedControlPayload([u8; MAX_CONTROL_PAYLOAD]);
-
-const CONTROL_PAYLOAD_ALIGNMENT: usize = core::mem::align_of::<AlignedControlPayload>();
+const CONTROL_PAYLOAD_ALIGNMENT: usize = core::mem::align_of::<Payload>();
 
 /// Whether two byte ranges share at least one byte. An empty range contains no
 /// byte, so it overlaps nothing, wherever it starts (xila-project/applications#333).
@@ -57,7 +52,8 @@ fn spans_overlap(
 /// `MAXIMUM_IO_BYTES` bytes are processed per call; the rest is left to later
 /// calls through the short count WASI allows. Stops on the first short
 /// transfer; an error after bytes have already moved returns the transferred
-/// count.
+/// count. When the device moves no byte and must wait, `device_wait` does the
+/// transfer.
 fn transfer(
     caller: &mut impl WasiCaller,
     fd: i32,
@@ -88,7 +84,12 @@ fn transfer(
     {
         return Err(Error::Badf.into());
     }
-    let total = crate::host::operations::transfer_vectors(bytes, file, vectors, write)?;
+    let total = match crate::host::operations::transfer_vectors(bytes, file, vectors, write) {
+        Err(Error::Again) => {
+            return device_wait::transfer(caller, fd as u32, vectors, output, write);
+        }
+        result => result?,
+    };
     GuestMemory::new(bytes)
         .write(
             GuestPointer::new(output),
@@ -128,7 +129,7 @@ define_wasi_module! {
 
             let input_length = usize::try_from(input_len).map_err(|_| Error::Inval)?;
             let output_length = usize::try_from(output_len).map_err(|_| Error::Inval)?;
-            if input_length > MAX_CONTROL_PAYLOAD || output_length > MAX_CONTROL_PAYLOAD {
+            if input_length > MAXIMUM_PAYLOAD || output_length > MAXIMUM_PAYLOAD {
                 return Err(Error::Inval.into());
             }
             // Empty payloads still require aligned addresses in linear memory.
@@ -145,8 +146,8 @@ define_wasi_module! {
 
             let input_slice = GuestSlice::<u8>::new(input_ptr, input_len);
             let output_slice = GuestSlice::<u8>::new(output_ptr, output_len);
-            let mut input = AlignedControlPayload([0; MAX_CONTROL_PAYLOAD]);
-            let mut output = AlignedControlPayload([0; MAX_CONTROL_PAYLOAD]);
+            let mut input = Payload([0; MAXIMUM_PAYLOAD]);
+            let mut output = Payload([0; MAXIMUM_PAYLOAD]);
             {
                 let guest = caller.memory()?;
                 let guest_input = guest.bytes(input_slice).ok_or(Error::Fault)?;
@@ -162,10 +163,16 @@ define_wasi_module! {
             let output_layout = unsafe {
                 AnyByLayout::from_raw_parts(output.0.as_mut_ptr(), output_length)
             };
-            caller.wasi().get_synchronous_file(descriptor_number)
+            match caller.wasi().get_synchronous_file(descriptor_number)
                 .ok_or(Error::Badf)?
                 .control_raw(command, input_layout, output_layout)
-                .map_err(kind_error)?;
+                .map_err(kind_error)
+            {
+                Err(Error::Again) => return device_wait::control(
+                    caller, descriptor_number, command, input, input_length, output_slice,
+                ),
+                result => result?,
+            }
 
             caller.memory()?
                 .bytes_mut(output_slice)

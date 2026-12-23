@@ -3186,6 +3186,7 @@ version = "0.1.0"
 dependencies = [
  "cbindgen",
  "critical-section",
+ "embassy-futures",
  "embassy-sync",
  "embassy-time",
  "getargs",

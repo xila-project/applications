@@ -1,5 +1,5 @@
 // Behavioural tests of the Preview 1 imports, driven through a guest that
-// imports all 46 functions (`all_imports.wat`). Each test builds a sandboxed
+// imports all 46 functions (`all_imports.wat`) and `fd_control`. Each test builds a sandboxed
 // preopen at `/sandbox` (descriptor 3) next to a `/outside` directory the guest
 // must never reach. `mod.rs` includes this file once for each engine, with its
 // `Backend`.
@@ -22,6 +22,20 @@ use crate::host::wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Pr
 use xila::task;
 
 const WAT: &str = include_str!("all_imports.wat");
+/// The Preview 1 guest, with the Xila extension `fd_control`.
+fn guest_with_control() -> String {
+    let import = r#"(module
+(import "wasi_snapshot_preview1" "fd_control"
+  (func $fd_control (param i32 i32 i32 i32 i32 i32) (result i32)))
+"#;
+    let export = r#"(func (export "fd_control") (param i32 i32 i32 i32 i32 i32) (result i32)
+  (call $fd_control (local.get 0) (local.get 1) (local.get 2) (local.get 3)
+    (local.get 4) (local.get 5))))
+"#;
+    let module = WAT.trim_end().strip_suffix(')').unwrap();
+    // Imports come before functions.
+    module.replacen("(module\n", import, 1) + export
+}
 const ROOT: i32 = 3;
 
 /// The 46 functions of `wasi_snapshot_preview1`.
@@ -173,7 +187,7 @@ impl Guest {
             .into(),
         );
 
-        let backend = Backend::new(context, wasi, WAT);
+        let backend = Backend::new(context, wasi, &guest_with_control());
         Self {
             backend,
             vfs,
@@ -2768,28 +2782,220 @@ async fn poll_oneoff_sleeps_on_a_relative_clock_subscription() {
     assert!(guest.backend.suspensions() >= 1);
 }
 
-#[task::test]
-async fn fd_read_of_an_empty_standard_input_is_try_again_without_suspension() {
+/// A guest whose standard input or output is one end of a pipe of 64 bytes.
+async fn guest_with_pipe(
+    descriptor: u32,
+    state: xila::file_system::StateFlags,
+) -> (Guest, File<'static>) {
     let mut guest = Guest::new().await;
-    let (reader, _writer) =
-        File::create_unnamed_pipe(guest.vfs, 64, xila::file_system::StateFlags::empty())
-            .await
-            .unwrap();
-    guest.backend.wasi().files.insert(
-        0,
-        FileSystemItem::StandardInput(FileVariant {
-            file: reader.into_synchronous_file(),
-        })
-        .into(),
-    );
+    let (reader, writer) = File::create_unnamed_pipe(guest.vfs, 64, state).await.unwrap();
+    let (item, other) = if descriptor == 0 {
+        let file = reader.into_synchronous_file();
+        (FileSystemItem::StandardInput(FileVariant { file }), writer)
+    } else {
+        let file = writer.into_synchronous_file();
+        (FileSystemItem::StandardOutput(FileVariant { file }), reader)
+    };
+    guest.backend.wasi().files.insert(descriptor, item.into());
     // One vector of 16 bytes at 1200.
     guest.put(1100, &1200u32.to_le_bytes());
     guest.put(1104, &16u32.to_le_bytes());
+    (guest, other)
+}
+
+const PIPE_TRANSFER: [Val; 3] = [Val::I32(1100), Val::I32(1), Val::I32(1108)];
+
+#[task::test]
+async fn a_nonblocking_read_of_an_empty_standard_input_is_try_again_without_suspension() {
+    let (mut guest, _writer) =
+        guest_with_pipe(0, xila::file_system::StateFlags::NonBlocking).await;
+    let [vectors, count, moved] = PIPE_TRANSFER;
     assert_eq!(
-        guest.call("fd_read", &[i(0), i(1100), i(1), i(1108)]),
+        guest.call("fd_read", &[i(0), vectors, count, moved]),
         errno(Error::Again)
     );
     assert_eq!(guest.backend.suspensions(), 0);
+}
+
+#[task::test]
+async fn a_blocking_read_of_standard_input_waits_for_the_bytes() {
+    let (mut guest, mut writer) =
+        guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    guest.backend.wasi().files.get_mut(&0).unwrap().rights.1 = 0;
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    let arguments = [i(0), vectors, count, moved];
+    let (status, written) = embassy_futures::join::join(
+        guest.call_waiting("fd_read", &arguments),
+        async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            writer.write(b"typed").await
+        },
+    )
+    .await;
+    assert_eq!(written, Ok(5));
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(1108), 5);
+    assert_eq!(guest.get(1200, 5), b"typed");
+    assert_eq!(guest.backend.suspensions(), 1);
+
+    // The descriptor keeps its number, its kind and its rights.
+    let descriptor = &guest.backend.wasi().files[&0];
+    assert!(matches!(descriptor.item, FileSystemItem::StandardInput(_)));
+    assert_eq!(descriptor.rights.1, 0);
+
+    // The end of the input ends the wait with a count of zero.
+    let (status, ()) =
+        embassy_futures::join::join(guest.call_waiting("fd_read", &arguments), async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            drop(writer);
+        })
+        .await;
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(1108), 0);
+}
+
+#[task::test]
+async fn a_blocking_write_waits_for_space() {
+    let (mut guest, mut reader) =
+        guest_with_pipe(1, xila::file_system::StateFlags::empty()).await;
+    guest.put(1200, &[b'a'; 16]);
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    let arguments = [i(1), vectors, count, moved];
+    for _ in 0..4 {
+        assert_eq!(guest.call("fd_write", &arguments), 0);
+    }
+    assert_eq!(guest.backend.suspensions(), 0);
+
+    guest.put(1200, &[b'b'; 16]);
+    let mut received = [0; 64];
+    let (status, read) =
+        embassy_futures::join::join(guest.call_waiting("fd_write", &arguments), async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            reader.read(&mut received).await
+        })
+        .await;
+    assert_eq!(read, Ok(64));
+    assert_eq!(received, [b'a'; 64]);
+    assert_eq!(status, 0);
+    assert_eq!(guest.u32_at(1108), 16);
+    assert_eq!(guest.backend.suspensions(), 1);
+    assert_eq!(reader.read(&mut received).await, Ok(16));
+    assert_eq!(received[..16], [b'b'; 16]);
+}
+
+/// A device whose control doubles its input, 20 milliseconds after the first
+/// probe. `busy` devices answer `WouldBlock` and never wait.
+struct SlowDevice {
+    ready_at: std::sync::Mutex<Option<std::time::Instant>>,
+    busy: bool,
+}
+
+const DOUBLE: xila::file_system::ControlCommandIdentifier =
+    xila::file_system::ControlCommandIdentifier::new_read::<u32, u32>(b'X', 9);
+
+impl xila::file_system::MountOperations for SlowDevice {}
+impl xila::file_system::DirectCharacterDevice for SlowDevice {}
+impl xila::file_system::DirectBaseOperations for SlowDevice {
+    fn read(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+
+    fn control(
+        &self,
+        context: &mut core::task::Context<'_>,
+        command: xila::file_system::ControlCommandIdentifier,
+        input: &xila::shared::AnyByLayout,
+        output: &mut xila::shared::AnyByLayout,
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
+        use core::task::Poll;
+        if self.busy {
+            return Poll::Ready(Err(xila::io_error::Kind::WouldBlock));
+        }
+        assert_eq!(command, DOUBLE);
+        let now = std::time::Instant::now();
+        let ready_at = *self
+            .ready_at
+            .lock()
+            .unwrap()
+            .get_or_insert(now + core::time::Duration::from_millis(20));
+        if now < ready_at {
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        *output.cast_mutable::<u32>().unwrap() = input.cast::<u32>().unwrap() * 2;
+        Poll::Ready(Ok(()))
+    }
+}
+
+async fn guest_with_slow_device(busy: bool) -> Guest {
+    let mut guest = Guest::new().await;
+    let device = SlowDevice {
+        ready_at: std::sync::Mutex::new(None),
+        busy,
+    };
+    guest
+        .vfs
+        .mount_character_device(guest.task, "/slow", device)
+        .await
+        .unwrap();
+    let flags = Flags::new(AccessFlags::Read, None, None);
+    let file = SynchronousFile::open(guest.vfs, guest.task, "/slow", flags).unwrap();
+    let item = FileSystemItem::File(FileVariant { file });
+    guest.backend.wasi().files.insert(9, item.into());
+    guest.put(1200, &21u32.to_le_bytes());
+    guest.put(1216, &[0xee; 4]);
+    guest
+}
+
+fn double_arguments() -> [Val; 6] {
+    [i(9), i(DOUBLE.raw() as i32), i(1200), i(4), i(1216), i(4)]
+}
+
+#[task::test]
+async fn a_blocking_control_waits_for_the_device() {
+    let mut guest = guest_with_slow_device(false).await;
+    assert_eq!(guest.call_waiting("fd_control", &double_arguments()).await, 0);
+    assert_eq!(guest.u32_at(1216), 42);
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn a_nonblocking_control_is_try_again_without_suspension() {
+    let mut guest = guest_with_slow_device(false).await;
+    assert_eq!(guest.call("fd_fdstat_set_flags", &[i(9), i(4)]), 0);
+    assert_eq!(
+        guest.call("fd_control", &double_arguments()),
+        errno(Error::Again)
+    );
+    assert_eq!(guest.get(1216, 4), [0xee; 4]);
+    assert_eq!(guest.backend.suspensions(), 0);
+}
+
+#[task::test]
+async fn the_error_of_a_waiting_control_keeps_the_descriptor_open() {
+    let mut guest = guest_with_slow_device(true).await;
+    for _ in 0..2 {
+        assert_eq!(
+            guest.call_waiting("fd_control", &double_arguments()).await,
+            errno(Error::Again)
+        );
+    }
+    assert_eq!(guest.get(1216, 4), [0xee; 4]);
+    assert_eq!(guest.call("fd_close", &[i(9)]), 0);
 }
 
 /// A `poll_oneoff` subscription. Tag 0 is a clock, 1 and 2 are `fd_read` and
