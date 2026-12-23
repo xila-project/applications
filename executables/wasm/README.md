@@ -626,7 +626,11 @@ Build Calculator with `--target wasm32-wasip1`. Both engines provide
 `host.xila_graphics_call_retry`, so one Calculator package works on both.
 Rebuild graphics guests that use the previous import before installing them.
 The WAMR Calculator tests need the release guest from `mise run build:applications`.
-Set `XILA_CALCULATOR_WASM` to its absolute path for `mise -E ci run ci:test-wamr`.
+Set `XILA_APPLICATIONS_DIRECTORY` to the absolute path of the directory with the
+released guests for `mise -E ci run ci:test-wamr`. With this variable, every
+guest test uses the module of that directory and builds no guest.
+`mise -E ci run ci:test-released-guests` runs the guest tests on Wasmi with these
+modules.
 
 WAMR returns a retry status when it must wait. It stops before the next guest
 instruction, waits for the graphics lock or a window event with cancellation
@@ -754,7 +758,7 @@ Clang, wabt, the [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases)
    cargo fetch
    mise run build:applications
    mise -E ci run ci:clippy-wamr
-   XILA_CALCULATOR_WASM="$PWD/target/wasm32-wasip1/release-wasm/calculator.wasm" mise -E ci run ci:test-wamr
+   XILA_APPLICATIONS_DIRECTORY="$PWD/target/wasm32-wasip1/release-wasm" mise -E ci run ci:test-wamr
    git checkout Cargo.toml Cargo.lock
    ```
 

@@ -272,13 +272,12 @@ async fn start_calculator(options: &[&str]) -> (&'static Manager, JoinHandle<isi
     let context = support::context(&standard, Some(manager));
     standard.context = context;
     let task = context.task_manager.get_current_task_identifier().await;
-    let binary = match std::env::var_os("XILA_CALCULATOR_WASM") {
-        Some(path) => std::path::PathBuf::from(path),
-        None if !cfg!(feature = "engine_wasmi") => {
-            panic!("Set XILA_CALCULATOR_WASM to the Calculator release guest")
-        }
-        None => applications::build("xila-calculator").unwrap(),
-    };
+    // The WAMR tests need the released guest: see `ci:test-wamr`.
+    assert!(
+        cfg!(feature = "engine_wasmi") || std::env::var_os("XILA_APPLICATIONS_DIRECTORY").is_some(),
+        "Set XILA_APPLICATIONS_DIRECTORY to the directory of the released guests"
+    );
+    let binary = applications::build("xila-calculator").unwrap();
     testing::load_file(
         context.virtual_file_system,
         binary,
