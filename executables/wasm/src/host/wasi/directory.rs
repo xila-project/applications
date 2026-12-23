@@ -1,9 +1,12 @@
+use alloc::boxed::Box;
+
 use crate::{
     define_wasi_module,
     host::{
         translation::{GuestMemory, GuestPointer, GuestSlice, WasmUsize},
         wasi::{
             Error,
+            context::{FileSystemItem, PartialEntry},
             error::{kind_error, wrap_function},
             path::kind_to_filetype,
             rights::right,
@@ -22,7 +25,10 @@ define_wasi_module! {
             caller.wasi().require_rights(fd, right::FD_READDIR)?;
             // Validate the descriptor even for an empty request or the end cookie.
             let (wasi, bytes) = caller.split()?;
-            let directory = wasi.get_synchronous_directory(fd as u32).ok_or(Error::Notdir)?;
+            let Some(FileSystemItem::Directory(variant)) = wasi.get_file_system_item(fd as u32) else {
+                return Err(Error::Notdir.into());
+            };
+            let directory = &mut variant.directory;
             let mut guest = GuestMemory::new(bytes);
             let output = GuestPointer::<WasmUsize>::new(nread_ptr);
             guest.validate_pointer(output).ok_or(Error::Fault)?;
@@ -34,12 +40,25 @@ define_wasi_module! {
                 let cookie = usize::try_from(cookie).map_err(|_| Error::Inval)? as u64;
                 // Cookies are opaque backend positions. The live cursor can
                 // continue at the last cookie without seeking from the start.
-                if directory.get_position().map_err(kind_error)? != cookie {
+                let mut position = directory.get_position().map_err(kind_error)?;
+                let mut partial = variant
+                    .partial_entry
+                    .take()
+                    .filter(|partial| partial.cookie == cookie && partial.next == position);
+                if partial.is_some() {
+                    position = cookie;
+                } else if position != cookie {
                     directory.set_position(cookie).map_err(kind_error)?;
+                    position = cookie;
                 }
                 while written < buffer.len() {
-                    let Some(entry) = directory.read().map_err(kind_error)? else { break };
-                    let next = directory.get_position().map_err(kind_error)?;
+                    let (entry, next) = match partial.take() {
+                        Some(partial) => (partial.entry, partial.next),
+                        None => {
+                            let Some(entry) = directory.read().map_err(kind_error)? else { break };
+                            (entry, directory.get_position().map_err(kind_error)?)
+                        }
+                    };
                     let name = entry.name.as_bytes();
                     let name_length = u32::try_from(name.len()).map_err(|_| Error::Overflow)?;
                     let record_length = RECORD_HEADER_LENGTH.checked_add(name.len()).ok_or(Error::Overflow)?;
@@ -56,6 +75,13 @@ define_wasi_module! {
                     record[..header_fitted].copy_from_slice(&header[..header_fitted]);
                     record[header_fitted..].copy_from_slice(&name[..fitted - header_fitted]);
                     written += fitted;
+                    // Cookie 0 starts a new scan, which must see the current
+                    // entries. A seek to it is short.
+                    if fitted < record_length && position != 0 {
+                        variant.partial_entry =
+                            Some(Box::new(PartialEntry { cookie: position, next, entry }));
+                    }
+                    position = next;
                 }
             }
             guest.write(output, written as WasmUsize).ok_or(Error::Fault)?;

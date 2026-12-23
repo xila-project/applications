@@ -471,6 +471,7 @@ async fn open(
             confinement_root: Some(target.root),
             directory: directory.into_synchronous_directory(),
             path: target.path,
+            partial_entry: None,
         })
     } else {
         let file = vfs
