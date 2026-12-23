@@ -66,9 +66,15 @@ impl GuestValue for PollEvent {
     }
 }
 
+/// The index of the real-time clock in the clock readings.
+pub const REALTIME: usize = 0;
+/// The index of the monotonic clock in the clock readings.
+pub const MONOTONIC: usize = 1;
+
 #[derive(Debug)]
 struct Clock {
     userdata: u64,
+    /// The clock that `deadline` refers to: [`REALTIME`] or [`MONOTONIC`].
     id: usize,
     deadline: u64,
 }
@@ -101,7 +107,7 @@ impl ClockPoll {
             .values(GuestSlice::<Subscription>::new(input, count))
             .ok_or(PollError::Fault)?;
         let mut clocks = Vec::with_capacity(count as usize);
-        let mut readings = [None; 2];
+        let mut monotonic = None;
         let mut has_zero_relative_timeout = false;
         for subscription in subscriptions {
             if subscription.tag != 0 || subscription.clock > 1 {
@@ -110,22 +116,21 @@ impl ClockPoll {
             if subscription.flags > 1 {
                 return Err(PollError::Invalid);
             }
-            let id = subscription.clock as usize;
-            let deadline = if subscription.flags == 1 {
-                subscription.timeout
+            let (id, deadline) = if subscription.flags == 1 {
+                (subscription.clock as usize, subscription.timeout)
             } else {
+                // A relative timeout is a duration. A change of the wall clock
+                // must not shorten or extend it, so it always uses the
+                // monotonic clock (as POSIX `clock_nanosleep`).
                 has_zero_relative_timeout |= subscription.timeout == 0;
-                let current = match readings[id] {
+                let current = match monotonic {
                     Some(current) => current,
-                    None => {
-                        let current = now(id)?;
-                        readings[id] = Some(current);
-                        current
-                    }
+                    None => *monotonic.insert(now(MONOTONIC)?),
                 };
-                current
+                let deadline = current
                     .checked_add(subscription.timeout)
-                    .ok_or(PollError::Overflow)?
+                    .ok_or(PollError::Overflow)?;
+                (MONOTONIC, deadline)
             };
             clocks.push(Clock {
                 userdata: subscription.userdata,
@@ -145,7 +150,8 @@ impl ClockPoll {
         self.has_zero_relative_timeout
     }
 
-    /// Clocks used by this poll, including absolute subscriptions.
+    /// Clocks used by this poll. Only an absolute subscription uses the
+    /// real-time clock.
     pub fn required_clocks(&self) -> [bool; 2] {
         let mut required = [false; 2];
         for clock in &self.clocks {
