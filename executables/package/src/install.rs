@@ -33,8 +33,8 @@ use xila_package_manager::trust::{self, SignedRotation};
 use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
     MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin,
-    PackageKey, RegistryEntry, SIGNATURE_PATH, SIGNATURE_SUFFIX, STAGING_PREFIX, XilaVersion,
-    decode_sha256, target_compatible, validate_path,
+    PackageKey, RegistryEntry, SIGNATURE_SUFFIX, STAGING_PREFIX, XilaVersion, decode_sha256,
+    target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
 use xila_package_verification::{
@@ -84,7 +84,7 @@ async fn open_target(
     staging: &str,
     entry: &str,
 ) -> Result<File<'static>, String> {
-    if !matches!(entry, MANIFEST_PATH | SIGNATURE_PATH) {
+    if entry != MANIFEST_PATH {
         validate_path(entry).map_err(|_| "unsafe package file path".to_string())?;
     }
     let mut parent = staging.to_string();
@@ -275,7 +275,6 @@ async fn extract(
 
     let operation = async {
         let mut verifier = StreamingVerifier::new(trusted);
-        let mut parser = TarStreamParser::new();
         let mut active: Option<File<'static>> = None;
         let mut block = [0u8; BLOCKSIZE];
         let mut checked = false;
@@ -292,59 +291,46 @@ async fn extract(
                     .update(&block)
                     .map_err(|_| "archive too large".to_string())?;
 
-                // Authenticate this block before extracting its contents.
-                // A corrupt chunk is never accepted even if the TAR parser
-                // itself considers its header structurally sound.
-                verifier
-                    .push(&block)
-                    .map_err(|e| format!("package rejected: {e:?}"))?;
-
-                let event = parser
-                    .parse_block(&block)
-                    .map_err(|e| format!("TAR parsing failed: {e:?}"))?;
-
-                match event {
-                    Some(StreamEvent::Entry { filename, size, .. }) => {
-                        close_output(vfs, &mut active).await?;
-                        let path = filename.as_str().map_err(|_| "invalid TAR filename")?;
-                        // The verifier authenticated the manifest with the header of
-                        // the first payload file. Refuse an incompatible package
-                        // before any payload byte reaches the staging directory.
-                        if !checked && !matches!(path, MANIFEST_PATH | SIGNATURE_PATH) {
-                            let manifest = verifier
-                                .manifest()
-                                .ok_or_else(|| "package manifest is missing".to_string())?;
-                            check_compatibility(manifest, RUNNING_TARGET)?;
-                            checked = true;
-                        }
-                        let file = open_target(vfs, task, staging, path).await?;
-                        active = Some(file);
-                        if size == 0 {
-                            close_output(vfs, &mut active).await?;
-                        }
-                    }
-                    Some(StreamEvent::Data { data, remaining }) => {
-                        let output = active
-                            .as_mut()
-                            .ok_or_else(|| "TAR payload without an open file".to_string())?;
-                        write_all(output, data).await?;
-                        if remaining == 0 {
-                            close_output(vfs, &mut active).await?;
-                        }
-                    }
-                    Some(StreamEvent::End) | None => {}
+                // The verifier returns the bytes of a declared file only after
+                // it verified the signature of the manifest.
+                let Some(chunk) = verifier
+                    .extract(&block)
+                    .map_err(|e| format!("package rejected: {e:?}"))?
+                else {
+                    continue;
+                };
+                if !checked {
+                    // Refuse an incompatible package before any of its bytes
+                    // reach the staging directory.
+                    let manifest = verifier
+                        .manifest()
+                        .ok_or_else(|| "package manifest is missing".to_string())?;
+                    check_compatibility(manifest, RUNNING_TARGET)?;
+                    let output =
+                        active.insert(open_target(vfs, task, staging, MANIFEST_PATH).await?);
+                    write_all(output, manifest.bytes()).await?;
+                    close_output(vfs, &mut active).await?;
+                    checked = true;
+                }
+                if chunk.first {
+                    let file = verifier
+                        .declared_file()
+                        .ok_or_else(|| "package file is not declared".to_string())?;
+                    active = Some(open_target(vfs, task, staging, &file.path).await?);
+                }
+                let output = active
+                    .as_mut()
+                    .ok_or_else(|| "package data without an open file".to_string())?;
+                write_all(output, chunk.bytes).await?;
+                if chunk.last {
+                    close_output(vfs, &mut active).await?;
                 }
             }
-            if active.is_some() {
-                return Err("incomplete package file".into());
-            }
-            parser
-                .finish()
-                .map_err(|e| format!("invalid TAR end: {e:?}"))?;
             let manifest = verifier
                 .finish()
                 .map_err(|e| format!("package verification failed: {e:?}"))?;
             if !checked {
+                // A package without files has no executable.
                 check_compatibility(&manifest, RUNNING_TARGET)?;
             }
             // The archive digest covers every block, including TAR end padding.
@@ -849,6 +835,8 @@ pub async fn list(vfs: &VirtualFileSystem, task: TaskIdentifier) -> Result<Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native_tests::{Device, Fixture, SHORTCUT, public_key, signer, write};
+    use xila::task;
     use xila_package_manifest::{FORMAT_VERSION, Manifest, ManifestFile};
 
     fn indexed(manifest: &Manifest) -> IndexedManifest {
@@ -1011,6 +999,155 @@ mod tests {
             let problem = check_compatibility(&indexed(&manifest), RUNNING_TARGET).unwrap_err();
             assert!(problem.contains(&incompatible.to_string()), "{problem}");
             assert!(problem.contains(&running.to_string()), "{problem}");
+        }
+    }
+
+    /// The files below `root` with their contents, sorted by path.
+    async fn files(device: &Device, root: &str) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        let mut pending = alloc::vec![root.to_string()];
+        while let Some(path) = pending.pop() {
+            let mut directory = Directory::open(device.vfs, device.task, Path::from_str(&path))
+                .await
+                .unwrap();
+            while let Some(entry) = directory.read().await.unwrap() {
+                let child = format!("{path}/{}", entry.name);
+                match entry.kind {
+                    _ if matches!(entry.name.as_str(), "." | "..") => {}
+                    Kind::Directory => pending.push(child),
+                    _ => {
+                        let bytes = repository::read_file(device.vfs, device.task, &child, 4096)
+                            .await
+                            .unwrap()
+                            .unwrap();
+                        found.push((
+                            child[root.len() + 1..].to_string(),
+                            String::from_utf8(bytes).unwrap(),
+                        ));
+                    }
+                }
+            }
+            directory.close(device.vfs).await.unwrap();
+        }
+        found.sort();
+        found
+    }
+
+    /// Extraction writes nothing before the signature check, and a file is complete
+    /// only when its size and SHA-256 match. The caller deletes the directory of a
+    /// refused archive.
+    #[task::test]
+    async fn extraction_writes_only_the_files_that_the_signed_manifest_declares() {
+        const BLOCK: usize = tar_no_std::BLOCKSIZE;
+        let device = Device::new().await;
+        let developer = signer(1);
+        // Two blocks: a full one and a part of one.
+        let program = "x".repeat(BLOCK + 100);
+        let mut fixture = Fixture::native("1.0.0", &developer);
+        fixture.program_bytes = program.as_bytes();
+        let archive = fixture.archive();
+        let json = xila_package_manifest::encode(&fixture.manifest()).unwrap();
+        let manifest = (MANIFEST_PATH.to_string(), json);
+        let hello = |size: usize| ("executables/hello".to_string(), program[..size].to_string());
+        let shortcut = (
+            "shortcuts/main.json".to_string(),
+            String::from_utf8(SHORTCUT.to_vec()).unwrap(),
+        );
+        let header = |name: &str| {
+            archive
+                .chunks(BLOCK)
+                .position(|block| block.starts_with(name.as_bytes()) && block[name.len()] == 0)
+                .unwrap()
+                * BLOCK
+        };
+        let payload = header("executables/hello") + BLOCK;
+        let last = header("shortcuts/main.json");
+        let end = last + 2 * BLOCK;
+        let complete = alloc::vec![manifest.clone(), hello(program.len()), shortcut];
+
+        let mut wrong_hash = archive.clone();
+        wrong_hash[payload + BLOCK] ^= 1;
+        let extra_file = [&archive[..end], &archive[last..]].concat();
+        let mut empty = Fixture::native("1.0.0", &developer);
+        empty.program_bytes = b"";
+        let empty_json = xila_package_manifest::encode(&empty.manifest()).unwrap();
+        let empty_files = alloc::vec![
+            (MANIFEST_PATH.to_string(), empty_json),
+            hello(0),
+            complete[2].clone(),
+        ];
+
+        let cases = [
+            ("complete", archive.clone(), 1, None, complete.clone()),
+            ("empty file", empty.archive(), 1, None, empty_files),
+            (
+                "wrong key",
+                archive.clone(),
+                2,
+                Some("InvalidSignature"),
+                Vec::new(),
+            ),
+            (
+                "wrong hash",
+                wrong_hash,
+                1,
+                Some("InvalidDigest"),
+                alloc::vec![manifest.clone(), hello(BLOCK)],
+            ),
+            (
+                "extra file",
+                extra_file,
+                1,
+                Some("UnexpectedEntry"),
+                complete.clone(),
+            ),
+            (
+                "part of a block",
+                archive[..payload + 10].to_vec(),
+                1,
+                Some("truncated TAR block"),
+                alloc::vec![manifest.clone(), hello(0)],
+            ),
+            (
+                "part of a file",
+                archive[..payload + BLOCK].to_vec(),
+                1,
+                Some("InvalidArchive"),
+                alloc::vec![manifest, hello(BLOCK)],
+            ),
+            (
+                "no end of archive",
+                archive[..end].to_vec(),
+                1,
+                Some("InvalidArchive"),
+                complete,
+            ),
+        ];
+        for (index, (case, bytes, key, expected, staged)) in cases.into_iter().enumerate() {
+            let path = format!("/temporary/{index}.xpk");
+            let staging = format!("/temporary/staging-{index}");
+            write(device.vfs, device.task, &path, &bytes).await;
+            Directory::create(device.vfs, device.task, Path::from_str(&staging))
+                .await
+                .unwrap();
+            let result = extract(
+                device.vfs,
+                device.task,
+                &path,
+                &staging,
+                Some(&public_key(&signer(key))),
+                None,
+                &mut [0; 32],
+            )
+            .await;
+            match (result, expected) {
+                (Ok(_), None) => {}
+                (Err(error), Some(expected)) => {
+                    assert!(error.contains(expected), "{case}: {error}")
+                }
+                (result, _) => panic!("{case}: {:?}", result.err()),
+            }
+            assert_eq!(files(&device, &staging).await, staged, "{case}");
         }
     }
 }
