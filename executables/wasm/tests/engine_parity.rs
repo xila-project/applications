@@ -269,12 +269,10 @@ async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
     context
         .users_manager
         .add_group(group, "guest", &[])
-        .await
         .unwrap();
     context
         .users_manager
         .add_user(user, "guest", group, "/users/guest")
-        .await
         .unwrap();
     let (handle, _) = manager
         .spawn(parent, "Ordinary user", None, move |task| async move {

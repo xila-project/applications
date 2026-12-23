@@ -1636,7 +1636,6 @@ async fn the_launcher_runs_an_installed_native_program_for_any_user() {
     let administrator = context
         .users_manager
         .get_user_identifier("administrator")
-        .await
         .unwrap();
     context
         .task_manager

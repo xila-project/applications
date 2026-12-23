@@ -147,12 +147,7 @@ impl Shell {
             login.event_handler().await;
 
             if let Some(user) = login.get_logged_user() {
-                let user_name = self
-                    .context
-                    .users_manager
-                    .get_user_name(user)
-                    .await
-                    .unwrap();
+                let user_name = self.context.users_manager.get_user_name(user).unwrap();
 
                 let task_manager = &self.context.task_manager;
                 graphics::appearance::restore_appearance(
@@ -1273,7 +1268,6 @@ mod tests {
                     xila::users::names::SUDO_GROUP_NAME,
                     &[],
                 )
-                .await
                 .unwrap();
             let mut context = xila::executable::ExecutableContext::new(
                 old_context.task_manager,
@@ -1351,13 +1345,7 @@ mod tests {
             }
             assert_eq!(
                 login.get_logged_user(),
-                Some(
-                    context
-                        .users_manager
-                        .get_user_identifier("alice")
-                        .await
-                        .unwrap()
-                )
+                Some(context.users_manager.get_user_identifier("alice").unwrap())
             );
         }
 
@@ -1407,20 +1395,8 @@ mod tests {
             // The form stays open, no account exists and no session started.
             assert!(login.is_creating_first_account());
             assert_eq!(login.get_logged_user(), None);
-            assert!(
-                context
-                    .users_manager
-                    .get_user_identifier("alice")
-                    .await
-                    .is_err()
-            );
-            assert!(
-                context
-                    .users_manager
-                    .get_user_identifier("1alice")
-                    .await
-                    .is_err()
-            );
+            assert!(context.users_manager.get_user_identifier("alice").is_err());
+            assert!(context.users_manager.get_user_identifier("1alice").is_err());
             assert_eq!(
                 context.task_manager.get_user(task).unwrap(),
                 xila::users::UserIdentifier::ROOT
@@ -1594,13 +1570,7 @@ mod tests {
             // The form is the normal login, and no session started.
             assert!(!login.is_creating_first_account());
             assert_eq!(login.get_logged_user(), None);
-            assert!(
-                context
-                    .users_manager
-                    .get_user_identifier("alice")
-                    .await
-                    .is_err()
-            );
+            assert!(context.users_manager.get_user_identifier("alice").is_err());
             assert_eq!(
                 context.task_manager.get_user(task).unwrap(),
                 xila::users::UserIdentifier::ROOT
@@ -1624,10 +1594,7 @@ mod tests {
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
-            let administrator = users_manager
-                .get_user_identifier("administrator")
-                .await
-                .unwrap();
+            let administrator = users_manager.get_user_identifier("administrator").unwrap();
             let group = users_manager.get_user_primary_group(administrator).unwrap();
             // The record that the seed writes: an empty hash and salt.
             let record = alloc::format!(
@@ -1711,10 +1678,7 @@ mod tests {
             let context = standard.context;
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
-            let administrator = users_manager
-                .get_user_identifier("administrator")
-                .await
-                .unwrap();
+            let administrator = users_manager.get_user_identifier("administrator").unwrap();
             let group = users_manager.get_user_primary_group(administrator).unwrap();
             let record = alloc::format!(
                 r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,

@@ -493,7 +493,6 @@ pub(crate) mod tests {
         let user = context
             .users_manager
             .get_user_identifier("administrator")
-            .await
             .unwrap();
         assert!(
             context

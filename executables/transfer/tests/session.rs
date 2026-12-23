@@ -289,7 +289,6 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     context
         .users_manager
         .add_group(guest_group, "transfer_guest", &[guest])
-        .await
         .unwrap();
     context
         .users_manager
@@ -299,7 +298,6 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
             guest_group,
             "/users/transfer_guest",
         )
-        .await
         .unwrap();
     let input = frames(&[
         Message::WriteBegin {

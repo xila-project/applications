@@ -208,7 +208,6 @@ mod filesystem_tests {
                     GroupIdentifier::ROOT,
                     &alloc::format!("/users/{name}"),
                 )
-                .await
                 .unwrap();
         }
         vfs.set_ownership(task, &"/chmod_test/file", Some(owner), None)

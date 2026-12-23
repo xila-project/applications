@@ -102,7 +102,6 @@ impl PasswordTab {
         let users_manager = &self.context.users_manager;
         let user_name = users_manager
             .get_user_name(user)
-            .await
             .map_err(|_| "Failed to get username")?;
 
         let authentication_context = authentication::Context {

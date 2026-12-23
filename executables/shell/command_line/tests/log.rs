@@ -169,12 +169,10 @@ async fn log_prints_filters_and_controls_the_kept_lines() {
     context
         .users_manager
         .add_user(member, "member", GroupIdentifier::ROOT, "/")
-        .await
         .unwrap();
     context
         .users_manager
         .add_to_group(member, SUDO_GROUP_IDENTIFIER)
-        .await
         .unwrap();
     let (succeeded, text, errors) = run_shell(context, member, "", &["log"]).await;
     assert!(succeeded, "{errors}");

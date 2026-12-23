@@ -57,7 +57,6 @@ async fn resolve_user_name<C: CommandContext>(
         .executable_context()
         .users_manager
         .get_user_name(user)
-        .await
     {
         Ok(name) => name,
         Err(_) => format!("{}", user.as_u16()),
@@ -72,7 +71,6 @@ async fn resolve_group_name<C: CommandContext>(
         .executable_context()
         .users_manager
         .get_group_name(group)
-        .await
     {
         Ok(name) => name,
         Err(_) => format!("{}", group.as_u16()),
