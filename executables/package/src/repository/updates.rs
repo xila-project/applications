@@ -9,7 +9,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use xila::{task::TaskIdentifier, virtual_file_system::VirtualFileSystem};
+use xila::{executable::ExecutableContext, task::TaskIdentifier};
 use xila_package_manager::installation::Mode;
 use xila_package_manifest::SemanticVersion;
 
@@ -43,11 +43,12 @@ impl Repositories {
     /// Check one installed package. With a session, also apply its upgrade.
     pub async fn update(
         &mut self,
-        vfs: &'static VirtualFileSystem,
+        context: &'static ExecutableContext,
         task: TaskIdentifier,
         name: &str,
         session: Option<&mut Session>,
     ) -> Result<Status, String> {
+        let vfs = context.virtual_file_system;
         let Some(installed) = origin(vfs, task, name).await? else {
             return Ok(Status::NoRepository);
         };
@@ -70,7 +71,7 @@ impl Repositories {
                 let state = load(vfs, task, repository).await?;
                 // Only the root and the index show that a repository is
                 // unreachable. Another file can redirect to another server.
-                let (state, trusted, index) = match synchronize(vfs, task, state).await {
+                let (state, trusted, index) = match synchronize(context, task, state).await {
                     Ok(synchronized) => synchronized,
                     Err(problem) => {
                         if http::is_connection_failure(&problem) {
@@ -85,7 +86,8 @@ impl Repositories {
                 Metadata::Authenticated(state.repository, trusted, index)
             }
         };
-        let Some(found) = find(vfs, task, metadata, name, None, Persist::ReadOnly).await? else {
+        let Some(found) = find(context, task, metadata, name, None, Persist::ReadOnly).await?
+        else {
             return Ok(kept(name, repository, &installed.version));
         };
         let found = &*self.cached.insert(found);
