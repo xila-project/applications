@@ -42,8 +42,8 @@ and skips the bundles that are already there.
 Before Xila 1.0, the package requires the same Xila minor version. From
 Xila 1.0 onward, the package requires the same major version and at least
 its declared minor version. See the
-[format 3 publication order](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-the-format-3-cutover)
-and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-to-format-3).
+[publication order of replacement releases](https://github.com/xila-project/package_manager/blob/main/documentation/application-bundles.md#publish-replacement-releases)
+and [device migration steps](executables/package/README.md#move-installed-packages-from-format-2-or-3-to-format-4).
 
 Each `packaging/<app>.json` also holds the catalog `metadata` of its application: `summary` (one line), `license` (SPDX expression, equal to the `license` of the application crate) and `source` (the HTTPS URL of the application's directory in this repository). `homepage` is optional. The signed manifest carries these values, and `xila-package registry entry` copies them into the registry entry of a release. Registry entries that exist already keep `"metadata": null`; the next release of each application carries the metadata. `tools/validate_manifests.py` fails if an application has no metadata or if its catalog `license` differs from the crate license, and `tools/ci/verify_package.sh` fails if the registry entry of a built package does not carry it.
 
