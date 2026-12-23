@@ -70,8 +70,8 @@ struct Lab {
 pub fn run() -> wasm::Result<()> {
     require_graphics(GUEST_MINIMUM_MINOR, FEATURE_GRAPHICS)?;
     let mut lab = unsafe { Lab::new()? };
-    // A line keeps its configuration after its descriptor closes, and
-    // `process::exit` skips destructors: release the lines on every exit path.
+    // Release the lines on every exit path, also after an error. The system
+    // releases them too when the descriptors close.
     let result = event_loop(&mut lab);
     lab.release_all();
     result

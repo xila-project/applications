@@ -2,9 +2,9 @@
 //! and the control commands of Core's `device::gpio` contract.
 //!
 //! Opening a node is exclusive: while a descriptor is open, another `open`
-//! fails with `EBUSY`. The configuration stays on the line when the descriptor
-//! closes, so the application sends `RELEASE` before it closes a line that it
-//! configured.
+//! fails with `EBUSY`. The system releases a line when its last descriptor
+//! closes. The application sends `RELEASE` before it closes a line that it
+//! configured, so that it can report a release that fails.
 
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
