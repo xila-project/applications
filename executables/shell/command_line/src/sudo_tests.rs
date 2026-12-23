@@ -48,106 +48,6 @@ fn parsing_rejects_a_missing_command_user_or_unknown_option() {
     }
 }
 
-const USER: UserIdentifier = UserIdentifier::new(2000);
-const OTHER: UserIdentifier = UserIdentifier::new(2001);
-
-fn seconds(value: u64) -> Duration {
-    Duration::from_secs(value)
-}
-
-#[test]
-fn the_lockout_starts_after_three_failures_and_doubles_up_to_five_minutes() {
-    assert_eq!(lockout_after(0), None);
-    assert_eq!(lockout_after(2), None);
-    assert_eq!(lockout_after(3), Some(seconds(30)));
-    assert_eq!(lockout_after(4), Some(seconds(60)));
-    assert_eq!(lockout_after(5), Some(seconds(120)));
-    assert_eq!(lockout_after(6), Some(seconds(240)));
-    assert_eq!(lockout_after(7), Some(seconds(300)));
-    assert_eq!(lockout_after(40), Some(seconds(300)));
-    assert_eq!(lockout_after(u32::MAX), Some(seconds(300)));
-}
-
-/// One failed attempt of `user` at `now`, run to its end.
-fn fail(limiter: &mut RateLimiter, user: UserIdentifier, now: Duration) {
-    assert_eq!(limiter.admit(user, now), Ok(()));
-    limiter.record_failure(user, now);
-    limiter.finish(user);
-}
-
-#[test]
-fn the_rate_limiter_locks_out_one_user_until_the_delay_ends() {
-    let mut limiter = RateLimiter::new();
-    fail(&mut limiter, USER, seconds(100));
-    fail(&mut limiter, USER, seconds(101));
-    fail(&mut limiter, USER, seconds(102));
-    assert_eq!(
-        limiter.admit(USER, seconds(102)),
-        Err(Refusal::LockedOut(seconds(30)))
-    );
-    assert_eq!(
-        limiter.admit(USER, seconds(122)),
-        Err(Refusal::LockedOut(seconds(10)))
-    );
-    // Other users are not affected.
-    assert_eq!(limiter.admit(OTHER, seconds(102)), Ok(()));
-    limiter.finish(OTHER);
-
-    // One more failure after the lockout doubles it.
-    fail(&mut limiter, USER, seconds(132));
-    assert_eq!(
-        limiter.admit(USER, seconds(132)),
-        Err(Refusal::LockedOut(seconds(60)))
-    );
-
-    // A success forgets every failure.
-    assert_eq!(limiter.admit(USER, seconds(192)), Ok(()));
-    limiter.record_failure(USER, seconds(192));
-    limiter.record_success(USER);
-    limiter.finish(USER);
-    assert!(limiter.users.is_empty());
-    fail(&mut limiter, USER, seconds(193));
-    assert_eq!(limiter.admit(USER, seconds(193)), Ok(()));
-}
-
-#[test]
-fn the_rate_limiter_admits_one_attempt_per_user_at_a_time() {
-    let mut limiter = RateLimiter::new();
-    assert_eq!(limiter.admit(USER, seconds(1)), Ok(()));
-    // A concurrent attempt from another Shell is refused, so concurrent
-    // prompts cannot all pass before a failure is counted.
-    assert_eq!(limiter.admit(USER, seconds(1)), Err(Refusal::Busy));
-    assert_eq!(limiter.admit(OTHER, seconds(1)), Ok(()));
-    // An attempt that ends without reaching the check (cancelled at the
-    // prompt) is not counted.
-    limiter.finish(USER);
-    assert_eq!(limiter.admit(USER, seconds(2)), Ok(()));
-    // An attempt interrupted during the check stays counted: it was counted
-    // before the check and only a success clears it.
-    limiter.record_failure(USER, seconds(2));
-    limiter.finish(USER);
-    assert_eq!(limiter.users[&USER].failures, 1);
-}
-
-#[test]
-fn concurrent_attempts_cannot_pass_the_threshold() {
-    let mut limiter = RateLimiter::new();
-    fail(&mut limiter, USER, seconds(1));
-    fail(&mut limiter, USER, seconds(1));
-    // The third attempt is in progress: every concurrent one is refused, and
-    // once it fails, the user is locked out.
-    assert_eq!(limiter.admit(USER, seconds(1)), Ok(()));
-    for _ in 0..10 {
-        assert_eq!(limiter.admit(USER, seconds(1)), Err(Refusal::Busy));
-    }
-    limiter.record_failure(USER, seconds(1));
-    limiter.finish(USER);
-    assert_eq!(
-        limiter.admit(USER, seconds(1)),
-        Err(Refusal::LockedOut(seconds(30)))
-    );
-}
-
 #[test]
 fn only_direct_entries_of_the_secure_path_are_allowed() {
     for (name, entry) in [
@@ -203,7 +103,7 @@ fn the_audit_record_names_caller_target_command_and_outcome() {
         (Outcome::NotAllowed, "refused, not in sudo"),
         (Outcome::WrongPassword, "refused, wrong password"),
         (
-            Outcome::LockedOut(seconds(30)),
+            Outcome::LockedOut(Duration::from_secs(30)),
             "refused, locked out for 30 more seconds",
         ),
         (Outcome::Aborted, "aborted during the password prompt"),

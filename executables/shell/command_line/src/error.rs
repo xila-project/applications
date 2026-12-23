@@ -149,6 +149,7 @@ pub enum Error<'a> {
     CrashReports(xila::io_error::Kind),
     #[cfg(feature = "process-control")]
     FailedToStopTask(task::Error),
+    AuthenticationWait,
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -252,6 +253,9 @@ impl Display for Error<'_> {
                     "{}",
                     t!("errors.failed_to_restore_terminal_echo", arg0 = error)
                 )
+            }
+            Error::AuthenticationWait => {
+                write!(formatter, "{}", t!("errors.authentication_wait"))
             }
             Error::AuthenticationFailed(error) => {
                 write!(

@@ -1782,6 +1782,31 @@ mod tests {
             }
         }
 
+        #[task::test]
+        async fn login_shows_that_the_user_must_wait_after_failed_passwords() {
+            shell_authentication::reset_for_tests();
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let mut login = Login::new(standard.context).await.unwrap();
+            login.set_fields(c"administrator", c"wrong", c"").await;
+            for _ in 0..3 {
+                assert!(matches!(
+                    login.authenticate().await,
+                    Err(Error::AuthenticationFailed(
+                        xila::authentication::Error::InvalidPassword
+                    ))
+                ));
+            }
+
+            assert!(matches!(
+                login.authenticate().await,
+                Err(Error::AuthenticationWait)
+            ));
+            assert_eq!(login.get_logged_user(), None);
+            assert!(manager.try_lock().is_some());
+            shell_authentication::reset_for_tests();
+        }
+
         /// Destructors take the graphics lock with `block_on`. On the same
         /// executor, that wait never ends if a suspended task holds the lock.
         #[task::test]

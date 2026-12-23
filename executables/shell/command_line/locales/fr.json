@@ -34,6 +34,7 @@
     }
   },
   "errors": {
+    "authentication_wait": "Attendez avant de réessayer.",
     "argument_parsing_error": "Erreur d’analyse des arguments : {arg0}",
     "authentication_failed": "Échec de l’authentification : {arg0}",
     "before_build_date": "L’heure est antérieure à la date de compilation du micrologiciel.",

@@ -1,5 +1,6 @@
 use crate::{Result, Shell, error::Error, execution::write_all};
 use alloc::{format, string::String};
+use shell_authentication::LoginError;
 use xila::{
     authentication,
     file_system::character_device::{
@@ -231,8 +232,9 @@ impl Shell {
             return Ok(None);
         }
 
-        let user_identifier = match authentication::user::authenticate_user(
+        let user_identifier = match shell_authentication::authenticate_login(
             &authentication_context,
+            self.context.time_manager,
             &user_name,
             &password.0,
         )
@@ -241,7 +243,7 @@ impl Shell {
             Ok(user_identifier) => user_identifier,
             // The account has no password: no session starts until the user
             // sets one.
-            Err(error @ authentication::Error::PasswordNotSet) => {
+            Err(LoginError::Authentication(error @ authentication::Error::PasswordNotSet)) => {
                 write_all(self.standard.out(), format!("{error}\n").as_bytes()).await?;
                 let Some(new_password) = self.read_new_password().await? else {
                     return Ok(None);
@@ -254,7 +256,10 @@ impl Shell {
                 .await
                 .map_err(Error::AuthenticationFailed)?
             }
-            Err(error) => return Err(Error::AuthenticationFailed(error)),
+            Err(LoginError::Authentication(error)) => {
+                return Err(Error::AuthenticationFailed(error));
+            }
+            Err(LoginError::Wait) => return Err(Error::AuthenticationWait),
         };
 
         self.start_session(task, task_manager, user_identifier, &user_name)

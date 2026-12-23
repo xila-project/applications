@@ -53,6 +53,7 @@ pub enum Error {
     FailedToOpenDirectory(xila::io_error::Kind),
     /// The new password and its confirmation are different.
     PasswordsDoNotMatch,
+    AuthenticationWait,
 }
 
 impl Error {
@@ -94,6 +95,9 @@ impl Display for Error {
             }
             Self::InvalidUtf8(error) => {
                 write!(formatter, "{}", t!("errors.invalid_utf_8", arg0 = error))
+            }
+            Self::AuthenticationWait => {
+                write!(formatter, "{}", t!("errors.authentication_wait"))
             }
             Self::AuthenticationFailed(error) => {
                 write!(

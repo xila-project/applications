@@ -1,0 +1,22 @@
+[package]
+name = "xila-shell-authentication"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-harness = []
+
+[dependencies]
+authentication = { workspace = true }
+embassy-sync = { workspace = true }
+fnv = { version = "1", default-features = false }
+time = { workspace = true }
+users = { workspace = true }
+
+[lib]
+name = "shell_authentication"

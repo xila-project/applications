@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "请稍等后再试。",
     "authentication_failed": "身份验证失败：{arg0}",
     "exit_status": "退出状态：{status}",
     "failed_to_add_shortcut": "添加快捷方式失败：{arg0}",

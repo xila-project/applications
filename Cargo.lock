@@ -2359,6 +2359,7 @@ dependencies = [
  "xila-little-fs",
  "xila-package-application",
  "xila-peripherals",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",
@@ -2575,6 +2576,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-little-fs",
  "xila-settings",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",
@@ -2927,6 +2929,17 @@ version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#8a19f8570bc37640c490409794ae1a9a77f41438"
 dependencies = [
  "xila-log",
+]
+
+[[package]]
+name = "xila-shell-authentication"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "fnv",
+ "xila-authentication",
+ "xila-time",
+ "xila-users",
 ]
 
 [[package]]

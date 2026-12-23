@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
     "exit_status": "Exit-Status: {status}",
     "failed_to_add_shortcut": "Verknüpfung konnte nicht hinzugefügt werden: {arg0}",

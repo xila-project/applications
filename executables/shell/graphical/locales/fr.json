@@ -1,5 +1,6 @@
 {
   "errors": {
+    "authentication_wait": "Attendez avant de réessayer.",
     "authentication_failed": "Échec de l’authentification : {arg0}",
     "exit_status": "Code de sortie : {status}",
     "failed_to_add_shortcut": "Échec de l’ajout du raccourci : {arg0}",
