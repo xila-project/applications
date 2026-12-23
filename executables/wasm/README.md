@@ -121,10 +121,12 @@ inspection gives a maximum call depth of 7,984 and 3,184 bytes. Each of these
 guests sets a 16 KiB stack (`16384`). A guest with a deeper call chain can set a
 larger `-zstack-size`.
 
-Third-party guests opt in the same way. For Rust 1.100.0 targeting
-`wasm32-wasip1`, pass these linker arguments, for example from a build script
-with `cargo:rustc-link-arg-bins`, or with `-C link-arg=...` in the Cargo target
-configuration:
+A default Rust build for `wasm32-wasip1` has more than 1 MiB of initial linear
+memory, so a board with little RAM refuses it. For example, the generic ESP32
+and ESP32-S3 images without PSRAM accept 96 KiB. Third-party guests opt in the
+same way. For Rust 1.100.0 targeting `wasm32-wasip1`, pass these linker
+arguments, for example from a build script with `cargo:rustc-link-arg-bins`, or
+with `-C link-arg=...` in the Cargo target configuration:
 
 ```text
 --page-size=1

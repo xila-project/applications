@@ -8,10 +8,19 @@ use crate::host::{
 };
 
 /// Apply the host's limits before WAMR instantiates or executes the module.
-pub(super) fn maximum_pages(source: &[u8], options: LaunchOptions) -> Result<u32> {
+/// Returns the maximum number of memory pages and the size in bytes of the
+/// linear memory block that WAMR reserves for them.
+pub(super) fn memory_block(source: &[u8], options: LaunchOptions) -> Result<(u32, usize)> {
     let mut maximum_pages = 0;
+    let mut bytes = 0;
     for payload in Parser::new(0).parse_all(source) {
         match payload.map_err(invalid_module)? {
+            Payload::ImportSection(section) => {
+                for import in section {
+                    let import = import.map_err(invalid_module)?;
+                    check_import(import.module, import.name, cfg!(feature = "graphics"))?;
+                }
+            }
             Payload::MemorySection(section) => {
                 if section.count() > 1 {
                     return Err(Error::UnsupportedModule("multiple linear memories"));
@@ -37,6 +46,8 @@ pub(super) fn maximum_pages(source: &[u8], options: LaunchOptions) -> Result<u32
                     if maximum_pages == 0 && memory.maximum != Some(0) {
                         return Err(Error::UnsupportedModule("no whole linear memory page fits"));
                     }
+                    // The memory limit bounds the block, so it has a 32-bit size.
+                    bytes = (u128::from(maximum_pages) * page) as usize;
                 }
             }
             Payload::TableSection(section) => {
@@ -68,7 +79,19 @@ pub(super) fn maximum_pages(source: &[u8], options: LaunchOptions) -> Result<u32
             _ => {}
         }
     }
-    Ok(maximum_pages)
+    Ok((maximum_pages, bytes))
+}
+
+/// WAMR does not name an import that it cannot link. Say why for the graphics
+/// import, which a graphical program needs and a board without a screen does
+/// not have.
+pub(super) fn check_import(module: &str, name: &str, graphics: bool) -> Result<()> {
+    if !graphics && module == "host" && name == "xila_graphics_call_retry" {
+        return Err(Error::UnsupportedModule(
+            "it needs graphics, and this board has no graphics support",
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_module(error: wasmparser::BinaryReaderError) -> Error {
