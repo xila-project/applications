@@ -49,8 +49,11 @@ echo "Registry entry carries the catalog metadata of $(basename "$manifest")"
 echo "Verified $(basename "$archive") (SHA-256 $digest)"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
-    echo "| Package | SHA-256 | Signature |"
-    echo "| --- | --- | --- |"
+    # One job can verify several packages: write one table header.
+    if ! grep -qs '^| Package |' "$GITHUB_STEP_SUMMARY"; then
+      echo "| Package | SHA-256 | Signature |"
+      echo "| --- | --- | --- |"
+    fi
     echo "| \`$(basename "$archive")\` | \`$digest\` | ${CI_PACKAGE_SIGNATURE:-verified} |"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
