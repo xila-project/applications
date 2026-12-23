@@ -549,12 +549,20 @@ impl Interface {
         }
         self.in_flight = true;
 
-        let city = read_graphics_string(&mut self.buffer, |output, capacity, required| unsafe {
-            textarea_get_text(self.city_input, output, capacity, required)
-        })
-        .expect("Failed to get textarea text")
-        .to_string_lossy()
-        .into_owned();
+        let city =
+            match read_graphics_string(&mut self.buffer, |output, capacity, required| unsafe {
+                textarea_get_text(self.city_input, output, capacity, required)
+            }) {
+                Ok(city) => city.to_string_lossy().into_owned(),
+                Err(error) => {
+                    self.set_status(
+                        Some(&t!("status.display_error", error = error).to_string()),
+                        false,
+                    );
+                    self.in_flight = false;
+                    return;
+                }
+            };
 
         let city = city.trim();
         if city.is_empty() {
