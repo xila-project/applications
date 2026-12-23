@@ -108,7 +108,7 @@ A hand-written configuration looks like this:
 
 ```json
 {
-  "url": "http://homeassistant.local:8123",
+  "url": "http://192.168.1.20:8123",
   "refresh_seconds": 30,
   "entities": [
     "light.living_room",
@@ -127,7 +127,10 @@ The fields are:
 
 - `url` (required): the base URL of the server, starting with `http://` or
   `https://`, with an optional port and sub-path, such as
-  `https://homeassistant.example.com:8123`;
+  `https://homeassistant.example.com:8123`. Use an IP address or a name that
+  the DNS server of the network knows. The device usually cannot resolve
+  `homeassistant.local`, the default name of Home Assistant
+  ([core#1374](https://github.com/xila-project/core/issues/1374));
 - `refresh_seconds` (optional, 30 by default, at least 10): the period
   between two refreshes;
 - `entities` (required): the entity identifiers to show, in order, such as
@@ -165,7 +168,7 @@ creates or truncates the file. Single quotes keep the JSON literal:
 
 ```text
 cd /users/<user>/applications/dev.xila.home-assistant/configuration
-echo '{"url": "http://homeassistant.local:8123", "refresh_seconds": 30, "entities": ["light.living_room", "sensor.outdoor_temperature"]}' > configuration.json
+echo '{"url": "http://192.168.1.20:8123", "refresh_seconds": 30, "entities": ["light.living_room", "sensor.outdoor_temperature"]}' > configuration.json
 echo '<token>' > token
 chmod 600 token
 ```
