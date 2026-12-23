@@ -25,7 +25,8 @@ struct TerminalWidgets {
 }
 
 pub(crate) struct Inner {
-    window: OwnedWindow,
+    /// `None` after [`Terminal::shut_down`]. The widget pointers then dangle.
+    window: Option<OwnedWindow>,
     buffer: String,
     display: *mut lvgl::lv_obj_t,
     input: *mut lvgl::lv_obj_t,
@@ -77,7 +78,7 @@ impl Terminal {
             let command_input = Box::new(CommandInput::new());
             unsafe { command_input.attach(widgets.input) };
             Inner {
-                window,
+                window: Some(window),
                 buffer: widgets.buffer,
                 display: widgets.display,
                 input: widgets.input,
@@ -251,9 +252,17 @@ impl Terminal {
         }
     }
 
+    /// A closed terminal has no widgets and never gets them back. It reports
+    /// [`Error::WouldBlock`] with its input closed: the device turns this into
+    /// a broken pipe.
+    fn check_open(inner: &Inner) -> Result<()> {
+        inner.window.as_ref().map(drop).ok_or(Error::WouldBlock)
+    }
+
     pub(crate) fn print(&self, bytes: &[u8]) -> Result<()> {
         let mut inner = self.inner.try_write().map_err(|_| Error::WouldBlock)?;
         let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
+        Self::check_open(&inner)?;
 
         for text in xila::shared::utf8::utf8_chunks(bytes) {
             Self::print_internal(&mut inner, text)?;
@@ -294,12 +303,14 @@ impl Terminal {
         let inner = self.inner.try_read().map_err(|_| Error::WouldBlock)?;
         // LVGL callbacks access the same input state under the graphics lock.
         let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
+        Self::check_open(&inner)?;
         Ok(inner.command_input.attributes())
     }
 
     pub(crate) fn set_terminal_attributes(&self, attributes: TerminalAttributes) -> Result<()> {
         let mut inner = self.inner.try_write().map_err(|_| Error::WouldBlock)?;
         let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
+        Self::check_open(&inner)?;
         let saved = inner.command_input.attributes();
         inner.command_input.set_attributes(attributes);
         if saved.is_canonical() != attributes.is_canonical() {
@@ -384,6 +395,25 @@ impl Terminal {
         self.input_waiters.wake_all();
     }
 
+    /// End the input, delete the window and free the output.
+    ///
+    /// The device node needs a `'static` terminal, so this value is never
+    /// dropped. Programs can keep the device open after the application ends:
+    /// their writes and control calls then fail.
+    pub(crate) async fn shut_down(&self) {
+        self.close_input();
+        {
+            let mut inner = self.inner.write().await;
+            let mut guard = self.graphics_manager.lock().await;
+            if let Some(window) = inner.window.take() {
+                let _ = guard.with_lvgl(|lvgl| window.delete(lvgl));
+            }
+            // The label that showed this buffer is deleted.
+            inner.buffer = String::new();
+        }
+        self.graphics_waiters.wake_all();
+    }
+
     pub async fn handle_events(&self) -> Result<bool> {
         let mut running = true;
 
@@ -394,14 +424,15 @@ impl Terminal {
             let mut guard = self.graphics_manager.lock().await;
 
             // Drain the window events in a short session with the guard held.
+            let window = inner.window.as_ref().map(OwnedWindow::as_object);
             while let Some(event) = guard
-                .with_lvgl(|lvgl| inner.window.pop_event(lvgl))
+                .with_lvgl(|lvgl| inner.window.as_mut()?.pop_event(lvgl))
                 .ok()
                 .flatten()
             {
                 match event.code {
                     EventKind::Delete | EventKind::CloseRequested
-                        if event.is_target(inner.window.as_object()) =>
+                        if window.is_some_and(|window| event.is_target(window)) =>
                     {
                         running = false;
                     }
@@ -681,6 +712,54 @@ mod setup_failure_tests {
 
         drop(state);
         assert!(events.await.unwrap());
+    }
+
+    #[task::test]
+    async fn closing_deletes_the_window_and_breaks_the_device() {
+        use core::task::Waker;
+        use xila::{
+            file_system::{
+                BaseOperations, Context as DeviceContext,
+                character_device::{SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
+            },
+            io_error::Kind,
+        };
+
+        let manager = headless_graphics_manager().await;
+        let windows = || manager.with_lvgl(|lvgl| manager.get_window_count(lvgl));
+        let baseline_windows = windows().await.unwrap();
+        let terminal = Terminal::new(manager).await.unwrap();
+        let mut device = DeviceContext::new_empty();
+        terminal.open(&mut device).unwrap();
+        let mut task = Context::from_waker(Waker::noop());
+
+        terminal.shut_down().await;
+
+        assert_eq!(windows().await.unwrap(), baseline_windows);
+        assert_eq!(
+            terminal.write(&mut device, &mut task, b"late output", 0),
+            Poll::Ready(Err(Kind::BrokenPipe))
+        );
+        let attributes = TerminalAttributes::RAW;
+        assert_eq!(
+            terminal.control(
+                &mut device,
+                &mut task,
+                SET_TERMINAL_ATTRIBUTES::IDENTIFIER,
+                AnyByLayout::from(&attributes),
+                AnyByLayout::from_mutable(&mut ()),
+            ),
+            Poll::Ready(Err(Kind::BrokenPipe))
+        );
+        // The input is at its end, and the events of the window are gone.
+        assert_eq!(
+            terminal.read(&mut device, &mut task, &mut [0; 4], 0),
+            Poll::Ready(Ok(0))
+        );
+        assert!(terminal.handle_events().await.unwrap());
+        // A second shutdown finds no window.
+        terminal.shut_down().await;
+        terminal.close(&mut device).unwrap();
     }
 
     #[task::test]
