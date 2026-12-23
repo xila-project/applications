@@ -1,5 +1,6 @@
 use crate::{
     command_input::{CommandInput, CommandOutput},
+    decoder::Decoder,
     error::{Error, Result},
 };
 use alloc::{boxed::Box, collections::vec_deque::VecDeque, string::String};
@@ -36,6 +37,7 @@ pub(crate) struct Inner {
     validated_input: VecDeque<u8>,
     command_input: Box<CommandInput>,
     command_output: CommandOutput,
+    decoder: Decoder,
 }
 
 pub struct Terminal {
@@ -88,6 +90,7 @@ impl Terminal {
                 validated_input: VecDeque::with_capacity(128),
                 command_input,
                 command_output: CommandOutput::default(),
+                decoder: Decoder::default(),
             }
         };
 
@@ -264,10 +267,15 @@ impl Terminal {
         let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
         Self::check_open(&inner)?;
 
-        for text in xila::shared::utf8::utf8_chunks(bytes) {
-            Self::print_internal(&mut inner, text)?;
-        }
-        Ok(())
+        let mut decoder = core::mem::take(&mut inner.decoder);
+        let mut result = Ok(());
+        decoder.decode(bytes, |text| {
+            if result.is_ok() {
+                result = Self::print_internal(&mut inner, text);
+            }
+        });
+        inner.decoder = decoder;
+        result
     }
 
     fn print_internal(inner: &mut Inner, text: &str) -> Result<()> {
@@ -760,6 +768,15 @@ mod setup_failure_tests {
         // A second shutdown finds no window.
         terminal.shut_down().await;
         terminal.close(&mut device).unwrap();
+    }
+
+    #[task::test]
+    async fn a_character_cut_between_two_writes_is_shown() {
+        let manager = headless_graphics_manager().await;
+        let terminal = Terminal::new(manager).await.unwrap();
+        terminal.print(b"a\xE2\x9C").unwrap();
+        terminal.print(b"\x93b").unwrap();
+        assert_eq!(terminal.inner.try_read().unwrap().buffer, "a✓b\0");
     }
 
     #[task::test]
