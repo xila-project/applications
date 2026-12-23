@@ -10,6 +10,7 @@ pub fn error_message(error: &Error) -> String {
     match error {
         Error::Configuration => String::from(t!("errors.configuration")),
         Error::MissingToken => String::from(t!("errors.missing_token")),
+        Error::TokenForNewServer => String::from(t!("errors.token_for_new_server")),
         Error::Network => String::from(t!("errors.network")),
         Error::Timeout => String::from(t!("errors.timeout")),
         Error::Unauthorized => String::from(t!("errors.unauthorized")),

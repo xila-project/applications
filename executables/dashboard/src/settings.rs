@@ -13,7 +13,7 @@ use dashboard::{
     format::{MAXIMUM_DECIMALS, Unit, format_value},
     grafana,
     model::Reload,
-    net::device::Devices,
+    net::{Endpoint, device::Devices},
     storage::{MAXIMUM_TOKEN_LENGTH, Storage},
     text::{error_message, invalid_message, kind_name, range_name, unit_name},
 };
@@ -91,6 +91,9 @@ pub struct Settings {
     token: String,
     token_visible: bool,
     token_saved: bool,
+    /// The server of the saved configuration, the only one that receives the
+    /// saved token.
+    saved_endpoint: Option<Endpoint>,
     /// Holds `panels_content`, which is rebuilt.
     panels_section: ObjectHandle,
     panels_content: ObjectHandle,
@@ -157,6 +160,8 @@ impl Settings {
         configuration: Option<&Configuration>,
         token_saved: bool,
     ) -> wasm::Result<Self> {
+        let saved_endpoint =
+            configuration.and_then(|configuration| Endpoint::parse(&configuration.url).ok());
         let draft = configuration.cloned().unwrap_or_else(|| Configuration {
             url: String::from("https://"),
             refresh_seconds: DEFAULT_REFRESH_SECONDS,
@@ -211,6 +216,7 @@ impl Settings {
                 token: String::new(),
                 token_visible: false,
                 token_saved,
+                saved_endpoint,
                 panels_section,
                 panels_content,
                 switches: Vec::new(),
@@ -417,13 +423,24 @@ impl Settings {
         Ok(Ok(()))
     }
 
+    /// Whether the draft URL names another server than the one of the saved
+    /// token, with no typed token to send there. A person at the screen must
+    /// not get the saved token by entering a server of their own.
+    fn saved_token_would_move(&self) -> bool {
+        self.token.is_empty()
+            && self.token_saved
+            && Endpoint::parse(&self.draft.url).ok() != self.saved_endpoint
+    }
+
     /// Checks what a request needs: the URL, the data source and a token.
     fn connection<'a>(&'a self, context: &'a Context<'_>) -> core::result::Result<&'a str, String> {
         validate_url(&self.draft.url).map_err(|invalid| String::from(invalid_message(invalid)))?;
         if self.draft.data_source.is_empty() {
             return Err(String::from(invalid_message(Invalid::DataSource)));
         }
-        if !self.token.is_empty() {
+        if self.saved_token_would_move() {
+            Err(error_message(&Error::TokenForNewServer))
+        } else if !self.token.is_empty() {
             Ok(&self.token)
         } else {
             context
@@ -506,6 +523,10 @@ impl Settings {
             };
             if self.token.is_empty() && !self.token_saved {
                 self.show_message(t!("invalid.token"), ERROR_COLOR)?;
+                return Ok(Outcome::Stay);
+            }
+            if self.saved_token_would_move() {
+                self.show_message(&error_message(&Error::TokenForNewServer), ERROR_COLOR)?;
                 return Ok(Outcome::Stay);
             }
             if !self.token.is_empty()
