@@ -116,12 +116,40 @@ async fn set_rollers(manager: &Manager, tab: i32, values: &[u32]) {
     }
 }
 
-/// The Gregorian year in UTC, from the mean length of a year.
+/// The Gregorian year in UTC of a Unix time in seconds.
+fn year_at(seconds: u64) -> u64 {
+    let mut days = seconds / 86_400;
+    let mut year = 1970_u64;
+    loop {
+        let leap =
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+        let length = if leap { 366 } else { 365 };
+        if days < length {
+            return year;
+        }
+        days -= length;
+        year += 1;
+    }
+}
+
 fn current_year() -> u64 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap();
-    1970 + now.as_secs() / 31_556_952
+    year_at(now.as_secs())
+}
+
+#[test]
+fn year_changes_at_the_first_of_january() {
+    for (seconds, year) in [
+        (0, 1970),
+        (1_798_761_599, 2026),
+        (1_798_761_600, 2027),
+        (1_861_919_999, 2028),
+        (1_861_920_000, 2029),
+    ] {
+        assert_eq!(year_at(seconds), year);
+    }
 }
 
 /// Waits for the Republican date of today in the Clock tab. The Republican year
