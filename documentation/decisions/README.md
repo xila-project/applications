@@ -36,7 +36,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0030](0030-wifi-shell-built-in.md) | Provide Wi-Fi commands in the command-line shell | Accepted | 2026-12-07 |
 | [0031](0031-recover-interrupted-device-transfers.md) | Recover interrupted device transfers in the shell | Accepted | 2026-12-07 |
 | [0032](0032-confirm-factory-reset-in-applications.md) | Confirm factory reset in the shell and Settings | Accepted | 2026-12-07 |
-| [0033](0033-wait-for-window-events-and-signals.md) | Wait for window events and signals without polling | Accepted | 2026-12-07 |
+| [0033](0033-wait-for-window-events-and-signals.md) | Wait for window events and signals without polling | Accepted (absolute real-time deadlines superseded by 0058) | 2026-12-07 |
 | [0034](0034-release-the-graphics-lock-before-a-suspension.md) | Release the graphics lock before an await that can suspend | Accepted | 2026-12-08 |
 | [0035](0035-box-shell-command-execution.md) | Allocate shell command futures when commands run | Accepted | 2026-12-08 |
 | [0036](0036-standard-library-for-size-and-immediate-abort.md) | Build released guests with a standard library for size and abort on panic | Accepted | 2026-12-08 |
@@ -60,3 +60,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0054](0054-lay-out-applications-for-compact-displays.md) | Lay out applications for compact displays | Proposed | 2026-12-20 |
 | [0055](0055-share-shell-password-retry-limits.md) | Share the password retry limit between shells | Proposed | 2026-12-22 |
 | [0056](0056-show-the-desk-on-a-tap-on-the-home-indicator.md) | Show the desk on a tap on the home indicator | Proposed | 2026-12-22 |
+| [0058](0058-check-the-realtime-clock-every-second.md) | Check an absolute real-time deadline every second | Accepted | 2026-12-23 |

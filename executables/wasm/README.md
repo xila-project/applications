@@ -574,6 +574,7 @@ such as fs-verity.
 - [0045. Charge lazy translation to the guest fuel](../../documentation/decisions/0045-charge-lazy-translation-to-guest-fuel.md)
 - [0046. Resume a waiting WAMR import with its result](../../documentation/decisions/0046-resume-wamr-imports-with-their-result.md)
 - [0049. Serve the task metrics import on both engines](../../documentation/decisions/0049-serve-task-metrics-on-both-engines.md)
+- [0058. Check an absolute real-time deadline every second](../../documentation/decisions/0058-check-the-realtime-clock-every-second.md)
 
 ## Engine selection
 

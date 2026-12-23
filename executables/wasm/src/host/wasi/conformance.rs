@@ -3034,3 +3034,58 @@ async fn paths_that_are_not_utf8_are_rejected_before_the_call_waits() {
     }
     assert_eq!(guest.backend.suspensions(), 0);
 }
+
+#[task::test]
+async fn a_relative_realtime_timeout_needs_no_valid_realtime_clock() {
+    const REALTIME: u32 = 0;
+    let mut guest = Guest::new().await;
+    guest.clock.invalidate();
+    let status = guest
+        .poll(&[subscription(3, 0, REALTIME, MILLISECOND, 0)])
+        .await;
+    assert_eq!(status, 0);
+    assert_eq!(guest.event(0), 3);
+    // An absolute deadline on that clock still needs it.
+    let status = guest
+        .poll(&[subscription(3, 0, REALTIME, MILLISECOND, 1)])
+        .await;
+    assert_eq!(status, errno(Error::Io));
+}
+
+// A desktop host wakes each poll after 100 milliseconds to check for a shutdown,
+// so this test also passes without the one-second limit. `poll_tests.rs` tests
+// the limit.
+#[task::test]
+async fn an_absolute_realtime_deadline_completes_after_a_step_of_the_clock() {
+    const REALTIME: u32 = 0;
+    let mut guest = Guest::new().await;
+    let set = |clock: &xila::time::Manager<'_>, seconds| {
+        clock
+            .set_realtime(xila::time::RealtimeSample {
+                timestamp: xila::time::Timestamp::new(seconds, 0).unwrap(),
+                source: xila::time::ClockSource::Manual,
+                resolution: core::time::Duration::from_secs(1),
+                accuracy: None,
+            })
+            .unwrap();
+    };
+    let clock = guest.clock;
+    set(clock, 1_000);
+    // One hour ahead. The step makes the deadline due.
+    let deadline = subscription(4, 0, REALTIME, 4_600 * 1_000 * MILLISECOND, 1);
+    let subscriptions = [deadline];
+    let mut poll = core::pin::pin!(guest.poll(&subscriptions));
+    let start = std::time::Instant::now();
+    let mut stepped = false;
+    let status = core::future::poll_fn(|context| {
+        let result = poll.as_mut().poll(context);
+        if result.is_pending() && !stepped {
+            stepped = true;
+            set(clock, 5_000);
+        }
+        result
+    })
+    .await;
+    assert_eq!(status, 0);
+    assert!(start.elapsed() < core::time::Duration::from_secs(30));
+}
