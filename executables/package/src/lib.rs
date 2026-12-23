@@ -27,7 +27,7 @@ use core::num::NonZeroUsize;
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
-use xila_package_manifest::Origin;
+use xila_package_manifest::{Origin, SemanticVersion};
 
 pub struct PackageExecutable;
 
@@ -192,10 +192,17 @@ fn describe(installed: &install::Installed) -> String {
         Activated::Installed => format!("Installed {} {}", installed.name, installed.version),
         Activated::Upgraded {
             previous: Some(previous),
-        } => format!(
-            "Upgraded {} from {} to {}",
-            installed.name, previous.version, installed.version
-        ),
+        } => {
+            let lower = SemanticVersion::parse(&installed.version)
+                < SemanticVersion::parse(&previous.version);
+            format!(
+                "{} {} from {} to {}",
+                if lower { "Downgraded" } else { "Upgraded" },
+                installed.name,
+                previous.version,
+                installed.version
+            )
+        }
         Activated::Upgraded { previous: None } => {
             format!("Upgraded {} to {}", installed.name, installed.version)
         }
@@ -217,6 +224,13 @@ async fn install_command(
         .await;
     let target = options.target();
     let options = options.options;
+    if mode == Mode::UpgradeOrDowngrade {
+        write_line(
+            standard,
+            "The user data stay. An older version can fail to read them.",
+        )
+        .await?;
+    }
     let line = match target {
         cli::Target::Package { name, version } => {
             if options.public_key.is_some() || options.allow_untrusted {
@@ -477,6 +491,38 @@ async fn updates_command(
     Ok(())
 }
 
+/// Refuse `--allow-downgrade` unless the user names one version of one package.
+fn refused_downgrade(command: &cli::Command<'_>) -> bool {
+    match *command {
+        #[cfg(feature = "package-updates")]
+        cli::Command::Upgrade {
+            allow_downgrade: true,
+            package,
+            ..
+        } => package.is_none_or(unnamed_version),
+        #[cfg(not(feature = "package-updates"))]
+        cli::Command::Upgrade {
+            allow_downgrade: true,
+            package,
+            ..
+        } => unnamed_version(package),
+        _ => false,
+    }
+}
+
+/// Whether `package` is a package name without a version.
+fn unnamed_version(package: &str) -> bool {
+    !package.contains(['/', '@'])
+}
+
+const fn upgrade_mode(allow_downgrade: bool) -> Mode {
+    if allow_downgrade {
+        Mode::UpgradeOrDowngrade
+    } else {
+        Mode::Upgrade
+    }
+}
+
 /// Run a command that changes packages or repositories as root.
 async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> Result<(), String> {
     let vfs = standard.context.virtual_file_system;
@@ -511,20 +557,33 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
         }
         #[cfg(feature = "package-updates")]
         cli::Command::Upgrade {
-            package, options, ..
+            package,
+            allow_downgrade,
+            options,
+            ..
         } => {
             let package = package.ok_or("missing package")?;
             install_command(
                 standard,
                 &mut session,
                 cli::Install { package, options },
-                Mode::Upgrade,
+                upgrade_mode(allow_downgrade),
             )
             .await
         }
         #[cfg(not(feature = "package-updates"))]
-        cli::Command::Upgrade(options) => {
-            install_command(standard, &mut session, options, Mode::Upgrade).await
+        cli::Command::Upgrade {
+            package,
+            allow_downgrade,
+            options,
+        } => {
+            install_command(
+                standard,
+                &mut session,
+                cli::Install { package, options },
+                upgrade_mode(allow_downgrade),
+            )
+            .await
         }
         cli::Command::Remove { name } => {
             // The removal deletes the origin, so it does not have to be valid.
@@ -572,6 +631,12 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
         }
         Err(error) => return Err(error.to_string()),
     };
+    if refused_downgrade(&command) {
+        return Err(
+            "--allow-downgrade needs one package with a version (name@version) or an archive"
+                .into(),
+        );
+    }
     let vfs = standard.context.virtual_file_system;
     let task = standard
         .context

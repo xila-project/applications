@@ -12,6 +12,7 @@ sudo package install /temporary/clock.xpk --public-key /temporary/developer.pub
 sudo package install /temporary/clock.xpk --allow-untrusted
 sudo package upgrade dev.xila.clock
 sudo package upgrade /temporary/clock-0.2.0.xpk
+sudo package upgrade dev.xila.clock@0.1.0 --allow-downgrade
 sudo package upgrade /temporary/clock-0.3.0.xpk --public-key /temporary/new.pub --rotation /temporary/2.json
 sudo package remove dev.xila.clock
 sudo package recover
@@ -168,6 +169,22 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 `.download-*`); an interrupted upgrade always leaves the old or the new
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
+
+## Return to an older version
+
+`package upgrade --allow-downgrade` also accepts a version that is older than
+the installed one. Give one version of one package (`NAME@VERSION`) or one local
+archive. The command refuses the option with `--all` or with a name without a
+version. `upgrade --all` and the recovery never install an older version.
+
+The installed version itself is still refused. The other rules of an upgrade
+apply: the archive comes from the same source, fits the target and the Xila
+release, and the pinned package key authorizes it. So a version from before a
+key rotation is refused. To install it, run `package remove` and then
+`package install`. That keeps the user data.
+
+The user data stay. An older version can fail to read them. A downgrade needs
+the older archive, so a package from a repository needs a network.
 
 ## Check and upgrade installed packages
 
