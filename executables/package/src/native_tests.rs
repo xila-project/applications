@@ -41,6 +41,8 @@ use xila_package_manifest::{
     root_version_path,
 };
 use xila_package_verification::Sha256Verifier;
+#[cfg(not(feature = "slh-dsa-sha2-128s"))]
+use xila_package_verification::Suite;
 use xila_package_writer::{SourceFile, write_package};
 
 const NAME: &str = "example.xila.native";
@@ -1113,6 +1115,66 @@ async fn a_state_of_an_older_system_is_refused_and_can_be_removed() {
         .unwrap();
     let repositories = repository::list(device.vfs, device.task).await.unwrap();
     assert!(repositories.is_empty());
+}
+
+/// The signature is read within the limit of the trusted keys, so a server
+/// cannot use the memory of the device with a long one.
+#[task::test]
+async fn an_oversized_signature_is_refused() {
+    let mut device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("1.0.0", &signer(1))]);
+    let url = format!("{REGISTRY}/{INDEX_PATH}{SIGNATURE_SUFFIX}");
+    registry
+        .pages
+        .lock()
+        .unwrap()
+        .files
+        .get_mut(&url)
+        .unwrap()
+        .push(0);
+    let error = package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap_err();
+    assert!(error.contains("response larger than 65 bytes"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+}
+
+/// Without the feature `slh-dsa-sha2-128s`, a hybrid pin can verify nothing.
+#[cfg(not(feature = "slh-dsa-sha2-128s"))]
+#[task::test]
+async fn a_hybrid_root_key_is_refused_before_the_download() {
+    let mut device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&Fixture::native("1.0.0", &signer(1))]);
+    // The suite byte, then the Ed25519 key and the SLH-DSA key.
+    let mut bytes = [1; 65];
+    bytes[0] = Suite::Ed25519SlhDsaSha2_128s as u8;
+    bytes[1..33].copy_from_slice(signer(7).verifying_key().as_bytes());
+    let key =
+        xila_package_manifest::encode_public_key(&SuitePublicKey::from_bytes(&bytes).unwrap());
+    let refusal = "this system cannot verify the signature suite of the root key";
+
+    let command = ["repository", "add", "other", REGISTRY, "--root-key", &key];
+    let error = package(&mut device.standard, &command).await.unwrap_err();
+    assert_eq!(error, format!("other: {refusal}"));
+
+    // The same for the pin of a system image.
+    let seed = Repository::new("xila", REGISTRY, &key).unwrap();
+    write(
+        device.vfs,
+        device.task,
+        &format!("{}/xila.json", repository::REPOSITORIES),
+        xila_package_manifest::encode_repository(&seed)
+            .unwrap()
+            .as_bytes(),
+    )
+    .await;
+    let error = package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap_err();
+    assert_eq!(error, format!("xila: {refusal}"));
+    assert_eq!(registry.pages.lock().unwrap().requests, 0);
 }
 
 /// An old signed index has a valid signature and can have the version that the

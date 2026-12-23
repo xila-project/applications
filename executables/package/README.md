@@ -93,9 +93,9 @@ A repository file in the system image can have a `root_version` other than 0. It
 is the version that the configured key signed. A device with this file can follow
 the versions after it. With 0, the configured key must sign the current root.
 
-The installer refuses the saved state of an older system or a damaged one. Remove
-the repository with `package repository remove`, then add it again. The installed
-packages stay.
+The saved state has its own `format_version`. The installer refuses another format
+and a damaged state. Remove the repository with `package repository remove`, then
+add it again. The installed packages stay.
 
 `package repository list` reports such a state as a warning and lists the other
 repositories.
