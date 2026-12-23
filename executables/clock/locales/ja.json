@@ -37,6 +37,9 @@
   },
   "clock": {
     "controls": {
+      "close": "閉じる",
+      "show_republican_date": "フランス革命暦を表示",
+      "today": "今日",
       "toggle_hour_format": "12 / 24 時間表示"
     },
     "errors": {

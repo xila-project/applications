@@ -116,6 +116,27 @@ async fn set_rollers(manager: &Manager, tab: i32, values: &[u32]) {
     }
 }
 
+/// Waits until a tab has `count` rollers.
+async fn wait_rollers(manager: &Manager, tab: i32, count: usize) {
+    for _ in 0..1000 {
+        let root = manager
+            .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+            .await
+            .unwrap() as *mut lvgl::lv_obj_t;
+        let found = {
+            let _lock = manager.synchronous_lock();
+            let mut rollers = Vec::new();
+            unsafe { find_class(open_tab(root, tab), &lvgl::lv_roller_class, &mut rollers) };
+            rollers.len()
+        };
+        if found == count {
+            return;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("tab {tab} did not get {count} rollers");
+}
+
 /// Reads the selected value of a tab's first roller.
 async fn first_roller(manager: &Manager, tab: i32) -> u32 {
     let root = manager
@@ -132,6 +153,10 @@ async fn first_roller(manager: &Manager, tab: i32) -> u32 {
 }
 
 async fn click(manager: &Manager, tab: Option<i32>, text: &str) {
+    click_label(manager, tab, text, false).await;
+}
+
+async fn click_label(manager: &Manager, tab: Option<i32>, text: &str, contains: bool) {
     let root = manager
         .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
         .await
@@ -143,7 +168,7 @@ async fn click(manager: &Manager, tab: Option<i32>, text: &str) {
         } else {
             root
         };
-        let label = find_label(parent, text, false);
+        let label = find_label(parent, text, contains);
         assert!(!label.is_null(), "missing Clock control {text:?}");
         let button = lvgl::lv_obj_get_parent(label);
         lvgl::lv_obj_send_event(
@@ -202,6 +227,24 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     click(manager, Some(2), &text("stopwatch.controls.record_lap")).await;
     wait_label(manager, "1: ", true).await;
     click(manager, Some(2), &text("stopwatch.controls.toggle_pause")).await;
+
+    // The date opens the picker. Its rollers are the day, the month, the decade
+    // from the 1790s and the last digit of the year.
+    click_label(manager, Some(0), "UTC", true).await;
+    wait_rollers(manager, 0, 4).await;
+    set_rollers(manager, 0, &[21, 8, 0, 2]).await;
+    let first_day = if text("tabs.clock") == "Horloge" {
+        "1 Vendémiaire 1, Raisin"
+    } else {
+        "1 Vendemiaire 1, Raisin"
+    };
+    wait_label(manager, first_day, true).await;
+    // 31 February 2023 moves back to 28 February.
+    set_rollers(manager, 0, &[30, 1, 23, 3]).await;
+    wait_label(manager, " 231, ", true).await;
+    assert_eq!(first_roller(manager, 0).await, 27);
+    click(manager, Some(0), &text("clock.controls.close")).await;
+    wait_rollers(manager, 0, 0).await;
 
     // Select a one-second countdown on the hour, minute and second rollers.
     set_rollers(manager, 3, &[0, 0, 1]).await;

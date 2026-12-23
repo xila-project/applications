@@ -37,6 +37,9 @@
   },
   "clock": {
     "controls": {
+      "close": "Close",
+      "show_republican_date": "Show the Republican date",
+      "today": "Today",
       "toggle_hour_format": "12 / 24 hour"
     },
     "errors": {

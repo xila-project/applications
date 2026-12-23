@@ -91,12 +91,13 @@ fn weekdays_use_monday_as_bit_zero_and_skip_the_weekend() {
 fn settings_round_trip_rejects_truncation_and_invalid_values() {
     let mut settings = Settings {
         twelve_hour: true,
+        republican_date: true,
         alarm: Some(Alarm::new(23, 59, 0x1f).unwrap()),
     };
     settings.alarm.as_mut().unwrap().arm(0, &utc());
     let bytes = settings.encode();
     let decoded = Settings::decode(&bytes).unwrap();
-    assert!(decoded.twelve_hour);
+    assert!(decoded.twelve_hour && decoded.republican_date);
     assert_eq!(
         decoded.alarm.unwrap().next(),
         settings.alarm.unwrap().next()
@@ -105,6 +106,11 @@ fn settings_round_trip_rejects_truncation_and_invalid_values() {
     let mut bad = bytes;
     bad[0] = 0;
     assert!(Settings::decode(&bad).is_none());
+    // Records from before the Republican date have only the first flag.
+    let mut old = bytes;
+    old[4] = 1;
+    let old = Settings::decode(&old).unwrap();
+    assert!(old.twelve_hour && !old.republican_date);
 }
 
 #[test]

@@ -7,7 +7,8 @@ Shadcn theme. This is the first increment of [#310](https://github.com/xila-proj
 
 - **Clock:** local date and time with the zone abbreviation (for example
   `CET`), with a saved 12/24-hour switch. Wide windows frame the time with a
-  seconds ring.
+  seconds ring. A tap on the date opens the date picker: it shows the weekday
+  and the French Republican date of a day from 1790 to 2299.
 - **Alarm:** one saved alarm. Hour and minute come from wrapping rollers, and
   weekday chips select repeat days (none means a one-time occurrence). Actions
   enable, disable or delete it; a ringing alarm offers a five-minute snooze and
@@ -34,6 +35,21 @@ it starts: a change applies when Clock starts again. Without `TZ`, or with a
 string that does not parse, Clock uses UTC. Conversions use `xila-time-zone`
 with no zone table, which adds about 8 KB to the guest (125,934 to 134,184
 bytes for `release-wasm`).
+
+## Republican date
+
+The switch in the date picker shows the French Republican date of today below
+the date, for example `2 Nivose 235, Houille`: the day, the month, the year and
+the name of the day. The setting is saved and is off at first. The date changes
+at local midnight. The library `calendrier` computes it from the astronomical
+equinoxes of the Observatoire de Paris.
+
+The names are French in all languages. Only French builds show the accents,
+because the fonts of the other builds do not have all these letters.
+
+The Cargo feature `republican_calendar` is on by default. Without it, Clock
+keeps the date picker, and the module is 12,291 bytes smaller (109,961 to
+97,670 bytes).
 
 ## Build and run
 
@@ -160,3 +176,4 @@ completion, saving/reloading alarms as a normal user, and window cleanup.
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
+- [0061. Show the French Republican date in Clock](../../documentation/decisions/0061-show-the-republican-date-in-clock.md)

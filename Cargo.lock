@@ -152,6 +152,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
+name = "calendrier"
+version = "1.1.1"
+source = "git+https://github.com/AlixANNERAUD/calendrier?tag=integration-2026-12-23#13c38350662996794adf7335d5719b5c5b748186"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
 name = "cbindgen"
 version = "0.29.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -194,6 +202,15 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "chrono"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "clang-sys"
@@ -2333,6 +2350,7 @@ dependencies = [
 name = "xila-clock"
 version = "0.5.2"
 dependencies = [
+ "calendrier",
  "embedded-i18n",
  "xila-device",
  "xila-file-system",

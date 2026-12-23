@@ -13,8 +13,14 @@ workspace = true
 wasm_guest_build = { workspace = true }
 
 [dependencies]
+calendrier = { workspace = true, optional = true }
 embedded-i18n = { workspace = true }
 time_zone = { workspace = true }
+
+[features]
+default = ["republican_calendar"]
+# The French Republican date in the Clock tab and in the date picker.
+republican_calendar = ["dep:calendrier"]
 
 [dev-dependencies]
 device = { workspace = true }
