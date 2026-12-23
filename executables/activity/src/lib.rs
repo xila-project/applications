@@ -51,6 +51,10 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
     #[cfg(feature = "process-control")]
     let mut selected: Option<TaskAuthority<'_>> = None;
     loop {
+        // A stop request wakes the wait at the end of the loop.
+        if context.task_manager.termination_requested(task) {
+            return Ok(());
+        }
         if let Some(action) = view.action().await {
             match action {
                 Action::Close => {
@@ -152,4 +156,33 @@ fn name_tasks(sampler: &mut load::Sampler, manager: &xila::task::Manager) {
 
 fn code(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).unwrap()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[xila::task::test(task_path = xila::task)]
+async fn stops_on_a_termination_request() {
+    let standard = testing::initialize(true, false).await;
+    let task_manager = standard.context.task_manager;
+    let parent = task_manager.get_current_task_identifier().await;
+    let (application, identifier) = task_manager
+        .spawn(parent, "Activity", None, move |_| {
+            ActivityExecutable::main(standard, Vec::new())
+        })
+        .await
+        .unwrap();
+    // Let the application wait for its next sample.
+    xila::task::sleep(Duration::from_millis(500)).await;
+    assert!(!application.is_finished());
+
+    task_manager
+        .send_signal(identifier, xila::task::signal::Signal::Termination)
+        .unwrap();
+    for _ in 0..500 {
+        if application.is_finished() {
+            break;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(application.is_finished(), "Activity ignored the request");
+    assert!(application.join().await.is_ok());
 }

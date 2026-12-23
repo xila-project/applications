@@ -53,3 +53,51 @@ async fn main() {
 
     assert!(result == 0);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn stops_on_a_termination_request() {
+    use core::time::Duration;
+    use xila::executable::ExecutableTrait;
+    use xila::executable::mount_executables;
+
+    let standard = testing::initialize(true, false).await;
+    let context = standard.context;
+    mount_executables!(
+        context,
+        &context.virtual_file_system,
+        context.task_manager.get_current_task_identifier().await,
+        &[(
+            &"/applications/executables/command_line_shell",
+            command_line_shell::ShellExecutable
+        ),]
+    )
+    .await
+    .unwrap();
+    let task_manager = standard.context.task_manager;
+    let parent = task_manager.get_current_task_identifier().await;
+    let (application, identifier) = task_manager
+        .spawn(parent, "Terminal", None, move |_| {
+            terminal::TerminalExecutable::main(standard, vec![])
+        })
+        .await
+        .unwrap();
+    // Let the application wait for its events.
+    task::sleep(Duration::from_millis(500)).await;
+    assert!(!application.is_finished());
+
+    task_manager
+        .send_signal(identifier, task::signal::Signal::Termination)
+        .unwrap();
+    for _ in 0..500 {
+        if application.is_finished() {
+            break;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        application.is_finished(),
+        "the application ignored the request"
+    );
+    assert!(application.join().await.is_ok());
+}
