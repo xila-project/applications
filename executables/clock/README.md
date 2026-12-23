@@ -8,7 +8,8 @@ Shadcn theme. This is the first increment of [#310](https://github.com/xila-proj
 - **Clock:** local date and time with the zone abbreviation (for example
   `CET`), with a saved 12/24-hour switch. Wide windows frame the time with a
   seconds ring. A tap on the date opens the date picker: it shows the weekday
-  and the French Republican date of a day from 1790 to 2299.
+  of a day from 1790 to 2299, and its French Republican date from 22 September
+  1792. Without a valid clock, it opens on 1 January 1970.
 - **Alarm:** one saved alarm. Hour and minute come from wrapping rollers, and
   weekday chips select repeat days (none means a one-time occurrence). Actions
   enable, disable or delete it; a ringing alarm offers a five-minute snooze and
@@ -48,8 +49,8 @@ The names are French in all languages. Only French builds show the accents,
 because the fonts of the other builds do not have all these letters.
 
 The Cargo feature `republican_calendar` is on by default. Without it, Clock
-keeps the date picker, and the module is 12,291 bytes smaller (109,961 to
-97,670 bytes).
+keeps the date picker, and the module is 12,167 bytes smaller (110,268 to
+98,101 bytes).
 
 ## Build and run
 

@@ -116,6 +116,59 @@ async fn set_rollers(manager: &Manager, tab: i32, values: &[u32]) {
     }
 }
 
+/// The Gregorian year in UTC, from the mean length of a year.
+fn current_year() -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    1970 + now.as_secs() / 31_556_952
+}
+
+/// Waits for the Republican date of today in the Clock tab. The Republican year
+/// changes in September.
+async fn wait_republican_date(manager: &Manager) {
+    let years = [current_year() - 1792, current_year() - 1791].map(|year| format!(" {year}, "));
+    for _ in 0..1000 {
+        let root = manager
+            .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+            .await
+            .unwrap() as *mut lvgl::lv_obj_t;
+        let visible = {
+            let _lock = manager.synchronous_lock();
+            years.iter().any(|year| unsafe {
+                let label = find_label(open_tab(root, 0), year, true);
+                !label.is_null()
+                    && !lvgl::lv_obj_has_flag(label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
+            })
+        };
+        if visible {
+            return;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("Clock did not show the Republican date");
+}
+
+/// Turns on the last switch of a tab.
+async fn turn_on_last_switch(manager: &Manager, tab: i32) {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        let mut switches = Vec::new();
+        find_class(open_tab(root, tab), &lvgl::lv_switch_class, &mut switches);
+        let switch = *switches.last().unwrap();
+        lvgl::lv_obj_add_state(switch, lvgl::lv_state_t_LV_STATE_CHECKED);
+        lvgl::lv_obj_send_event(
+            switch,
+            lvgl::lv_event_code_t_LV_EVENT_VALUE_CHANGED,
+            core::ptr::null_mut(),
+        );
+    }
+}
+
 /// Waits until a tab has `count` rollers.
 async fn wait_rollers(manager: &Manager, tab: i32, count: usize) {
     for _ in 0..1000 {
@@ -231,7 +284,8 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     // The date opens the picker. Its rollers are the day, the month, the decade
     // from the 1790s and the last digit of the year.
     click_label(manager, Some(0), "UTC", true).await;
-    wait_rollers(manager, 0, 4).await;
+    // The guest creates this button after it sets the rollers.
+    wait_label(manager, &text("clock.controls.close"), false).await;
     set_rollers(manager, 0, &[21, 8, 0, 2]).await;
     let first_day = if text("tabs.clock") == "Horloge" {
         "1 Vendémiaire 1, Raisin"
@@ -243,8 +297,13 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     set_rollers(manager, 0, &[30, 1, 23, 3]).await;
     wait_label(manager, " 231, ", true).await;
     assert_eq!(first_roller(manager, 0).await, 27);
+    // Go back to today and show its Republican date below the date.
+    click(manager, Some(0), &text("clock.controls.today")).await;
+    wait_label(manager, &format!(" {}\n", current_year()), true).await;
+    turn_on_last_switch(manager, 0).await;
     click(manager, Some(0), &text("clock.controls.close")).await;
     wait_rollers(manager, 0, 0).await;
+    wait_republican_date(manager).await;
 
     // Select a one-second countdown on the hour, minute and second rollers.
     set_rollers(manager, 3, &[0, 0, 1]).await;
@@ -253,6 +312,7 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     wait_label(manager, text("alerts.timer_finished").trim(), true).await;
     click(manager, None, &text("alerts.dismiss")).await;
 
+    // The switch saved the first record, so the alarm goes to the other slot.
     // Keep the saved occurrence well ahead of now, including around midnight.
     let current_hour = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -271,7 +331,7 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     .await;
     // Clock shows a change before writing it, so wait for the record.
     // New accounts record a home named after the user.
-    let settings = "/users/administrator/applications/clock/configuration/settings.1";
+    let settings = "/users/administrator/applications/clock/configuration/settings.0";
     let mut saved = Vec::new();
     for attempt in 0.. {
         saved.clear();
@@ -304,6 +364,7 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     .await
     .unwrap();
     wait_label(manager, &text("timer.controls.cancel"), true).await;
+    wait_republican_date(manager).await;
     // No save action: the new guest must load the existing enabled alarm,
     // both in its status and in the hour picker.
     open_alarm_tab(manager).await;

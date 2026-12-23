@@ -76,7 +76,7 @@ struct DatePicker {
     /// Day, month, decade and last digit of the year.
     rollers: [ObjectHandle; 4],
     result: ObjectHandle,
-    republican_switch: ObjectHandle,
+    republican_switch: Option<ObjectHandle>,
     /// The day of `result`.
     shown: Option<Day>,
 }
@@ -91,6 +91,9 @@ struct Interface {
     /// The objects of the Clock tab that the date picker replaces.
     clock_view: Vec<ObjectHandle>,
     picker: Option<DatePicker>,
+    /// The local day of the Republican date on the screen, so that the date is
+    /// converted once for each day.
+    republican_day: Option<i64>,
     laps_card: ObjectHandle,
     controls: Vec<(ObjectHandle, Action)>,
     texts: [ObjectHandle; TEXT_COUNT],
@@ -195,7 +198,7 @@ pub fn run() -> wasm::Result<()> {
                     ui.persist();
                 }
                 if let Some(picker) = &ui.picker
-                    && target == picker.republican_switch
+                    && Some(target) == picker.republican_switch
                 {
                     let state = unsafe { object_get_state(target)? };
                     ui.settings.republican_date = state & STATE_CHECKED != 0;
@@ -334,6 +337,7 @@ impl Interface {
                 clock_tab: 0,
                 clock_view: Vec::with_capacity(5),
                 picker: None,
+                republican_day: None,
                 laps_card: 0,
                 controls: Vec::with_capacity(24),
                 texts: [0; TEXT_COUNT],
@@ -476,6 +480,8 @@ impl Interface {
             for object in &self.clock_view {
                 Self::set_hidden(*object, true)?;
             }
+            // The picker can be higher than the tab, which then scrolls from the top.
+            Self::align_tab(self.clock_tab, FlexAlign::Start)?;
             let panel = self.row(self.clock_tab)?;
             object_set_padding(panel, 0)?;
             let day = today.unwrap_or(Day {
@@ -523,15 +529,16 @@ impl Interface {
                 PRIMARY,
                 Action::ClosePicker,
             )?;
-            let mut republican_switch = 0;
+            let mut republican_switch = None;
             if cfg!(feature = "republican_calendar") {
                 let row = self.row(panel)?;
                 let label = label_create(row)?;
                 label_set_text(label, t!(c"clock.controls.show_republican_date").as_ptr())?;
-                republican_switch = switch_create(row)?;
+                let switch = switch_create(row)?;
                 if self.settings.republican_date {
-                    object_add_state(republican_switch, STATE_CHECKED)?;
+                    object_add_state(switch, STATE_CHECKED)?;
                 }
+                republican_switch = Some(switch);
             }
             self.picker = Some(DatePicker {
                 panel,
@@ -553,6 +560,7 @@ impl Interface {
                 for object in &self.clock_view {
                     Self::set_hidden(*object, false)?;
                 }
+                Self::align_tab(self.clock_tab, self.tab_alignment())?;
             }
         }
         Ok(())
@@ -589,10 +597,14 @@ impl Interface {
         Ok(())
     }
 
+    fn local_seconds(&self, wall: Option<u64>) -> Option<i64> {
+        let wall = i64::try_from(wall?).ok()?;
+        Some(wall + i64::from(self.zone.offset_at(wall)))
+    }
+
     /// Today in the time zone of the guest.
     fn today(&self, wall: Option<u64>) -> Option<Day> {
-        let wall = i64::try_from(wall?).ok()?;
-        Day::from_local_seconds(wall + i64::from(self.zone.offset_at(wall)))
+        Day::from_local_seconds(self.local_seconds(wall)?)
     }
 
     unsafe fn build_alarm_tab(&mut self) -> wasm::Result<()> {
@@ -862,18 +874,25 @@ impl Interface {
         }
     }
 
+    /// Centered on wide screens; compact tabs overflow and must scroll from the
+    /// top, which centering would clip.
+    fn tab_alignment(&self) -> FlexAlign {
+        if self.compact {
+            FlexAlign::Start
+        } else {
+            FlexAlign::Center
+        }
+    }
+
+    unsafe fn align_tab(tab: ObjectHandle, main: FlexAlign) -> wasm::Result<()> {
+        unsafe { object_set_flex_align(tab, main, FlexAlign::Center, FlexAlign::Center) }
+    }
+
     unsafe fn tab(&self, name: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let tab = tabview_add_tab(self.tabs, name.as_ptr())?;
             object_set_flex_flow(tab, FlexFlow::Column)?;
-            // Centered on wide screens; compact tabs overflow and must scroll
-            // from the top, which centering would clip.
-            let main = if self.compact {
-                FlexAlign::Start
-            } else {
-                FlexAlign::Center
-            };
-            object_set_flex_align(tab, main, FlexAlign::Center, FlexAlign::Center)?;
+            Self::align_tab(tab, self.tab_alignment())?;
             object_set_font(tab, FONT_MEDIUM, 0)?;
             object_set_padding(tab, 6)?;
             Ok(tab)
@@ -1052,16 +1071,27 @@ impl Interface {
         if self.persistence_error {
             alert.push(t!("errors.settings_save_failed").trim());
         }
-        let republican = self
-            .today(wall)
-            .filter(|_| self.settings.republican_date)
-            .and_then(|day| day.republican(FRENCH_LETTERS));
+        let republican_day = if self.settings.republican_date {
+            self.local_seconds(wall)
+                .map(|seconds| seconds.div_euclid(86_400))
+        } else {
+            None
+        };
+        if republican_day != self.republican_day {
+            self.republican_day = republican_day;
+            let republican = republican_day
+                .and_then(|day| Day::from_local_seconds(day * 86_400))
+                .and_then(|day| day.republican(FRENCH_LETTERS));
+            self.set_text(Text::RepublicanDate, republican.unwrap_or_default())?;
+        }
         let shown = Shown {
             banner: Some(!alert.is_empty()),
             snooze: Some(self.alarm_alert.is_ringing()),
             timer_active: Some(self.timer.is_active()),
             laps: Some(!self.watch.laps().is_empty()),
-            republican_date: Some(republican.is_some() && self.picker.is_none()),
+            republican_date: Some(
+                !self.rendered[Text::RepublicanDate as usize].is_empty() && self.picker.is_none(),
+            ),
         };
         self.set_text(Text::Alert, alert.join("\n"))?;
         unsafe {
@@ -1114,7 +1144,6 @@ impl Interface {
             );
             self.set_text(Text::Time, time)?;
             self.set_text(Text::Date, date)?;
-            self.set_text(Text::RepublicanDate, republican.unwrap_or_default())?;
             unsafe { self.render_picker()? };
             if let (false, Some(wall)) = (self.clock_ring == 0, wall) {
                 unsafe { range_set_value(self.clock_ring, (wall % 60) as i32, false)? };

@@ -21,9 +21,9 @@ Clock needs a date picker, and a French Republican date as an option. The librar
 
 ## Impact on the design priorities
 
-- RAM: 9,364 bytes of data in the memory of the guest, only while Clock runs. The Rollers use host memory only while the picker is open.
-- Flash memory: 17,741 bytes for the module, of which 12,291 bytes belong to the feature.
-- CPU time: one conversion each second while the date is on.
+- RAM: 9,405 bytes of data in the memory of the guest, of which 9,364 bytes belong to the feature, only while Clock runs. The Rollers use host memory only while the picker is open.
+- Flash memory: 18,048 bytes for the module, of which 12,167 bytes belong to the feature.
+- CPU time: one conversion for each day while the date is on. While the picker is open, each refresh of the window reads its four Rollers.
 - Security and stability: no new permission and no new host function. Old settings stay valid.
 - Maintainability: one external library. Corrections go upstream.
 
@@ -36,4 +36,4 @@ Clock needs a date picker, and a French Republican date as an option. The librar
 
 ## Consequences
 
-An older version of Clock does not accept settings that a newer version saved with the Republican date on. It then uses the previous valid record.
+An older version of Clock does not accept settings that a newer version saved with the Republican date on. After two such records, no valid record is left: the older version shows the storage warning, starts without an alarm and saves nothing.

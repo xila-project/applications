@@ -1,5 +1,6 @@
 //! The dates of the date picker, and their French Republican dates.
 use alloc::string::String;
+use time_zone::DateTime;
 
 /// The first decade of the picker: the Republican calendar starts in 1792.
 pub const FIRST_DECADE: u32 = 179;
@@ -62,21 +63,17 @@ impl Day {
 
     /// Noon of the day, in seconds since 1970 without a time zone.
     pub fn noon(self) -> i64 {
-        let years = i64::from(self.year) - 1;
-        let leap_days = years / 4 - years / 100 + years / 400;
-        let first_of_january = years * 365 + leap_days - 719_162;
-        let days_before_month = (1..self.month)
-            .map(|month| {
-                let last = Self::from_rollers([
-                    30,
-                    month - 1,
-                    self.year / 10 - FIRST_DECADE,
-                    self.year % 10,
-                ]);
-                i64::from(last.day)
+        crate::zone_from_environment(None)
+            .to_utc(DateTime {
+                year: self.year.into(),
+                month: self.month as u8,
+                day: self.day as u8,
+                hour: 12,
+                minute: 0,
+                second: 0,
             })
-            .sum::<i64>();
-        (first_of_january + days_before_month + i64::from(self.day) - 1) * 86_400 + 43_200
+            .earliest()
+            .unwrap_or(0)
     }
 
     /// The Republican date with the name of the day, for example
