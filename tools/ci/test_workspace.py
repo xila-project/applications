@@ -17,6 +17,14 @@ NATIVE = {'activity': 'xila-activity', 'debug': 'xila-debug-application', 'file_
           'shell/graphical': 'xila-graphical-shell'}
 
 
+# The checks that the branch rule "Protect main" requires.
+BRANCH_RULE_CHECKS = (
+    'Quality / Rust / quality', 'Build / WASI guests', 'Build & Test / Native host', 'Build & Test / WAMR host',
+    'Test / ABI (memory_32)', 'Test / ABI (memory_64)', 'Test / Localization (en fr es)',
+    'Test / Localization (de pt-BR it)', 'Test / Localization (pl zh-CN)', 'Test / Localization (ja)',
+    'Package / all / Build and verify')
+
+
 def manifest(path):
     return tomllib.loads((ROOT / path).read_text())
 
@@ -85,7 +93,7 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertNotIn('NETBIRD_SETUP_KEY:', ci)
         self.assertNotIn('package-wasm.yml', ci)
         main_push = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
-        package_job = ci.split('\n  package:\n', 1)[1].split('\n  required:\n', 1)[0]
+        package_job = ci.split('\n  package:\n', 1)[1].split('\n  release:\n', 1)[0]
         self.assertIn('uses: ./.github/workflows/package-application.yml', package_job)
         self.assertNotIn('runs-on:', package_job)
         self.assertNotIn('secrets: inherit', package_job)
@@ -132,6 +140,38 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertIn('/dev.xila.$name-$version-wasm32-wasip1.xpk', release_job)
         self.assertNotIn('gh workflow run', release_job)
 
+    def test_branch_rule_checks_match_the_jobs(self):
+        ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        parts = re.split(r'^  ([a-z-]+):\n', ci.split('\njobs:\n', 1)[1], flags=re.M)
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        gated = ['quality', 'guest', 'host', 'wamr', 'abi', 'localization', 'package']
+        names = {job: re.search(r'^    name: "(.*)"$', jobs[job], re.M)[1] for job in gated}
+        packaging = (ROOT / '.github/workflows/package-application.yml').read_text()
+        package = re.search(r'^    name: "(.*)"$', packaging, re.M)[1]
+        memories = re.search(r'^        memory: \[(.*)\]$', jobs['abi'], re.M)[1].split(', ')
+        locales = re.findall(r'^          - locales: (.*)$', jobs['localization'], re.M)
+        # A pull request packages all applications in the `all` job.
+        checks = (
+            f"{names['quality']} / quality", names['guest'], names['host'], names['wamr'],
+            *(names['abi'].replace('${{ matrix.memory }}', memory) for memory in memories),
+            *(names['localization'].replace('${{ matrix.locales }}', locale) for locale in locales),
+            f"{names['package'].replace('${{ matrix.app }}', 'all')} / {package}")
+        self.assertEqual(checks, BRANCH_RULE_CHECKS)
+        # A skipped job counts as passed: no condition, and only needs that the rule also requires.
+        for job in gated:
+            self.assertNotRegex(jobs[job], r'(?m)^    if:', job)
+            needs = re.search(r'^    needs: (.*)$', jobs[job], re.M)
+            if needs:
+                self.assertIn(needs[1], gated, job)
+        self.assertNotRegex(packaging, r'(?m)^    if:')
+        for text in (ci, packaging):
+            self.assertNotIn('continue-on-error', text)
+        # The release publishes signed files. It needs each gated job, and its condition keeps `success()`.
+        needs = re.search(r'^    needs: \[(.*)\]$', jobs['release'], re.M)[1].split(', ')
+        self.assertEqual(needs, gated)
+        condition = re.search(r'^    if: (.*)$', jobs['release'], re.M)[1]
+        self.assertNotRegex(condition, r'(success|always|failure|cancelled)\s*\(')
+
     def run_packaging(self, application, signing):
         """Run the packaging loop with a `mise` that fails to sign `clock`."""
         with tempfile.TemporaryDirectory() as directory:
@@ -176,10 +216,8 @@ class ApplicationPolicy(unittest.TestCase):
         extra = tasks['ci:quality-extra']['run']
         for check in ('validate_manifests.py', 'unittest discover', 'localization:lint'):
             self.assertIn(check, extra)
-        self.assertIn('needs: [quality, guest, host, wamr, abi, localization, package]', ci)
         for line in ci.splitlines():
             self.assertNotRegex(line, r'^      - (uses|run|env):')
-        self.assertIn('name: "Gate | Verify mandatory checks"', ci)
 
     def test_japanese_uses_the_same_pinned_core_and_wasi_task_as_other_locales(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
