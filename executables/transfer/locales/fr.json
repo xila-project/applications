@@ -18,7 +18,7 @@
     "no_write": "Aucune écriture en cours",
     "open_directory": "Impossible d’ouvrir le répertoire",
     "open_file": "Impossible d’ouvrir le fichier",
-    "ownership_path": "Impossible de conserver le propriétaire du fichier : le chemin contient un lien ou un répertoire que root ne contrôle pas",
+    "ownership_path": "Impossible de conserver le propriétaire du fichier : le chemin contient un lien ou un répertoire que root ne contrôle pas",
     "privilege": "Cette opération nécessite le compte root ou l’appartenance au groupe sudo",
     "read_directory": "Impossible de lire le répertoire",
     "read_file": "Impossible de lire le fichier",
