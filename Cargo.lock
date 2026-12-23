@@ -3053,6 +3053,7 @@ dependencies = [
  "embassy-sync",
  "embedded-i18n",
  "portable-atomic",
+ "portable-atomic-util",
  "xila",
  "xila-command-line-shell",
  "xila-device",

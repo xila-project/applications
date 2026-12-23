@@ -1,5 +1,10 @@
-use core::task::{Context as TaskContext, Poll};
+use core::{
+    cell::RefCell,
+    task::{Context as TaskContext, Poll},
+};
+use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use portable_atomic::Ordering;
+use portable_atomic_util::Arc;
 use xila::io_error::{Kind, Result};
 use xila::{
     file_system::{
@@ -64,7 +69,36 @@ impl Terminal {
     }
 }
 
-impl BaseOperations for Terminal {
+/// The device node of one terminal.
+///
+/// The node must be `'static`, so each launch leaks one. It holds the terminal
+/// only until [`TerminalDevice::release`]. A program that keeps the device open
+/// after that gets the end of the input, and its writes fail.
+pub(crate) struct TerminalDevice {
+    terminal: Mutex<CriticalSectionRawMutex, RefCell<Option<Arc<Terminal>>>>,
+}
+
+impl TerminalDevice {
+    pub fn new(terminal: Arc<Terminal>) -> Self {
+        Self {
+            terminal: Mutex::new(RefCell::new(Some(terminal))),
+        }
+    }
+
+    /// The terminal stays alive as long as a call uses it.
+    fn terminal(&self) -> Option<Arc<Terminal>> {
+        self.terminal.lock(|terminal| terminal.borrow().clone())
+    }
+
+    /// Free the terminal. Call this after [`Terminal::shut_down`].
+    pub fn release(&self) {
+        let terminal = self.terminal.lock(|terminal| terminal.borrow_mut().take());
+        // Drop it outside of the critical section.
+        drop(terminal);
+    }
+}
+
+impl BaseOperations for TerminalDevice {
     fn open(&self, context: &mut Context) -> Result<()> {
         context.set_private_data(alloc::boxed::Box::new(DeviceWaiters::default()));
         Ok(())
@@ -76,19 +110,24 @@ impl BaseOperations for Terminal {
         Ok(Context::new(Some(DeviceWaiters::default())))
     }
     fn close(&self, context: &mut Context) -> Result<()> {
-        if let Some(waiters) = context.get_private_data_mutable_of_type::<DeviceWaiters>() {
-            self.input_waiters.cancel(&mut waiters.input);
-            self.graphics_waiters.cancel(&mut waiters.graphics);
+        // The wait queues are gone with a released terminal.
+        if let Some(terminal) = self.terminal()
+            && let Some(waiters) = context.get_private_data_mutable_of_type::<DeviceWaiters>()
+        {
+            terminal.input_waiters.cancel(&mut waiters.input);
+            terminal.graphics_waiters.cancel(&mut waiters.graphics);
         }
         context.take_private_data();
         Ok(())
     }
     fn cancel_operation(&self, context: &mut Context, operation: Operation) {
-        if let Some(waiters) = context.get_private_data_mutable_of_type::<DeviceWaiters>() {
+        if let Some(terminal) = self.terminal()
+            && let Some(waiters) = context.get_private_data_mutable_of_type::<DeviceWaiters>()
+        {
             match operation {
-                Operation::Read => self.input_waiters.cancel(&mut waiters.input),
+                Operation::Read => terminal.input_waiters.cancel(&mut waiters.input),
                 Operation::Write | Operation::Control => {
-                    self.graphics_waiters.cancel(&mut waiters.graphics);
+                    terminal.graphics_waiters.cancel(&mut waiters.graphics);
                 }
                 _ => {}
             }
@@ -100,6 +139,62 @@ impl BaseOperations for Terminal {
         task: &mut TaskContext<'_>,
         buffer: &mut [u8],
         _: Size,
+    ) -> Poll<Result<usize>> {
+        match self.terminal() {
+            Some(terminal) => terminal.poll_read(context, task, buffer),
+            None => Poll::Ready(Ok(0)),
+        }
+    }
+    fn write(
+        &self,
+        context: &mut Context,
+        task: &mut TaskContext<'_>,
+        buffer: &[u8],
+        _: Size,
+    ) -> Poll<Result<usize>> {
+        let Some(terminal) = self.terminal() else {
+            return Poll::Ready(Err(Kind::BrokenPipe));
+        };
+        terminal.poll_graphics(context, task, || {
+            terminal.print(buffer).map_err(map_error)?;
+            Ok(buffer.len())
+        })
+    }
+    fn control(
+        &self,
+        context: &mut Context,
+        task: &mut TaskContext<'_>,
+        command: ControlCommandIdentifier,
+        input: &AnyByLayout,
+        output: &mut AnyByLayout,
+    ) -> Poll<Result<()>> {
+        match command {
+            IS_A_TERMINAL::IDENTIFIER => Poll::Ready(
+                IS_A_TERMINAL::cast_output(output).map(|is_a_terminal| *is_a_terminal = 1),
+            ),
+            REQUIRES_FULL_LINE_REDRAW::IDENTIFIER => Poll::Ready(Ok(())),
+            GET_TERMINAL_ATTRIBUTES::IDENTIFIER | SET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
+                match self.terminal() {
+                    Some(terminal) => terminal.poll_control(context, task, command, input, output),
+                    None => Poll::Ready(Err(Kind::BrokenPipe)),
+                }
+            }
+            _ => Poll::Ready(Err(Kind::Unsupported)),
+        }
+    }
+    fn set_position(&self, _: &mut Context, _: Size, _: &Position) -> Result<Size> {
+        Err(Kind::Unsupported)
+    }
+}
+impl MountOperations for TerminalDevice {}
+impl CharacterDevice for TerminalDevice {}
+
+impl Terminal {
+    fn poll_read(
+        &self,
+        context: &mut Context,
+        task: &TaskContext<'_>,
+        buffer: &mut [u8],
     ) -> Poll<Result<usize>> {
         let waiters = context
             .get_private_data_mutable_of_type::<DeviceWaiters>()
@@ -124,32 +219,16 @@ impl BaseOperations for Terminal {
             .register(&mut waiters.input, task.waker())?;
         read()
     }
-    fn write(
+
+    fn poll_control(
         &self,
         context: &mut Context,
-        task: &mut TaskContext<'_>,
-        buffer: &[u8],
-        _: Size,
-    ) -> Poll<Result<usize>> {
-        self.poll_graphics(context, task, || {
-            self.print(buffer).map_err(map_error)?;
-            Ok(buffer.len())
-        })
-    }
-    fn control(
-        &self,
-        context: &mut Context,
-        task: &mut TaskContext<'_>,
+        task: &TaskContext<'_>,
         command: ControlCommandIdentifier,
         input: &AnyByLayout,
         output: &mut AnyByLayout,
     ) -> Poll<Result<()>> {
         self.poll_graphics(context, task, || match command {
-            IS_A_TERMINAL::IDENTIFIER => {
-                *IS_A_TERMINAL::cast_output(output)? = 1;
-                Ok(())
-            }
-            REQUIRES_FULL_LINE_REDRAW::IDENTIFIER => Ok(()),
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 *GET_TERMINAL_ATTRIBUTES::cast_output(output)? =
                     self.terminal_attributes().map_err(map_error)?;
@@ -165,12 +244,7 @@ impl BaseOperations for Terminal {
             _ => Err(Kind::Unsupported),
         })
     }
-    fn set_position(&self, _: &mut Context, _: Size, _: &Position) -> Result<Size> {
-        Err(Kind::Unsupported)
-    }
 }
-impl MountOperations for Terminal {}
-impl CharacterDevice for Terminal {}
 
 #[cfg(test)]
 mod tests {

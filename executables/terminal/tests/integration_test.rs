@@ -60,6 +60,8 @@ async fn stops_on_a_termination_request() {
     use core::time::Duration;
     use xila::executable::ExecutableTrait;
     use xila::executable::mount_executables;
+    use xila::file_system::AccessFlags;
+    use xila::io_error::Kind;
 
     let standard = testing::initialize(true, false).await;
     let context = standard.context;
@@ -88,10 +90,19 @@ async fn stops_on_a_termination_request() {
     // Let the application wait for its events.
     task::sleep(Duration::from_millis(500)).await;
     assert!(!application.is_finished());
+    // Another program keeps the device open after the application ends.
+    let virtual_file_system = &context.virtual_file_system;
+    let path = alloc::format!("/devices/terminal_{identifier}");
+    let mut device = virtual_file_system
+        .open(&path.as_str(), AccessFlags::READ_WRITE.into(), parent)
+        .await
+        .unwrap();
 
     task_manager
         .send_signal(identifier, task::signal::Signal::Termination)
         .unwrap();
+    // This read waits for input. The end of the application ends it.
+    assert_eq!(device.read(&mut [0; 4]).await, Ok(0));
     for _ in 0..500 {
         if application.is_finished() {
             break;
@@ -108,6 +119,9 @@ async fn stops_on_a_termination_request() {
         baseline_windows,
         "the window stays after the application"
     );
+    assert_eq!(device.write(b"late output").await, Err(Kind::BrokenPipe));
+    assert_eq!(device.read(&mut [0; 4]).await, Ok(0));
+    device.close(virtual_file_system).await.unwrap();
 }
 
 /// Whether a label at or below `object` contains `text`. The caller holds the
