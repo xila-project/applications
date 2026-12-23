@@ -78,8 +78,9 @@ impl FirstBootAssistant {
 
         let graphics_manager = graphics::ffi_manager();
         let mut guard = graphics_manager.lock().await;
-        // The guard queues the window deletion when the lock is busy, so a
-        // construction error can drop OwnedWindow while the guard is held.
+        // `OwnedWindow::drop` queues the window deletion when the lock is
+        // busy, so a construction error can drop the window while the guard is
+        // held.
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
 
         // A header with the title and the button, above the step. The button
