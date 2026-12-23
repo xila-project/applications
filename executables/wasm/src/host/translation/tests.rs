@@ -154,13 +154,12 @@ fn check_ranges<T: GuestValue>() {
     let mut memory = GuestMemory::new(&mut backing);
     for offset in (0..=132).chain([WasmUsize::MAX]) {
         let pointer = GuestPointer::<T>::new(offset);
-        let expected = offset != 0 && offset as u128 + T::SIZE as u128 <= 128;
+        let expected = offset as u128 + T::SIZE as u128 <= 128;
         assert_eq!(memory.validate_pointer(pointer).is_some(), expected);
         assert_eq!(memory.read(pointer).is_some(), expected);
         for count in (0..=18).chain([WasmUsize::MAX]) {
             // Wide arithmetic is independent of the implementation's usize overflow checks.
-            let expected = !(offset == 0 && count != 0)
-                && offset as u128 + count as u128 * T::SIZE as u128 <= 128;
+            let expected = offset as u128 + count as u128 * T::SIZE as u128 <= 128;
             let slice = GuestSlice::<T>::new(offset, count);
             assert_eq!(
                 memory.validate_slice(slice).is_some(),
@@ -176,7 +175,7 @@ fn check_ranges<T: GuestValue>() {
     }
     // Failed writes must not modify any byte.
     let value = memory.read(GuestPointer::<T>::new(1)).unwrap();
-    for offset in [0, 128, 129, WasmUsize::MAX] {
+    for offset in [128, 129, WasmUsize::MAX] {
         assert!(memory.write(GuestPointer::new(offset), value).is_none());
     }
     assert_eq!(backing, [0xAA; 128]);
@@ -213,8 +212,10 @@ fn borrowed_bytes_are_zero_copy_and_mutations_are_confined_to_the_range() {
     assert_eq!(bytes, &[0xAA; 4]);
     memory.bytes_mut(range).unwrap().fill(7);
     assert_eq!(memory.bytes(range).unwrap(), &[7; 4]);
+    assert_eq!(memory.bytes(GuestSlice::new(0, 1)), Some(&[0xAA][..]));
     for invalid in [
-        GuestSlice::new(0, 1),
+        GuestSlice::new(0, 129),
+        GuestSlice::new(1, WasmUsize::MAX),
         GuestSlice::new(128, 1),
         GuestSlice::new(WasmUsize::MAX, 1),
     ] {

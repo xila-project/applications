@@ -1257,7 +1257,7 @@ mod tests {
         }
         // Invalid output pointers.
         put_iovecs(&mut store, TABLE, &[(6100, 4)]);
-        for bad_out in [0usize, 65_536, 65_535] {
+        for bad_out in [65_536usize, 65_535] {
             assert_eq!(
                 read_fn
                     .call(&mut store, (6, TABLE as WasmUsize, 1, bad_out as WasmUsize))
@@ -1273,7 +1273,7 @@ mod tests {
         }
         // Invalid iovec tables.
         for (bad_table, bad_count) in [
-            (0 as WasmUsize, 1 as WasmUsize),
+            (65_536 as WasmUsize, 1 as WasmUsize),
             (65_536 - word_bytes as WasmUsize, 1),
         ] {
             assert_eq!(
@@ -1289,10 +1289,9 @@ mod tests {
                 Error::Fault as i32
             );
         }
-        // Second iovec buffer out of bounds / null / overflowing: first iovec must not transfer.
+        // Second iovec buffer out of bounds / overflowing: first iovec must not transfer.
         for (bad_buf, bad_len) in [
-            (0 as WasmUsize, 4 as WasmUsize),
-            (65_536, 4),
+            (65_536 as WasmUsize, 4 as WasmUsize),
             (65_534, 4),
             (100, WasmUsize::MAX),
         ] {
@@ -1373,31 +1372,31 @@ mod tests {
         }
 
         // 9. A huge vector count is capped before any conversion, so it never
-        // fails on the host width; with a null table pointer the memory access
-        // still fails with EFAULT. A byte total above MAXIMUM_IO_BYTES is a
+        // fails on the host width; with a table that runs past the end of memory
+        // the access still fails with EFAULT. A byte total above MAXIMUM_IO_BYTES is a
         // short count.
         for big_count in [WasmUsize::MAX, (MAXIMUM_IOVECS + 1) as WasmUsize] {
             assert_eq!(
                 read_fn
-                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
+                    .call(&mut store, (6, 65_528, big_count, OUT as WasmUsize))
                     .unwrap(),
                 Error::Fault as i32
             );
             assert_eq!(
                 write_fn
-                    .call(&mut store, (6, 0, big_count, OUT as WasmUsize))
+                    .call(&mut store, (6, 65_528, big_count, OUT as WasmUsize))
                     .unwrap(),
                 Error::Fault as i32
             );
             assert_eq!(
                 pread_fn
-                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
+                    .call(&mut store, (3, 65_528, big_count, 0, OUT as WasmUsize))
                     .unwrap(),
                 Error::Fault as i32
             );
             assert_eq!(
                 pwrite_fn
-                    .call(&mut store, (3, 0, big_count, 0, OUT as WasmUsize))
+                    .call(&mut store, (3, 65_528, big_count, 0, OUT as WasmUsize))
                     .unwrap(),
                 Error::Fault as i32
             );

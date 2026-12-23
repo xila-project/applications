@@ -59,20 +59,20 @@ unsafe fn find(
 
 async fn wait_label(manager: &Manager, expected: &str) {
     for _ in 0..400 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
+        let shown = manager
+            .with_lvgl(|access| {
+                if manager.get_window_count(access)? == 0 {
+                    return Ok(false);
+                }
+                let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+                // SAFETY: this session holds the graphics lock from the lookup
+                // to the last use of the window.
+                Ok(unsafe { !find(root, &lvgl::lv_label_class, expected, false).is_null() })
+            })
             .await
-            .unwrap()
-            > 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let _lock = manager.synchronous_lock();
-            if unsafe { !find(root, &lvgl::lv_label_class, expected, false).is_null() } {
-                return;
-            }
+            .unwrap();
+        if shown {
+            return;
         }
         xila::task::sleep(Duration::from_millis(5)).await;
     }
@@ -80,35 +80,38 @@ async fn wait_label(manager: &Manager, expected: &str) {
 }
 
 async fn action(manager: &Manager, key: &str) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+    manager
+        .with_lvgl(|access| {
+            let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+            unsafe {
+                // SAFETY: this session holds the graphics lock and the
+                // identifier points to the live window, so the raw pointer and
+                // pop share one session.
+                let window = Window::from_raw(root).unwrap();
+                // SAFETY: the same lock and live window protect the queue.
+                while Window::pop_event(window).is_some() {}
+                let label = find(
+                    root,
+                    &lvgl::lv_label_class,
+                    &localization::text("text_editor", key),
+                    true,
+                );
+                assert!(!label.is_null(), "Missing action {key}");
+                let button = lvgl::lv_obj_get_parent(label);
+                assert_eq!(
+                    lvgl::lv_obj_get_class(button),
+                    &lvgl::lv_button_class as *const _
+                );
+                lvgl::lv_obj_send_event(
+                    button,
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    core::ptr::null_mut(),
+                );
+            }
+            Ok(())
+        })
         .await
-        .unwrap() as *mut lvgl::lv_obj_t;
-    let _lock = manager.synchronous_lock();
-    unsafe {
-        // SAFETY: the guard holds the graphics lock and the identifier points
-        // to the live window, so the raw pointer and pop share one session.
-        let window = Window::from_raw(root).unwrap();
-        // SAFETY: the same lock and live window protect the queue.
-        while Window::pop_event(window).is_some() {}
-        let label = find(
-            root,
-            &lvgl::lv_label_class,
-            &localization::text("text_editor", key),
-            true,
-        );
-        assert!(!label.is_null(), "Missing action {key}");
-        let button = lvgl::lv_obj_get_parent(label);
-        assert_eq!(
-            lvgl::lv_obj_get_class(button),
-            &lvgl::lv_button_class as *const _
-        );
-        lvgl::lv_obj_send_event(
-            button,
-            lvgl::lv_event_code_t_LV_EVENT_CLICKED,
-            core::ptr::null_mut(),
-        );
-    }
+        .unwrap();
 }
 
 async fn fill_disk(filesystem: &VirtualFileSystem, task: task::TaskIdentifier, path: &str) {
@@ -211,26 +214,26 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     action(manager, "navigation.next_page").await;
     wait_label(manager, "8192 / 9000").await;
     xila::task::sleep(Duration::from_millis(30)).await;
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap() as *mut lvgl::lv_obj_t;
-    {
-        let _lock = manager.synchronous_lock();
-        unsafe {
-            // The read-only path label is in details. The document is the
-            // only textarea that is a direct child of the window.
-            let mut text = core::ptr::null_mut();
-            for index in 0..lvgl::lv_obj_get_child_count(root) {
-                let child = lvgl::lv_obj_get_child(root, index as i32);
-                if lvgl::lv_obj_get_class(child) == &lvgl::lv_textarea_class {
-                    text = child;
+    manager
+        .with_lvgl(|access| {
+            let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
+            unsafe {
+                // The read-only path label is in details. The document is the
+                // only textarea that is a direct child of the window.
+                let mut text = core::ptr::null_mut();
+                for index in 0..lvgl::lv_obj_get_child_count(root) {
+                    let child = lvgl::lv_obj_get_child(root, index as i32);
+                    if lvgl::lv_obj_get_class(child) == &lvgl::lv_textarea_class {
+                        text = child;
+                    }
                 }
+                assert!(!text.is_null());
+                lvgl::lv_textarea_set_text(text, c"edited".as_ptr());
             }
-            assert!(!text.is_null());
-            lvgl::lv_textarea_set_text(text, c"edited".as_ptr());
-        }
-    }
+            Ok(())
+        })
+        .await
+        .unwrap();
     action(manager, "controls.new_file").await;
     wait_label(
         manager,
