@@ -1470,6 +1470,7 @@ impl LoginTerminalState {
     }
 
     /// A graphical terminal, which needs a full line redraw.
+    #[cfg(feature = "line-editing")]
     fn graphical(input: &[u8]) -> &'static Self {
         let state = Self::new(input);
         *state.graphical_output.lock().unwrap() = Some(Vec::new());
@@ -1572,6 +1573,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
                 *IS_A_TERMINAL::cast_output(output)? = 1;
                 Ok(())
             }
+            #[cfg(feature = "line-editing")]
             crate::interactive::REQUIRES_FULL_LINE_REDRAW::IDENTIFIER if graphical => Ok(()),
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 if let Some(error) = self.0.get_error {
@@ -1783,6 +1785,7 @@ async fn shell_with_scripted_terminal(
 /// The graphical Terminal commits the edited command to its scrollback when it
 /// receives a line feed. A line feed before the end of the edit therefore
 /// repeats the command for each new character (applications#540).
+#[cfg(feature = "line-editing")]
 #[task::test]
 async fn graphical_terminal_receives_a_long_command_without_line_breaks() {
     let command = format!("true {}", "x".repeat(200));
