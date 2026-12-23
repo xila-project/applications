@@ -13,10 +13,14 @@ the console.
 
 ## Decision
 
-With `terminal-interrupt`, select the interactive shell before executing
-a submitted line. Use its registration generation. Clear the selection
-after execution, including a parse or launch failure. Use the original
-input terminal even when a command redirects its input.
+With `terminal-interrupt`, select the interactive shell before each
+foreground pipeline on a submitted line. Use its registration generation.
+Clear the selection on return, including a launch failure. A parse failure
+makes no selection. Use the original input even when a command redirects it.
+
+A nested shell can replace and clear the selection. Only the outer shell
+can select itself again with its own executor waker. It does this when it
+starts the next pipeline, including after `&&`, `||` and `;`.
 
 Each stage and executable joins the terminal interrupts of its parent.
 The executable that runs under `sudo` joins after it receives its identity.
@@ -33,8 +37,9 @@ The shell uses the existing tasks and streams. It needs no extra reader
 or pipe for terminal input. A terminal without this control keeps its
 usual behavior. A command that ignores signals can continue to run.
 
-Keep the default launch path when the feature is off. On 2026-12-23 the
-STM32F746G Discovery build used 379204 bytes of flash with that path.
-A shared launch helper used 381820 bytes with the feature off. Both builds
-used 5800 bytes of static RAM. These measurements include link-time
-optimization of the complete firmware.
+Await each launch directly. Saving the future in a local variable can
+increase the disabled build. On 2026-12-23 the STM32F746G Discovery
+firmware used 374660 bytes of flash and 5800 bytes of static RAM with
+the feature off, the same as the base. With the feature on, it used
+377832 bytes of flash and 5836 bytes of static RAM. Each build used the
+same dependency lockfile and the `release-embedded` profile.
