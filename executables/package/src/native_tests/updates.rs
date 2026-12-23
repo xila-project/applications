@@ -101,6 +101,23 @@ async fn checks_metadata_only_then_upgrades_once() {
     assert_eq!(repositories[0].index_version, 2);
 }
 
+/// The check writes nothing. The upgrade saves the new root although it
+/// refuses the index.
+#[task::test]
+async fn an_upgrade_saves_a_new_root_with_an_expired_index() {
+    let (mut device, mut registry) = setup(&[NAME]).await;
+    registry.index_expires = 1_700_000_000;
+    replace_the_root_key(&mut registry, &Fixture::native("2.0.0", &signer(1)));
+    for (command, root_version) in [(CHECK, 1), (UPGRADE, 3)] {
+        let problem = package(&mut device.standard, command).await.unwrap_err();
+        assert_eq!(problem, "failed packages: 1");
+        let repositories = repository::list(device.vfs, device.task).await.unwrap();
+        assert_eq!(repositories[0].root_version, root_version);
+        assert_eq!(repositories[0].index_version, 1);
+    }
+    installed(&device, NAME, "1.0.0").await;
+}
+
 /// Check `name` as `package list --upgradable` does.
 async fn check(device: &Device, name: &str) -> Result<Status, String> {
     Repositories::default()
