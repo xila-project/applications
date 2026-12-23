@@ -197,6 +197,13 @@ fn outside_memory() -> Vec<u8> {
             "(call $poll (i32.const 0) (i32.const -16) (i32.const 1) (i32.const 128))".into(),
             FAULT,
         ),
+        (
+            format!(
+                "(call $clock (i32.const 0) (i64.const 1) (i32.const {}))",
+                END - 4
+            ),
+            FAULT,
+        ),
         (untouched(0), 0),
         (untouched(END - 1), 0),
     ];
@@ -205,16 +212,6 @@ fn outside_memory() -> Vec<u8> {
         .map(|(call, errno)| (call.as_str(), *errno))
         .collect();
     guest(&calls)
-}
-
-/// `clock_time_get` traps on an output outside the memory, instead of
-/// returning an errno.
-fn clock_outside_memory() -> Vec<u8> {
-    let call = format!(
-        "(call $clock (i32.const 0) (i64.const 1) (i32.const {}))",
-        END - 4
-    );
-    guest(&[(&call, 0)])
 }
 
 #[task::test]
@@ -233,15 +230,12 @@ async fn both_engines_accept_address_zero_and_refuse_ranges_outside_memory() {
     File::write_to_path(filesystem, task, "/outside.wasm", &outside_memory())
         .await
         .unwrap();
-    File::write_to_path(filesystem, task, "/clock.wasm", &clock_outside_memory())
-        .await
-        .unwrap();
 
     let wasmi = run(&standard, WasmiEngine::DEFAULT, "/wasmi").await;
     let wamr = run(&standard, WamrEngine::DEFAULT, "/wamr").await;
     // A status is the negated number of the first wrong call of a guest, and
     // -1 for a trap.
-    let expected = [(0, b"zerotabl".to_vec()), (0, Vec::new()), (-1, Vec::new())];
+    let expected = [(0, b"zerotabl".to_vec()), (0, Vec::new())];
     assert_eq!((wasmi, wamr), (expected.clone(), expected));
 }
 
@@ -249,7 +243,7 @@ async fn run(
     standard: &Standard<'static>,
     engine: impl Engine,
     path: &str,
-) -> [(isize, Vec<u8>); 3] {
+) -> [(isize, Vec<u8>); 2] {
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
     let filesystem = context.virtual_file_system;
@@ -258,8 +252,8 @@ async fn run(
         .await
         .unwrap();
 
-    let mut results: [(isize, Vec<u8>); 3] = Default::default();
-    let guests = ["/zero.wasm", "/outside.wasm", "/clock.wasm"];
+    let mut results: [(isize, Vec<u8>); 2] = Default::default();
+    let guests = ["/zero.wasm", "/outside.wasm"];
     for (result, guest) in results.iter_mut().zip(guests) {
         let mut streams = standard.duplicate().await.unwrap();
         OUTPUT.lock().unwrap().clear();
