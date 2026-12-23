@@ -55,8 +55,8 @@ pin3 input
 
 ## Limitations
 
-- No edge events: the GPIO contract has no event or `poll` support yet
-  (xila-project/core#384).
+- No edge events: the application reads the input level every 250 ms and does
+  not use the edge events of the GPIO contract. It can miss a shorter pulse.
 - No UART, I2C or SPI tools: no board that runs WebAssembly applications mounts
   these device nodes yet (xila-project/platforms#514,
   xila-project/platforms#515).
