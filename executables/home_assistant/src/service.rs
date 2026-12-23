@@ -1,9 +1,11 @@
 //! Home Assistant service calls: the request paths and bodies.
 //!
 //! A service call is `POST /api/services/<domain>/<service>` with a JSON body
-//! that holds the entity identifier, plus `volume_level` for
+//! that holds the entity identifier, plus `temperature` for
+//! `climate.set_temperature` and `volume_level` for
 //! `media_player.volume_set`.
 
+use crate::climate::rounded;
 use crate::json::push_string;
 use std::{format, string::String};
 
@@ -28,11 +30,27 @@ pub fn service_body(entity_id: &str) -> String {
 /// Body of `media_player.volume_set`: the entity and its volume level, from
 /// 0 to 1.
 pub fn volume_body(entity_id: &str, volume_level: f64) -> String {
-    let mut body = String::from("{\"entity_id\":");
-    push_string(&mut body, entity_id);
-    body.push_str(",\"volume_level\":");
-    body.push_str(&format_volume_level(volume_level));
-    body.push('}');
+    number_body(
+        entity_id,
+        "volume_level",
+        &format_volume_level(volume_level),
+    )
+}
+
+/// Body of `climate.set_temperature` for a single target.
+pub fn temperature_body(entity_id: &str, temperature: f32) -> String {
+    number_body(
+        entity_id,
+        "temperature",
+        &format!("{}", rounded(temperature)),
+    )
+}
+
+/// `{"entity_id":"...","<key>":<number>}`.
+fn number_body(entity_id: &str, key: &str, number: &str) -> String {
+    let mut body = service_body(entity_id);
+    body.pop();
+    body.push_str(&format!(",\"{key}\":{number}}}"));
     body
 }
 
@@ -82,6 +100,18 @@ mod tests {
         // An identifier cannot hold a quote, but the body escapes it anyway.
         assert_eq!(service_body("a\"b"), r#"{"entity_id":"a\"b"}"#);
         assert_eq!(service_body("a\\b"), r#"{"entity_id":"a\\b"}"#);
+    }
+
+    #[test]
+    fn temperature_bodies_hold_the_target() {
+        assert_eq!(
+            temperature_body("climate.office", 21.5),
+            r#"{"entity_id":"climate.office","temperature":21.5}"#
+        );
+        assert_eq!(
+            temperature_body("climate.office", 21.1),
+            r#"{"entity_id":"climate.office","temperature":21.1}"#
+        );
     }
 
     #[test]

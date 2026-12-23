@@ -4,6 +4,9 @@
     "minutes": "{count}分钟",
     "seconds": "{count}秒"
   },
+  "climate": {
+    "current": "当前 {temperature}，{state}"
+  },
   "controls": {
     "turn_on": "打开"
   },

@@ -5,6 +5,7 @@
 //! its state, and its attributes. Only the attributes the application shows
 //! are kept; the rest is skipped while streaming.
 
+use crate::climate::Climate;
 use crate::configuration::domain_of;
 use crate::error::{Error, Result};
 use crate::json::{Reader, Source};
@@ -30,6 +31,8 @@ pub enum Domain {
     Sensor,
     BinarySensor,
     MediaPlayer,
+    Climate,
+    Cover,
     /// A domain the application shows as a plain value.
     Other,
 }
@@ -45,6 +48,8 @@ impl Domain {
             "sensor" => Self::Sensor,
             "binary_sensor" => Self::BinarySensor,
             "media_player" => Self::MediaPlayer,
+            "climate" => Self::Climate,
+            "cover" => Self::Cover,
             _ => Self::Other,
         }
     }
@@ -73,6 +78,12 @@ pub enum Control {
     PreviousTrack,
     VolumeUp,
     VolumeDown,
+    /// One step of the target of a thermostat. Fast taps send one value.
+    TemperatureDown,
+    TemperatureUp,
+    Open,
+    Stop,
+    Close,
 }
 
 impl Control {
@@ -87,7 +98,24 @@ impl Control {
             Self::PreviousTrack => "media_previous_track",
             Self::VolumeUp => "volume_up",
             Self::VolumeDown => "volume_down",
+            Self::TemperatureDown | Self::TemperatureUp => "set_temperature",
+            Self::Open => "open_cover",
+            Self::Stop => "stop_cover",
+            Self::Close => "close_cover",
         }
+    }
+
+    /// Whether the entity has the control, from its `supported_features`
+    /// bits. An entity without the attribute keeps every control.
+    pub fn is_offered(&self, supported_features: Option<u32>) -> bool {
+        // The `CoverEntityFeature` values of Home Assistant.
+        let bit = match self {
+            Self::Open => 1,
+            Self::Close => 2,
+            Self::Stop => 8,
+            _ => return true,
+        };
+        supported_features.is_none_or(|features| features & bit != 0)
     }
 }
 
@@ -103,6 +131,8 @@ pub fn controls(domain: Domain) -> &'static [Control] {
             Control::VolumeDown,
             Control::VolumeUp,
         ],
+        Domain::Climate => &[Control::TemperatureDown, Control::TemperatureUp],
+        Domain::Cover => &[Control::Open, Control::Stop, Control::Close],
         Domain::Sensor | Domain::BinarySensor | Domain::Other => &[],
     }
 }
@@ -122,6 +152,10 @@ pub struct EntityState {
     pub media_artist: Option<String>,
     /// `attributes.volume_level`, from 0 to 1.
     pub volume_level: Option<f64>,
+    /// The temperature attributes of a thermostat.
+    pub climate: Climate,
+    /// `attributes.supported_features`.
+    pub supported_features: Option<u32>,
 }
 
 impl EntityState {
@@ -187,6 +221,8 @@ pub fn parse<S: Source>(reader: &mut Reader<S>) -> Result<EntityState> {
         media_title: attributes.media_title,
         media_artist: attributes.media_artist,
         volume_level: attributes.volume_level,
+        climate: attributes.climate,
+        supported_features: attributes.supported_features,
     })
 }
 
@@ -208,10 +244,34 @@ fn parse_attributes<S: Source>(reader: &mut Reader<S>, state: &mut EntityState) 
                 state.media_artist = reader.optional_truncated_string(MAXIMUM_MEDIA_LENGTH)?
             }
             "volume_level" => state.volume_level = reader.optional_number()?,
+            "current_temperature" => state.climate.current = temperature(reader)?,
+            "temperature" => state.climate.target = temperature(reader)?,
+            "target_temp_low" => state.climate.low = temperature(reader)?,
+            "target_temp_high" => state.climate.high = temperature(reader)?,
+            "min_temp" => state.climate.minimum = temperature(reader)?,
+            "max_temp" => state.climate.maximum = temperature(reader)?,
+            "target_temp_step" => state.climate.step = temperature(reader)?,
+            "temperature_unit" => {
+                state.climate.fahrenheit = reader
+                    .optional_truncated_string(MAXIMUM_UNIT_LENGTH)?
+                    .as_deref()
+                    == Some("°F")
+            }
+            "supported_features" => {
+                state.supported_features = reader.optional_number()?.map(|bits| bits as u32)
+            }
             _ => reader.skip()?,
         }
         Ok(())
     })
+}
+
+/// A temperature, or `None` for `null` or another kind of value.
+fn temperature<S: Source>(reader: &mut Reader<S>) -> Result<Option<f32>> {
+    Ok(reader
+        .optional_number()?
+        .map(|value| value as f32)
+        .filter(|value| value.is_finite()))
 }
 
 #[cfg(test)]
@@ -262,6 +322,24 @@ mod tests {
         assert!(controls(Domain::Sensor).is_empty());
         assert!(controls(Domain::BinarySensor).is_empty());
         assert!(controls(Domain::Other).is_empty());
+        assert_eq!(Domain::parse("climate.office"), Domain::Climate);
+        assert_eq!(Domain::parse("cover.garage"), Domain::Cover);
+        assert!(Domain::Climate.is_supported() && Domain::Cover.is_supported());
+        assert_eq!(
+            controls(Domain::Climate),
+            &[Control::TemperatureDown, Control::TemperatureUp]
+        );
+        assert_eq!(
+            controls(Domain::Cover),
+            &[Control::Open, Control::Stop, Control::Close]
+        );
+        assert_eq!(Control::TemperatureUp.service(), "set_temperature");
+        assert_eq!(Control::Open.service(), "open_cover");
+        assert_eq!(Control::Stop.service(), "stop_cover");
+        assert_eq!(Control::Close.service(), "close_cover");
+        assert!(Control::Stop.is_offered(None));
+        assert!(Control::Stop.is_offered(Some(11)));
+        assert!(!Control::Stop.is_offered(Some(3)));
         assert!(Domain::Sensor.is_value_only());
         assert!(!Domain::Light.is_value_only());
         assert_eq!(Control::Toggle.service(), "toggle");
@@ -331,6 +409,40 @@ mod tests {
         let script = parse_str(include_str!("../tests/fixtures/script.json")).unwrap();
         assert_eq!(script.entity_id, "script.morning");
         assert_eq!(script.state, "on");
+    }
+
+    #[test]
+    fn parses_a_thermostat_state() {
+        let state = parse_str(include_str!("../tests/fixtures/climate.json")).unwrap();
+        assert_eq!(state.state, "heat");
+        assert_eq!(
+            state.climate,
+            Climate {
+                current: Some(20.1),
+                target: Some(21.5),
+                minimum: Some(7.0),
+                maximum: Some(35.0),
+                step: Some(0.5),
+                ..Climate::default()
+            }
+        );
+        // A mode with a range has no single target.
+        let state = parse_str(
+            r#"{"entity_id": "climate.a", "state": "heat_cool", "attributes": {
+                "temperature": null, "target_temp_low": 66, "target_temp_high": 74,
+                "temperature_unit": "°F"}}"#,
+        )
+        .unwrap();
+        assert_eq!(state.climate.target, None);
+        assert_eq!(state.climate.target_text(), "66-74°");
+        assert!(state.climate.fahrenheit);
+    }
+
+    #[test]
+    fn parses_a_cover_state() {
+        let state = parse_str(include_str!("../tests/fixtures/cover.json")).unwrap();
+        assert_eq!(state.state, "closed");
+        assert_eq!(state.supported_features, Some(3));
     }
 
     #[test]

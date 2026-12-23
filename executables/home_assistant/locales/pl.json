@@ -4,6 +4,9 @@
     "minutes": "{count} min",
     "seconds": "{count} s"
   },
+  "climate": {
+    "current": "Teraz {temperature}, {state}"
+  },
   "controls": {
     "turn_on": "Włącz"
   },
