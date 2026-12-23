@@ -20,10 +20,6 @@ The crate uses Python 3 and Core's SDK build tool to compile the packaged
 `hexdump.c` and link it with the SDK libraries. The archive exports only the
 program's entry symbol.
 
-The Applications lockfile uses an older Core revision. To build with
-`native-linked`, use a firmware workspace that selects a Core revision with
-SDK `link-example` support.
-
 Declare Core with `branch = "main"`, the same Cargo source as Applications.
 Record the selected commit in the consumer's lockfile. Declaring Core with
 `rev` creates a separate Cargo source and causes a

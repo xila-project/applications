@@ -34,12 +34,10 @@ new configuration of a configured line, the line is released.
 
 The level line shows the input level, read every 250 ms, or the output level.
 
-A line keeps its configuration after its descriptor closes, so the application
-stops the blink and sends `RELEASE` for every configured line when its window
-closes or its event loop stops with an error. A guest panic (`mise run
-build:applications` builds with `-Cpanic=immediate-abort`) or a stop of the
-application by another program leaves the lines configured until
-xila-project/core#1254 is fixed.
+The application stops the blink and sends `RELEASE` for every configured line
+when its window closes or its event loop stops with an error. The system also
+releases a line when its last descriptor closes, so a guest panic or a stop of
+the application by another program does not leave a line configured.
 
 ## Line list
 
