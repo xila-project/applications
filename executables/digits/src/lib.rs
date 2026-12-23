@@ -15,6 +15,26 @@ pub const BACKEND_PATH: &str = "/devices/nn/backend";
 /// The TensorFlow Lite model the guest loads at runtime through [`LOADER_PATH`].
 pub const MODEL_BYTES: &[u8] = include_bytes!("../models/mnist.tflite");
 
+/// Below this width the result does not fit beside the drawing.
+const SIDE_BY_SIDE_WIDTH: i32 = 380;
+/// Height limit of the drawing in a small landscape window, so that the result
+/// below it stays visible.
+const LANDSCAPE_CANVAS_HEIGHT: i32 = 144;
+
+/// Height of the canvas when the result goes below it, or `None` when the
+/// result goes beside it. In a portrait window the canvas takes the aspect
+/// ratio of the drawing, so that a stroke leaves ink everywhere on it.
+pub fn stacked_canvas_height(width: i32, height: i32, canvas_width: i32) -> Option<i32> {
+    let fitted = canvas_width * HEIGHT as i32 / WIDTH as i32;
+    if height > width {
+        Some(fitted)
+    } else if width < SIDE_BY_SIDE_WIDTH {
+        Some(fitted.min(LANDSCAPE_CANVAS_HEIGHT))
+    } else {
+        None
+    }
+}
+
 /// Crop ink, preserve its aspect ratio in a 20×20 box, center in MNIST's 28×28
 /// frame, and area-average to retain thin strokes. Palette zero is background.
 pub fn prepare(pixels: &[u8]) -> Option<[f32; INPUT_LEN]> {

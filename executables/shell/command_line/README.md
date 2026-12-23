@@ -302,10 +302,7 @@ The default `process-control` Cargo feature adds two built-in commands.
   one second, it sends Kill and reports that exit is unconfirmed. Only the
   task owner and root can stop it. A task that does not check for signals
   stops only when it exits. The native applications Activity, Files, Settings
-  and Terminal do not check for signals yet
-  ([#545](https://github.com/xila-project/applications/issues/545)), so
-  `stop` on one of them reports that exit is unconfirmed and the application
-  stops only when it exits.
+  and Terminal check for signals.
 
 ## Running a command as root
 
@@ -332,9 +329,7 @@ is added to the `sudo` group and the Shell starts its session after creation.
   the shell ends instead of reading it as a command.
 - Account records are readable by root only, so the password is checked in a
   short-lived task of its own that runs as root and runs nothing else.
-- The Shell overwrites its password buffer and each input byte after use. The
-  hash device that the check writes the password to keeps its own state; see
-  xila-project/platforms#168.
+- The Shell overwrites its password buffer and each input byte after use.
 - Each user has at most one attempt in progress, across every shell; a
   concurrent attempt is refused. An attempt counts as a failure from the moment
   its password is read until it succeeds, so interrupting the check cannot hide

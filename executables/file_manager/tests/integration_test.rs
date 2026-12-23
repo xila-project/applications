@@ -65,3 +65,38 @@ async fn opens_the_root_directory_in_browse_mode() {
         })
         .expect("LVGL session");
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn stops_on_a_termination_request() {
+    use core::time::Duration;
+    use xila::executable::ExecutableTrait;
+
+    let standard = testing::initialize(true, false).await;
+    let task_manager = standard.context.task_manager;
+    let parent = task_manager.get_current_task_identifier().await;
+    let (application, identifier) = task_manager
+        .spawn(parent, "Files", None, move |_| {
+            file_manager::FileManagerExecutable::main(standard, vec![])
+        })
+        .await
+        .unwrap();
+    // Let the application wait for its events.
+    task::sleep(Duration::from_millis(500)).await;
+    assert!(!application.is_finished());
+
+    task_manager
+        .send_signal(identifier, task::signal::Signal::Termination)
+        .unwrap();
+    for _ in 0..500 {
+        if application.is_finished() {
+            break;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        application.is_finished(),
+        "the application ignored the request"
+    );
+    assert!(application.join().await.is_ok());
+}

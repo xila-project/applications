@@ -309,11 +309,10 @@ as the module is built.
 
 ## Test Calculator
 
-From the Core repository root on Linux, set `XILA_APPLICATIONS_MANIFEST` to the pinned Applications checkout’s `Cargo.toml`:
+From the Applications repository root on Linux:
 
 ```sh
 rustup target add --toolchain 1.100.0 wasm32-wasip1
-export XILA_APPLICATIONS_MANIFEST=/absolute/path/to/applications/Cargo.toml
 
 # Headless acceptance: builds the real guest, enters 1 + 2 = through LVGL
 # button events, checks the displayed result, requests close, checks cleanup.
@@ -322,7 +321,6 @@ cargo +1.100.0 test -p xila-wasm --features graphics \
 
 # Interactive native display. Click calculator buttons; press Enter in the
 # launching terminal to request close and let the test finish successfully.
-cd /absolute/path/to/applications
 cargo +1.100.0 test --manifest-path executables/calculator/Cargo.toml \
   --target x86_64-unknown-linux-gnu --test calculator_test \
   -- --ignored --nocapture
@@ -498,7 +496,6 @@ The former `--install` option and the guest `__install` export are removed:
 the host rejects `--install` and never runs an `__install` export, so installing
 or discovering an application never executes guest code. Applications supply
 their launcher metadata in a bundle-local `shortcuts/main.json`.
-The command-line stack-size option remains unimplemented.
 
 The current graphics ABI audit and staged delivery roadmap are tracked in
 [`GRAPHICS_ABI.md`](GRAPHICS_ABI.md). In particular,
@@ -657,8 +654,9 @@ stop. A WASI call that waits in a start function traps with a message that
 names this cause.
 
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
-and instance, and the runtimes share one interpreter. The prototype supports
-byte or 64 KiB memory pages and Calculator's graphics calls. It provides every
+and instance, and the runtimes share one interpreter. WAMR supports byte or
+64 KiB memory pages. Its graphics calls go to the same Core executor as the
+Wasmi calls. It provides every
 WASI Preview 1 function through the shared WASI host, with the root directory
 preopened as descriptor 3, as on Wasmi. WAMR's own WASI library stays off. It
 enforces the board's source, memory and table limits. It uses
@@ -668,9 +666,8 @@ default 12 KiB interpreter stack
 ([issue 424](https://github.com/xila-project/applications/issues/424)).
 `--translation` only affects Wasmi.
 
-Task metrics, memory64, automatic initializers and browser hosts remain
-outside the prototype. Tables must declare a maximum within the
-board limit.
+WAMR does not support memory64, automatic initializers or browser hosts.
+Tables must declare a maximum within the board limit.
 
 ### Update the WAMR forks
 

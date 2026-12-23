@@ -17,6 +17,8 @@ pub struct Drawing {
     dirty: bool,
     previous_dirty: bool,
     last: Option<(i32, i32)>,
+    /// True when undo already holds the drawing from before this stroke.
+    recorded: bool,
 }
 
 impl Default for Drawing {
@@ -34,6 +36,7 @@ impl Drawing {
             dirty: false,
             previous_dirty: false,
             last: None,
+            recorded: false,
         }
     }
 
@@ -52,11 +55,7 @@ impl Drawing {
     }
 
     pub fn begin_stroke(&mut self, x: i32, y: i32, color: u8, diameter: u8) {
-        if !Self::contains(x, y) {
-            return;
-        }
-        self.snapshot();
-        self.last = Some((x, y));
+        self.end_stroke();
         self.continue_stroke(x, y, color, diameter);
     }
 
@@ -64,15 +63,19 @@ impl Drawing {
         (0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y)
     }
 
+    /// Draw a line from the last point. Without a last point, the line starts
+    /// here: the pointer entered the drawing after the press.
     pub fn continue_stroke(&mut self, x: i32, y: i32, color: u8, diameter: u8) {
         // Validate before rasterization so arbitrary coordinates cannot produce unbounded work.
         if !Self::contains(x, y) || color as usize >= PALETTE.len() {
             self.last = None;
             return;
         }
-        let Some((mut from_x, mut from_y)) = self.last else {
-            return;
-        };
+        if !self.recorded {
+            self.snapshot();
+            self.recorded = true;
+        }
+        let (mut from_x, mut from_y) = self.last.unwrap_or((x, y));
         let dx = (x - from_x).abs();
         let dy = -(y - from_y).abs();
         let sx = if from_x < x { 1 } else { -1 };
@@ -103,8 +106,15 @@ impl Drawing {
         self.last = Some((x, y));
     }
 
+    /// Break the line while the pointer is outside the drawing. The stroke
+    /// goes on when the pointer comes back, and undo removes all its parts.
+    pub fn interrupt_stroke(&mut self) {
+        self.last = None;
+    }
+
     pub fn end_stroke(&mut self) {
         self.last = None;
+        self.recorded = false;
     }
 
     pub fn clear(&mut self) {

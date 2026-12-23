@@ -12,6 +12,7 @@ use alloc::{
 };
 use miniserde::{Deserialize, Serialize};
 use xila::{
+    executable::ExecutableContext,
     file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions},
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
@@ -393,10 +394,11 @@ pub async fn prepare(
 
 /// Save a confirmed repository after a first successful synchronization.
 pub async fn add(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     pending: Pending,
 ) -> Result<Repository, String> {
+    let vfs = context.virtual_file_system;
     if read_file(
         vfs,
         task,
@@ -408,7 +410,7 @@ pub async fn add(
     {
         return Err(format!("repository {} already exists", pending.name()));
     }
-    let (state, _, _) = synchronize(vfs, task, pending.state).await?;
+    let (state, _, _) = synchronize(context, task, pending.state).await?;
     save(vfs, task, &state).await?;
     Ok(state.repository)
 }
@@ -434,10 +436,11 @@ fn bootstrap(
 /// Authenticate the current root and index, refusing anything older than
 /// what this device already accepted.
 async fn synchronize(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     state: RepositoryState,
 ) -> Result<(RepositoryState, TrustedRoot, Index), String> {
+    let vfs = context.virtual_file_system;
     let floor = state.policy_floor();
     let mut repository = state.repository;
     let name = &repository.name;
@@ -465,10 +468,30 @@ async fn synchronize(
         trusted.repository_signature_limit(),
     )
     .await?;
-    // Without a trustworthy clock, expiry is not checked; the version still is.
+    // Board firmware starts the clock at its build date or later, and the
+    // verified HTTPS client refuses an earlier time. So the time is a lower
+    // bound that needs no build date here. A late clock can accept an index
+    // that expired after the build.
+    let now = context
+        .time_manager
+        .realtime_seconds()
+        .ok()
+        .and_then(|seconds| u64::try_from(seconds).ok())
+        .ok_or_else(|| format!("{name}: cannot check the expiry of {INDEX_PATH}, set the clock"))?;
     let index = trusted
-        .verify_index(&index, &index_signature, repository.index_version, None)
-        .map_err(|e| rejected(name, INDEX_PATH, e))?;
+        .verify_index(
+            &index,
+            &index_signature,
+            repository.index_version,
+            Some(now),
+        )
+        .map_err(|e| {
+            let hint = match e {
+                trust::Error::Expired => "; compare the clock of this device with `date`",
+                _ => "",
+            };
+            rejected(name, INDEX_PATH, e) + hint
+        })?;
     repository.root_version = trusted.version();
     repository.index_version = index.version;
     let state = RepositoryState::new(repository, trusted.policy_floor());
@@ -502,16 +525,17 @@ enum Metadata {
 }
 
 async fn find(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     metadata: Metadata,
     name: &str,
     version: Option<&str>,
     persist: Persist,
 ) -> Result<Option<Match>, String> {
+    let vfs = context.virtual_file_system;
     let (repository, trusted, index) = match metadata {
         Metadata::Fetch(state) => {
-            let (state, trusted, index) = synchronize(vfs, task, state).await?;
+            let (state, trusted, index) = synchronize(context, task, state).await?;
             if persist == Persist::Save {
                 save(vfs, task, &state).await?;
             }
@@ -766,7 +790,7 @@ async fn sources(
 
 /// The single compatible registry entry for `name` among `repositories`.
 async fn resolve(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     repositories: Vec<RepositoryState>,
     name: &str,
@@ -775,7 +799,7 @@ async fn resolve(
     let mut matches = Vec::new();
     for repository in repositories {
         if let Some(found) = find(
-            vfs,
+            context,
             task,
             Metadata::Fetch(repository),
             name,
@@ -822,15 +846,16 @@ fn origin_of(found: &Match) -> Origin {
 #[allow(clippy::too_many_arguments)]
 pub async fn install(
     session: &mut Session,
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     name: &str,
     version: Option<&str>,
     only: Option<&str>,
     mode: Mode,
 ) -> Result<Installed, String> {
+    let vfs = context.virtual_file_system;
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
-    let found = resolve(vfs, task, repositories, name, version).await?;
+    let found = resolve(context, task, repositories, name, version).await?;
     let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {
@@ -903,17 +928,18 @@ pub struct Offer {
 /// still describe the package. Read-only: nothing is installed and no
 /// repository state is written.
 pub async fn available(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     name: &str,
     version: Option<&str>,
     only: Option<&str>,
 ) -> Result<Vec<Offer>, String> {
+    let vfs = context.virtual_file_system;
     let mut offers = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let repository_name = repository.repository.name.clone();
         let entry = find(
-            vfs,
+            context,
             task,
             Metadata::Fetch(repository),
             name,
@@ -971,15 +997,16 @@ pub struct Searched {
 /// `only`). A repository that cannot be reached is reported, not fatal.
 /// Read-only: no repository state is written.
 pub async fn search(
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     query: Option<&str>,
     only: Option<&str>,
 ) -> Result<Vec<Searched>, String> {
+    let vfs = context.virtual_file_system;
     let mut results = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let name = repository.repository.name.clone();
-        let packages = synchronize(vfs, task, repository)
+        let packages = synchronize(context, task, repository)
             .await
             .map(|(_, _, index)| matching(&index, query));
         results.push(Searched {
@@ -997,12 +1024,13 @@ pub async fn search(
 /// fetched; the archive itself never leaves the device.
 pub async fn install_archive(
     session: &mut Session,
-    vfs: &'static VirtualFileSystem,
+    context: &'static ExecutableContext,
     task: TaskIdentifier,
     archive: &str,
     only: Option<&str>,
     mode: Mode,
 ) -> Result<Installed, String> {
+    let vfs = context.virtual_file_system;
     // The block ends the storage of the manifest, which the future of the
     // whole installation would otherwise keep.
     let (name, version) = {
@@ -1010,7 +1038,7 @@ pub async fn install_archive(
         (manifest.name().to_string(), manifest.version().to_string())
     };
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
-    let found = resolve(vfs, task, repositories, &name, Some(&version)).await?;
+    let found = resolve(context, task, repositories, &name, Some(&version)).await?;
     let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, Some(archive), mode).await?;
     Ok(Installed {

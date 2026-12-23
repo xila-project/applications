@@ -104,7 +104,7 @@ async fn checks_metadata_only_then_upgrades_once() {
 /// Check `name` as `package list --upgradable` does.
 async fn check(device: &Device, name: &str) -> Result<Status, String> {
     Repositories::default()
-        .update(device.vfs, device.task, name, None)
+        .update(device.standard.context, device.task, name, None)
         .await
 }
 

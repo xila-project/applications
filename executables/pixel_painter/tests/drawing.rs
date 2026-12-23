@@ -17,6 +17,38 @@ fn fast_strokes_have_no_gaps_and_undo_as_a_whole() {
 }
 
 #[test]
+fn a_stroke_from_outside_starts_where_the_pointer_enters() {
+    // The canvas of Digits in a 390 by 844 pixel browser window: the drawing
+    // covers only a band in the middle of the canvas.
+    let viewport = Viewport::new(0, 0, 188, 628);
+    let mut drawing = Drawing::new();
+    for y in (200..=335).step_by(5) {
+        match viewport.map(94, y) {
+            Some((x, y)) => drawing.continue_stroke(x, y, 1, 5),
+            None => drawing.interrupt_stroke(),
+        }
+    }
+    drawing.end_stroke();
+    assert_eq!(drawing.pixels()[80], 1);
+    assert_eq!(drawing.pixels()[50 * WIDTH + 80], 1);
+    assert!(drawing.undo());
+    assert!(drawing.pixels().iter().all(|&pixel| pixel == 0));
+}
+
+#[test]
+fn an_interrupted_stroke_has_a_gap_and_undoes_as_a_whole() {
+    let mut drawing = Drawing::new();
+    drawing.begin_stroke(10, 10, 1, 1);
+    drawing.interrupt_stroke();
+    drawing.continue_stroke(30, 10, 1, 1);
+    drawing.end_stroke();
+    let row = &drawing.pixels()[10 * WIDTH..][..WIDTH];
+    assert_eq!((row[10], row[20], row[30]), (1, 0, 1));
+    assert!(drawing.undo());
+    assert!(drawing.pixels().iter().all(|&pixel| pixel == 0));
+}
+
+#[test]
 fn brush_clips_at_edges_and_clear_is_undoable() {
     let mut drawing = Drawing::new();
     drawing.begin_stroke(WIDTH as i32 - 1, HEIGHT as i32 - 1, 2, 5);

@@ -83,6 +83,5 @@ The pages, the strip and the cards exist only while their panel is visible,
 also during a gesture. The shell moves objects and changes the opacity of the
 strip and of one card. It does not allocate an LVGL layer and does not keep
 snapshots. Panel tracking can be disabled for slow displays with the
-`TRACK_PANELS_DURING_GESTURE` shell constant. The mouse wheel does not move
-between the panels yet, because the pointer input has no wheel
-([Core issue #1014](https://github.com/xila-project/core/issues/1014)).
+`TRACK_PANELS_DURING_GESTURE` shell constant. The shell does not handle the
+mouse wheel, so the wheel does not move between the panels.
