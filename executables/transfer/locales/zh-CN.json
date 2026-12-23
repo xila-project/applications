@@ -18,6 +18,7 @@
     "no_write": "没有正在进行的写入操作",
     "open_directory": "无法打开目录",
     "open_file": "无法打开文件",
+    "ownership_path": "无法保留文件所有者：路径中包含链接或不受 root 控制的目录",
     "privilege": "此操作需要使用 root 账户或加入 sudo 组",
     "read_directory": "无法读取目录",
     "read_file": "无法读取文件",

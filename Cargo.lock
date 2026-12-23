@@ -3115,6 +3115,7 @@ name = "xila-transfer-application"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "embassy-futures",
  "embassy-time",
  "embedded-i18n",
  "sha2",
