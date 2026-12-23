@@ -76,6 +76,8 @@ jobs:
         run: mise run ci:deps-npm
       - name: "Setup | Native build dependencies"
         run: mise run ci:packages-host
+      - name: "Lint | LVGL configuration header"
+        run: mise run ci:lvgl-header
       - name: "Lint | Native host"
         run: mise run ci:clippy-host
       - name: "Lint | Wasm host runtime"
