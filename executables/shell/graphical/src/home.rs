@@ -71,14 +71,10 @@ impl Metrics {
         }
     }
 
-    /// Convert design pixels to display pixels. The design uses pixels of
-    /// a display at the default density of 130 dots per inch, like the
-    /// approved mockup and the old drawer at 480 by 320 pixels.
+    /// Convert density-independent pixels to display pixels.
     pub(crate) fn pixels(value: i32) -> i32 {
         // SAFETY: the caller holds the graphics lock with a default display.
-        let density = unsafe { lvgl::lv_display_get_dpi(null_mut()) };
-        let base = lvgl::LV_DPI_DEF as i32;
-        ((value * density + base / 2) / base).max(1)
+        unsafe { graphics::page::pixels(value) }
     }
 }
 

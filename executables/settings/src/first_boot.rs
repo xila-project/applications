@@ -8,7 +8,7 @@
 
 use alloc::boxed::Box;
 use xila::executable::ExecutableContext;
-use xila::graphics::{self, EventKind, OwnedWindow, lvgl};
+use xila::graphics::{self, EventKind, OwnedWindow, fonts, lvgl, page, theme};
 use xila::internationalization::t;
 use xila::log;
 use xila::virtual_file_system::File;
@@ -28,6 +28,9 @@ pub const FIRST_BOOT_MARKER_PATH: &str = "/configuration/applications/first_boot
 /// The interval between two reads of the Wi-Fi state, as in Settings.
 #[cfg(feature = "network-settings")]
 const WIFI_REFRESH_INTERVAL: core::time::Duration = core::time::Duration::from_millis(250);
+/// The height that the step keeps in a low window, in density-independent
+/// pixels: enough for one row of controls. The window then scrolls.
+const SHORTEST_STEP: i32 = 64;
 
 enum Step {
     #[cfg(feature = "network-settings")]
@@ -99,19 +102,35 @@ impl FirstBootAssistant {
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
-            lvgl::lv_obj_set_style_pad_all(header, 8, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_set_style_pad_hor(
+                header,
+                page::pixels(page::MARGIN),
+                lvgl::LV_STATE_DEFAULT,
+            );
+            lvgl::lv_obj_set_style_pad_ver(header, page::pixels(page::GAP), lvgl::LV_STATE_DEFAULT);
             let title = tabs::check(lvgl::lv_label_create(header))?;
             lvgl::lv_label_set_text(title, t!(c"first_boot.title").as_ptr());
+            lvgl::lv_obj_set_style_text_font(
+                title,
+                fonts::get_font_large(),
+                lvgl::LV_STATE_DEFAULT,
+            );
             lvgl::lv_obj_set_flex_grow(title, 1);
             let button = tabs::check(lvgl::lv_button_create(header))?;
             let button_label = tabs::check(lvgl::lv_label_create(button))?;
             lvgl::lv_label_set_text(button_label, t!(c"first_boot.skip").as_ptr());
 
-            let page = plain_container(root)?;
-            lvgl::lv_obj_set_flex_grow(page, 1);
-            tabs::setup_page(page);
+            let content = plain_container(root)?;
+            lvgl::lv_obj_set_flex_grow(content, 1);
+            lvgl::lv_obj_set_style_min_height(
+                content,
+                page::pixels(SHORTEST_STEP),
+                lvgl::LV_STATE_DEFAULT,
+            );
+            page::set_up(content);
+            lvgl::lv_obj_set_style_pad_top(content, 0, lvgl::LV_STATE_DEFAULT);
 
-            (page, button, button_label)
+            (content, button, button_label)
         };
 
         #[cfg(feature = "network-settings")]
@@ -277,15 +296,23 @@ impl Drop for FirstBootAssistant {
     }
 }
 
-/// A container as wide as its parent and as tall as its content, without the
-/// card surface of the theme. The caller holds the graphics lock.
+/// A container as wide as its parent and as tall as its content, on the
+/// background of the page. The caller holds the graphics lock.
 unsafe fn plain_container(parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
     unsafe {
         let container = tabs::check(lvgl::lv_obj_create(parent))?;
         lvgl::lv_obj_set_size(container, lvgl::lv_pct(100), lvgl::LV_SIZE_CONTENT);
+        flatten(container);
+        Ok(container)
+    }
+}
+
+/// Remove the card look of a container. The caller holds the graphics lock.
+unsafe fn flatten(container: *mut lvgl::lv_obj_t) {
+    unsafe {
+        theme::set_surface(container, theme::Surface::Background);
         lvgl::lv_obj_set_style_border_width(container, 0, lvgl::LV_STATE_DEFAULT);
         lvgl::lv_obj_set_style_radius(container, 0, lvgl::LV_STATE_DEFAULT);
-        Ok(container)
     }
 }
 
@@ -294,7 +321,13 @@ unsafe fn plain_container(parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_o
 fn time_zone_step(context: &'static ExecutableContext, page: *mut lvgl::lv_obj_t) -> Result<Step> {
     let mut section = Box::new(TimeZoneSection::new(context));
     // SAFETY: the caller passes a live page under the graphics lock.
-    unsafe { section.create_ui(page, true)? };
+    unsafe {
+        section.create_ui(page, true)?;
+        // The section is the whole page, so it needs no card.
+        let card = lvgl::lv_obj_get_child(page, -1);
+        flatten(card);
+        lvgl::lv_obj_set_style_pad_all(card, 0, lvgl::LV_STATE_DEFAULT);
+    }
     Ok(Step::TimeZone(section))
 }
 
@@ -364,6 +397,18 @@ pub(crate) mod tests {
         }
 
         let mut assistant = FirstBootAssistant::open(context).await.unwrap().unwrap();
+        {
+            // A window that is lower than the header keeps room for the step.
+            let _guard = graphics.lock().await;
+            let window = assistant.window.as_object();
+            unsafe {
+                lvgl::lv_obj_set_height(window, 40);
+                lvgl::lv_obj_update_layout(window);
+                let step = lvgl::lv_obj_get_child(window, 1);
+                assert!(lvgl::lv_obj_get_height(step) >= page::pixels(SHORTEST_STEP));
+                lvgl::lv_obj_set_height(window, lvgl::lv_pct(100));
+            }
+        }
         #[cfg(feature = "network-settings")]
         {
             xila::task::sleep(WIFI_REFRESH_INTERVAL).await;

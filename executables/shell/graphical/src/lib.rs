@@ -134,7 +134,14 @@ impl Shell {
 
     async fn start_desktop(&mut self) -> error::Result<()> {
         self.login = None;
-        let mut desk = Box::new(Desk::new(self.context, self.layout.get_windows_parent()).await?);
+        let mut desk = Box::new(
+            Desk::new(
+                self.context,
+                self.layout.get_windows_parent(),
+                self.layout.title_object(),
+            )
+            .await?,
+        );
         let home = Box::new(Home::new(graphics::ffi_manager(), desk.panels()).await?);
         self.desk = Some(desk);
         self.home = Some(home);
@@ -322,6 +329,66 @@ mod tests {
                     (tag as *const &'static str).cast_mut().cast::<c_void>(),
                 );
             }
+        }
+
+        /// Run `check` on desk views of the given size with `names` as shortcuts.
+        async fn with_desk(
+            width: i32,
+            height: i32,
+            names: &[&str],
+            check: impl FnOnce(&crate::views::Views),
+        ) {
+            use crate::{
+                desk::ShortcutEntry,
+                views::{Grid, Views},
+            };
+
+            let _standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let mut guard = manager.lock().await;
+            // SAFETY: the guard holds the lock until the views are deleted.
+            unsafe {
+                let parent = lvgl::lv_obj_create(lvgl::lv_screen_active());
+                lvgl::lv_obj_remove_style_all(parent);
+                lvgl::lv_obj_set_size(parent, width, height);
+                let mut views = Views::new(parent, &mut guard).unwrap();
+                lvgl::lv_obj_update_layout(parent);
+                let entries = names
+                    .iter()
+                    .map(|name| ShortcutEntry {
+                        path: (*name).into(),
+                        name: (*name).into(),
+                        icon: "Ab".into(),
+                        color: xila::graphics::color::Color::WHITE,
+                    })
+                    .collect();
+                let mut paths = Vec::new();
+                let grid = Grid::for_desk(views.panels.root);
+                views.build_pages(grid, entries, &mut paths).unwrap();
+                lvgl::lv_obj_update_layout(parent);
+                check(&views);
+                views.delete(&mut guard);
+                lvgl::lv_obj_delete(parent);
+            }
+        }
+
+        fn area(object: *mut lvgl::lv_obj_t) -> lvgl::lv_area_t {
+            let mut area = lvgl::lv_area_t::default();
+            // SAFETY: the tests pass live objects and hold the graphics lock.
+            unsafe { lvgl::lv_obj_get_coords(object, &mut area) };
+            area
+        }
+
+        #[task::test]
+        async fn tiny_desk_shows_the_whole_name_of_a_shortcut() {
+            with_desk(128, 32, &["Name"], |views| unsafe {
+                let page = lvgl::lv_obj_get_child(views.panels.pages, 0);
+                let tile = lvgl::lv_obj_get_child(page, 0);
+                let name = lvgl::lv_obj_get_child(tile, -1);
+                assert!(area(name).y1 >= area(page).y1);
+                assert!(area(name).y2 <= area(page).y2);
+            })
+            .await;
         }
 
         #[task::test]
@@ -1086,10 +1153,9 @@ mod tests {
 
             for fail_at in [
                 LayoutWidget::Header,
-                LayoutWidget::Clock,
-                LayoutWidget::Tray,
+                LayoutWidget::Title,
                 LayoutWidget::Network,
-                LayoutWidget::Battery,
+                LayoutWidget::Clock,
                 LayoutWidget::Body,
             ] {
                 EVENT_LOG.lock().unwrap().clear();
@@ -1133,10 +1199,9 @@ mod tests {
                 );
                 let expected_deletes: &[&str] = match fail_at {
                     LayoutWidget::Header => &[],
-                    LayoutWidget::Clock
-                    | LayoutWidget::Tray
+                    LayoutWidget::Title
                     | LayoutWidget::Network
-                    | LayoutWidget::Battery
+                    | LayoutWidget::Clock
                     | LayoutWidget::Body => &[HEADER_DELETE],
                 };
                 assert_eq!(

@@ -45,28 +45,28 @@ const CARD_MINIMUM_OPACITY: i32 = 38;
 /// A card that moved out returns after this time if its window stays open.
 const CARD_RETURN_DELAY: u32 = 800;
 
-// Desk geometry in design pixels, from the approved mockup at 480 by 320
-// pixels and the old drawer.
-const TILE_WIDTH: i32 = 88;
-const TILE_HEIGHT: i32 = 72;
-const TILE_ICON: i32 = 48;
-const TILE_GAP: i32 = 8;
-const PAGE_TOP: i32 = 12;
+// Desk geometry in density-independent pixels. The tiles share the width of the display in
+// whole columns, and the rows share the height, so all margins are equal.
+const TILE_WIDTH: i32 = 72;
+const TILE_ICON: i32 = 44;
+const TILE_GAP: i32 = 4;
 const TILE_PADDING: i32 = 3;
+/// The smallest tile width in half lines of its font, so that a name of about
+/// twelve letters fits at each density.
+const TILE_TEXT_HALF_LINES: i32 = 11;
 // Compact desk geometry for displays whose smaller side is under
-// COMPACT_DISPLAY design pixels: at least 3 columns at 160 pixels.
+// COMPACT_DISPLAY density-independent pixels.
 const COMPACT_DISPLAY: i32 = 300;
 const COMPACT_TILE_WIDTH: i32 = 48;
-const COMPACT_TILE_ICON: i32 = 32;
-const COMPACT_TILE_GAP: i32 = 4;
-const COMPACT_PAGE_TOP: i32 = 4;
+const COMPACT_TILE_ICON: i32 = 36;
 const COMPACT_TILE_PADDING: i32 = 2;
 const DOTS_HEIGHT: i32 = 12;
-const STRIP_HEIGHT: i32 = 44;
-const STRIP_PILL_TOP: i32 = 5;
-const STRIP_ICON_TOP: i32 = 16;
+const STRIP_HEIGHT: i32 = 42;
+const STRIP_ICON_TOP: i32 = 2;
 const PILL_HEIGHT: i32 = 5;
 const PILL_REST: i32 = 4;
+/// The largest rise of the pill when the window does not follow the finger.
+const PILL_HINT: i32 = 24;
 
 /// Height of the home indicator area below the application windows, in
 /// display pixels: the pill and its rest distance above and below it.
@@ -92,11 +92,20 @@ pub(crate) struct Grid {
     tile_width: i32,
     tile_height: i32,
     gap: i32,
+    /// The space over, between and under the rows.
+    row_gap: i32,
     pad: i32,
-    side: i32,
-    top: i32,
+    compact: bool,
     strip: i32,
     bottom: i32,
+}
+
+fn tile_font(compact: bool) -> &'static lvgl::lv_font_t {
+    if compact {
+        fonts::get_font_small()
+    } else {
+        fonts::get_font_medium()
+    }
 }
 
 impl Grid {
@@ -109,34 +118,21 @@ impl Grid {
             let compact = lvgl::lv_display_get_horizontal_resolution(display)
                 .min(lvgl::lv_display_get_vertical_resolution(display))
                 < Metrics::pixels(COMPACT_DISPLAY);
-            let line = fonts::get_font_small().line_height;
-            let (icon, gap, pad, top) = if compact {
-                (
-                    Metrics::pixels(COMPACT_TILE_ICON),
-                    Metrics::pixels(COMPACT_TILE_GAP),
-                    Metrics::pixels(COMPACT_TILE_PADDING),
-                    Metrics::pixels(COMPACT_PAGE_TOP),
-                )
+            let line = tile_font(compact).line_height;
+            let (width_minimum, icon, pad) = if compact {
+                (COMPACT_TILE_WIDTH, COMPACT_TILE_ICON, COMPACT_TILE_PADDING)
             } else {
-                (
-                    Metrics::pixels(TILE_ICON),
-                    Metrics::pixels(TILE_GAP),
-                    Metrics::pixels(TILE_PADDING),
-                    Metrics::pixels(PAGE_TOP),
-                )
+                (TILE_WIDTH, TILE_ICON, TILE_PADDING)
             };
-            let top = top.min(height / 8);
+            let icon = Metrics::pixels(icon);
+            let pad = Metrics::pixels(pad);
+            let gap = Metrics::pixels(TILE_GAP);
             // A tile holds the icon, the row gap and one line of text.
-            let content = icon + pad + line + 2 * pad;
-            let row = if compact {
-                content
-            } else {
-                Metrics::pixels(TILE_HEIGHT).max(content)
-            };
+            let row = icon + pad + line + 2 * pad;
             let dots = Metrics::pixels(DOTS_HEIGHT);
             // Hide the strip when it leaves no space for one row of tiles.
             let strip = Some(Metrics::pixels(STRIP_HEIGHT))
-                .filter(|strip| height - strip - top - dots / 2 >= row)
+                .filter(|strip| height - strip - 2 * gap - dots / 2 >= row)
                 .unwrap_or(0);
             // Without the strip, keep the dots above the pill.
             let bottom = if strip > 0 {
@@ -145,39 +141,61 @@ impl Grid {
                 Metrics::pixels(PILL_REST + PILL_HEIGHT + 2)
             };
             let area = (height - bottom).max(1);
-            let (columns, tile_width) = if compact {
-                // Share the width between whole columns of the smallest tile.
-                let columns = ((width - gap) / (Metrics::pixels(COMPACT_TILE_WIDTH) + gap)).max(1);
-                (columns, ((width - (columns + 1) * gap) / columns).max(1))
-            } else {
-                // Whole columns, centered, as in the old drawer.
-                let tile_width = Metrics::pixels(TILE_WIDTH).min(width);
-                (((width - gap) / (tile_width + gap)).max(1), tile_width)
-            };
-            let side = (width - (columns * tile_width + (columns - 1) * gap)) / 2;
-            // The dots may cover the bottom padding of the last row.
-            let rows = ((area - top - dots / 2 + gap) / (row + gap)).max(1) as usize;
-            let tile_height = row.min(area - top - dots / 2).max(1);
+            let smallest = Metrics::pixels(width_minimum).max(line * TILE_TEXT_HALF_LINES / 2);
+            let columns = ((width - gap) / (smallest + gap)).max(1);
+            let tile_width = ((width - (columns + 1) * gap) / columns).max(1);
+            // The dots may cover the space under the last row.
+            let usable = (area - dots / 2).max(1);
+            let rows = ((usable - gap) / (row + gap)).max(1);
+            let tile_height = row.min(usable - 2 * gap).max(1);
+            let row_gap = ((usable - rows * tile_height) / (rows + 1)).max(0);
             let icon = icon
                 .min(tile_width - 2 * pad)
                 .min(tile_height - line - 3 * pad)
-                .max(1);
-            Self {
+                .max(0);
+            let grid = Self {
                 width,
                 height: area,
                 columns: columns as usize,
-                rows,
+                rows: rows as usize,
                 icon,
                 dots,
                 tile_width,
                 tile_height,
                 gap,
+                row_gap,
                 pad,
-                side: side.max(0),
-                top,
+                compact,
                 strip,
                 bottom,
+            };
+            // The icon holds a line of text. Without that space, the tile is
+            // the name only.
+            if icon < line {
+                grid.text_only(line)
+            } else {
+                grid
             }
+        }
+    }
+
+    /// Reserve one line of text before the padding, the dots and the gaps.
+    fn text_only(self, line: i32) -> Self {
+        let pad = self.pad.min((self.height - line) / 2).max(0);
+        let tile_height = line + 2 * pad;
+        let free = (self.height - tile_height).max(0);
+        let dots = if free >= self.dots { self.dots } else { 0 };
+        let gap = self.gap.min((free - dots) / 2);
+        let rows = ((self.height - dots - gap) / (tile_height + gap)).max(1) as usize;
+        Self {
+            icon: 0,
+            pad,
+            tile_height,
+            dots,
+            gap,
+            rows,
+            row_gap: ((self.height - dots - rows as i32 * tile_height) / (rows as i32 + 1)).max(0),
+            ..self
         }
     }
 }
@@ -225,8 +243,6 @@ pub(crate) struct Panels {
     pub(crate) hint: i32,
     /// Set when the lifted window closes: the gesture must end.
     pub(crate) cancel: bool,
-    /// The rise of the pill, in pixels, when it rests in the strip.
-    dock: i32,
     targets: [i32; 2],
     /// The input group of the shell views. Compare it, never dereference it:
     /// the views delete the group after the input callbacks stop.
@@ -306,7 +322,7 @@ impl Panels {
         // SAFETY: the caller holds the lock. Desk clears `window` when it closes.
         unsafe {
             // Without an application in front or a window to move, the desk
-            // is up: the pill rests in the strip.
+            // is up.
             if self.view != View::Application && self.window.is_null() {
                 self.lift = FULL;
             }
@@ -333,8 +349,8 @@ impl Panels {
             lvgl::lv_obj_set_style_opa(self.strip, fade as u8, DEFAULT);
             let header =
                 height - overview - Metrics::pixels(OVERVIEW_PILL_TOP + PILL_HEIGHT + PILL_REST);
-            let rise =
-                (lift.max(self.hint).min(self.dock) + pull * DESK_PARALLAX / 100).max(header);
+            let hint = self.hint.clamp(0, Metrics::pixels(PILL_HINT));
+            let rise = (hint + pull * DESK_PARALLAX / 100).max(header);
             lvgl::lv_obj_set_y(self.pill, -Metrics::pixels(PILL_REST) - rise);
         }
     }
@@ -625,7 +641,6 @@ impl Views {
                 pull: 0,
                 hint: 0,
                 cancel: false,
-                dock: 0,
                 targets: [FULL, 0],
                 keyboard: keyboard.as_ptr(),
                 logo: Cell::new(null_mut()),
@@ -739,8 +754,6 @@ impl Views {
             let panels = &mut *self.panels;
             let pages = panels.pages;
             show(panels.strip, grid.strip > 0);
-            panels.dock =
-                (grid.strip - Metrics::pixels(STRIP_PILL_TOP + PILL_HEIGHT + PILL_REST)).max(0);
             panels.place();
             lvgl::lv_obj_set_height(pages, grid.height);
             lvgl::lv_obj_set_height(self.dots, grid.dots);
@@ -769,16 +782,21 @@ impl Views {
                 lvgl::lv_obj_set_size(button, width, height);
                 lvgl::lv_obj_set_pos(
                     button,
-                    grid.side + (position % grid.columns) as i32 * (width + grid.gap),
-                    grid.top + (position / grid.columns) as i32 * (height + grid.gap),
+                    grid.gap + (position % grid.columns) as i32 * (width + grid.gap),
+                    grid.row_gap + (position / grid.columns) as i32 * (height + grid.row_gap),
                 );
                 lvgl::lv_theme_shadcn_set_variant(
                     button,
                     lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_GHOST,
                 );
                 lvgl::lv_obj_set_style_pad_row(button, grid.pad, DEFAULT);
-                create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
-                label(button, &shortcut.name)?;
+                if grid.icon == 0 {
+                    // The theme minimum can be higher than one line.
+                    lvgl::lv_obj_set_style_min_height(button, 0, DEFAULT);
+                } else {
+                    create_icon(button, shortcut.color, &shortcut.icon, grid.icon)?;
+                }
+                label(button, &shortcut.name, tile_font(grid.compact))?;
                 paths.push(shortcut.path);
             }
             lvgl::lv_obj_scroll_to_x(pages, 0, false);
@@ -827,9 +845,9 @@ impl Views {
             theme::set_surface(card, theme::Surface::Muted);
             let size = Metrics::pixels(48).min(height / 3).max(1);
             create_icon(card, color, icon, size)?;
-            label(card, name)?;
+            label(card, name, fonts::get_font_small())?;
             if !title.is_empty() && title != name {
-                label(card, title)?;
+                label(card, title, fonts::get_font_small())?;
             }
         }
         Ok(())
@@ -1125,21 +1143,21 @@ unsafe fn carousel(parent: Object, snap: lvgl::lv_scroll_snap_t) -> Result<Objec
     }
 }
 
-unsafe fn label(parent: Object, text: &str) -> Result<()> {
+unsafe fn label(parent: Object, text: &str, font: &'static lvgl::lv_font_t) -> Result<()> {
     // SAFETY: the lock is held. LVGL copies the text into its label.
     unsafe {
         let label = checked(lvgl::lv_label_create(parent))?;
         let text = CString::new(text).map_err(Error::NullCharacterInString)?;
         lvgl::lv_label_set_text(label, text.as_ptr());
         lvgl::lv_obj_set_width(label, lvgl::lv_pct(100));
-        lvgl::lv_obj_set_height(label, fonts::get_font_small().line_height);
+        lvgl::lv_obj_set_height(label, font.line_height);
         lvgl::lv_label_set_long_mode(label, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_DOTS);
         lvgl::lv_obj_set_style_text_align(
             label,
             lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
             DEFAULT,
         );
-        lvgl::lv_obj_set_style_text_font(label, fonts::get_font_small(), DEFAULT);
+        lvgl::lv_obj_set_style_text_font(label, font, DEFAULT);
         Ok(())
     }
 }

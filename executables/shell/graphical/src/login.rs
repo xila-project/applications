@@ -5,7 +5,9 @@ use alloc::{
 pub(crate) use core::ffi::CStr;
 use shell_authentication::LoginError;
 use xila::authentication;
-use xila::graphics::{self, EventKind, OwnedWindow, color::Color, fonts, logo::Logo, lvgl, theme};
+use xila::graphics::{
+    self, EventKind, OwnedWindow, color::Color, fonts, logo::Logo, lvgl, page, theme,
+};
 use xila::internationalization::t;
 use xila::users::UserIdentifier;
 
@@ -18,6 +20,12 @@ use settings::FirstBootAssistant;
 use xila::log;
 #[cfg(feature = "first-boot-assistant")]
 use xila::users::names::SUDO_GROUP_IDENTIFIER;
+
+/// The smallest display height with the logo over the form, in
+/// density-independent pixels.
+const LOGO_DISPLAY_HEIGHT: i32 = 340;
+/// The side of the logo in density-independent pixels.
+const LOGO_SIZE: i32 = 64;
 
 /// Overwrite every byte of the allocation of `text` with zeros and empty it.
 fn wipe(text: &mut String) {
@@ -152,7 +160,13 @@ impl Login {
         let card = unsafe {
             let root = window.as_object_mutable();
             lvgl::lv_obj_update_layout(root);
-            let compact = lvgl::lv_obj_get_width(root) < 560 || lvgl::lv_obj_get_height(root) < 360;
+            // Without the logo, the form fits on a small display.
+            let compact = page::size().1 < LOGO_DISPLAY_HEIGHT;
+            lvgl::lv_obj_set_style_pad_all(
+                root,
+                page::pixels(page::MARGIN),
+                lvgl::LV_STATE_DEFAULT,
+            );
             lvgl::lv_obj_set_flex_flow(root, lvgl::LV_FLEX_COLUMN);
             lvgl::lv_obj_set_flex_align(
                 root,
@@ -166,10 +180,11 @@ impl Login {
                 return Err(Error::FailedToCreateObject);
             }
             theme::set_surface(card, theme::Surface::Card);
-            lvgl::lv_obj_set_size(
+            lvgl::lv_obj_set_size(card, lvgl::lv_pct(100), lvgl::LV_SIZE_CONTENT);
+            lvgl::lv_obj_set_style_max_width(
                 card,
-                if compact { lvgl::lv_pct(90) } else { 320 },
-                lvgl::LV_SIZE_CONTENT,
+                page::pixels(page::FORM_WIDTH),
+                lvgl::LV_STATE_DEFAULT,
             );
             lvgl::lv_obj_set_flex_flow(card, lvgl::LV_FLEX_COLUMN);
             lvgl::lv_obj_set_flex_align(
@@ -178,21 +193,23 @@ impl Login {
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
-            let padding = if compact { 10 } else { 24 };
-            lvgl::lv_obj_set_style_pad_all(card, padding, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_style_pad_row(
+            lvgl::lv_obj_set_style_pad_all(
                 card,
-                if compact { 8 } else { 12 },
+                page::pixels(page::MARGIN),
                 lvgl::LV_STATE_DEFAULT,
             );
+            lvgl::lv_obj_set_style_pad_row(card, page::pixels(page::GAP), lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_remove_flag(card, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
 
             if !compact {
-                let logo = Logo::new(card, 2, Color::WHITE)?;
+                // The logo scales by whole factors: take the nearest one.
+                let base = i32::from(Logo::BASE_SIZE.get_x());
+                let factor = (page::pixels(LOGO_SIZE) + base / 2) / base;
+                let logo = Logo::new(card, factor.clamp(1, 255) as u8, Color::WHITE)?;
                 logo.follow_palette_color(theme::PaletteColor::Foreground);
                 lvgl::lv_obj_set_style_margin_bottom(
                     logo.get_inner_object(),
-                    8,
+                    page::pixels(page::GAP),
                     lvgl::LV_STATE_DEFAULT,
                 );
                 // The card owns the widget tree from here on.

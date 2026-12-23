@@ -112,10 +112,9 @@ impl ScreenStyleSnapshot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LayoutWidget {
     Header,
-    Clock,
-    Tray,
+    Title,
     Network,
-    Battery,
+    Clock,
     Body,
 }
 
@@ -125,8 +124,8 @@ impl LayoutWidget {
     pub(crate) unsafe fn create(self, parent: *mut lvgl::lv_obj_t) -> *mut lvgl::lv_obj_t {
         unsafe {
             match self {
-                Self::Header | Self::Tray | Self::Body => lvgl::lv_obj_create(parent),
-                Self::Clock | Self::Network | Self::Battery => lvgl::lv_label_create(parent),
+                Self::Header | Self::Body => lvgl::lv_obj_create(parent),
+                Self::Title | Self::Network | Self::Clock => lvgl::lv_label_create(parent),
             }
         }
     }
@@ -171,8 +170,8 @@ impl Drop for PartialLayout {
         }
         // SAFETY: `PartialLayout` is only created and dropped while the
         // graphics lock is held. Deleting `header` and `body`
-        // also deletes their descendants (`clock`, `tray`, `network`,
-        // `battery`).
+        // also deletes their descendants (`title`, `network`,
+        // `clock`).
         unsafe {
             if let Some(body) = self.body {
                 lvgl::lv_obj_delete(body);
@@ -193,7 +192,7 @@ pub struct Layout {
     body: *mut lvgl::lv_obj_t,
     clock: *mut lvgl::lv_obj_t,
     clock_string: String,
-    _battery: *mut lvgl::lv_obj_t,
+    title: *mut lvgl::lv_obj_t,
     network: *mut lvgl::lv_obj_t,
     last_update: Option<Duration>,
 }
@@ -405,6 +404,11 @@ impl Layout {
         self.body
     }
 
+    /// The label that shows the name of the application in front.
+    pub(crate) fn title_object(&self) -> *mut lvgl::lv_obj_t {
+        self.title
+    }
+
     pub fn get_windows_parent(&self) -> *mut lvgl::lv_obj_t {
         self.body
     }
@@ -488,41 +492,46 @@ impl Layout {
                 + 2 * crate::home::Metrics::pixels(4);
             lvgl::lv_obj_set_size(header, lvgl::lv_pct(100), height);
             lvgl::lv_obj_remove_flag(header, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
-            // Flat status-bar chrome: keep the theme surface but drop the
-            // card padding, border and radius so the height stays slim.
-            lvgl::lv_obj_set_style_pad_ver(header, 4, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_style_pad_hor(header, 8, lvgl::LV_STATE_DEFAULT);
+            // The status bar has no surface of its own: it is the first line
+            // of the page, with the title at the left and the status at the
+            // right.
+            lvgl::lv_obj_set_style_pad_ver(header, 0, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_set_style_pad_hor(
+                header,
+                crate::home::Metrics::pixels(graphics::page::MARGIN),
+                lvgl::LV_STATE_DEFAULT,
+            );
+            lvgl::lv_obj_set_style_pad_column(
+                header,
+                crate::home::Metrics::pixels(6),
+                lvgl::LV_STATE_DEFAULT,
+            );
             lvgl::lv_obj_set_style_border_width(header, 0, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_radius(header, 0, lvgl::LV_STATE_DEFAULT);
-            theme::set_surface(header, theme::Surface::Muted);
+            theme::set_surface(header, theme::Surface::Background);
+            lvgl::lv_obj_set_flex_flow(header, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+            lvgl::lv_obj_set_flex_align(
+                header,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+                lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+            );
         }
 
-        // - - Create a label for the clock
-        let clock = create_widget(LayoutWidget::Clock, header);
-        if clock.is_null() {
+        // - - Create a label for the name of the application in front
+        let title = create_widget(LayoutWidget::Title, header);
+        if title.is_null() {
             return Err(Error::FailedToCreateObject);
         }
         unsafe {
-            lvgl::lv_obj_set_align(clock, lvgl::lv_align_t_LV_ALIGN_CENTER);
-        }
-
-        // - - Create a flex tray for the right side
-        let tray = create_widget(LayoutWidget::Tray, header);
-        if tray.is_null() {
-            return Err(Error::FailedToCreateObject);
-        }
-        unsafe {
-            lvgl::lv_obj_set_size(tray, lvgl::LV_SIZE_CONTENT, lvgl::LV_SIZE_CONTENT);
-            lvgl::lv_obj_set_flex_flow(tray, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
-            lvgl::lv_obj_set_style_pad_all(tray, 0, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_style_border_width(tray, 0, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_style_radius(tray, 0, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_align(tray, lvgl::lv_align_t_LV_ALIGN_RIGHT_MID, 0, 0);
-            lvgl::lv_obj_set_style_bg_opa(tray, lvgl::LV_OPA_TRANSP as _, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_label_set_text_static(title, c"".as_ptr());
+            lvgl::lv_label_set_long_mode(title, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_DOTS);
+            lvgl::lv_obj_set_height(title, graphics::fonts::get_font_medium().line_height);
+            lvgl::lv_obj_set_flex_grow(title, 1);
         }
 
         // - - Create a label for the WiFi
-        let network = create_widget(LayoutWidget::Network, tray);
+        let network = create_widget(LayoutWidget::Network, header);
         if network.is_null() {
             return Err(Error::FailedToCreateObject);
         }
@@ -530,13 +539,10 @@ impl Layout {
             lvgl::lv_label_set_text(network, c"".as_ptr());
         }
 
-        // - - Create a label for the battery
-        let battery = create_widget(LayoutWidget::Battery, tray);
-        if battery.is_null() {
+        // - - Create a label for the clock
+        let clock = create_widget(LayoutWidget::Clock, header);
+        if clock.is_null() {
             return Err(Error::FailedToCreateObject);
-        }
-        unsafe {
-            lvgl::lv_label_set_text_static(battery, symbol::BATTERY_3.as_ptr());
         }
 
         // - - Create a body object
@@ -570,7 +576,7 @@ impl Layout {
             body,
             clock,
             clock_string: String::with_capacity(6),
-            _battery: battery,
+            title,
             network,
             last_update: None,
         })

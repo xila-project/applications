@@ -4,6 +4,6 @@
   "command": "/applications/executables/wasm",
   "arguments": ["@bundle/executables/serpent.wasm"],
   "terminal": false,
-  "icon_string": "Se",
+  "icon_string": "Sp",
   "icon_color": [76, 175, 80]
 }

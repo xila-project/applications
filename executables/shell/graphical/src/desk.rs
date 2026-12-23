@@ -3,8 +3,12 @@ mod capture;
 #[cfg(feature = "application-failures")]
 mod failures;
 
-use alloc::{boxed::Box, string::String, vec::Vec};
-use core::{cmp::Ordering, ffi::c_void, ptr::null_mut};
+use alloc::{boxed::Box, ffi::CString, string::String, vec::Vec};
+use core::{
+    cmp::Ordering,
+    ffi::{CStr, c_void},
+    ptr::null_mut,
+};
 
 use crate::{
     error::{Error, Result, ShortcutDirectoryFailure},
@@ -351,6 +355,10 @@ unsafe fn animate_window(window: Object, start: i32, end: i32) {
 // Each entry on the desk gets a button, icon and label.
 const MAXIMUM_DESK_SHORTCUTS: usize = 32;
 
+/// The desk loop calls between two reads of the name in the title, about one
+/// second.
+const TITLE_READ_PERIOD: u8 = 20;
+
 pub(crate) struct ShortcutEntry {
     pub(crate) path: String,
     pub(crate) name: String,
@@ -400,6 +408,12 @@ pub(crate) struct Desk {
     views: Views,
     grid: Option<Grid>,
     overview_size: (i32, i32),
+    /// The status bar label for the name of the application in front.
+    title: Object,
+    /// The window that the title names, or null for the desk.
+    titled: Object,
+    /// Calls since the last read of the name. A rename sends no window event.
+    title_age: u8,
     shortcuts: Vec<String>,
     #[cfg(feature = "application-failures")]
     failures: failures::Failures,
@@ -407,7 +421,12 @@ pub(crate) struct Desk {
 }
 
 impl Desk {
-    pub(crate) async fn new(context: &'static ExecutableContext, parent: Object) -> Result<Self> {
+    /// The layout owns `parent` and `title`. Both must outlive the desk.
+    pub(crate) async fn new(
+        context: &'static ExecutableContext,
+        parent: Object,
+        title: Object,
+    ) -> Result<Self> {
         let manager = graphics::ffi_manager();
         let (views, stack) = {
             let mut guard = manager.lock().await;
@@ -453,6 +472,9 @@ impl Desk {
             views,
             grid: None,
             overview_size: (0, 0),
+            title,
+            titled: null_mut(),
+            title_age: 0,
             shortcuts: Vec::new(),
             #[cfg(feature = "application-failures")]
             failures: failures::Failures::default(),
@@ -481,6 +503,7 @@ impl Desk {
             // group of an earlier view.
             // SAFETY: the guard protects the live input devices and groups.
             unsafe { self.stack.sync_keyboard() };
+            self.update_title(&mut guard);
             (launch, self.update_views(&mut guard))
         };
         if let Some(path) = launch
@@ -566,6 +589,46 @@ impl Desk {
             }
         }
         None
+    }
+
+    /// Show the name of the application in front in the status bar.
+    ///
+    /// An application sets its name after it creates the window, so the bar is
+    /// empty and the name is read again at the next call until there is one.
+    fn update_title(&mut self, guard: &mut graphics::GraphicsGuard<'_>) {
+        let window = if self.stack.view == View::Application {
+            self.stack.active
+        } else {
+            null_mut()
+        };
+        // After a change of the windows, a new window can have the address of
+        // the window that the title names.
+        if window == self.titled
+            && !self.stack.changed
+            && (window.is_null() || self.title_age < TITLE_READ_PERIOD)
+        {
+            self.title_age = self.title_age.saturating_add(1);
+            return;
+        }
+        self.title_age = 0;
+        let name = if window.is_null() {
+            String::new()
+        } else {
+            guard
+                .with_lvgl(|lvgl| self.manager.get_window_caption(lvgl, window as usize))
+                .and_then(|caption| caption)
+                .map_or_else(|_| String::new(), |(name, _)| name)
+        };
+        self.titled = if name.is_empty() { null_mut() } else { window };
+        // A name that LVGL cannot show clears the title.
+        let name = CString::new(name).unwrap_or_default();
+        // SAFETY: the guard holds the lock, and the layout keeps the label.
+        // LVGL copies the text.
+        unsafe {
+            if CStr::from_ptr(lvgl::lv_label_get_text(self.title)) != name.as_c_str() {
+                lvgl::lv_label_set_text(self.title, name.as_ptr());
+            }
+        }
     }
 
     fn update_views(&mut self, guard: &mut graphics::GraphicsGuard<'_>) -> bool {

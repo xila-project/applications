@@ -80,6 +80,13 @@ impl Settings {
 
             crate::tabs::disable_tab_swipe(tabview);
 
+            // The tab bar and the cards of a page start at the same margin.
+            let margin = graphics::page::pixels(graphics::page::MARGIN);
+            lvgl::lv_obj_set_style_pad_hor(tabview, 0, lvgl::LV_STATE_DEFAULT);
+            let bar = lvgl::lv_tabview_get_tab_bar(tabview);
+            lvgl::lv_obj_set_style_margin_left(bar, margin, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_set_style_margin_right(bar, margin, lvgl::LV_STATE_DEFAULT);
+
             tabview
         };
 

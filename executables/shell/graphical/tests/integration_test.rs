@@ -514,7 +514,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
         .with_lvgl(|lvgl| manager.create_window(lvgl))
         .await
         .unwrap();
-    let second = manager
+    let mut second = manager
         .with_lvgl(|lvgl| manager.create_window(lvgl))
         .await
         .unwrap();
@@ -584,15 +584,70 @@ async fn desktop_pages_open_windows_and_close_requests() {
 
     active(third.as_object(), "the window to keep text focus").await;
 
+    // The status bar shows the name of the window in front, and nothing for
+    // the desk or for a window without a name.
+    let title = async |expected: &core::ffi::CStr, phase: &str| {
+        wait_for_graphics(manager, phase, || {
+            // SAFETY: the shell keeps the status bar, whose first child is the
+            // title, and the lock is held.
+            unsafe {
+                let bar = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), 0);
+                let title = lvgl::lv_obj_get_child(bar, 0);
+                let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title));
+                (text == expected).then_some(())
+            }
+        })
+        .await;
+    };
+    title(c"", "no title for a window without a name").await;
+    manager
+        .with_lvgl(|lvgl| {
+            second.set_application_name(lvgl, "Second");
+            third.set_application_name(lvgl, "Third");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    title(c"Third", "the title of a late name").await;
+
     swipe(manager, Point::new(200, 237), Point::new(90, 237)).await;
     active(second.as_object(), "first switch").await;
+    title(c"Second", "the title of the second window").await;
     manager.inject_key_press(Key::Next).await.unwrap();
     active(third.as_object(), "older window").await;
+    title(c"Third", "the title of the older window").await;
     manager.inject_key_press(Key::Previous).await.unwrap();
     active(first.as_object(), "newer window").await;
+    title(c"", "no title after a window with a name").await;
 
+    manager
+        .with_lvgl(|lvgl| {
+            first.set_application_name(lvgl, "First");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    title(c"First", "the title before the desk").await;
+    // A change of name sends no window event.
+    for (name, expected) in [
+        ("Renamed", c"Renamed"),
+        ("", c""),
+        ("Renamed", c"Renamed"),
+        ("a\0b", c""),
+        ("First", c"First"),
+    ] {
+        manager
+            .with_lvgl(|lvgl| {
+                first.set_application_name(lvgl, name);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        title(expected, "the title after a change of name").await;
+    }
     manager.inject_key_press(Key::Home).await.unwrap();
     active(null_mut(), "home to desk").await;
+    title(c"", "no title for the desk").await;
 
     // A vertical drag on the desk pulls the overview up, and a drag down
     // on the overview returns to the desk.
@@ -856,7 +911,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
     manager
         .lock_function_sync(|| {
             // SAFETY: the manager owns the display and the lock covers resize.
-            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 160, 120) };
+            unsafe { lvgl::lv_display_set_resolution(lvgl::lv_display_get_default(), 160, 100) };
             Ok(())
         })
         .unwrap();
@@ -886,7 +941,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
                     let panel = lvgl::lv_obj_get_child(desk, 0);
                     let pages = carousel(panel);
                     let strip = lvgl::lv_obj_get_child(panel, lvgl::lv_obj_get_index(pages) + 1);
-                    assert!(!visible(strip), "the strip is visible at 160 by 120 pixels");
+                    assert!(!visible(strip), "the strip is visible at 160 by 100 pixels");
                     assert_eq!(lvgl::lv_obj_get_child_count(strip), 0);
                     let mut device = lvgl::lv_indev_get_next(null_mut());
                     while !device.is_null() {
@@ -938,5 +993,5 @@ async fn desktop_pages_open_windows_and_close_requests() {
     })
     .await;
     shortcut_focus(null_mut()).await;
-    active(null_mut(), "enter at 160 by 120 pixels").await;
+    active(null_mut(), "enter at 160 by 100 pixels").await;
 }
