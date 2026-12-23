@@ -671,7 +671,7 @@ pub async fn install_verified(
                     version,
                     activated: match mode {
                         Mode::Install => Activated::Installed,
-                        Mode::Upgrade | Mode::UpgradeDiscardingKey => {
+                        Mode::Upgrade | Mode::UpgradeDiscardingKey | Mode::UpgradeOrDowngrade => {
                             Activated::Upgraded { previous: None }
                         }
                     },
