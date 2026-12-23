@@ -128,9 +128,6 @@ impl Storage for VirtualStorage {
         {
             return Err(error("cannot write", path, "injected failure"));
         }
-        if self.is_incomplete(path).await {
-            self.remove(path).await?;
-        }
         // Writes everything, then closes the file, which flushes it.
         File::write_to_path(self.vfs, self.task, Path::from_str(path), bytes)
             .await
