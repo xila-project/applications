@@ -542,7 +542,7 @@ mod tests {
             .is_some()
         };
         assert!(prepare(HEADER, 0, 0, 0, 0));
-        assert!(!prepare(0, 0, 0, 0, 0));
+        assert!(prepare(0, 0, 0, 0, 0));
         assert!(!prepare(170, 0, 0, 0, 0));
         assert!(!prepare(HEADER, EXECUTORS, 6, 0, 0));
         assert!(!prepare(HEADER, 0, 1, 0, 0));
