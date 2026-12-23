@@ -33,7 +33,8 @@
       "new_password": "Nouveau mot de passe",
       "password": "Mot de passe",
       "username": "Nom d’utilisateur"
-    }
+    },
+    "title": "Créez votre compte"
   },
   "overview": {
     "title": "Applications ouvertes",

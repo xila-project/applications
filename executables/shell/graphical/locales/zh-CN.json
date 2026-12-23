@@ -33,7 +33,8 @@
       "new_password": "新密码",
       "password": "密码",
       "username": "用户名"
-    }
+    },
+    "title": "创建您的账户"
   },
   "overview": {
     "title": "已打开的应用程序",

@@ -65,6 +65,8 @@ pub struct Login {
     setting_first_password: bool,
     /// The device has no account and this form creates the first one.
     creating_first_account: bool,
+    /// The heading of the first account form, or null.
+    heading: *mut lvgl::lv_obj_t,
     user: Option<UserIdentifier>,
     /// The first boot assistant and the new account that logs in when it
     /// closes.
@@ -140,6 +142,7 @@ impl Login {
             error_label: widgets.error_label,
             setting_first_password: false,
             creating_first_account: false,
+            heading: core::ptr::null_mut(),
             user: None,
             #[cfg(feature = "first-boot-assistant")]
             assistant: None,
@@ -289,6 +292,13 @@ impl Login {
             }
 
             lvgl::lv_label_set_text(label, t!(c"login.actions.submit").as_ptr());
+            // A long text wraps in a narrow card.
+            lvgl::lv_obj_set_width(label, lvgl::lv_pct(100));
+            lvgl::lv_obj_set_style_text_align(
+                label,
+                lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                lvgl::LV_STATE_DEFAULT,
+            );
             lvgl::lv_obj_center(label);
 
             (button, label)
@@ -436,6 +446,26 @@ impl Login {
                 self.button_label,
                 t!(c"login.actions.create_account").as_ptr(),
             );
+            // The title is over the fields. Without memory, the form has none.
+            let card = lvgl::lv_obj_get_parent(self.user_name_text_area);
+            let title = lvgl::lv_label_create(card);
+            if !title.is_null() {
+                lvgl::lv_label_set_text(title, t!(c"login.title").as_ptr());
+                lvgl::lv_obj_set_style_text_font(
+                    title,
+                    fonts::get_font_large(),
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                // A narrow card wraps the title.
+                lvgl::lv_obj_set_width(title, lvgl::lv_pct(100));
+                lvgl::lv_obj_set_style_text_align(
+                    title,
+                    lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                lvgl::lv_obj_move_to_index(title, lvgl::lv_obj_get_index(self.user_name_text_area));
+                self.heading = title;
+            }
         }
         self.clear_error();
     }
@@ -462,6 +492,10 @@ impl Login {
     fn stop_first_account(&mut self) {
         self.creating_first_account = false;
         unsafe {
+            if !self.heading.is_null() {
+                lvgl::lv_obj_delete(self.heading);
+                self.heading = core::ptr::null_mut();
+            }
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
                 self.password_text_area,

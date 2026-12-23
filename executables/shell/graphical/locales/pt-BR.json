@@ -33,7 +33,8 @@
       "new_password": "Nova senha",
       "password": "Senha",
       "username": "Nome de usuário"
-    }
+    },
+    "title": "Crie sua conta"
   },
   "overview": {
     "title": "Aplicativos abertos",
