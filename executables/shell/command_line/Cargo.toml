@@ -22,6 +22,7 @@ getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
 
 [features]
+terminal-interrupt = ["xila/terminal_interrupt"]
 default = [
   "network",
   "time-commands",

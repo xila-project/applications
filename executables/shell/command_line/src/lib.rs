@@ -252,7 +252,7 @@ impl Shell {
             match core::str::from_utf8(&input) {
                 Ok(source) => {
                     // The idle future reserves space for its largest await (applications#398).
-                    if let Err(error) = Box::pin(self.execute_line(source)).await {
+                    if let Err(error) = Box::pin(self.execute_submitted(source)).await {
                         self.last_status = 2;
                         self.diagnostic(error).await;
                     }
@@ -475,6 +475,11 @@ impl Shell {
                 break;
             }
             if !self.running {
+                break;
+            }
+            #[cfg(feature = "terminal-interrupt")]
+            if self.context.task_manager.termination_requested(self.task) {
+                self.last_status = 130;
                 break;
             }
             line_number += 1;

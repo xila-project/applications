@@ -35,6 +35,48 @@ struct PreparedCommand {
 }
 
 impl Shell {
+    // Only the interactive shell owns the terminal. Scripts, pipeline
+    // stages and background jobs must not replace its selection.
+    #[cfg(feature = "terminal-interrupt")]
+    pub(super) async fn execute_submitted(&mut self, source: &str) -> Result<usize> {
+        use xila::file_system::character_device::SET_FOREGROUND_TASK;
+        let manager = self.context.task_manager;
+        let generation = manager
+            .authority(self.task)
+            .map_err(|_| Error::FailedToGetTaskIdentifier)?
+            .generation();
+        let selected = self
+            .standard
+            .input()
+            .control(SET_FOREGROUND_TASK, &generation)
+            .await
+            .is_ok();
+        // Keep the original terminal across command redirections. Clear it
+        // before reporting any parse, launch or execution error.
+        let result = self.execute_line(source).await;
+        if selected {
+            self.standard
+                .input()
+                .control(SET_FOREGROUND_TASK, &0)
+                .await
+                .map_err(Error::FailedToReadFile)?;
+            if manager.take_interrupt(self.task).unwrap_or(false) {
+                self.last_status = 130;
+                write_all(self.standard.out(), b"\n").await?;
+                return Ok(self.last_status);
+            }
+        }
+        result
+    }
+
+    #[cfg(not(feature = "terminal-interrupt"))]
+    pub(super) fn execute_submitted<'a>(
+        &'a mut self,
+        source: &'a str,
+    ) -> impl core::future::Future<Output = Result<usize>> + 'a {
+        self.execute_line(source)
+    }
+
     /// Execute shell source. Pre-separated executable arguments use a different, literal path.
     pub async fn execute_line(&mut self, source: &str) -> Result<usize> {
         let tokens = parser::parse(source).map_err(Error::Syntax)?;
@@ -43,6 +85,10 @@ impl Shell {
             tokens.split_inclusive(|token| matches!(token.kind, Kind::Separator | Kind::Background))
         {
             if !self.running {
+                break;
+            }
+            #[cfg(feature = "terminal-interrupt")]
+            if self.context.task_manager.termination_requested(self.task) {
                 break;
             }
             let delimiter = job
@@ -128,6 +174,10 @@ impl Shell {
             if end != tokens.len() && !matches!(tokens[end].kind, Kind::And | Kind::Or) {
                 continue;
             }
+            #[cfg(feature = "terminal-interrupt")]
+            if self.context.task_manager.termination_requested(self.task) {
+                break;
+            }
             let should_run = match condition {
                 Some(Kind::And) => self.last_status == 0,
                 Some(Kind::Or) => self.last_status != 0,
@@ -202,6 +252,16 @@ impl Shell {
                     None,
                     move |_| async move {
                         let mut child = Shell::new(command.standard).await;
+                        #[cfg(feature = "terminal-interrupt")]
+                        if child
+                            .context
+                            .task_manager
+                            .follow_parent_interrupts()
+                            .await
+                            .is_err()
+                        {
+                            return 1;
+                        }
                         child.current_directory = directory;
                         let mut status = child.run_arguments(&command.arguments).await;
                         if child.standard.out().flush().await.is_err()

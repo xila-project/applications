@@ -411,3 +411,11 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
+
+## Interrupting a command
+
+Enable `terminal-interrupt` on the board and in the shell. Press Control+C
+to interrupt a foreground command or pipeline in canonical mode. The shell
+starts a new prompt line and sets `$?` to 130. Background jobs keep running.
+A command must check its signals to stop. In raw mode, the command receives
+the byte `0x03` unchanged.

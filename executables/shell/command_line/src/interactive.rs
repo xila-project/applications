@@ -76,7 +76,7 @@ impl Shell {
                 Action::Submit => match editor.finish() {
                     Ok(source) => {
                         // The idle future reserves space for its largest await (applications#398, applications#491).
-                        if let Err(error) = Box::pin(self.execute_line(&source)).await {
+                        if let Err(error) = Box::pin(self.execute_submitted(&source)).await {
                             self.last_status = 2;
                             self.diagnostic(error).await;
                         }
