@@ -1,13 +1,13 @@
 use crate::error::{Error, Result};
 use core::ffi::CStr;
-use xila::graphics::{Event, fonts, lvgl, theme};
+use xila::graphics::{Event, fonts, lvgl, page, theme};
 
 /// Opacity of secondary text; dimming follows the palette.
 pub(crate) const MUTED: u8 = 150;
 
 /// Whether the display is too small for the regular spacing.
 pub(crate) unsafe fn is_compact() -> bool {
-    unsafe { lvgl::lv_display_get_horizontal_resolution(core::ptr::null_mut()) < 560 }
+    unsafe { !page::is_wide() }
 }
 
 /// Lays a tab out as a padded, scrolling column of rows and cards.
@@ -17,10 +17,7 @@ pub(crate) unsafe fn is_compact() -> bool {
 /// helper in this module.
 pub(crate) unsafe fn setup_page(tab: *mut lvgl::lv_obj_t) {
     unsafe {
-        let (padding, gap) = if is_compact() { (8, 8) } else { (16, 12) };
-        lvgl::lv_obj_set_flex_flow(tab, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
-        lvgl::lv_obj_set_style_pad_all(tab, padding, 0);
-        lvgl::lv_obj_set_style_pad_row(tab, gap, 0);
+        page::set_up(tab);
     }
 }
 

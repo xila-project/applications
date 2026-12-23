@@ -80,12 +80,43 @@ impl Settings {
 
             crate::tabs::disable_tab_swipe(tabview);
 
+            // The tab bar and the cards of a page have the same margin.
+            let margin = graphics::page::pixels(graphics::page::MARGIN);
+            lvgl::lv_obj_set_style_pad_hor(tabview, 0, lvgl::LV_STATE_DEFAULT);
+            let bar = lvgl::lv_tabview_get_tab_bar(tabview);
+            lvgl::lv_obj_set_style_margin_left(bar, margin, lvgl::LV_STATE_DEFAULT);
+            lvgl::lv_obj_set_style_margin_right(bar, margin, lvgl::LV_STATE_DEFAULT);
+
             tabview
         };
 
         // Create tabs
         for tab in &mut tabs {
             tab.create_ui(tabview, is_root, &cpu_summary)?;
+        }
+
+        // Adding a tab makes the bar as wide as its buttons, so set the width
+        // after the last tab. The width includes the margins. The buttons share
+        // the free width, and long names scroll inside the bar.
+        // SAFETY: the tab view is live, and the guard holds the lock.
+        unsafe {
+            let bar = lvgl::lv_tabview_get_tab_bar(tabview);
+            lvgl::lv_obj_set_width(bar, lvgl::lv_pct(100));
+            for index in 0..lvgl::lv_obj_get_child_count(bar) {
+                let button = lvgl::lv_obj_get_child(bar, index as i32);
+                lvgl::lv_obj_set_flex_grow(button, 1);
+                lvgl::lv_obj_set_style_min_width(
+                    button,
+                    lvgl::LV_SIZE_CONTENT,
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                // Narrow padding lets the usual tabs fit in 480 pixels.
+                lvgl::lv_obj_set_style_pad_hor(
+                    button,
+                    graphics::page::pixels(graphics::page::GAP),
+                    lvgl::LV_STATE_DEFAULT,
+                );
+            }
         }
 
         let manager = Self {
@@ -289,4 +320,46 @@ fn window_icon_matches_platform_shortcut() {
         WINDOW_ICON_COLOR,
         graphics::color::Color::new(158, 158, 158)
     );
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[task::test]
+async fn tab_bar_and_cards_have_the_same_edges() {
+    let standard = testing::initialize(true, false).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    context
+        .task_manager
+        .set_user(task, xila::users::UserIdentifier::ROOT)
+        .unwrap();
+    let graphics = graphics::ffi_manager();
+    {
+        let _guard = graphics.lock().await;
+        // SAFETY: the guard holds the lock, and the default display exists.
+        unsafe {
+            let display = lvgl::lv_display_get_default();
+            // All tabs together are wider than this display.
+            lvgl::lv_display_set_resolution(display, 320, 240);
+            lvgl::lv_display_set_dpi(display, 165);
+        }
+    }
+    let settings = Settings::new(context).await.unwrap();
+    let _guard = graphics.lock().await;
+    // SAFETY: the guard holds the lock, and `settings` keeps the objects.
+    unsafe {
+        let window = settings.window.as_object();
+        lvgl::lv_obj_update_layout(window);
+        let tabview = lvgl::lv_obj_get_child(window, 0);
+        let bar = lvgl::lv_tabview_get_tab_bar(tabview);
+        let page = lvgl::lv_obj_get_child(lvgl::lv_tabview_get_content(tabview), 0);
+        let card = lvgl::lv_obj_get_child(page, 0);
+        let edges = |object| {
+            let mut area = lvgl::lv_area_t::default();
+            lvgl::lv_obj_get_coords(object, &mut area);
+            (area.x1, area.x2)
+        };
+        assert_eq!(edges(bar), edges(card));
+        assert!(lvgl::lv_obj_get_scroll_right(bar) > 0);
+        assert_eq!(lvgl::lv_obj_get_scroll_right(tabview), 0);
+    }
 }

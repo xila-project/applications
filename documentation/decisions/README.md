@@ -62,5 +62,6 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0056](0056-show-the-desk-on-a-tap-on-the-home-indicator.md) | Show the desk on a tap on the home indicator | Proposed | 2026-12-22 |
 | [0058](0058-check-the-realtime-clock-every-second.md) | Check an absolute real-time deadline every second | Accepted | 2026-12-23 |
 | [0059](0059-wait-for-devices-in-wasi-descriptor-calls.md) | Wait for devices in WASI descriptor calls | Proposed | 2026-12-23 |
+| [0060](0060-use-one-page-layout-in-the-shell-and-settings.md) | Use one page layout in the shell and Settings | Proposed | 2026-12-23 |
 | [0061](0061-show-the-republican-date-in-clock.md) | Show the French Republican date in Clock | Proposed | 2026-12-23 |
 | [0062](0062-free-the-terminal-behind-a-small-device-node.md) | Free the terminal behind a small device node | Proposed | 2026-12-23 |
