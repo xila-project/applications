@@ -209,10 +209,12 @@ async fn real_guest_accepts_swipes_and_keys_and_keeps_its_best_score() {
     .await;
     assert_eq!(initial.iter().filter(|&&tile| tile != 0).count(), 2);
 
-    let left = initial
-        .iter()
-        .enumerate()
-        .any(|(index, &tile)| tile != 0 && index % 4 != 0);
+    // A 2 beside a 4 at the left edge cannot move left. One of the two directions
+    // always moves a board of two tiles.
+    let left = (0..16).any(|index| {
+        let tile = initial[index];
+        tile != 0 && index % 4 != 0 && [0, tile].contains(&initial[index - 1])
+    });
     manager.inject_pointer_move(point).await.unwrap();
     manager.inject_pointer_button(State::Pressed).await.unwrap();
     pump_input(manager).await;
