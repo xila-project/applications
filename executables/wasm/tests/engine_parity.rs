@@ -15,9 +15,11 @@ use wasm::{Engine, WamrEngine, WasmExecutable, WasmiEngine};
 use xila::{
     executable::{self, Standard},
     file_system::{
-        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Size,
+        AccessFlags, DirectBaseOperations, DirectCharacterDevice, MountOperations, Permissions,
+        Size,
     },
     task::{self, signal::Signal},
+    users::{GroupIdentifier, UserIdentifier},
     virtual_file_system::File,
 };
 
@@ -181,4 +183,120 @@ async fn check_engine(standard: &Standard<'static>, engine: impl Engine, path: &
             assert!(error_output.is_empty(), "{path} {name}");
         }
     }
+}
+
+#[task::test]
+async fn both_engines_enforce_file_permissions_for_an_ordinary_user() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let manager = context.task_manager;
+    let parent = manager.get_current_task_identifier().await;
+    manager.set_user(parent, UserIdentifier::ROOT).unwrap();
+    manager.set_group(parent, GroupIdentifier::ROOT).unwrap();
+    let filesystem = context.virtual_file_system;
+
+    filesystem
+        .create_directory(parent, &"/files")
+        .await
+        .unwrap();
+    for (path, mode) in [
+        ("/files", 0o755),
+        ("/files/public", 0o644),
+        ("/files/private", 0o600),
+    ] {
+        if path != "/files" {
+            File::write_to_path(filesystem, parent, path, b"data")
+                .await
+                .unwrap();
+        }
+        filesystem
+            .set_permissions(parent, path, Permissions::from_octal(mode).unwrap())
+            .await
+            .unwrap();
+    }
+
+    // Descriptor 3 is the preopened root. The requested right is FD_READ (2).
+    // Pass a nonzero address for the returned descriptor. For the public
+    // file, report an open failure as 20 plus its WASI error number.
+    // Compare the exact read length and bytes, and then require EACCES (2).
+    let source = wat::parse_str(
+        r#"(module
+            (import "wasi_snapshot_preview1" "path_open" (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "fd_read" (func $read (param i32 i32 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+            (memory (export "memory") 1 1)
+            (data (i32.const 16) "files/public")
+            (data (i32.const 32) "files/private")
+            (data (i32.const 48) "\80\00\00\00\08\00\00\00")
+            (func (export "_start") (local $status i32)
+                (local.set $status
+                    (call $open (i32.const 3) (i32.const 0) (i32.const 16) (i32.const 12)
+                          (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 8)))
+                (if (local.get $status)
+                    (then (call $exit (i32.add (i32.const 20) (local.get $status)))))
+                (if (call $read (i32.load (i32.const 8)) (i32.const 48) (i32.const 1) (i32.const 4))
+                    (then (call $exit (i32.const 11))))
+                (if (i32.ne (i32.load (i32.const 4)) (i32.const 4))
+                    (then (call $exit (i32.const 12))))
+                (if (i32.ne (i32.load (i32.const 128)) (i32.const 0x61746164))
+                    (then (call $exit (i32.const 13))))
+                (if (i32.ne
+                        (call $open (i32.const 3) (i32.const 0) (i32.const 32) (i32.const 13)
+                            (i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 8))
+                        (i32.const 2))
+                    (then (call $exit (i32.const 14))))))"#,
+    )
+    .unwrap();
+    let guest = "/permissions.wasm";
+    File::write_to_path(filesystem, parent, guest, &source)
+        .await
+        .unwrap();
+    filesystem
+        .set_permissions(parent, guest, Permissions::from_octal(0o644).unwrap())
+        .await
+        .unwrap();
+    WasmExecutable::new(WasmiEngine::DEFAULT)
+        .mount(context, parent, "/wasmi")
+        .await
+        .unwrap();
+    WasmExecutable::new(WamrEngine::DEFAULT)
+        .mount(context, parent, "/wamr")
+        .await
+        .unwrap();
+
+    let user = UserIdentifier::new(99);
+    let group = GroupIdentifier::new(99);
+    context
+        .users_manager
+        .add_group(group, "guest", &[])
+        .await
+        .unwrap();
+    context
+        .users_manager
+        .add_user(user, "guest", group, "/users/guest")
+        .await
+        .unwrap();
+    let (handle, _) = manager
+        .spawn(parent, "Ordinary user", None, move |task| async move {
+            manager.set_user(task, user).unwrap();
+            manager.set_group(task, group).unwrap();
+            for path in ["/wasmi", "/wamr"] {
+                let arguments = vec!["--developer-mode".into(), guest.into()];
+                let handle = executable::execute(
+                    context,
+                    path,
+                    arguments,
+                    standard.duplicate().await.unwrap(),
+                    None,
+                )
+                .await
+                .unwrap();
+                assert_eq!(handle.join().await, 0, "{path} file permissions");
+            }
+        })
+        .await
+        .unwrap();
+    embassy_time::with_timeout(embassy_time::Duration::from_secs(5), handle.join())
+        .await
+        .expect("Guest file permission checks timed out");
 }

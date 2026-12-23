@@ -2240,11 +2240,14 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
+ "embassy-time",
  "embedded-i18n",
+ "wat",
  "xila",
  "xila-task-metrics",
  "xila-testing",
  "xila-testing-support",
+ "xila-wasm",
 ]
 
 [[package]]

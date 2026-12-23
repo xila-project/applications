@@ -1,14 +1,15 @@
 use crate::error::{Error, Result};
 use alloc::string::String;
 use core::ffi::CStr;
+use core::fmt::Write;
 use core::time::Duration;
 use xila::file_system::{AccessFlags, Path};
 use xila::graphics::{self, lvgl, symbol, theme};
 use xila::local_time::{self, TimeZone};
 use xila::log;
+use xila::network;
 use xila::network::InterfaceKind;
 use xila::virtual_file_system::{Directory, File};
-use xila::{internationalization, network};
 
 // Only the local time of day is displayed. Bound calendar conversion
 // independently of the signed timestamp range, including far-future and
@@ -18,10 +19,9 @@ fn write_clock_text(output: &mut String, current_time: Option<i64>, zone: &TimeZ
     if let Some(seconds) = current_time {
         let offset = i64::from(zone.offset_at(seconds));
         let local = (seconds.rem_euclid(86_400) + offset).rem_euclid(86_400);
-        let _ = internationalization::DateTimeFormatter::new(
-            internationalization::date_time_locale(internationalization::locale!()),
-        )
-        .write(output, local, "%H:%M");
+        // The hours and the minutes are the same digits in each language. The
+        // date library would link the calendar names of all its languages.
+        let _ = write!(output, "{:02}:{:02}", local / 3_600, local % 3_600 / 60);
     } else {
         output.push_str("--:--");
     }
@@ -580,6 +580,7 @@ impl Layout {
 #[cfg(test)]
 mod clock_tests {
     use super::*;
+    use xila::internationalization;
 
     #[test]
     fn clock_text_handles_extreme_and_pre_epoch_utc_with_bounded_work() {
@@ -620,5 +621,27 @@ mod clock_tests {
         let kathmandu = TimeZone::parse("<+0545>-5:45").unwrap();
         write_clock_text(&mut text, Some(0), &kathmandu);
         assert_eq!(text, "05:45");
+    }
+
+    #[test]
+    fn clock_text_matches_the_date_library_in_each_language() {
+        const LANGUAGES: [&str; 28] = [
+            "en", "fr", "de", "es", "it", "pt", "nl", "sv", "no", "da", "pl", "cs", "sk", "hu",
+            "ro", "tr", "ru", "uk", "be", "el", "ar", "he", "ja", "zh", "ko", "hi", "th", "vi",
+        ];
+        let mut text = String::new();
+        let mut expected = String::new();
+        for language in LANGUAGES {
+            let formatter = internationalization::DateTimeFormatter::new(
+                internationalization::find_date_time_locale(language).unwrap(),
+            );
+            for minute in 0..24 * 60 {
+                let seconds = minute * 60 + 59;
+                write_clock_text(&mut text, Some(seconds), &local_time::utc());
+                expected.clear();
+                formatter.write(&mut expected, seconds, "%H:%M").unwrap();
+                assert_eq!(text, expected, "{language}");
+            }
+        }
     }
 }
