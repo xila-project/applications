@@ -130,8 +130,7 @@ mod tests {
 
     const WORD: usize = size_of::<WasmUsize>();
 
-    /// Where tests put the iovec table: aligned, and away from the null page (a non-empty range
-    /// at offset 0 is a null pointer and never valid).
+    /// Where tests put the iovec table: aligned, and different from the default offset 0.
     const TABLE: usize = 16;
 
     /// Writes an iovec table of `(buffer, length)` pairs at `table`.
@@ -173,7 +172,7 @@ mod tests {
         let entries: Vec<(usize, usize)> = (0..16).map(|index| (400 + index * 4, 4)).collect();
         put_iovecs(memory, TABLE, &entries);
 
-        // An empty table needs no memory at all, not even a non-null pointer.
+        // An empty table reads no memory.
         assert_eq!(decode(memory, 0, 0).unwrap().as_slice().len(), 0);
         assert_eq!(decode(memory, TABLE, 0).unwrap().as_slice().len(), 0);
 

@@ -62,8 +62,8 @@ async fn run(
 #[task::test]
 async fn host_call_applies_task_metrics_policy() {
     let standard = testing::initialize(false, false).await;
-    // The guest writes the start of its memory to its standard output. The host
-    // rejects a buffer at offset 0, so the guest copies the bytes first.
+    // The guest copies the start of its memory and writes the copy to its
+    // standard output.
     let source = wat::parse_str(format!(
         r#"(module
             (import "wasi_snapshot_preview1" "fd_write"
