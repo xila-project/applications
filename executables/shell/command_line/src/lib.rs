@@ -74,7 +74,9 @@ pub struct Shell {
     current_directory: PathOwned,
     running: bool,
     #[cfg(feature = "terminal-interrupt")]
-    interactive_line: bool,
+    // None outside a submitted line. Otherwise record whether any
+    // foreground pipeline on this line selected the terminal.
+    terminal_selected: Option<bool>,
     user: String,
     host: String,
     last_status: usize,
@@ -188,7 +190,7 @@ impl Shell {
                 current_directory,
                 running: true,
                 #[cfg(feature = "terminal-interrupt")]
-                interactive_line: false,
+                terminal_selected: None,
                 user: String::new(),
                 host: String::new(),
                 last_status: 0,

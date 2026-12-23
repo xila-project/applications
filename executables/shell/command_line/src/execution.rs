@@ -39,14 +39,16 @@ impl Shell {
     // stages and background jobs must not replace its selection.
     #[cfg(feature = "terminal-interrupt")]
     pub(super) async fn execute_submitted(&mut self, source: &str) -> Result<usize> {
-        self.interactive_line = true;
+        self.terminal_selected = Some(false);
         let result = self.execute_line(source).await;
-        self.interactive_line = false;
-        if self
-            .context
-            .task_manager
-            .take_interrupt(self.task)
-            .unwrap_or(false)
+        // A shell reading a file or pipe must leave a parent interrupt
+        // pending so that the next read stops the shell.
+        if self.terminal_selected.take() == Some(true)
+            && self
+                .context
+                .task_manager
+                .take_interrupt(self.task)
+                .unwrap_or(false)
         {
             self.last_status = 130;
             write_all(self.standard.out(), b"\n").await?;
@@ -60,7 +62,7 @@ impl Shell {
     #[cfg(feature = "terminal-interrupt")]
     async fn run_selected_pipeline(&mut self, tokens: &[Token<'_>]) -> Result<usize> {
         use xila::file_system::character_device::SET_FOREGROUND_TASK;
-        let selected = if self.interactive_line {
+        let selected = if self.terminal_selected.is_some() {
             let generation = self
                 .context
                 .task_manager
@@ -77,6 +79,7 @@ impl Shell {
         };
         let result = self.run_pipeline(tokens).await;
         if selected {
+            self.terminal_selected = Some(true);
             self.standard
                 .input()
                 .control(SET_FOREGROUND_TASK, &0)

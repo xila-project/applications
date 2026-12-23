@@ -2250,7 +2250,10 @@ impl ExecutableTrait for Identify {
             IDENTIFY_RUNS.lock().unwrap().push(run);
             #[cfg(feature = "terminal-interrupt")]
             if arguments.first().is_some_and(|argument| {
-                matches!(argument.as_str(), "wait_interrupt" | "wait_nested")
+                matches!(
+                    argument.as_str(),
+                    "wait_interrupt" | "wait_nested" | "wait_file"
+                )
             }) {
                 core::future::poll_fn(|_| {
                     if manager.termination_requested(task) {
@@ -4010,6 +4013,18 @@ async fn interrupt_wakes_sleep_before_its_deadline() {
 #[cfg(feature = "terminal-interrupt")]
 #[task::test]
 async fn interrupt_reaches_the_next_command_after_a_nested_shell() {
+    interrupt_nested_shell("shell; identify wait_nested", "wait_nested").await;
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_stops_a_shell_reading_commands_from_a_file() {
+    interrupt_nested_shell("shell < /commands", "wait_file").await;
+    assert!(identify_runs("unexpected_line").is_empty());
+}
+
+#[cfg(feature = "terminal-interrupt")]
+async fn interrupt_nested_shell(command: &str, marker: &str) {
     use embassy_futures::{
         join::join,
         select::{Either, select},
@@ -4037,8 +4052,14 @@ async fn interrupt_reaches_the_next_command_after_a_nested_shell() {
             .set_environment_variable(shell.task, name, value)
             .unwrap();
     }
+    write_file(
+        &shell,
+        "/commands",
+        b"identify wait_file\nidentify unexpected_line\n",
+    )
+    .await;
     let interrupt = async {
-        while identify_runs("wait_nested").is_empty() {
+        while identify_runs(marker).is_empty() {
             task::yield_now().await;
         }
         let target = terminal
@@ -4049,10 +4070,7 @@ async fn interrupt_reaches_the_next_command_after_a_nested_shell() {
         target.interrupt().unwrap();
     };
     let result = select(
-        join(
-            shell.execute_submitted("shell; identify wait_nested"),
-            interrupt,
-        ),
+        join(shell.execute_submitted(command), interrupt),
         task::Manager::sleep(core::time::Duration::from_secs(2)),
     )
     .await;
