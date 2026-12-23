@@ -2889,14 +2889,19 @@ async fn a_stop_during_a_wait_ends_the_call_and_closes_the_file() {
     let control = guest.backend.control();
     let [vectors, count, moved] = PIPE_TRANSFER;
     let arguments = [i(0), vectors, count, moved];
-    let (result, ()) = embassy_futures::join::join(
+    // The deadline makes the test fail when the host ignores the stop.
+    let outcome = embassy_futures::select::select(
         guest.backend.run("fd_read", &arguments, false),
         async {
             xila::task::sleep(core::time::Duration::from_millis(20)).await;
             control.request_stop();
+            xila::task::sleep(core::time::Duration::from_secs(5)).await;
         },
     )
     .await;
+    let embassy_futures::select::Either::First(result) = outcome else {
+        panic!("the stop did not end the wait");
+    };
     assert!(result.is_err());
     assert_eq!(guest.backend.suspensions(), 1);
     assert!(!guest.backend.wasi().files.contains_key(&0));

@@ -38,7 +38,9 @@ fn text(key: &str) -> String {
 }
 
 /// Answers every request with the same response and keeps the requests. The
-/// response is ready [`RESPONSE_DELAY`] after the request, so the guest waits.
+/// response is ready [`RESPONSE_DELAY`] after the request. The guest repeats a
+/// read that returns `EAGAIN`, so the test proves only that this guest works
+/// with a slow device, not that the host waits.
 struct ScriptedGrafana {
     requests: Mutex<Vec<Vec<u8>>>,
     pending: Mutex<Vec<u8>>,
@@ -588,6 +590,7 @@ async fn real_dashboard_guest_opens_settings_then_shows_a_queried_value() {
     wait_idle(manager).await;
     close_and_join(manager, fifth).await;
 
+    // The device was not ready for at least one read.
     assert_ne!(*grafana.waits.lock().unwrap(), 0);
     let requests = grafana.requests.lock().unwrap();
     let request = String::from_utf8(requests[0].clone()).unwrap();

@@ -14,6 +14,7 @@ use alloc::boxed::Box;
 use core::future::Future;
 use xila::{
     file_system::{ControlCommandIdentifier, StateFlags},
+    io_error::Kind,
     shared::AnyByLayout,
     virtual_file_system::File,
 };
@@ -163,16 +164,24 @@ fn run(
                 output,
             } => {
                 let length = output.len() as usize;
-                // SAFETY: both buffers are aligned for any payload, hold at
-                // least the given length and outlive the wait.
-                let result = unsafe {
-                    let input = input.0.as_mut_ptr();
-                    let input = AnyByLayout::from_raw_parts(input, *input_length);
-                    let answer = buffer.0.as_mut_ptr();
-                    let answer = AnyByLayout::from_raw_parts(answer, length);
-                    file.control_raw(*command, input, answer).await
-                };
-                result.map(|()| length)
+                let input = input.0.get_mut(..*input_length);
+                let answer = buffer.0.get_mut(..length);
+                if let (Some(input), Some(answer)) = (input, answer) {
+                    // SAFETY: each pointer and length come from one slice, and
+                    // the two slices are in different boxes that outlive the
+                    // wait. A slice starts at a `Payload`, which is aligned
+                    // for the payload of any command.
+                    let (input, answer) = unsafe {
+                        (
+                            AnyByLayout::from_raw_parts(input.as_mut_ptr(), input.len()),
+                            AnyByLayout::from_raw_parts(answer.as_mut_ptr(), answer.len()),
+                        )
+                    };
+                    let result = file.control_raw(*command, input, answer).await;
+                    result.map(|()| length)
+                } else {
+                    Err(Kind::InvalidArgument)
+                }
             }
         };
         let file = file.into_synchronous_file();
