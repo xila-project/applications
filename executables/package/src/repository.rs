@@ -921,19 +921,23 @@ async fn sources(
             ));
         }
         (Mode::Install, false, _) => only,
-        (Mode::Upgrade, false, _) => return Err(format!("{name} is not installed")),
-        (Mode::Upgrade, true, None) => only,
-        (Mode::Upgrade, true, Some(origin)) => match (&origin.repository, only) {
-            (None, _) => {
-                return Err(format!(
-                    "{name} was installed from a local archive; upgrade it with an archive"
-                ));
+        (Mode::Upgrade | Mode::UpgradeDiscardingKey, false, _) => {
+            return Err(format!("{name} is not installed"));
+        }
+        (Mode::Upgrade | Mode::UpgradeDiscardingKey, true, None) => only,
+        (Mode::Upgrade | Mode::UpgradeDiscardingKey, true, Some(origin)) => {
+            match (&origin.repository, only) {
+                (None, _) => {
+                    return Err(format!(
+                        "{name} was installed from a local archive; upgrade it with an archive"
+                    ));
+                }
+                (Some(from), Some(only)) if from != only => {
+                    return Err(format!("{name} was installed from {from}, not from {only}"));
+                }
+                (Some(from), _) => Some(from.as_str()),
             }
-            (Some(from), Some(only)) if from != only => {
-                return Err(format!("{name} was installed from {from}, not from {only}"));
-            }
-            (Some(from), _) => Some(from.as_str()),
-        },
+        }
     };
     let repositories = configured(vfs, task, only).await?;
     Ok((installed, repositories))
