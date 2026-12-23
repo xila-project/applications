@@ -789,10 +789,28 @@ async fn rotation_records(
                 &signed_rotations(&records),
                 mode,
             )
-            .map_err(|problem| error("cannot upgrade package", problem))?;
+            .map_err(|problem| refused("cannot upgrade package", problem, mode))?;
         }
     }
     Ok(records)
+}
+
+/// Why the installer refuses an upgrade. A downgrade across a key rotation also
+/// gets the way to install the version.
+pub(crate) fn refused(
+    context: impl core::fmt::Display,
+    problem: installation::Error<String>,
+    mode: Mode,
+) -> String {
+    let message = format!("{context}: {problem}");
+    match problem {
+        installation::Error::PackageKey(_) if mode == Mode::UpgradeOrDowngrade => {
+            format!(
+                "{message}\nThe key of this version is not the pinned key. A version from before a key change is refused. To install it, remove the package first."
+            )
+        }
+        _ => message,
+    }
 }
 
 pub(crate) fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRotation<'_>> {

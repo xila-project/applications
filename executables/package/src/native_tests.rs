@@ -802,6 +802,7 @@ impl Registry {
     }
 }
 
+mod downgrade;
 mod recovery;
 mod unreadable_records;
 #[cfg(feature = "package-updates")]

@@ -135,7 +135,15 @@ pub enum Command<'a> {
     Install(Install<'a>),
     /// Verify and install a newer version of an installed package, keeping its data.
     #[cfg(not(feature = "package-updates"))]
-    Upgrade(Install<'a>),
+    Upgrade {
+        /// Archive path or package name with an optional @version.
+        package: &'a str,
+        /// Also accept an older version: give name@version or an archive.
+        #[arg(long = "allow-downgrade")]
+        allow_downgrade: bool,
+        #[command(flatten)]
+        options: Options<'a>,
+    },
     /// Upgrade one package or all packages with a recorded repository.
     #[cfg(feature = "package-updates")]
     Upgrade {
@@ -145,6 +153,9 @@ pub enum Command<'a> {
         /// Check each installed package and apply available upgrades.
         #[arg(long, conflicts_with = "package")]
         all: bool,
+        /// Also accept an older version: give name@version or an archive.
+        #[arg(long = "allow-downgrade")]
+        allow_downgrade: bool,
         #[command(flatten)]
         options: Options<'a>,
     },
@@ -308,26 +319,24 @@ mod tests {
         #[cfg(not(feature = "package-updates"))]
         {
             let input = args(&["upgrade", "dev.xila.clock"]);
-            match parse(&input).unwrap() {
-                Command::Upgrade(upgrade) => assert_eq!(
-                    upgrade.target(),
-                    Target::Package {
-                        name: "dev.xila.clock",
-                        version: None
-                    }
-                ),
-                other => panic!("unexpected {other:?}"),
-            }
+            assert!(matches!(
+                parse(&input),
+                Ok(Command::Upgrade {
+                    package: "dev.xila.clock",
+                    allow_downgrade: false,
+                    ..
+                })
+            ));
             let input = args(&["upgrade", "/temporary/clock.xpk", "--allow-untrusted"]);
             assert!(matches!(
                 parse(&input),
-                Ok(Command::Upgrade(Install {
+                Ok(Command::Upgrade {
                     options: Options {
                         allow_untrusted: true,
                         ..
                     },
                     ..
-                }))
+                })
             ));
             assert!(parse(&args(&["upgrade", "--all"])).is_err());
             assert!(parse(&args(&["list", "--upgradable"])).is_err());

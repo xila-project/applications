@@ -664,7 +664,7 @@ pub async fn install_verified(
         Err(problem) => {
             // Finish or undo a journaled step, and delete the staging directory.
             let recovered = installation::recover(&mut session.storage, &LAYOUT).await;
-            let problem = format!("cannot install {name}: {problem}");
+            let problem = repository::refused(format_args!("cannot install {name}"), problem, mode);
             match recovered {
                 Ok(recovery) if completed(&recovery, &name) => Ok(Installed {
                     name,
@@ -672,7 +672,11 @@ pub async fn install_verified(
                     activated: match mode {
                         Mode::Install => Activated::Installed,
                         Mode::Upgrade | Mode::UpgradeDiscardingKey | Mode::UpgradeOrDowngrade => {
-                            Activated::Upgraded { previous: None }
+                            Activated::Upgraded {
+                                previous: recovery
+                                    .transaction
+                                    .and_then(|(transaction, _)| transaction.previous_origin),
+                            }
                         }
                     },
                 }),
