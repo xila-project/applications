@@ -6,7 +6,7 @@ use xila::graphics::{self, input::Key, lvgl};
 use crate::{
     desk::Direction,
     error::{Error, Result},
-    views::{self, FULL, Panels},
+    views::{self, FULL, Panels, View},
 };
 
 /// Sample the finger at the display refresh period, never faster: each
@@ -44,11 +44,9 @@ pub(crate) enum Action {
     Switch(Direction),
     Open(usize),
     Launch(usize),
-    Close,
     CloseWindow(usize),
     Back,
     Move(Key),
-    Activate,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -340,7 +338,7 @@ impl State {
             let card = (!object.is_null() && lvgl::lv_obj_get_parent(object) == panels.cards)
                 .then(|| views::identifier(object))
                 .filter(|&identifier| identifier != 0);
-            let gesture = if panels.application {
+            let gesture = if panels.view == View::Application {
                 Gesture::edge(point, height, now, metrics)
             } else if let Some(identifier) = card.filter(|_| panels.pull == FULL) {
                 Some(Gesture::new(
@@ -391,8 +389,11 @@ impl State {
             }
             if released && !gesture.sent {
                 gesture.sent = true;
-                if let Some(action) = Self::release((*this).panels, gesture, point) {
-                    (*this).action = Some(action);
+                // The first accepted action stays until the desk takes it.
+                if (*this).action.is_some() {
+                    Self::discard((*this).panels, gesture);
+                } else {
+                    (*this).action = Self::release((*this).panels, gesture, point);
                 }
             }
             if claim == Claim::Claimed {
@@ -456,6 +457,27 @@ impl State {
                         views::set_card_offset(card, -up.max(0));
                     }
                 }
+            }
+        }
+    }
+
+    /// Move what a gesture dragged back, without its action.
+    unsafe fn discard(panels: *mut Panels, gesture: &Gesture) {
+        // SAFETY: the graphics lock is held and the gesture targets live shell objects.
+        unsafe {
+            let panels = &mut *panels;
+            match (gesture.target, gesture.axis) {
+                (GestureTarget::Card(identifier), Some(Axis::Vertical)) => {
+                    if let Some(card) = card_object(panels.cards, identifier) {
+                        views::release_card(card, false);
+                    }
+                }
+                (_, Some(Axis::Vertical)) => {
+                    panels.hint = 0;
+                    let (lift, pull) = panels.view.positions();
+                    panels.animate(Some(lift), Some(pull));
+                }
+                _ => {}
             }
         }
     }
@@ -631,7 +653,7 @@ impl State {
                     if !panels.owns_keypad(lvgl::lv_indev_get_group(device)) {
                         return;
                     }
-                    let shell = !panels.application;
+                    let shell = panels.view != View::Application;
                     let key = Key::from(lvgl::lv_indev_get_key(device));
                     if !shell
                         && match key {
@@ -645,21 +667,22 @@ impl State {
                         return;
                     }
                     let action = match key {
-                        Key::Home => Action::Desk,
-                        Key::End => Action::Overview,
-                        Key::Next => Action::Switch(Direction::Older),
-                        Key::Previous => Action::Switch(Direction::Newer),
+                        Key::Home => Some(Action::Desk),
+                        Key::End => Some(Action::Overview),
+                        Key::Next => Some(Action::Switch(Direction::Older)),
+                        Key::Previous => Some(Action::Switch(Direction::Newer)),
+                        // Take the target now: a later click can move the focus.
                         Key::Delete | Key::Backspace if shell && panels.pull == FULL => {
-                            Action::Close
+                            panels.focused_card().map(Action::CloseWindow)
                         }
-                        Key::Escape if shell => Action::Back,
+                        Key::Escape if shell => Some(Action::Back),
                         key @ (Key::Up | Key::Down | Key::Left | Key::Right) if shell => {
-                            Action::Move(key)
+                            Some(Action::Move(key))
                         }
-                        Key::Enter if shell => Action::Activate,
+                        Key::Enter if shell => panels.focused_action(),
                         _ => return,
                     };
-                    (*this).action = Some(action);
+                    (*this).action = (*this).action.or(action);
                     lvgl::lv_indev_set_group(device, null_mut());
                     lvgl::lv_indev_wait_release(device);
                 }
@@ -694,7 +717,7 @@ impl State {
             } else {
                 return;
             };
-            (*this).action = Some(action);
+            (*this).action.get_or_insert(action);
         }
     }
 }

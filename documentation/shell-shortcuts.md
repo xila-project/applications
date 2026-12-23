@@ -59,6 +59,10 @@ Use the arrow keys to select a shortcut or card. Press Enter to open it.
 Delete or Backspace requests that the selected application close in the
 overview. Escape returns to the previous view.
 
+The shell keeps the first key, click or gesture until the desk acts on it, on
+its next pass. It discards the ones that arrive in that time, and a discarded
+gesture moves its panel, window or card back.
+
 A focused application widget keeps Page Down and Page Up, which move the
 focus inside the application. Home and End always reach the shell, so a device
 with only a keypad can leave every application. One exception exists: a
