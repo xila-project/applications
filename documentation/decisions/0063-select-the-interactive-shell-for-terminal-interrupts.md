@@ -38,8 +38,9 @@ or pipe for terminal input. A terminal without this control keeps its
 usual behavior. A command that ignores signals can continue to run.
 
 Await each launch directly. Saving the future in a local variable can
-increase the disabled build. On 2026-12-23 the STM32F746G Discovery
-firmware used 374660 bytes of flash and 5800 bytes of static RAM with
+increase the disabled build. On 2026-12-24 the STM32F746G Discovery
+firmware used 374452 bytes of flash and 5800 bytes of static RAM with
 the feature off, the same as the base. With the feature on, it used
-377832 bytes of flash and 5836 bytes of static RAM. Each build used the
-same dependency lockfile and the `release-embedded` profile.
+377720 bytes of flash and 5836 bytes of static RAM. The base was Core
+3a1997fe, Applications c9c7377 and Platforms addbff53. Each build used
+the same dependency lockfile and the `release-embedded` profile.
