@@ -16,6 +16,9 @@ env:
   MISE_ENV: ci
   CARGO_TERM_COLOR: always
 jobs:
+  # The branch rule "Protect main" names the checks of each job before
+  # `release`. Change the rule when you change a job name or a matrix value.
+  # GitHub counts a skipped job as passed: do not add `if:` to these jobs.
   quality:
     name: "Quality / Rust"
     uses: xila-project/workspace/.github/workflows/quality.yml@3b8f009688cb47f14a85048f8174f4cc225a47c5
@@ -223,25 +226,12 @@ jobs:
            (matrix.app == 'home_assistant' && secrets.XILA_PACKAGE_SIGNING_SEED_HOME_ASSISTANT_B64) ||
            (matrix.app == 'shortcuts' && secrets.XILA_PACKAGE_SIGNING_SEED_SHORTCUTS_B64) ||
            (matrix.app == 'hardware_lab' && secrets.XILA_PACKAGE_SIGNING_SEED_HARDWARE_LAB_B64)) || '' }}
-  required:
-    if: always()
-    needs: [quality, guest, host, wamr, abi, localization, package]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: "Gate | Verify mandatory checks"
-        env:
-          QUALITY: ${{ needs.quality.result }}
-          GUEST: ${{ needs.guest.result }}
-          HOST: ${{ needs.host.result }}
-          WAMR: ${{ needs.wamr.result }}
-          ABI: ${{ needs.abi.result }}
-          LOCALIZATION: ${{ needs.localization.result }}
-          PACKAGE: ${{ needs.package.result }}
-        run: test "$QUALITY" = success && test "$GUEST" = success && test "$HOST" = success && test "$WAMR" = success && test "$ABI" = success && test "$LOCALIZATION" = success && test "$PACKAGE" = success
   release:
     name: "Release / Signed bundles"
-    needs: required
+    # This `if:` has no status check function, so GitHub also applies
+    # `success()`: a needed job that fails, is cancelled or is skipped stops
+    # the release.
+    needs: [quality, guest, host, wamr, abi, localization, package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
