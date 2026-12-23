@@ -222,13 +222,14 @@ binary interface version and follows the rule of the other packages.
 
 A native package follows the same trust rules as a WebAssembly package. It
 installs from a repository, from a local archive that a repository vouches for,
-with `--public-key` and with `--allow-untrusted`, with the same checks. The
-repository key signs each registry entry with the target of the archive, and
-the maintainer reviews every registry change. A signed entry with a native
-target is the authorization to install that archive. Native code runs with
-full trust and shares the address space of the kernel. The installer checks
-the target and the Xila version on the authenticated manifest before it writes
-the first payload file to the staging directory. See
+with `--public-key` and with `--allow-untrusted`. The last option skips the
+signature check, as for a WebAssembly package. The repository key signs each
+registry entry, which names the target of the archive. In the Xila registry,
+the maintainer reviews each native archive that a Xila device can run. A signed
+entry with a native target is the authorization to install that archive. Native
+code runs with full trust and shares the address space of the kernel. The
+installer checks the target and the Xila version on the manifest before it
+writes the first payload file to the staging directory. See
 [package_manager #140](https://github.com/xila-project/package_manager/issues/140)
 and decision 0043.
 
