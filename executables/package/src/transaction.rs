@@ -12,7 +12,7 @@ use xila::{
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
-use xila_package_manager::installation::{self, Layout, Recovery, Storage};
+use xila_package_manager::installation::{self, Layout, RECORD_SUFFIX, Recovery, Storage};
 
 use crate::{install, repository};
 
@@ -48,6 +48,16 @@ impl VirtualStorage {
             ignored_record: None,
         }
     }
+
+    /// Whether the entry at `path` has no attributes. A power cut during its
+    /// creation leaves this state, and the entry then holds no data. The virtual
+    /// file system removes such an entry, but it does not open it.
+    async fn is_incomplete(&self, path: &str) -> bool {
+        self.vfs
+            .get_link_statistics_for_task(self.task, &Path::from_str(path))
+            .await
+            .is_err_and(|e| e == xila::io_error::Kind::MissingAttribute)
+    }
 }
 
 fn error(context: &str, path: &str, detail: impl core::fmt::Display) -> String {
@@ -63,7 +73,7 @@ impl Storage for VirtualStorage {
             .get_link_statistics_for_task(self.task, &Path::from_str(path))
             .await
         {
-            Ok(_) => Ok(true),
+            Ok(_) | Err(xila::io_error::Kind::MissingAttribute) => Ok(true),
             Err(xila::io_error::Kind::NotFound) => Ok(false),
             Err(e) => Err(error("cannot inspect", path, e)),
         }
@@ -83,20 +93,25 @@ impl Storage for VirtualStorage {
             .await
         {
             Err(xila::io_error::Kind::NotFound) => Ok(()),
-            Err(e) => Err(error("cannot inspect", path, e)),
             Ok(statistics) if statistics.kind == Kind::Directory => {
                 install::remove_tree(self.vfs, self.task, path).await
             }
-            Ok(_) => self
+            Ok(_) | Err(xila::io_error::Kind::MissingAttribute) => self
                 .vfs
                 .remove(self.task, Path::from_str(path))
                 .await
                 .map_err(|e| error("cannot remove", path, e)),
+            Err(e) => Err(error("cannot inspect", path, e)),
         }
     }
 
     async fn read(&mut self, path: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
         if self.ignored_record.as_deref() == Some(path) {
+            return Ok(None);
+        }
+        // Only a new journal can read as missing. An origin pins the package
+        // key: without it, an upgrade would accept another key.
+        if path.strip_suffix(RECORD_SUFFIX) == Some(JOURNAL) && self.is_incomplete(path).await {
             return Ok(None);
         }
         repository::read_file(self.vfs, self.task, path, limit).await
@@ -112,6 +127,9 @@ impl Storage for VirtualStorage {
                 .is_ok()
         {
             return Err(error("cannot write", path, "injected failure"));
+        }
+        if self.is_incomplete(path).await {
+            self.remove(path).await?;
         }
         // Writes everything, then closes the file, which flushes it.
         File::write_to_path(self.vfs, self.task, Path::from_str(path), bytes)

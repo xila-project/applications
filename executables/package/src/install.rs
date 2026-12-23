@@ -394,9 +394,15 @@ pub(crate) async fn remove_tree(
                 .map_err(|e| error("cannot clean staging entry", e))?;
             continue;
         }
-        let mut directory = Directory::open(vfs, task, Path::from_str(&path))
-            .await
-            .map_err(|e| error("cannot open staging directory", e))?;
+        let mut directory = match Directory::open(vfs, task, Path::from_str(&path)).await {
+            Ok(directory) => directory,
+            // A power cut stopped the creation of this directory, so it is empty.
+            Err(xila::io_error::Kind::MissingAttribute) => {
+                pending.push((path, true));
+                continue;
+            }
+            Err(e) => return Err(error("cannot open staging directory", e)),
+        };
         let mut children = Vec::new();
         let scan = async {
             while let Some(entry) = directory
