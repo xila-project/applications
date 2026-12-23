@@ -142,8 +142,15 @@ impl Interface {
             object_set_font(window, 1, 0)?;
             let header = Self::container(window, FlexFlow::Row, 4)?;
             object_set_height(header, 40)?;
-            // Wide displays show the undo button at the right edge.
-            object_set_flex_align(header, FlexAlign::End, FlexAlign::Center, FlexAlign::Center)?;
+            // Wide displays show the undo button at the right edge. The compact
+            // header starts at the left: buttons that do not fit must not push
+            // the first ones out of the window.
+            let main = if compact {
+                FlexAlign::Start
+            } else {
+                FlexAlign::End
+            };
+            object_set_flex_align(header, main, FlexAlign::Center, FlexAlign::Center)?;
             let mut controls = Vec::new();
             let mut navigation = Vec::new();
             if compact {

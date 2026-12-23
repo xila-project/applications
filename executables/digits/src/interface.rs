@@ -6,8 +6,9 @@ use wasm::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
-/// Background of the drawing: the `card` color of the zinc dark theme palette,
-/// like the result card beside it.
+/// Background of the drawing: the `card` color of the zinc dark theme palette.
+/// It stays dark in the light theme too, unlike the result card: the classifier
+/// reads white ink on black, and the drawing shows what it reads.
 const BACKGROUND: u32 = 0x18181b;
 /// Ink of the drawing: white, the `background` color of the zinc light theme
 /// palette.
