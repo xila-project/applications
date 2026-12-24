@@ -1,7 +1,7 @@
 # 0031. Recover interrupted device transfers in the shell
 
 - Date: 2026-12-07
-- Status: Accepted
+- Status: Accepted (mode rule superseded by 0069)
 - Issues: [Tools #30](https://github.com/xila-project/tools/issues/30),
   [Core #1127](https://github.com/xila-project/core/issues/1127) (item 4)
 
