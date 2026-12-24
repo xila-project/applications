@@ -268,7 +268,7 @@ impl Terminal {
                 button,
                 lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_OUTLINE,
             );
-            lvgl::lv_obj_add_state(button, lvgl::LV_STATE_DISABLED as _);
+            lvgl::lv_obj_add_state(button, lvgl::lv_state_t_LV_STATE_DISABLED);
             Ok(button)
         }
     }
@@ -283,9 +283,9 @@ impl Terminal {
         let enabled = inner.foreground.is_some() && inner.command_input.attributes().is_canonical();
         unsafe {
             if enabled {
-                lvgl::lv_obj_remove_state(inner.stop, lvgl::LV_STATE_DISABLED as _);
+                lvgl::lv_obj_remove_state(inner.stop, lvgl::lv_state_t_LV_STATE_DISABLED);
             } else {
-                lvgl::lv_obj_add_state(inner.stop, lvgl::LV_STATE_DISABLED as _);
+                lvgl::lv_obj_add_state(inner.stop, lvgl::lv_state_t_LV_STATE_DISABLED);
             }
         }
     }

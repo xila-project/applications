@@ -271,7 +271,7 @@ async fn stop_button_interrupts_the_selected_task() {
     let is_disabled = || {
         graphics_manager.with_lvgl(|_lvgl| {
             // SAFETY: the session holds the graphics lock and the window is open.
-            Ok(unsafe { lvgl::lv_obj_has_state(button, lvgl::LV_STATE_DISABLED as _) })
+            Ok(unsafe { lvgl::lv_obj_has_state(button, lvgl::lv_state_t_LV_STATE_DISABLED) })
         })
     };
     assert!(is_disabled().await.unwrap());
