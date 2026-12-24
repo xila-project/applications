@@ -17,7 +17,7 @@
 use alloc::{format, string::String, vec::Vec};
 use xila::{
     executable::NetworkRights,
-    services::{DIRECTORY, MAXIMUM_FILE_SIZE, MAXIMUM_SERVICES, Service},
+    services::{DIRECTORY, MAXIMUM_FILE_SIZE, MAXIMUM_SERVICES, Service, home},
 };
 use xila_package_manager::installation::{self, RECORD_SUFFIX, Storage};
 use xila_package_manifest::IndexedManifest;
@@ -118,7 +118,8 @@ async fn read(
 /// The service files of the verified package in `staging`, if this device can
 /// run them and the administrator approved them.
 ///
-/// A service runs as root, so a package gets one only with `--allow-services`.
+/// A service starts without a login and can use the network and the devices, so
+/// a package gets one only with `--allow-services`.
 /// A newer version keeps the approval if the pinned package key ties both
 /// versions to one publisher, and if each service is installed with the same or
 /// more network rights. `newer` tells that a key verified the new version, and
@@ -173,11 +174,27 @@ pub async fn check(
                     .is_some_and(|installed| installed.network.contains(service.network));
         }
     }
+    // A removal keeps the home, and an archive of another publisher can have
+    // the same package identifier.
+    let mut kept = String::new();
+    if let Some(home) = home(&services[0].name)
+        && storage.exists(&home).await?
+        && !storage.exists(&LAYOUT.bundle(package)).await?
+    {
+        kept = format!("The services get the data that an earlier installation left in {home}.");
+    }
     if !approved {
+        if !kept.is_empty() {
+            kept.insert(0, '\n');
+        }
         return Err(format!(
-            "the package has services that start at each boot and run as root, with full control of the device:{}\nTo accept them, and newer versions of them from the same publisher, add --allow-services",
+            "the package has services that start at each boot without a login, {}:{}{kept}\nTo accept them, and newer versions of them from the same publisher, add --allow-services",
+            identity(&services),
             describe(&services)
         ));
+    }
+    if !kept.is_empty() {
+        session.report.push(kept);
     }
     Ok(services)
 }
@@ -187,6 +204,15 @@ const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
 
 fn is_webassembly(service: &Service) -> bool {
     service.executable == WEBASSEMBLY_RUNTIME || service.executable.ends_with(".wasm")
+}
+
+/// The user of the services: Core gives one to each package (Core decision 0410).
+fn identity(services: &[ServiceFile]) -> String {
+    let home = services.first().and_then(|service| home(&service.name));
+    format!(
+        "as a user of their own with the home {}",
+        home.unwrap_or_default()
+    )
 }
 
 /// One line for each service: what it starts, and its network rights. The
@@ -202,10 +228,13 @@ fn describe(services: &[ServiceFile]) -> String {
             "\n  {name:?}: {:?} {:?}, network:",
             service.executable, service.arguments
         ));
-        // The rights do not apply to a WebAssembly program (Core decision
-        // 0224), and a service runs as root.
+        // Each user can open the HTTP, HTTPS and MQTT clients. The right
+        // `connect` opens the TCP client (Core decision 0410).
         if is_webassembly(&service) {
-            lines.push_str(" all network clients of the device");
+            lines.push_str(" HTTP, HTTPS and MQTT clients");
+            if service.network.contains(NetworkRights::CONNECT) {
+                lines.push_str(", TCP client");
+            }
             continue;
         }
         for (right, _) in RIGHTS
@@ -334,7 +363,8 @@ pub async fn complete(
     })?;
     if !services.is_empty() {
         session.report.push(format!(
-            "These services start at each boot and run as root:{}",
+            "These services start at each boot, {}:{}",
+            identity(services),
             describe(services)
         ));
     }

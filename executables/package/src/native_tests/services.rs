@@ -87,35 +87,59 @@ async fn a_service_needs_the_approval_of_the_administrator() {
   "example.xila.native.sensor": "/applications/bundles/example.xila.native/executables/hello" ["/applications/bundles/example.xila.native/resources/a", "@bundle"], network: none
 "#;
     let logger = "\n  \"example.xila.native.logger\": \"/logger\" [], network: none\n";
-    for part in ["run as root", sensor, logger, ALLOWED] {
+    let user = "as a user of their own with the home /users/service.example.xila.native";
+    for part in [user, sensor, logger, ALLOWED] {
         assert!(problem.contains(part), "{problem}");
     }
     assert!(device.is_clean().await);
     assert_eq!(installed(&device).await, []);
 
     let output = run(&device, &archive, &allowed(INSTALL)).await.unwrap();
-    assert!(output.contains("boot and run as root"), "{output}");
+    assert!(output.contains(user), "{output}");
     assert!(output.contains(sensor.trim_end()), "{output}");
     assert_eq!(installed(&device).await, expected(&[SENSOR, LOGGER]));
     run(&device, &[], &["remove", NAME]).await.unwrap();
     assert_eq!(installed(&device).await, []);
+
+    // The supervisor makes the home at the first start, and a removal keeps it.
+    assert!(!output.contains("earlier installation"), "{output}");
+    let home = format!("/users/service.{NAME}");
+    device
+        .vfs
+        .create_directory(device.task, &home.as_str())
+        .await
+        .unwrap();
+    let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
+    let output = run(&device, &archive, &allowed(INSTALL)).await.unwrap();
+    for text in [problem, output] {
+        assert!(
+            text.contains("earlier installation left in /users/service."),
+            "{text}"
+        );
+    }
 }
 
 #[task::test]
-async fn a_webassembly_service_is_shown_with_all_network_clients() {
+async fn a_webassembly_service_is_shown_with_its_network_clients() {
     let device = Device::new().await;
     let runtime = (
         LOGGER.0,
         r#"{"executable":"/applications/executables/wasm"}"#,
     );
-    let module = (CLEANER.0, r#"{"executable":"/a.wasm"}"#);
-    let archive = fixture("1.0.0", &signer(1), &[runtime, module]).archive();
+    let module = (
+        CLEANER.0,
+        r#"{"executable":"/a.wasm","network":["connect"]}"#,
+    );
+    let (developer, services) = (signer(1), [runtime, module]);
+    let mut fixture = fixture("1.0.0", &developer, &services);
+    fixture.capabilities = &["network.connect"];
+    let archive = fixture.archive();
     let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
+    let clients = "network: HTTP, HTTPS and MQTT clients";
+    assert_eq!(problem.matches(clients).count(), 2, "{problem}");
     assert_eq!(
-        problem
-            .matches("network: all network clients of the device")
-            .count(),
-        2,
+        problem.matches("MQTT clients, TCP client").count(),
+        1,
         "{problem}"
     );
 }

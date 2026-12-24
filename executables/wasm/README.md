@@ -266,8 +266,8 @@ writes, the guest asks the device 100 times each second.
 
 The connection has no Transport Layer Security. Only the owner and the group of
 the device can open it. A guest of another user gets
-`ErrorKind::PermissionDenied`. The network rights of a service do not limit a
-WebAssembly guest: a service runs as root and can open the device.
+`ErrorKind::PermissionDenied`. A WebAssembly service can open the device only if
+its service file has the network right `connect`.
 
 ## WASI Preview 1
 
