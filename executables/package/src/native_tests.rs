@@ -65,6 +65,9 @@ pub(crate) struct Fixture<'a> {
     signer: Option<&'a SigningKey>,
     /// Extra data files, to make a large inventory.
     resources: usize,
+    /// Service files: the path in the archive and the contents.
+    services: &'a [(&'a str, &'a str)],
+    capabilities: &'a [&'a str],
 }
 
 impl<'a> Fixture<'a> {
@@ -79,6 +82,8 @@ impl<'a> Fixture<'a> {
             program_bytes: PROGRAM,
             signer: Some(signer),
             resources: 0,
+            services: &[],
+            capabilities: &[],
         }
     }
 
@@ -101,6 +106,11 @@ impl<'a> Fixture<'a> {
             (0..self.resources)
                 .map(|index| (format!("resources/{index:03}"), b"resource".as_slice())),
         );
+        payloads.extend(
+            self.services
+                .iter()
+                .map(|(path, contents)| (path.to_string(), contents.as_bytes())),
+        );
         payloads.sort();
         payloads
     }
@@ -118,7 +128,11 @@ impl<'a> Fixture<'a> {
             version: self.version.into(),
             target: self.target.into(),
             xila_version: self.xila_version,
-            capabilities: Vec::new(),
+            capabilities: self
+                .capabilities
+                .iter()
+                .map(|capability| capability.to_string())
+                .collect(),
             files,
             metadata: None,
         }
@@ -802,8 +816,31 @@ impl Registry {
     }
 }
 
+/// The package would install and not work, with or without a network right.
+#[cfg(not(feature = "package-services"))]
+#[task::test]
+async fn a_package_with_services_is_refused() {
+    let device = Device::new().await;
+    for capabilities in [&[][..], &["network.connect"]] {
+        let archive = Fixture {
+            services: &[("services/sensor.json", r#"{"executable":"/a"}"#)],
+            capabilities,
+            ..Fixture::native("1.0.0", &signer(1))
+        }
+        .archive();
+        write(device.vfs, device.task, "/temporary/a.xpk", &archive).await;
+        let words = ["install", "/temporary/a.xpk", "--public-key", KEY_PATH];
+        let (succeeded, _, errors) = output(&device, &words).await;
+        assert!(!succeeded);
+        assert!(errors.contains("package has services"), "{errors}");
+        assert!(device.is_clean().await);
+    }
+}
+
 mod downgrade;
 mod recovery;
+#[cfg(feature = "package-services")]
+mod services;
 mod unreadable_records;
 #[cfg(feature = "package-updates")]
 mod updates;
