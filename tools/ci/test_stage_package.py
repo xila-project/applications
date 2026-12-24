@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "ci"))
 
 import stage_package  # noqa: E402
-from test_validate_manifests import write_fixture  # noqa: E402
+from test_validate_manifests import write_fixture, write_service_fixture  # noqa: E402
 
 
 class StagePackageTest(unittest.TestCase):
@@ -28,6 +28,18 @@ class StagePackageTest(unittest.TestCase):
             self.assertEqual((output / "executables" / "clock.wasm").read_bytes(), b"\0asm")
             self.assertEqual(json.loads((output / "shortcuts/main.json").read_text())["name"], "Clock")
             self.assertEqual((output / "shortcuts/alternate.json").read_bytes(), alternate.read_bytes())
+
+    def test_stages_services_without_a_shortcut(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            wasm_directory = Path(temporary) / "wasm"
+            wasm_directory.mkdir()
+            (wasm_directory / "modbus_mqtt.wasm").write_bytes(b"\0asm")
+            _, service = write_service_fixture(root)
+            output = Path(temporary) / "staged"
+            stage_package.stage(root, "modbus_mqtt", wasm_directory, output)
+            self.assertEqual((output / "services/main.json").read_bytes(), service.read_bytes())
+            self.assertFalse((output / "shortcuts").exists())
 
     def test_stages_data_files(self):
         with tempfile.TemporaryDirectory() as temporary:

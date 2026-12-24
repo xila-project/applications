@@ -193,7 +193,7 @@ class ApplicationPolicy(unittest.TestCase):
     def test_packaging_of_all_applications_continues_after_a_failure(self):
         result = self.run_packaging('all', 'false')
         self.assertEqual(result.returncode, 1)
-        for application in GUESTS:
+        for application in (*GUESTS, 'modbus_mqtt'):
             self.assertIn(f'ci:stage-package {application} ', result.stdout)
         self.assertNotIn('ci:verify-package clock', result.stdout)
         self.assertIn('::error::packaging failed for: clock\n', result.stdout)

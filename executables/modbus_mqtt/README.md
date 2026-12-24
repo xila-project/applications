@@ -7,6 +7,37 @@ no shortcut.
 
 The service only reads. It has no function that writes to a Modbus device.
 
+## Installation
+
+No release contains this package yet. Build it from the source code. You need
+this repository, [mise](https://mise.jdx.dev) and the command `xila-package` of
+[package_manager](https://github.com/xila-project/package_manager). Run in the
+root of the repository:
+
+```sh
+mise run build:applications
+CI_APPLICATION=modbus_mqtt CI_WASM_DIRECTORY=target/wasm32-wasip1/release-wasm \
+  CI_PACKAGE_STAGING=target/modbus-mqtt mise -E ci run ci:stage-package
+xila-package key generate package.seed package.pub
+xila-package bundle build target/modbus-mqtt target/modbus-mqtt-bundle --signing-key package.seed
+xila-package bundle archive target/modbus-mqtt-bundle modbus-mqtt.xpk
+```
+
+Keep `package.seed` secret. Copy `modbus-mqtt.xpk` and `package.pub` to the
+directory `/temporary` of the device. The command needs a path with a `/`,
+because it reads a word without `/` as the name of a package. The service runs as
+root, so the administrator must approve it:
+
+```sh
+sudo package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.pub --allow-services
+```
+
+Restart the device. The service starts, creates its configuration directory and
+ends, because it has no configuration. Write the configuration to
+`/users/root/applications/dev.xila.modbus-mqtt/configuration/configuration.json`.
+Only root can read this directory, because the file can hold the password of the
+broker. Then restart the device again.
+
 ## Configuration
 
 ```json

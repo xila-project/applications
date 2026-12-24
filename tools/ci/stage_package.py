@@ -2,10 +2,10 @@
 """Stage one WASI application as the input directory of `xila-package bundle build`.
 
 The directory holds the developer manifest as xila-package.json, the built
-Wasm in executables/, all application-owned shortcut descriptors and the data
-files of the application (executables/<app>/data/, for example a model), which
+Wasm in executables/, all application-owned shortcut descriptors and service
+files, and the data files of the application (executables/<app>/data/, for example a model), which
 the guest opens at the `@bundle/data/` paths that its shortcut passes.
-The manifest and the shortcut are validated first with tools/validate_manifests.py,
+The manifest, the shortcuts and the services are validated first with tools/validate_manifests.py,
 so the checks that used to live in package_manager's package_wasm.py stay here.
 """
 import argparse
@@ -22,9 +22,9 @@ import validate_manifests  # noqa: E402
 
 def stage(root: Path, application: str, wasm_directory: Path, output: Path) -> Path:
     """Validate and stage one application; return the staged directory."""
-    if application not in validate_manifests.APPS:
+    if application not in validate_manifests.APPS + validate_manifests.SERVICES:
         raise SystemExit(f"unknown application: {application}")
-    shortcuts = validate_manifests.validate_application(root, application)
+    descriptors = validate_manifests.validate_application(root, application)
     wasm = wasm_directory / f"{application}.wasm"
     if not wasm.is_file() or wasm.is_symlink():
         raise SystemExit(f"built Wasm file missing: {wasm}")
@@ -35,11 +35,11 @@ def stage(root: Path, application: str, wasm_directory: Path, output: Path) -> P
     destination.parent.mkdir(parents=True)
     shutil.copyfile(manifest_file, output / "xila-package.json")
     shutil.copyfile(wasm, destination)
-    if shortcuts:
-        directory = output / "shortcuts"
-        directory.mkdir()
-        for shortcut in shortcuts:
-            shutil.copyfile(shortcut, directory / shortcut.name)
+    for descriptor in descriptors:
+        # `shortcuts/` or `services/`.
+        directory = output / descriptor.parent.name
+        directory.mkdir(exist_ok=True)
+        shutil.copyfile(descriptor, directory / descriptor.name)
     data = root / "executables" / application / "data"
     if data.is_symlink():
         raise SystemExit(f"data must not be a symbolic link: {data}")
