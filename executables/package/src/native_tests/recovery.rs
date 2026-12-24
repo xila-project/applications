@@ -14,20 +14,26 @@ const DISK_SIZE: usize = 512 * 1024;
 const DATA: &str = "/users/root/applications/example.xila.native/data/notes";
 const ARCHIVE: &str = "/temporary/upgrade.xpk";
 
-struct UpgradeDisk {
+/// The position and the bytes of a disk write.
+type Write = (Size, Vec<u8>);
+
+pub(super) struct UpgradeDisk {
     memory: MemoryDevice<512>,
     writes_left: AtomicUsize,
+    /// The writes, while a test records them.
+    pub(super) recorded: Mutex<Option<Vec<Write>>>,
 }
 
 impl UpgradeDisk {
-    fn new() -> &'static Self {
+    pub(super) fn new() -> &'static Self {
         Box::leak(Box::new(Self {
             memory: MemoryDevice::new(DISK_SIZE),
             writes_left: AtomicUsize::new(usize::MAX),
+            recorded: Mutex::new(None),
         }))
     }
 
-    fn image(&self) -> Vec<u8> {
+    pub(super) fn image(&self) -> Vec<u8> {
         let mut bytes = alloc::vec![0; DISK_SIZE];
         let context = &mut Context::from_waker(core::task::Waker::noop());
         assert_eq!(
@@ -37,7 +43,7 @@ impl UpgradeDisk {
         bytes
     }
 
-    fn restore(&self, image: &[u8]) {
+    pub(super) fn restore(&self, image: &[u8]) {
         let context = &mut Context::from_waker(core::task::Waker::noop());
         assert_eq!(
             self.memory.write(context, image, 0),
@@ -78,6 +84,9 @@ impl DirectBaseOperations for UpgradeDisk {
         {
             return Poll::Ready(Err(Kind::InputOutput));
         }
+        if let Some(recorded) = self.recorded.lock().unwrap().as_mut() {
+            recorded.push((position, bytes.to_vec()));
+        }
         self.memory.write(context, bytes, position)
     }
 
@@ -93,7 +102,10 @@ impl DirectBaseOperations for UpgradeDisk {
     }
 }
 
-async fn mount(standard: &Standard<'static>, filesystem: little_fs::FileSystem) -> Device {
+pub(super) async fn mount(
+    standard: &Standard<'static>,
+    filesystem: little_fs::FileSystem,
+) -> Device {
     let context = standard.context;
     let vfs = Box::leak(Box::new(
         virtual_file_system::initialize(

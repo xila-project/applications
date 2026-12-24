@@ -246,26 +246,39 @@ async fn withdraw(
 /// Prepare a change of `package` to the archive `digest` with the services
 /// `wanted`: from here on, no boot starts a service that this version does not
 /// have. A removal has no archive.
+///
+/// A marker that is still there names an archive whose services wait for a
+/// recovery that failed. Another marker would lose this approval, so a new
+/// version waits too. A removal continues and keeps the marker.
 pub async fn prepare(
     storage: &mut VirtualStorage,
     package: &str,
     digest: &str,
     wanted: &[ServiceFile],
 ) -> Result<(), String> {
+    let marker = path(&format!("{package}{PENDING_SUFFIX}"));
+    let removal = digest.is_empty();
+    if !removal {
+        finish(storage, package).await.map_err(|problem| {
+            format!(
+                "cannot recover the services of {package}: {problem}. If `sudo package recover` fails too, run `sudo package remove {package}`, then install it again"
+            )
+        })?;
+    }
+    let interrupted = removal && storage.exists(&marker).await?;
     let installed = storage.list(DIRECTORY.as_str()).await?;
-    if wanted.is_empty() && !installed.iter().any(|name| is_owned(name, package)) {
+    if !interrupted && wanted.is_empty() && !installed.iter().any(|name| is_owned(name, package)) {
         return Ok(());
     }
     // The bundle does not change if this archive is installed.
-    if is_installed(storage, package, digest).await {
+    if !removal && is_installed(storage, package, digest).await? {
         return Ok(());
     }
-    let marked = storage
-        .write(
-            &path(&format!("{package}{PENDING_SUFFIX}")),
-            digest.as_bytes(),
-        )
-        .await;
+    let marked = if interrupted {
+        Ok(())
+    } else {
+        storage.write(&marker, digest.as_bytes()).await
+    };
     // A full disk must not prevent a removal, which frees space. Without the
     // marker, a removal that fails leaves the package without its services.
     let set_aside = marked.is_ok();
@@ -280,10 +293,15 @@ pub async fn prepare(
 }
 
 /// Whether the installed bundle of `package` comes from the archive `digest`.
-async fn is_installed(storage: &mut VirtualStorage, package: &str, digest: &str) -> bool {
-    installation::origin(storage, &LAYOUT, package)
+async fn is_installed(
+    storage: &mut VirtualStorage,
+    package: &str,
+    digest: &str,
+) -> Result<bool, String> {
+    let origin = installation::origin(storage, &LAYOUT, package)
         .await
-        .is_ok_and(|origin| origin.is_some_and(|origin| origin.archive_sha256 == digest))
+        .map_err(|problem| format!("cannot read the origin of {package}: {problem}"))?;
+    Ok(origin.is_some_and(|origin| origin.archive_sha256 == digest))
 }
 
 /// Finish the change that [`prepare`] started for an installation or an upgrade
@@ -326,7 +344,8 @@ pub async fn finish(storage: &mut VirtualStorage, package: &str) -> Result<(), S
     let digest = storage.read(&marker, 64).await.ok().flatten();
     let digest = String::from_utf8(digest.unwrap_or_default()).unwrap_or_default();
     let bundle = LAYOUT.bundle(package);
-    let changed = !storage.exists(&bundle).await? || is_installed(storage, package, &digest).await;
+    let changed =
+        !storage.exists(&bundle).await? || is_installed(storage, package, &digest).await?;
     if changed {
         let services = read(storage, &bundle, package, MAXIMUM_SERVICES).await?;
         withdraw(storage, package, &services, false).await?;
