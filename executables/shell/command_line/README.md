@@ -451,6 +451,10 @@ starts a new prompt line and sets `$?` to 130. Background jobs keep running.
 A command must check its signals to stop. In raw mode, the command receives
 the byte `0x03` unchanged.
 
+The graphical Terminal has a Stop button for this. Enable `terminal-interrupt`
+of `xila-terminal` and of the shell. The button appears when the shell first
+runs a command. It is disabled when no command runs and in raw mode.
+
 Limits:
 
 - While a command runs in canonical mode and the input queue is full, the

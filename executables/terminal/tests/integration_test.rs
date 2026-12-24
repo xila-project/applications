@@ -274,7 +274,14 @@ async fn stop_button_interrupts_the_selected_task() {
             Ok(unsafe { lvgl::lv_obj_has_state(button, lvgl::lv_state_t_LV_STATE_DISABLED) })
         })
     };
+    let is_hidden = || {
+        graphics_manager.with_lvgl(|_lvgl| {
+            // SAFETY: the session holds the graphics lock and the window is open.
+            Ok(unsafe { lvgl::lv_obj_has_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) })
+        })
+    };
     assert!(is_disabled().await.unwrap());
+    assert!(is_hidden().await.unwrap());
 
     let virtual_file_system = &context.virtual_file_system;
     let path = alloc::format!("/devices/terminal_{identifier}");
@@ -288,6 +295,7 @@ async fn stop_button_interrupts_the_selected_task() {
         .await
         .unwrap();
     assert!(!is_disabled().await.unwrap());
+    assert!(!is_hidden().await.unwrap());
 
     graphics_manager
         .with_lvgl(|_lvgl| {

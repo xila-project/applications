@@ -255,8 +255,9 @@ impl Terminal {
         })
     }
 
-    /// The button that interrupts the command that runs. It is disabled until
-    /// the shell selects a task.
+    /// The button that interrupts the command that runs. It is hidden until the
+    /// shell first selects a task: a shell without this control never does, and
+    /// the button could never work.
     ///
     /// # Safety
     /// `parent` must be live and the caller must hold the LVGL lock.
@@ -269,6 +270,7 @@ impl Terminal {
                 lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_OUTLINE,
             );
             lvgl::lv_obj_add_state(button, lvgl::lv_state_t_LV_STATE_DISABLED);
+            lvgl::lv_obj_add_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
             Ok(button)
         }
     }
@@ -300,7 +302,12 @@ impl Terminal {
         Self::check_open(&inner)?;
         inner.foreground = foreground;
         // SAFETY: the window is open and `_lock` holds the graphics lock.
-        unsafe { Self::update_stop_button(&inner) };
+        unsafe {
+            if inner.foreground.is_some() {
+                lvgl::lv_obj_remove_flag(inner.stop, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+            }
+            Self::update_stop_button(&inner);
+        }
         Ok(())
     }
 
