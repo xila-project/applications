@@ -286,10 +286,12 @@ jobs:
             version="$(jq -r .version <<< "$release")"
             name="${crate#xila-}"
             archive="$BUNDLES/package-${name//-/_}/dev.xila.$name-$version-wasm32-wasip1.xpk"
-            for file in "$archive" "$archive.sha256" "$archive.pub"; do
+            presentation="${archive%.xpk}.presentation.json"
+            for file in "$archive" "$archive.sha256" "$archive.pub" "$presentation"; do
               test -f "$file" || { echo "::error::missing $file for $tag"; exit 1; }
             done
-            gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" "$presentation" \
+              --repo "$GITHUB_REPOSITORY"
             printf 'dev.xila.%s %s %s\n' "$name" "$version" "$archive" >> "$RUNNER_TEMP/pages-packages"
           done
           {
