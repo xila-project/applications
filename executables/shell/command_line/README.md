@@ -442,6 +442,7 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
 - [0065. Share the MQTT frames between the guest API and the shell](../../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
+- [0068. Stop the network commands with one wait](../../../documentation/decisions/0068-stop-network-commands-with-one-wait.md)
 
 ## Interrupting a command
 
@@ -460,3 +461,6 @@ Limits:
 - A large paste into a command that does not read delays the interrupt.
 - A process that a program starts itself, native or WebAssembly, does not
   receive the interrupt.
+- The Wi-Fi controller completes each operation that it accepted. A stopped
+  `wifi connect` can still join the network and save it. After a stopped
+  `wifi scan`, a new scan or connection fails until the scan ends.
