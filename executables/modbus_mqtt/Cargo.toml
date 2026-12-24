@@ -10,9 +10,19 @@ description = "Publishes the registers of Modbus TCP devices over MQTT, as a ser
 [lints]
 workspace = true
 
+[build-dependencies]
+wasm_guest_build = { workspace = true }
+
 [dependencies]
 rmodbus = { version = "0.13.0", default-features = false, features = ["alloc"] }
 wasm_response = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, features = ["memory_32", "mqtt", "tcp"] }
+
+[[bin]]
+name = "modbus_mqtt"
+path = "src/main.rs"
 
 [lib]
 name = "modbus_mqtt"

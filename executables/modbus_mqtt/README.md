@@ -101,3 +101,68 @@ mqtt publish --retain 192.168.1.10 homeassistant/sensor/modbus-meter/voltage/con
 
 If the broker needs more, add `--port`, `--user` and `--password-file`. The
 command `mqtt` needs the Cargo feature `mqtt-command` of the shell.
+
+## Errors
+
+- **A device does not answer in 3 seconds, or its answer is not valid.** The
+  service publishes `unavailable`, and `None` as each value of this device. It
+  connects again after 1 second. The delay doubles after each failure, to 60
+  seconds.
+- **A device refuses a register.** The service writes one message and publishes
+  `None` as the value of this register. Home Assistant shows an unknown state. It
+  reads the other registers.
+- **A value is not a finite number.** As for a refused register.
+- **The broker does not answer, or closes the session.** The service connects
+  again with the same delays. The delay starts again at 1 second only after a
+  session of 60 seconds. It reads no device while it has no broker.
+- **The network is lost.** The service has no check of its own. A command that
+  finds no room for 30 seconds ends the session. A service with few values does
+  not reach this limit, so there is no upper limit for the time until it
+  connects again. Home Assistant shows the values as unavailable after two times
+  the longest period.
+
+A device can refuse a request with an exception:
+
+| Message | What to check |
+|---|---|
+| `the device has no such address (exception 2)` | `kind` and `address`. Some manuals write address 0 as 40001 or 30001. |
+| `the gateway has no path to the device (exception 10)` | `unit`, and the configuration of the gateway. |
+| `the gateway does not reach the device (exception 11)` | `unit`, and the power and the cable of the device behind the gateway. |
+| `the device refused the request (exception 1)` | The device does not have this `kind`. |
+| `the device refused the request (exception 3)` | The device does not accept this group of addresses. |
+| `the device refused the request (exception 4)` or `6` | The device has a fault, or is busy. |
+
+The message `the broker refused the session` is about the user name, the password
+and the client identifier. Other messages about the broker end with an error
+number of Xila, for example `0x0402` when nothing listens on the port, and
+`0x010a` when no answer arrives in time.
+
+## Limits
+
+- This package is not tested on a board, and not with a real Modbus device. The
+  tests use a simulated device and a small broker on a computer.
+- The boards do not yet mount the devices that the service needs
+  ([platforms#519](https://github.com/xila-project/platforms/issues/519)) and do
+  not yet start services
+  ([platforms#554](https://github.com/xila-project/platforms/issues/554)).
+- Modbus TCP only. Modbus RTU waits for an RS-485 driver
+  ([platforms#11](https://github.com/xila-project/platforms/issues/11)).
+- No write to a Modbus device.
+- At most 8 devices, and 32 registers for all devices together.
+- The service reads the devices one after the other. A device that does not answer
+  delays the others by 3 seconds for each attempt. A slow device ends its turn
+  after 1 second, so it delays them by that time and one request.
+- After a wrong answer, the service closes the connection and opens a new one.
+  A device that does not close its side keeps the old connection in the memory
+  of Xila for at most 15 seconds, about 2.5 KiB each.
+- Each device keeps one connection open. It uses about 2.5 KiB of the memory of
+  Xila, so 8 devices use about 20 KiB in addition to the memory of the service.
+- Each device of the file has its own connection, also behind the same gateway.
+  The gateway must accept that number of connections.
+- Modbus TCP has no encryption and no password. Use it on a network that you
+  trust.
+- The MQTT device of Xila has no last will, so the broker keeps `available` when
+  the Xila device loses its power. Home Assistant uses the expiry time of the
+  discovery message instead.
+- The page with the values does not exist yet
+  ([applications#635](https://github.com/xila-project/applications/issues/635)).

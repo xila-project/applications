@@ -8,9 +8,9 @@ struct ShortcutIcon {
     icon_color: [u8; 3],
 }
 
-/// Shared build script of the Wasm guest applications, invoked from each
-/// application's own `build.rs`. Cargo reruns it when this crate changes.
-pub fn run(maximum_memory_bytes: usize, stack_size_bytes: usize) {
+/// Sets the memory limits of a Wasm guest, from its own `build.rs`. Cargo reruns
+/// it when this crate changes.
+pub fn link(maximum_memory_bytes: usize, stack_size_bytes: usize) {
     assert!(
         stack_size_bytes > 0 && stack_size_bytes.is_multiple_of(16),
         "stack size ({stack_size_bytes} bytes) must be a nonzero multiple of 16"
@@ -19,10 +19,6 @@ pub fn run(maximum_memory_bytes: usize, stack_size_bytes: usize) {
         stack_size_bytes < maximum_memory_bytes,
         "stack size ({stack_size_bytes} bytes) must be smaller than maximum memory ({maximum_memory_bytes} bytes)"
     );
-
-    let shortcut =
-        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("shortcuts/main.json");
-    println!("cargo:rerun-if-changed={}", shortcut.display());
 
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
         // Use 1-byte linear memory pages (custom page sizes proposal) so the initial memory is
@@ -33,7 +29,16 @@ pub fn run(maximum_memory_bytes: usize, stack_size_bytes: usize) {
         // static data. Each guest sets its stack size in its own build script.
         println!("cargo:rustc-link-arg-bins=-zstack-size={stack_size_bytes}");
     }
+}
 
+/// Shared build script of the Wasm guest applications with a window. It sets the
+/// memory limits and generates the constants of the shortcut.
+pub fn run(maximum_memory_bytes: usize, stack_size_bytes: usize) {
+    link(maximum_memory_bytes, stack_size_bytes);
+
+    let shortcut =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("shortcuts/main.json");
+    println!("cargo:rerun-if-changed={}", shortcut.display());
     let contents =
         fs::read(&shortcut).unwrap_or_else(|error| panic!("{}: {error}", shortcut.display()));
     let ShortcutIcon {
