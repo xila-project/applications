@@ -38,10 +38,14 @@
     "fields": {
       "brightness": "Helligkeit",
       "dark_mode": "Dunkler Modus",
+      "keyboard_layout": "Tastaturlayout",
       "primary_color": "Primärfarbe",
       "screen_dim": "Bildschirm abdunkeln nach",
       "screen_off": "Bildschirm ausschalten nach",
       "secondary_color": "Sekundärfarbe"
+    },
+    "keyboard": {
+      "automatic": "Automatisch"
     },
     "idle": {
       "minutes_1": "1 Minute",

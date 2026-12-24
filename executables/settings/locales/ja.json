@@ -38,10 +38,14 @@
     "fields": {
       "brightness": "明るさ",
       "dark_mode": "ダークモード",
+      "keyboard_layout": "キーボード配列",
       "primary_color": "メインカラー",
       "screen_dim": "画面を暗くするまでの時間",
       "screen_off": "画面を消すまでの時間",
       "secondary_color": "サブカラー"
+    },
+    "keyboard": {
+      "automatic": "自動"
     },
     "idle": {
       "minutes_1": "1分",

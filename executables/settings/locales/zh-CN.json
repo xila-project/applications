@@ -31,6 +31,7 @@
     "fields": {
       "brightness": "亮度",
       "dark_mode": "深色模式",
+      "keyboard_layout": "键盘布局",
       "primary_color": "主色",
       "screen_dim": "调暗屏幕前的等待时间",
       "screen_off": "关闭屏幕前的等待时间",
@@ -39,6 +40,9 @@
     "status": {
       "applied_not_saved": "外观已应用，但无法保存。",
       "saved": "外观已保存。"
+    },
+    "keyboard": {
+      "automatic": "自动"
     },
     "idle": {
       "minutes_1": "1 分钟",

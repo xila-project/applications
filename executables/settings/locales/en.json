@@ -38,10 +38,14 @@
     "fields": {
       "brightness": "Brightness",
       "dark_mode": "Dark mode",
+      "keyboard_layout": "Keyboard layout",
       "primary_color": "Primary color",
       "screen_dim": "Dim screen after",
       "screen_off": "Turn screen off after",
       "secondary_color": "Secondary color"
+    },
+    "keyboard": {
+      "automatic": "Automatic"
     },
     "idle": {
       "minutes_1": "1 minute",

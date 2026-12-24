@@ -38,10 +38,14 @@
     "fields": {
       "brightness": "Jasność",
       "dark_mode": "Tryb ciemny",
+      "keyboard_layout": "Układ klawiatury",
       "primary_color": "Kolor podstawowy",
       "screen_dim": "Przyciemnij ekran po",
       "screen_off": "Wyłącz ekran po",
       "secondary_color": "Kolor dodatkowy"
+    },
+    "keyboard": {
+      "automatic": "Automatyczny"
     },
     "idle": {
       "minutes_1": "1 minucie",

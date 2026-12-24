@@ -2,6 +2,8 @@ use crate::error::{Error, Result};
 use alloc::ffi::CString;
 use core::{ffi::CStr, ptr::null_mut};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+#[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+use xila::graphics::KeyboardLayout;
 use xila::graphics::appearance::{Appearance, MINIMUM_BRIGHTNESS};
 use xila::{
     executable::ExecutableContext,
@@ -31,6 +33,8 @@ pub struct AppearanceTab {
     /// Present only when the screen has brightness control.
     #[cfg(feature = "screen_idle")]
     idle: IdleControls,
+    #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+    keyboard_layout: *mut lvgl::lv_obj_t,
 }
 
 /// A change that an event asked for. It is applied and saved after the
@@ -43,6 +47,8 @@ enum Change {
     },
     #[cfg(feature = "screen_idle")]
     Idle,
+    #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+    KeyboardLayout,
 }
 
 /// The controls for the screen idle timeouts.
@@ -109,6 +115,8 @@ impl AppearanceTab {
                 dim: null_mut(),
                 off: null_mut(),
             },
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            keyboard_layout: null_mut(),
         }
     }
 
@@ -184,6 +192,22 @@ impl AppearanceTab {
                 lvgl::lv_dropdown_set_options(self.idle.off, options.as_ptr());
                 lvgl::lv_obj_set_width(self.idle.off, width);
             }
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            {
+                // Position 0 follows the language. The names of the layouts
+                // are the same in each language.
+                let mut options = alloc::string::String::from(t!("appearance.keyboard.automatic"));
+                for layout in KeyboardLayout::AVAILABLE {
+                    options.push('\n');
+                    options.push_str(layout.name().to_str().unwrap_or_default());
+                }
+                // LVGL copies this options string.
+                let options = CString::new(options)?;
+                let row = super::setting_row(tab, t!(c"appearance.fields.keyboard_layout"))?;
+                self.keyboard_layout = check(lvgl::lv_dropdown_create(row))?;
+                lvgl::lv_dropdown_set_options(self.keyboard_layout, options.as_ptr());
+                lvgl::lv_obj_set_width(self.keyboard_layout, width);
+            }
             self.sync_controls();
             self.status = create_label(tab, c"")?;
             lvgl::lv_obj_set_width(self.status, lvgl::lv_pct(100));
@@ -232,6 +256,16 @@ impl AppearanceTab {
             && (event.is_target(self.idle.dim) || event.is_target(self.idle.off))
         {
             self.change_idle(event.is_target(self.idle.dim));
+            return true;
+        }
+        #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+        if event.code == EventKind::ValueChanged && event.is_target(self.keyboard_layout) {
+            // SAFETY: the dropdown is live and the caller holds the lock.
+            let position = unsafe { lvgl::lv_dropdown_get_selected(self.keyboard_layout) };
+            self.appearance.keyboard_layout = (position as usize)
+                .checked_sub(1)
+                .and_then(|index| KeyboardLayout::AVAILABLE.get(index).copied());
+            self.pending = Some(Change::KeyboardLayout);
             return true;
         }
         if event.code != EventKind::ValueChanged
@@ -320,6 +354,12 @@ impl AppearanceTab {
                 let mut guard = graphics_manager.lock().await;
                 graphics_manager.set_screen_idle(&mut guard, self.appearance.screen_idle);
             }
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            Change::KeyboardLayout => {
+                let layout = self.appearance.keyboard_layout;
+                apply_keyboard_layout(graphics_manager, layout.unwrap_or(KeyboardLayout::DEFAULT))
+                    .await;
+            }
         }
         self.save(graphics_manager).await;
     }
@@ -404,6 +444,14 @@ impl AppearanceTab {
                 lvgl::lv_dropdown_set_selected(self.idle.dim, idle_position(idle.dim_seconds));
                 lvgl::lv_dropdown_set_selected(self.idle.off, idle_position(idle.off_seconds));
             }
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            {
+                let position = KeyboardLayout::AVAILABLE
+                    .iter()
+                    .position(|layout| Some(*layout) == self.appearance.keyboard_layout)
+                    .map_or(0, |index| index as u32 + 1);
+                lvgl::lv_dropdown_set_selected(self.keyboard_layout, position);
+            }
         }
     }
 
@@ -413,6 +461,21 @@ impl AppearanceTab {
             lvgl::lv_theme_shadcn_set_error(self.status, error);
         }
     }
+}
+
+/// Select the layout of the system keyboard.
+///
+/// Core takes the graphics guard for this call, which awaits its display state.
+/// The graphics loop of Core awaits the same state under the same lock, and no
+/// holder of that state waits for the lock.
+#[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "Core takes the graphics guard for this call"
+)]
+async fn apply_keyboard_layout(manager: &'static graphics::Manager, layout: KeyboardLayout) {
+    let mut guard = manager.lock().await;
+    manager.set_keyboard_layout(&mut guard, layout).await;
 }
 
 fn check(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
@@ -705,6 +768,37 @@ pub(crate) mod tests {
                 assert_eq!(saved.brightness, minimum);
             }
 
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            {
+                assert_eq!(lvgl::lv_dropdown_get_selected(tab.keyboard_layout), 0);
+                let count = KeyboardLayout::AVAILABLE.len();
+                assert!(count > 1);
+                assert_eq!(
+                    lvgl::lv_dropdown_get_option_count(tab.keyboard_layout) as usize,
+                    count + 1
+                );
+                // The last layout, then "Automatic", then the last layout again,
+                // so that the reopened tab has a choice to show.
+                for position in [count, 0, count] {
+                    lvgl::lv_dropdown_set_selected(tab.keyboard_layout, position as u32);
+                    assert!(
+                        handle(
+                            Event::new(EventKind::ValueChanged, tab.keyboard_layout, None),
+                            &mut tab,
+                            graphics,
+                            &mut guard
+                        )
+                        .await
+                    );
+                    assert_eq!(
+                        load().await.keyboard_layout,
+                        position
+                            .checked_sub(1)
+                            .map(|index| KeyboardLayout::AVAILABLE[index])
+                    );
+                }
+            }
+
             let mut reopened = AppearanceTab::new(context).await;
             reopened.create_ui(tabview).unwrap();
             assert_eq!(
@@ -717,6 +811,23 @@ pub(crate) mod tests {
                 reopened.dark_mode,
                 lvgl::LV_STATE_CHECKED
             ));
+            #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
+            assert_eq!(
+                lvgl::lv_dropdown_get_selected(reopened.keyboard_layout) as usize,
+                KeyboardLayout::AVAILABLE.len()
+            );
+            // A build with one layout has no choice. Each row is one child of
+            // the page, and the status label is the last one.
+            let rows =
+                3 + if tab.brightness.is_null() {
+                    0
+                } else {
+                    1 + 2 * u32::from(cfg!(feature = "screen_idle"))
+                } + u32::from(cfg!(any(
+                    feature = "keyboard-azerty",
+                    feature = "keyboard-qwertz"
+                )));
+            assert_eq!(lvgl::lv_obj_get_child_count(container), rows + 1);
             #[cfg(feature = "screen_idle")]
             {
                 assert_eq!(lvgl::lv_dropdown_get_selected(reopened.idle.dim), 2);

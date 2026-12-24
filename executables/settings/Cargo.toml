@@ -44,6 +44,11 @@ first-boot-assistant = []
 # Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery"]
 test_harness = ["task/test_harness"]
+# The choice of the on-screen keyboard layout on the Appearance tab. Each
+# feature adds a layout in Core. Without them, the build has QWERTY only, and
+# Settings has no choice.
+keyboard-azerty = ["xila/graphics_keyboard_azerty"]
+keyboard-qwertz = ["xila/graphics_keyboard_qwertz"]
 # The UTC offset form of the time zone section, which builds a TZ string from
 # an offset and daylight saving rules. Without it, Settings offers the zone
 # names (with a names feature) and the TZ string field.
