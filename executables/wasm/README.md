@@ -215,6 +215,35 @@ Enable `xila-wasm/task_metrics` in the host build to include the sampler and
 enable Core task metrics. Without this feature, the import returns status 3
 without reading guest memory.
 
+## MQTT client
+
+The feature `mqtt` of the guest API adds `wasm::mqtt`. A `Client` is one session
+of the device `/devices/network/mqtt_client`. It needs no host import, and a
+host build does not contain it.
+
+```rust,ignore
+let mut client = Client::connect(&Connect::new("broker.local"))?;
+while !matches!(client.wait_event()?, Event::Connected { .. }) {}
+client.publish("room/temperature", b"21.5", Quality::AtMostOnce, false)?;
+client.finish()?;
+```
+
+The device holds one command and one event. While the event has no reader, the
+session takes no commands, so a guest with one task that only waited for room
+would wait for ever. A command waits for room while no event arrives. When an
+event arrives first, the command fails with `ErrorKind::WouldBlock` and has no
+effect. Read the event, which is ready, then send the command again.
+
+| Call | Waits |
+|---|---|
+| A command | Until the device has room or an event arrives. It polls 100 times each second. |
+| `poll_event` | No |
+| `wait_event` | Until an event arrives. The host suspends the guest. |
+| `wait_event_for` | Until an event arrives or the limit passes. It polls 20 times each second. |
+
+A guest without a window can run as a service. It must read its events, so that
+the session can send its keep-alive packets.
+
 ## WASI Preview 1
 
 All 46 `wasi_snapshot_preview1` functions are provided (plus the Xila-specific

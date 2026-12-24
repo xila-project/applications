@@ -3248,6 +3248,7 @@ dependencies = [
  "xila-drivers-peripherals",
  "xila-executable",
  "xila-graphics-bindgen",
+ "xila-mqtt-frames",
  "xila-package-manifest",
  "xila-package-verification",
  "xila-peripherals",
