@@ -1,4 +1,6 @@
 use crate::error::{Error, Result};
+use alloc::string::String;
+use core::fmt::Write;
 use getargs_derive::GetArgs;
 use xila::io_error::Kind;
 use xila::{
@@ -6,6 +8,7 @@ use xila::{
     network::{GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE},
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
+use xila_network_retry::read_when_free;
 
 use super::{CommandContext, UserCommand};
 
@@ -48,33 +51,29 @@ async fn open_interface<C: CommandContext>(context: &C, interface: &str) -> Resu
         .map_err(Error::FailedToOpenFile)
 }
 
-async fn show_routes_interface<C: CommandContext>(
-    context: &mut C,
-    interface: &str,
-    file: &mut File<'_>,
-) -> crate::Result<()> {
-    let count = match file.as_synchronous_file_mut().control(GET_ROUTE_COUNT, &()) {
+/// The route lines of one interface, with one probe for each command.
+fn read_routes(interface: &str, file: &mut File<'_>) -> Result<String, Kind> {
+    let file = file.as_synchronous_file_mut();
+    let mut lines = String::new();
+    let count = match file.control(GET_ROUTE_COUNT, &()) {
         Ok(count) => count,
         // Not an interface, such as the HTTP client devices.
-        Err(Kind::Unsupported) => return Ok(()),
-        Err(error) => return Err(Error::FailedToOpenFile(error)),
+        Err(Kind::Unsupported) => return Ok(lines),
+        Err(error) => return Err(error),
     };
 
     for index in 0..count {
-        let route = file
-            .as_synchronous_file_mut()
-            .control(GET_ROUTE, &index)
-            .map_err(Error::FailedToOpenFile)?;
-        let route = xila::network::Route::try_from(route).map_err(Error::FailedToOpenFile)?;
-        context
-            .write_out_fmt(format_args!(
-                "{} via {} device {}\n",
-                route.cidr, route.via_router, interface
-            ))
-            .await?;
+        let route = file.control(GET_ROUTE, &index)?;
+        let route = xila::network::Route::try_from(route)?;
+        // A write to a `String` does not fail.
+        let _ = writeln!(
+            lines,
+            "{} via {} device {}",
+            route.cidr, route.via_router, interface
+        );
     }
 
-    Ok(())
+    Ok(lines)
 }
 
 async fn show_routes<C: CommandContext>(
@@ -96,33 +95,32 @@ async fn show_routes<C: CommandContext>(
         }
 
         let mut file = open_interface(context, &entry.name).await?;
-        show_routes_interface(context, &entry.name, &mut file).await?;
+        let mut lines = String::new();
+        read_when_free(&mut || {
+            lines = read_routes(&entry.name, &mut file)?;
+            Ok(())
+        })
+        .await
+        .map_err(Error::FailedToOpenFile)?;
+        context.write_out_fmt(format_args!("{lines}")).await?;
     }
 
     Ok(())
 }
 
-async fn show_address_interface<C: CommandContext>(
-    context: &mut C,
-    file: &mut File<'_>,
-) -> crate::Result<()> {
-    let count = file
-        .as_synchronous_file_mut()
-        .control(GET_IP_ADDRESS_COUNT, &())
-        .map_err(Error::FailedToOpenFile)?;
+/// The address lines of one interface, with one probe for each command.
+fn read_addresses(file: &mut File<'_>) -> Result<String, Kind> {
+    let file = file.as_synchronous_file_mut();
+    let mut lines = String::new();
 
-    for index in 0..count {
-        let address = file
-            .as_synchronous_file_mut()
-            .control(GET_IP_ADDRESS, &index)
-            .map_err(Error::FailedToOpenFile)?;
-        let address = xila::network::IpCidr::try_from(address).map_err(Error::FailedToOpenFile)?;
-        context
-            .write_out_fmt(format_args!("   {} \n", address))
-            .await?;
+    for index in 0..file.control(GET_IP_ADDRESS_COUNT, &())? {
+        let address = file.control(GET_IP_ADDRESS, &index)?;
+        let address = xila::network::IpCidr::try_from(address)?;
+        // A write to a `String` does not fail.
+        let _ = writeln!(lines, "   {address} ");
     }
 
-    Ok(())
+    Ok(lines)
 }
 
 async fn show_address<C: CommandContext>(
@@ -193,7 +191,14 @@ async fn show_address<C: CommandContext>(
             ))
             .await?;
 
-        show_address_interface(context, &mut file).await?;
+        let mut lines = String::new();
+        read_when_free(&mut || {
+            lines = read_addresses(&mut file)?;
+            Ok(())
+        })
+        .await
+        .map_err(Error::FailedToOpenFile)?;
+        context.write_out_fmt(format_args!("{lines}")).await?;
 
         index += 1;
     }

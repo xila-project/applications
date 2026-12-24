@@ -32,6 +32,7 @@ miniserde = { workspace = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
 settings = { workspace = true, optional = true }
+xila_network_retry = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 shell_authentication = { workspace = true, features = ["test-harness"] }

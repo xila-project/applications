@@ -1,18 +1,19 @@
 use super::wifi::{WifiPanel, station_capabilities};
 use crate::{Error, Result, tabs::network::open_interface};
-use alloc::{boxed::Box, string::String};
-use core::fmt::Write;
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::ptr::null_mut;
+use device::wifi::WifiCapabilities;
 use xila::{
     graphics::{self, EventKind, lvgl},
     internationalization::t,
     log,
     network::{
         GET_DNS_SERVER, GET_DNS_SERVER_COUNT, GET_HARDWARE_ADDRESS, GET_IP_ADDRESS,
-        GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT, MacAddress,
+        GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT,
     },
     virtual_file_system::File,
 };
+use xila_network_retry::read_when_free;
 
 #[derive(Default)]
 struct IpConfigurationTab {
@@ -25,6 +26,9 @@ struct IpConfigurationTab {
     pub _gateway_input: *mut lvgl::lv_obj_t,
     pub _dns_inputs: [*mut lvgl::lv_obj_t; 3],
 }
+
+/// The values under each heading of the General tab, each one NUL-terminated.
+type GeneralValues = [Vec<String>; 4];
 
 struct GeneralTab {
     pub _list: *mut lvgl::lv_obj_t,
@@ -51,90 +55,63 @@ pub struct InterfacePanel {
 }
 
 impl InterfacePanel {
-    fn create_general_tab(
-        parent: *mut lvgl::lv_obj_t,
-        file: &mut File<'_>,
-        hardware_address: MacAddress,
-    ) -> Result<GeneralTab> {
+    /// Show the values of [`Self::read_general_values`]. The caller holds the
+    /// graphics lock.
+    fn create_general_tab(parent: *mut lvgl::lv_obj_t, values: &GeneralValues) -> GeneralTab {
+        let headings = [
+            t!(c"network.fields.mac_address"),
+            t!(c"network.fields.address"),
+            t!(c"network.fields.routes"),
+            t!(c"network.fields.dns_servers"),
+        ];
         unsafe {
             let list = lvgl::lv_list_create(parent);
+            lvgl::lv_obj_set_size(list, lvgl::lv_pct(100), lvgl::lv_pct(100));
 
-            let mut format_buffer = String::with_capacity(64);
-
-            {
-                lvgl::lv_obj_set_size(list, lvgl::lv_pct(100), lvgl::lv_pct(100));
-
-                write!(
-                    format_buffer,
-                    "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}\0",
-                    hardware_address[0],
-                    hardware_address[1],
-                    hardware_address[2],
-                    hardware_address[3],
-                    hardware_address[4],
-                    hardware_address[5]
-                )
-                .ok();
-                lvgl::lv_list_add_text(list, t!(c"network.fields.mac_address").as_ptr());
-
-                lvgl::lv_list_add_button(list, null_mut(), format_buffer.as_ptr() as _);
-            }
-
-            {
-                let ip_count = file
-                    .as_synchronous_file_mut()
-                    .control(GET_IP_ADDRESS_COUNT, &())?;
-
-                lvgl::lv_list_add_text(list, t!(c"network.fields.address").as_ptr());
-
-                for index in 0..ip_count {
-                    let ip = file
-                        .as_synchronous_file_mut()
-                        .control(GET_IP_ADDRESS, &index)?;
-                    let ip = xila::network::IpCidr::try_from(ip)?;
-                    format_buffer.clear();
-                    write!(format_buffer, "{}\0", ip).ok();
-
-                    lvgl::lv_list_add_button(list, null_mut(), format_buffer.as_ptr() as _);
+            for (heading, values) in headings.into_iter().zip(values) {
+                lvgl::lv_list_add_text(list, heading.as_ptr());
+                for value in values {
+                    lvgl::lv_list_add_button(list, null_mut(), value.as_ptr() as _);
                 }
             }
 
-            {
-                let route_count = file
-                    .as_synchronous_file_mut()
-                    .control(GET_ROUTE_COUNT, &())?;
-
-                lvgl::lv_list_add_text(list, t!(c"network.fields.routes").as_ptr());
-
-                for index in 0..route_count {
-                    let route = file.as_synchronous_file_mut().control(GET_ROUTE, &index)?;
-                    let route = xila::network::Route::try_from(route)?;
-                    format_buffer.clear();
-                    write!(format_buffer, "{} via {}\0", route.cidr, route.via_router).ok();
-                    lvgl::lv_list_add_button(list, null_mut(), format_buffer.as_ptr() as _);
-                }
-            }
-
-            {
-                let dns_count = file
-                    .as_synchronous_file_mut()
-                    .control(GET_DNS_SERVER_COUNT, &())?;
-
-                lvgl::lv_list_add_text(list, t!(c"network.fields.dns_servers").as_ptr());
-
-                for index in 0..dns_count {
-                    let dns = file
-                        .as_synchronous_file_mut()
-                        .control(GET_DNS_SERVER, &index)?;
-                    let dns = xila::network::IpAddress::try_from(dns)?;
-                    format_buffer.clear();
-                    write!(format_buffer, "{}\0", dns).ok();
-                    lvgl::lv_list_add_button(list, null_mut(), format_buffer.as_ptr() as _);
-                }
-            }
-
-            Ok(GeneralTab { _list: list })
+            GeneralTab { _list: list }
         }
+    }
+
+    /// Read the values of the General tab with one probe for each command.
+    fn read_general_values(
+        file: &mut File<'_>,
+    ) -> core::result::Result<GeneralValues, xila::io_error::Kind> {
+        let file = file.as_synchronous_file_mut();
+        let mut values = GeneralValues::default();
+        let [hardware_addresses, addresses, routes, servers] = &mut values;
+
+        let address = file.control(GET_HARDWARE_ADDRESS, &())?;
+        hardware_addresses.push(format!(
+            "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}\0",
+            address[0], address[1], address[2], address[3], address[4], address[5]
+        ));
+
+        for index in 0..file.control(GET_IP_ADDRESS_COUNT, &())? {
+            let address = file.control(GET_IP_ADDRESS, &index)?;
+            let address = xila::network::IpCidr::try_from(address)?;
+            addresses.push(format!("{address}\0"));
+        }
+
+        for index in 0..file.control(GET_ROUTE_COUNT, &())? {
+            let route = file.control(GET_ROUTE, &index)?;
+            let route = xila::network::Route::try_from(route)?;
+            routes.push(format!("{} via {}\0", route.cidr, route.via_router));
+        }
+
+        for index in 0..file.control(GET_DNS_SERVER_COUNT, &())? {
+            let server = file.control(GET_DNS_SERVER, &index)?;
+            let server = xila::network::IpAddress::try_from(server)?;
+            servers.push(format!("{server}\0"));
+        }
+
+        Ok(values)
     }
 
     fn create_ip_configuration_tab(
@@ -270,10 +247,6 @@ impl InterfacePanel {
         }
     }
 
-    async fn get_mac_address(file: &mut File<'_>) -> Result<MacAddress> {
-        Ok(file.control(GET_HARDWARE_ADDRESS, &()).await?)
-    }
-
     /// Read the interface, then build the panel under the graphics lock. The
     /// caller must not hold the lock.
     pub async fn new(
@@ -284,11 +257,17 @@ impl InterfacePanel {
     ) -> Result<Self> {
         let virtual_file_system = context.virtual_file_system;
         let mut file = open_interface(virtual_file_system, &interface).await?;
-        let hardware_address = Self::get_mac_address(&mut file).await?;
+        let mut values = GeneralValues::default();
+        read_when_free(&mut || {
+            values = Self::read_general_values(&mut file)?;
+            Ok(())
+        })
+        .await?;
+        let station = station_capabilities(&mut file).await?;
 
         let (panel, unused) = {
             let _guard = graphics_manager.lock().await;
-            Self::build(interface, parent_tabview, file, hardware_address)?
+            Self::build(interface, parent_tabview, file, &values, station)?
         };
         // `File::close` does not suspend, so a cancellation cannot drop the
         // panel here, without the lock.
@@ -306,8 +285,9 @@ impl InterfacePanel {
     fn build(
         interface: String,
         parent_tabview: *mut lvgl::lv_obj_t,
-        mut file: File<'static>,
-        hardware_address: MacAddress,
+        file: File<'static>,
+        values: &GeneralValues,
+        station: Option<WifiCapabilities>,
     ) -> Result<(Self, Option<File<'static>>)> {
         // Create a container for the entire configuration panel
         let main_container = unsafe { lvgl::lv_obj_create(parent_tabview) };
@@ -397,10 +377,10 @@ impl InterfacePanel {
         };
 
         // Create general tab content
-        let _general_tab = Self::create_general_tab(general_tab, &mut file, hardware_address)?;
+        let _general_tab = Self::create_general_tab(general_tab, values);
 
         let mut unused = None;
-        let wifi = match station_capabilities(&mut file)? {
+        let wifi = match station {
             Some(capabilities) => {
                 let page =
                     unsafe { lvgl::lv_tabview_add_tab(config_tabview, t!(c"wifi.title").as_ptr()) };
@@ -480,5 +460,131 @@ impl Drop for InterfacePanel {
             lvgl::lv_obj_delete(self.main_container);
             log::information!("Interface panel for {} has been deleted", self.interface);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::tabs::network::NetworkTab;
+    use xila::{network::InterfaceKind, task, users::UserIdentifier};
+
+    /// An interface whose network stack is busy for the first probe of each set of
+    /// reads, as when the interface runner holds it. The set then answers.
+    #[expect(clippy::disallowed_types, reason = "host-only unit test")]
+    #[derive(Default)]
+    struct BusyInterface(core::sync::atomic::AtomicBool);
+
+    impl xila::file_system::MountOperations for BusyInterface {}
+    impl xila::file_system::DirectCharacterDevice for BusyInterface {}
+    impl xila::file_system::DirectBaseOperations for BusyInterface {
+        fn read(
+            &self,
+            _: &mut core::task::Context<'_>,
+            _: &mut [u8],
+            _: xila::file_system::Size,
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
+            core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+        }
+
+        fn write(
+            &self,
+            _: &mut core::task::Context<'_>,
+            _: &[u8],
+            _: xila::file_system::Size,
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
+            core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+        }
+
+        fn control(
+            &self,
+            context: &mut core::task::Context<'_>,
+            command: xila::file_system::ControlCommandIdentifier,
+            _: &xila::shared::AnyByLayout,
+            output: &mut xila::shared::AnyByLayout,
+        ) -> core::task::Poll<xila::io_error::Result<()>> {
+            use xila::file_system::ControlCommand;
+            use xila::network::*;
+
+            if (command == GET_KIND::IDENTIFIER || command == GET_HARDWARE_ADDRESS::IDENTIFIER)
+                && !self
+                    .0
+                    .fetch_xor(true, core::sync::atomic::Ordering::Relaxed)
+            {
+                context.waker().wake_by_ref();
+                return core::task::Poll::Pending;
+            }
+            core::task::Poll::Ready(match command {
+                GET_KIND::IDENTIFIER => {
+                    GET_KIND::cast_output(output).map(|kind| *kind = InterfaceKind::Ethernet as u8)
+                }
+                IS_LINK_UP::IDENTIFIER => IS_LINK_UP::cast_output(output).map(|up| *up = 1),
+                GET_STATE::IDENTIFIER => GET_STATE::cast_output(output).map(|state| *state = 1),
+                GET_HARDWARE_ADDRESS::IDENTIFIER => GET_HARDWARE_ADDRESS::cast_output(output)
+                    .map(|address| *address = [2, 0, 0, 0, 0, 1]),
+                GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER => {
+                    GET_MAXIMUM_TRANSMISSION_UNIT::cast_output(output).map(|size| *size = 1500)
+                }
+                GET_IP_ADDRESS_COUNT::IDENTIFIER => {
+                    GET_IP_ADDRESS_COUNT::cast_output(output).map(|count| *count = 1)
+                }
+                GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output)
+                    .map(|address| *address = IpCidr::new_ipv4([192, 168, 1, 10], 24).into()),
+                GET_ROUTE_COUNT::IDENTIFIER => {
+                    GET_ROUTE_COUNT::cast_output(output).map(|count| *count = 1)
+                }
+                GET_ROUTE::IDENTIFIER => GET_ROUTE::cast_output(output)
+                    .map(|route| *route = Route::new_default_ipv4([192, 168, 1, 1]).into()),
+                GET_DNS_SERVER_COUNT::IDENTIFIER => {
+                    GET_DNS_SERVER_COUNT::cast_output(output).map(|count| *count = 1)
+                }
+                GET_DNS_SERVER::IDENTIFIER => GET_DNS_SERVER::cast_output(output)
+                    .map(|server| *server = IpAddress::new_ipv4([8, 8, 8, 8]).into()),
+                _ => Err(xila::io_error::Kind::Unsupported),
+            })
+        }
+    }
+
+    #[task::test]
+    async fn reads_a_busy_interface() {
+        let context = testing::initialize(false, false).await.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        context
+            .virtual_file_system
+            .mount_character_device(task, "/devices/network/busy0", BusyInterface::default())
+            .await
+            .unwrap();
+
+        let interfaces = NetworkTab::new(context).read_interfaces().await.unwrap();
+        assert_eq!(
+            interfaces,
+            [(String::from("busy0"), InterfaceKind::Ethernet, true)]
+        );
+
+        let mut file = open_interface(context.virtual_file_system, "busy0")
+            .await
+            .unwrap();
+        let mut values = GeneralValues::default();
+        read_when_free(&mut || {
+            values = InterfacePanel::read_general_values(&mut file)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            values,
+            [
+                ["02:00:00:00:00:01\0"],
+                ["192.168.1.10/24\0"],
+                ["0.0.0.0/0 via 192.168.1.1\0"],
+                ["8.8.8.8\0"],
+            ]
+            .map(|values| values.map(String::from).to_vec())
+        );
+        assert_eq!(station_capabilities(&mut file).await, Ok(None));
     }
 }

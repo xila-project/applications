@@ -17,6 +17,7 @@ use xila::{
     shared::future::{SingleCopy, single_copy},
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
+use xila_network_retry::read_when_free;
 
 pub struct NetworkTab {
     context: &'static xila::executable::ExecutableContext,
@@ -50,26 +51,15 @@ impl NetworkTab {
     ) -> Result<Option<(InterfaceKind, bool)>> {
         let virtual_file_system = &self.context.virtual_file_system;
         let mut file = open_interface(virtual_file_system, interface_name).await?;
-        let status = match file
-            .as_synchronous_file_mut()
-            .control(network::GET_KIND, &())
-        {
-            Ok(kind) => {
-                // Unknown payload bytes are invalid, as in the shell commands.
-                let kind = InterfaceKind::try_from(kind)
-                    .map_err(|_| xila::io_error::Kind::InvalidArgument)?;
-                let up = file
-                    .as_synchronous_file_mut()
-                    .control(network::IS_LINK_UP, &())?;
-                let up = bool::try_from(up).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
-                Ok(Some((kind, up)))
-            }
-            // Protocol clients share this directory but are not interfaces.
-            Err(xila::io_error::Kind::Unsupported) => Ok(None),
-            Err(error) => Err(error),
-        };
+        let mut status = None;
+        let result = read_when_free(&mut || {
+            status = read_kind_status(&mut file)?;
+            Ok(())
+        })
+        .await;
         file.close(virtual_file_system).await?;
-        Ok(status?)
+        result?;
+        Ok(status)
     }
 
     /// The name, the kind and the link state of each interface.
@@ -309,6 +299,22 @@ impl NetworkTab {
             }
         }
     }
+}
+
+/// The kind and the link state of one interface, or `None` for a protocol
+/// client, which shares the directory of the interfaces.
+fn read_kind_status(file: &mut File<'_>) -> xila::io_error::Result<Option<(InterfaceKind, bool)>> {
+    let file = file.as_synchronous_file_mut();
+    let kind = match file.control(network::GET_KIND, &()) {
+        Ok(kind) => kind,
+        Err(xila::io_error::Kind::Unsupported) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // Unknown payload bytes are invalid, as in the shell commands.
+    let kind = InterfaceKind::try_from(kind).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
+    let up = file.control(network::IS_LINK_UP, &())?;
+    let up = bool::try_from(up).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
+    Ok(Some((kind, up)))
 }
 
 pub async fn open_interface<'a>(
