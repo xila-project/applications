@@ -755,3 +755,103 @@ async fn connect_uses_wpa2_on_a_wpa2_wpa3_network_without_wpa3() {
         "{output}"
     );
 }
+
+/// An interface whose network stack is busy for the first probe of each set of
+/// reads, as when the interface runner holds it. The set then answers.
+#[expect(clippy::disallowed_types, reason = "host-only unit test")]
+#[derive(Default)]
+struct BusyInterface(core::sync::atomic::AtomicBool);
+
+impl xila::file_system::MountOperations for BusyInterface {}
+impl xila::file_system::DirectCharacterDevice for BusyInterface {}
+impl xila::file_system::DirectBaseOperations for BusyInterface {
+    fn read(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+
+    fn control(
+        &self,
+        context: &mut core::task::Context<'_>,
+        command: xila::file_system::ControlCommandIdentifier,
+        _: &xila::shared::AnyByLayout,
+        output: &mut xila::shared::AnyByLayout,
+    ) -> core::task::Poll<xila::io_error::Result<()>> {
+        use xila::file_system::ControlCommand;
+        use xila::network::*;
+
+        if (command == GET_ROUTE_COUNT::IDENTIFIER || command == GET_IP_ADDRESS_COUNT::IDENTIFIER)
+            && !self
+                .0
+                .fetch_xor(true, core::sync::atomic::Ordering::Relaxed)
+        {
+            context.waker().wake_by_ref();
+            return core::task::Poll::Pending;
+        }
+        core::task::Poll::Ready(match command {
+            GET_KIND::IDENTIFIER => {
+                GET_KIND::cast_output(output).map(|kind| *kind = InterfaceKind::Ethernet as u8)
+            }
+            IS_LINK_UP::IDENTIFIER => IS_LINK_UP::cast_output(output).map(|up| *up = 1),
+            GET_STATE::IDENTIFIER => GET_STATE::cast_output(output).map(|state| *state = 1),
+            GET_HARDWARE_ADDRESS::IDENTIFIER => GET_HARDWARE_ADDRESS::cast_output(output)
+                .map(|address| *address = [2, 0, 0, 0, 0, 1]),
+            GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER => {
+                GET_MAXIMUM_TRANSMISSION_UNIT::cast_output(output).map(|size| *size = 1500)
+            }
+            GET_IP_ADDRESS_COUNT::IDENTIFIER => {
+                GET_IP_ADDRESS_COUNT::cast_output(output).map(|count| *count = 1)
+            }
+            GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output)
+                .map(|address| *address = IpCidr::new_ipv4([192, 168, 1, 10], 24).into()),
+            GET_ROUTE_COUNT::IDENTIFIER => {
+                GET_ROUTE_COUNT::cast_output(output).map(|count| *count = 1)
+            }
+            GET_ROUTE::IDENTIFIER => GET_ROUTE::cast_output(output)
+                .map(|route| *route = Route::new_default_ipv4([192, 168, 1, 1]).into()),
+            _ => Err(xila::io_error::Kind::Unsupported),
+        })
+    }
+}
+
+#[task::test]
+async fn ip_waits_for_a_busy_interface() {
+    let mut shell = shell(b"").await;
+    shell
+        .context
+        .virtual_file_system
+        .mount_character_device(
+            shell.task,
+            "/devices/network/busy0",
+            BusyInterface::default(),
+        )
+        .await
+        .unwrap();
+    for command in ["ip address", "ip route"] {
+        let status = shell.execute_line(command).await.unwrap();
+        assert_eq!(status, 0, "{}", contents(&shell, "/shell-errors").await);
+    }
+    let output = contents(&shell, "/shell-output").await;
+    assert!(
+        output.contains("busy0 [Enabled, Up, MTU: 1500]"),
+        "{output}"
+    );
+    assert!(output.contains("192.168.1.10/24"), "{output}");
+    assert!(
+        output.contains("0.0.0.0/0 via 192.168.1.1 device busy0"),
+        "{output}"
+    );
+}

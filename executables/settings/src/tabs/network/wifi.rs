@@ -16,6 +16,7 @@ use xila::{
     internationalization::t,
     virtual_file_system::File,
 };
+use xila_network_retry::read_when_free;
 
 pub(crate) struct WifiPanel {
     file: File<'static>,
@@ -33,8 +34,21 @@ pub(crate) struct WifiPanel {
     message: Option<&'static CStr>,
 }
 /// The capabilities of a Wi-Fi interface that can join a network, or `None`
-/// for any other interface.
-pub(crate) fn station_capabilities(
+/// for any other interface. The caller must not hold the graphics lock: a
+/// busy network stack makes this wait.
+pub(crate) async fn station_capabilities(
+    file: &mut File<'_>,
+) -> xila::io_error::Result<Option<WifiCapabilities>> {
+    let mut capabilities = None;
+    read_when_free(&mut || {
+        capabilities = read_station_capabilities(file)?;
+        Ok(())
+    })
+    .await?;
+    Ok(capabilities)
+}
+
+fn read_station_capabilities(
     file: &mut File<'_>,
 ) -> xila::io_error::Result<Option<WifiCapabilities>> {
     let file = file.as_synchronous_file_mut();
@@ -42,10 +56,11 @@ pub(crate) fn station_capabilities(
     if xila::network::InterfaceKind::try_from(kind)? != xila::network::InterfaceKind::WiFi {
         return Ok(None);
     }
-    Ok(file
-        .control(device::wifi::GET_WIFI_CAPABILITIES, &())
-        .ok()
-        .filter(|capabilities| capabilities.station != 0))
+    match file.control(device::wifi::GET_WIFI_CAPABILITIES, &()) {
+        Ok(capabilities) => Ok(Some(capabilities).filter(|capabilities| capabilities.station != 0)),
+        Err(xila::io_error::Kind::WouldBlock) => Err(xila::io_error::Kind::WouldBlock),
+        Err(_) => Ok(None),
+    }
 }
 
 impl WifiPanel {

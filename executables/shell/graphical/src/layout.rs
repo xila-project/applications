@@ -10,6 +10,7 @@ use xila::log;
 use xila::network;
 use xila::network::InterfaceKind;
 use xila::virtual_file_system::{Directory, File};
+use xila_network_retry::read_when_free;
 
 // Only the local time of day is displayed. Bound calendar conversion
 // independently of the signed timestamp range, including far-future and
@@ -283,34 +284,38 @@ impl Layout {
         self.last_update = Some(now);
     }
 
-    async fn get_interface_symbol(&self, file: &mut File<'_>) -> Result<Option<&CStr>> {
-        let kind = match file
-            .as_synchronous_file_mut()
-            .control(network::GET_KIND, &())
-        {
+    async fn get_interface_symbol(file: &mut File<'_>) -> Result<Option<&'static CStr>> {
+        let mut symbol = None;
+        read_when_free(&mut || {
+            symbol = Self::read_interface_symbol(file)?;
+            Ok(())
+        })
+        .await
+        .map_err(Error::FailedToOpenDirectory)?;
+        Ok(symbol)
+    }
+
+    /// The symbol of an interface that is up, with one probe for each command.
+    fn read_interface_symbol(file: &mut File<'_>) -> xila::io_error::Result<Option<&'static CStr>> {
+        let file = file.as_synchronous_file_mut();
+        let kind = match file.control(network::GET_KIND, &()) {
             Ok(kind) => kind,
             // HTTP(S) clients are protocol endpoints, not network interfaces.
             Err(xila::io_error::Kind::Unsupported) => return Ok(None),
-            Err(error) => return Err(Error::FailedToOpenDirectory(error)),
+            Err(error) => return Err(error),
         };
-        let kind = InterfaceKind::try_from(kind).map_err(Error::FailedToOpenDirectory)?;
-        let is_up = file
-            .as_synchronous_file_mut()
-            .control(network::IS_LINK_UP, &())
-            .map_err(Error::FailedToOpenDirectory)?;
-        let is_up = bool::try_from(is_up)
-            .map_err(|_| Error::FailedToOpenDirectory(xila::io_error::Kind::InvalidArgument))?;
+        let kind = InterfaceKind::try_from(kind)?;
+        let is_up = file.control(network::IS_LINK_UP, &())?;
+        let is_up = bool::try_from(is_up).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
         if !is_up {
             return Ok(None);
         }
 
-        let symbol = match kind {
+        Ok(Some(match kind {
             InterfaceKind::WiFi => symbol::WIFI,
             InterfaceKind::Ethernet => symbol::NETWORK_WIRED,
             InterfaceKind::Unknown => c"?",
-        };
-
-        Ok(Some(symbol))
+        }))
     }
 
     async fn get_network_symbol(&self) -> Result<&CStr> {
@@ -347,7 +352,7 @@ impl Layout {
                 .await
                 .map_err(Error::FailedToOpenDirectory)?;
 
-                let symbol = self.get_interface_symbol(&mut file).await?;
+                let symbol = Self::get_interface_symbol(&mut file).await?;
 
                 if let Some(symbol) = symbol {
                     return Ok(symbol);
@@ -649,5 +654,92 @@ mod clock_tests {
                 assert_eq!(text, expected, "{language}");
             }
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use xila::{task, users::UserIdentifier};
+
+    /// An interface whose network stack is busy for the first probe of each set of
+    /// reads, as when the interface runner holds it. The set then answers.
+    #[expect(clippy::disallowed_types, reason = "host-only unit test")]
+    #[derive(Default)]
+    struct BusyInterface(core::sync::atomic::AtomicBool);
+
+    impl xila::file_system::MountOperations for BusyInterface {}
+    impl xila::file_system::DirectCharacterDevice for BusyInterface {}
+    impl xila::file_system::DirectBaseOperations for BusyInterface {
+        fn read(
+            &self,
+            _: &mut core::task::Context<'_>,
+            _: &mut [u8],
+            _: xila::file_system::Size,
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
+            core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+        }
+
+        fn write(
+            &self,
+            _: &mut core::task::Context<'_>,
+            _: &[u8],
+            _: xila::file_system::Size,
+        ) -> core::task::Poll<xila::io_error::Result<usize>> {
+            core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+        }
+
+        fn control(
+            &self,
+            context: &mut core::task::Context<'_>,
+            command: xila::file_system::ControlCommandIdentifier,
+            _: &xila::shared::AnyByLayout,
+            output: &mut xila::shared::AnyByLayout,
+        ) -> core::task::Poll<xila::io_error::Result<()>> {
+            use xila::file_system::ControlCommand;
+            use xila::network::*;
+
+            if command == GET_KIND::IDENTIFIER
+                && !self
+                    .0
+                    .fetch_xor(true, core::sync::atomic::Ordering::Relaxed)
+            {
+                context.waker().wake_by_ref();
+                return core::task::Poll::Pending;
+            }
+            core::task::Poll::Ready(match command {
+                GET_KIND::IDENTIFIER => {
+                    GET_KIND::cast_output(output).map(|kind| *kind = InterfaceKind::Ethernet as u8)
+                }
+                IS_LINK_UP::IDENTIFIER => IS_LINK_UP::cast_output(output).map(|up| *up = 1),
+                _ => Err(xila::io_error::Kind::Unsupported),
+            })
+        }
+    }
+
+    #[task::test]
+    async fn the_network_icon_waits_for_a_busy_interface() {
+        let context = testing::initialize(false, false).await.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        context
+            .virtual_file_system
+            .mount_character_device(task, "/devices/network/busy0", BusyInterface::default())
+            .await
+            .unwrap();
+        let mut file = File::open(
+            context.virtual_file_system,
+            task,
+            "/devices/network/busy0",
+            AccessFlags::Read.into(),
+        )
+        .await
+        .unwrap();
+
+        let symbol = Layout::get_interface_symbol(&mut file).await.unwrap();
+        assert_eq!(symbol, Some(symbol::NETWORK_WIRED));
     }
 }

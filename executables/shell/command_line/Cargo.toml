@@ -13,6 +13,7 @@ shell_authentication = { workspace = true }
 base64 = { version = "0.22", default-features = false, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
+xila_network_retry = { workspace = true, optional = true }
 embedded-i18n = { workspace = true }
 device = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
@@ -45,7 +46,7 @@ line-editing = ["dep:device"]
 history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
-network = ["xila/network", "dep:xila_http"]
+network = ["xila/network", "dep:xila_http", "dep:xila_network_retry"]
 # The `crash` command: list, show, export and clear crash reports. Off on
 # flash-constrained boards, which build this shell without it.
 crash-command = ["xila/crash", "dep:base64"]

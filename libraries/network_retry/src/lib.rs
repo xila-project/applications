@@ -1,0 +1,41 @@
+//! Network status reads while other tasks share the network stack.
+
+#![no_std]
+
+use io_error::{Kind, Result};
+
+/// The reads that [`read_when_free`] tries before it reports the busy stack.
+pub const ATTEMPTS: u32 = 1000;
+
+/// Run `read` again while it returns [`Kind::WouldBlock`].
+///
+/// A synchronous control probes the network stack one time. `read` sends a
+/// complete set of such probes, so this function needs one await point only,
+/// and `read` starts again from its first command after a busy stack.
+pub async fn read_when_free(read: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    for _ in 1..ATTEMPTS {
+        match read() {
+            Err(Kind::WouldBlock) => task::yield_now().await,
+            result => return result,
+        }
+    }
+    read()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stack_that_stays_busy_ends_the_read() {
+        let mut attempts = 0;
+
+        let result = embassy_futures::block_on(read_when_free(&mut || {
+            attempts += 1;
+            Err(Kind::WouldBlock)
+        }));
+
+        assert_eq!(result, Err(Kind::WouldBlock));
+        assert_eq!(attempts, ATTEMPTS);
+    }
+}

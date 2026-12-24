@@ -2375,6 +2375,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-drivers-peripherals",
  "xila-little-fs",
+ "xila-network-retry",
  "xila-package-application",
  "xila-peripherals",
  "xila-shell-authentication",
@@ -2593,6 +2594,7 @@ dependencies = [
  "xila-device",
  "xila-drivers-core",
  "xila-little-fs",
+ "xila-network-retry",
  "xila-settings",
  "xila-shell-authentication",
  "xila-task",
@@ -2801,6 +2803,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-network-retry"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "xila-io-error",
+ "xila-task",
+]
+
+[[package]]
 name = "xila-package-application"
 version = "0.1.0"
 dependencies = [
@@ -2934,6 +2945,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-drivers-peripherals",
  "xila-little-fs",
+ "xila-network-retry",
  "xila-peripherals",
  "xila-task",
  "xila-testing",

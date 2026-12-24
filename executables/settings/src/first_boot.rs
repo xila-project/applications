@@ -338,7 +338,7 @@ async fn find_station(
 ) -> Result<Option<(File<'static>, device::wifi::WifiCapabilities)>> {
     for (name, ..) in NetworkTab::new(context).read_interfaces().await? {
         let mut file = tabs::network::open_interface(context.virtual_file_system, &name).await?;
-        if let Some(capabilities) = station_capabilities(&mut file)? {
+        if let Some(capabilities) = station_capabilities(&mut file).await? {
             return Ok(Some((file, capabilities)));
         }
     }
