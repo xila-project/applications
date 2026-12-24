@@ -639,6 +639,16 @@ pub async fn install_verified(
         let native = is_native(manifest.target());
         let name = manifest.name().to_string();
         let version = manifest.version().to_string();
+        // Only the named package can lose its pin, whatever the archive holds
+        // when it is read.
+        #[cfg(feature = "discard-developer-key")]
+        if mode == Mode::UpgradeDiscardingKey
+            && session.discarded_key_package.as_ref() != Some(&name)
+        {
+            return Err(format!(
+                "--discard-developer-key names another package: the archive holds {name}"
+            ));
+        }
         #[cfg(feature = "package-services")]
         {
             services = services::check(

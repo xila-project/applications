@@ -95,7 +95,7 @@ cargo clippy --locked -p xila-settings --all-targets --features xila/graphics_re
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
 # The workspace command builds the package command without its options. This one enables them.
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services -- -D warnings
+cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key -- -D warnings
 """
 
 [tasks."ci:clippy-wamr"]

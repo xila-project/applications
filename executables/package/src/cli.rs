@@ -27,6 +27,11 @@ pub struct Options<'a> {
     /// Local archive only: accept an unknown publisher, still checking hashes.
     #[arg(long = "allow-untrusted", conflicts_with = "public_key")]
     pub allow_untrusted: bool,
+    /// With --allow-untrusted, for upgrade: also replace the installed NAME
+    /// that pins a developer key. The new installation pins no key.
+    #[cfg(feature = "discard-developer-key")]
+    #[arg(long = "discard-developer-key", requires = "allow_untrusted")]
+    pub discard_developer_key: Option<&'a str>,
     /// Use this repository when several provide the package.
     #[arg(long)]
     pub repository: Option<&'a str>,
@@ -264,6 +269,24 @@ mod tests {
         ]);
         assert_eq!(upgrade.options.rotation, Some("/2.json"));
         assert!(parse(&args(&["install", "/x.xpk", "--rotation", "/2.json"])).is_err());
+    }
+
+    #[cfg(feature = "discard-developer-key")]
+    #[test]
+    fn a_discarded_key_needs_an_untrusted_archive() {
+        let parts = [
+            "install",
+            "/x.xpk",
+            "--allow-untrusted",
+            "--discard-developer-key",
+            "dev.xila.clock",
+        ];
+        assert_eq!(
+            install(&parts).options.discard_developer_key,
+            Some("dev.xila.clock")
+        );
+        let without = ["install", "/x.xpk", "--discard-developer-key", "a"];
+        assert!(parse(&args(&without)).is_err());
     }
 
     #[test]

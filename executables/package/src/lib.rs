@@ -211,6 +211,28 @@ fn describe(installed: &install::Installed) -> String {
     }
 }
 
+/// The lines about the developer key that an upgrade discarded, or nothing
+/// when the replaced installation pinned none.
+#[cfg(feature = "discard-developer-key")]
+fn discarded_key(installed: &install::Installed) -> String {
+    let Activated::Upgraded {
+        previous: Some(previous),
+    } = &installed.activated
+    else {
+        return String::new();
+    };
+    let Some(pin) = &previous.package_key else {
+        return String::new();
+    };
+    let old = xila_package_manifest::decode_public_key(&pin.public_key)
+        .map(|key| xila_package_manager::trust::fingerprint(&key))
+        .unwrap_or_else(|| "invalid key".into());
+    format!(
+        "\nDiscarded the pinned developer key of {}.\nOld key fingerprint: {old}\nNew key fingerprint: none. The next upgrade accepts each key.",
+        installed.name
+    )
+}
+
 /// Write the lines about services that `session` collected.
 #[cfg(feature = "package-services")]
 async fn write_report(
@@ -242,6 +264,19 @@ async fn install_command(
     {
         session.allow_services = options.allow_services;
     }
+    #[cfg(feature = "discard-developer-key")]
+    let mode = match options.discard_developer_key {
+        None => mode,
+        Some(name) if mode == Mode::Upgrade => {
+            session.discarded_key_package = Some(name.into());
+            Mode::UpgradeDiscardingKey
+        }
+        Some(_) => {
+            return Err(
+                "--discard-developer-key applies to upgrade without --allow-downgrade".into(),
+            );
+        }
+    };
     if mode == Mode::UpgradeOrDowngrade {
         write_line(
             standard,
@@ -290,10 +325,16 @@ async fn install_command(
                 )
                 .await?;
                 if options.allow_untrusted {
-                    format!(
+                    #[allow(unused_mut)]
+                    let mut line = format!(
                         "{} (publisher NOT authenticated; hashes verified).",
                         describe(&installed)
-                    )
+                    );
+                    #[cfg(feature = "discard-developer-key")]
+                    if mode == Mode::UpgradeDiscardingKey {
+                        line.push_str(&discarded_key(&installed));
+                    }
+                    line
                 } else {
                     format!(
                         "{} (manifest signature with the given key and payload hashes verified).",
