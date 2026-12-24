@@ -4,18 +4,19 @@
 extern crate alloc;
 
 use alloc::{vec, vec::Vec};
+use loopback::HOST;
 use xila::{
     executable::ExecutableContext,
-    file_system::AccessFlags,
     network::{
-        ADD_IP_ADDRESS, IpCidr, IpCidrAbi, Port, TcpSocket, create_loopback_device,
+        Port, TcpSocket,
         mqtt::{Configuration, MqttClientDevice},
     },
     task::TaskIdentifier,
-    virtual_file_system::File,
 };
 
-const HOST: [u8; 4] = [127, 0, 0, 1];
+#[path = "loopback.rs"]
+pub mod loopback;
+
 /// The type and flags of a publication with quality 0, and its retain flag.
 pub const PUBLISH: u8 = 0x30;
 pub const RETAIN: u8 = 0x01;
@@ -23,23 +24,8 @@ pub const DISCONNECT: [u8; 2] = [0xe0, 0];
 
 /// Mounts a loopback interface and the MQTT client device.
 pub async fn mount(context: &'static ExecutableContext, task: TaskIdentifier) {
+    loopback::mount(context, task).await;
     let network = context.network_manager.unwrap();
-    let (packets, controller) = create_loopback_device();
-    network
-        .mount_interface(task, "loopback0", packets, controller, None)
-        .await
-        .unwrap();
-    let mut interface = File::open(
-        context.virtual_file_system,
-        task,
-        "/devices/network/loopback0",
-        AccessFlags::Write.into(),
-    )
-    .await
-    .unwrap();
-    let address = IpCidrAbi::from(IpCidr::new_ipv4(HOST, 8));
-    interface.control(ADD_IP_ADDRESS, &address).await.unwrap();
-    interface.close(context.virtual_file_system).await.unwrap();
     let device = MqttClientDevice::new(network, context.task_manager, Configuration::DEFAULT);
     context
         .virtual_file_system
@@ -52,12 +38,7 @@ pub struct Broker(TcpSocket);
 
 impl Broker {
     pub async fn listen(context: &'static ExecutableContext, port: u16) -> Self {
-        let network = context.network_manager.unwrap();
-        let socket = network.new_tcp_socket(2048, 2048, None).await.unwrap();
-        socket
-            .with_mutable(|socket| socket.listen(port).unwrap())
-            .await;
-        Self(socket)
+        Self(loopback::listen(context, port).await)
     }
 
     /// Accepts one client. Returns its connect packet.

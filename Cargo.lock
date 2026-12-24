@@ -3305,6 +3305,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-drivers-peripherals",
  "xila-executable",
+ "xila-file-system",
  "xila-graphics-bindgen",
  "xila-mqtt-frames",
  "xila-package-manifest",
@@ -3334,6 +3335,13 @@ dependencies = [
 [[package]]
 name = "xila-wasm-response"
 version = "0.1.0"
+
+[[package]]
+name = "xila-wasm-tcp-guest"
+version = "0.1.0"
+dependencies = [
+ "xila-wasm",
+]
 
 [[package]]
 name = "xila-wasm-wasm-test"
