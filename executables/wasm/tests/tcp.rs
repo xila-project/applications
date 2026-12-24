@@ -105,8 +105,8 @@ async fn a_slow_server_cannot_extend_the_deadline() {
     const PORT: u16 = 51315;
     run("silent", PORT, async |_, mut server| {
         accept(&mut server, PORT).await;
-        // Fewer bytes than the guest wants, for longer than its deadline.
-        for _ in 0..40 {
+        // The guest writes after its deadline. Until then, a byte always arrives in time.
+        while !server.can_read().await {
             send(&mut server, b"x").await;
             task::sleep(Duration::from_millis(10)).await;
         }

@@ -21,10 +21,10 @@ Core has a TCP client behind the device `/devices/network/tcp_client` (Core deci
 
 ## Impact on the design priorities
 
-- Flash memory: zero. The client is in the module of a guest that uses it. The host needs no new import.
-- RAM: the client holds a descriptor and a time. The connection uses about 2.5 KiB in Core.
+- Flash memory: the host runtime needs no new import and no new code. The client is in the module of a guest that uses it. The device of Core is necessary, and it adds 13,028 bytes to the firmware (Core decision 0399).
+- RAM: the client holds a descriptor and a time. The connection uses about 2.5 KiB in Core. After the drop, Core keeps this memory until the server closes its side, for at most 15 seconds. Core does not limit the number of connections, so a guest must wait before it connects again.
 - CPU time: 100 attempts each second while the guest waits for an answer. None while it connects.
-- Security and stability: the device decides which user can connect. The guest API adds no right.
+- Security and stability: the device decides which user can connect. The guest API adds no right. The network rights of a service do not limit a WebAssembly guest: a service runs as root and can open the device.
 - Maintainability: about 160 lines, without a protocol.
 
 ## Alternatives that were rejected
@@ -44,3 +44,4 @@ Core has a TCP client behind the device `/devices/network/tcp_client` (Core deci
 - [Issue 635](https://github.com/xila-project/applications/issues/635)
 - [Core decision 0399](https://github.com/xila-project/core/blob/main/documentation/decisions/0399-add-a-tcp-client-device.md)
 - [Decision 0059](0059-wait-for-devices-in-wasi-descriptor-calls.md)
+- [Issue 693](https://github.com/xila-project/applications/issues/693), the message of the installer about network rights

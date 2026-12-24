@@ -32,6 +32,9 @@
 //! | [`ErrorKind::NotFound`] | The host has no TCP device. |
 //! | [`ErrorKind::PermissionDenied`] | The user of the guest cannot open the device. |
 //! | [`ErrorKind::InvalidInput`] | The host is empty or longer than 240 bytes, the port is zero, or the limit is zero or longer than 49 days. |
+//! | [`ErrorKind::NetworkDown`], [`ErrorKind::HostUnreachable`] | The board has no network or no route to the server. |
+//! | An input/output error (`EIO`) | The name does not resolve. |
+//! | [`ErrorKind::ResourceBusy`] | The host cannot start the connection now. |
 //! | [`ErrorKind::ConnectionRefused`] | No program listens on the port of the server. |
 //! | [`ErrorKind::ConnectionReset`] | The server ended an open connection. |
 //! | [`ErrorKind::TimedOut`] | The time limit or the deadline passed. |
@@ -43,7 +46,10 @@
 //!
 //! - The connection is plain. The device has no Transport Layer Security.
 //! - Only the owner and the group of the device can open it.
-//! - Each connection uses about 2.5 KiB of the memory of the host.
+//! - Each connection uses about 2.5 KiB of the memory of the host. After the
+//!   drop, the host keeps this memory until the server closes its side, for at
+//!   most 15 seconds. The host does not limit the number of connections. Wait
+//!   before you connect again after an error.
 
 extern crate std;
 
