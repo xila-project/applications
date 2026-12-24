@@ -14,7 +14,7 @@ use dashboard::{
     model::Reload,
     net::device::Devices,
     query::CHART_POINTS,
-    response::{PanelData, Series, spread},
+    response::{PanelData, spread},
     storage::Storage,
     text::{age, error_message},
 };
@@ -498,7 +498,7 @@ impl Interface {
                             set_text(*legend, &series.name)?;
                         }
                     }
-                    if let Some((minimum, maximum)) = Self::draw_chart(chart, &data.series)? {
+                    if let Some((minimum, maximum)) = Self::draw_chart(chart, data)? {
                         footer = t!(
                             "tile.range",
                             minimum = format_value(minimum, panel.unit(), panel.decimals),
@@ -521,7 +521,8 @@ impl Interface {
 
     /// Draws the series scaled to their common range, each sample at its time,
     /// and returns that range.
-    unsafe fn draw_chart(chart: &Chart, series: &[Series]) -> wasm::Result<Option<(f64, f64)>> {
+    unsafe fn draw_chart(chart: &Chart, data: &PanelData) -> wasm::Result<Option<(f64, f64)>> {
+        let series = &data.series;
         let range = series.iter().flat_map(|series| series.points.iter()).fold(
             None,
             |range: Option<(f32, f32)>, value| match range {
@@ -529,11 +530,7 @@ impl Interface {
                 Some((low, high)) => Some((low.min(*value), high.max(*value))),
             },
         );
-        let window = series
-            .iter()
-            .filter_map(|series| series.span)
-            .reduce(|window, span| (window.0.min(span.0), window.1.max(span.1)))
-            .unwrap_or_default();
+        let window = data.window.unwrap_or_default();
         let mut slots = [None; CHART_POINTS as usize];
         let mut values = [POINT_NONE; CHART_POINTS as usize];
         for (position, series_slot) in chart.slots.iter().enumerate() {

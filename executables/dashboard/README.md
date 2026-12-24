@@ -24,7 +24,7 @@ token.
   A *chart* panel spans two columns and shows the last value of its top
   series, a line chart of up to three series (those with the highest last
   value) and the minimum and maximum shown. Each sample shows at its time
-  inside the range that the series of the panel cover.
+  inside the time range of the response.
 - **Refresh:** on the configured period, and when a tile or the grid is
   tapped. The reload button fetches the dashboard definition again; it does
   not change how values refresh.
