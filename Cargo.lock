@@ -2248,6 +2248,7 @@ dependencies = [
  "xila-memory",
  "xila-memory-file-system",
  "xila-network",
+ "xila-services",
  "xila-shared",
  "xila-task",
  "xila-time",
@@ -2975,6 +2976,23 @@ dependencies = [
  "embedded-i18n",
  "xila-wasm",
  "xila-wasm-guest-build",
+]
+
+[[package]]
+name = "xila-services"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/core?branch=main#7e1d59f9b0b6c722e27c37d7c75d0281e14afb87"
+dependencies = [
+ "miniserde",
+ "xila-executable",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-lifecycle",
+ "xila-log",
+ "xila-shared",
+ "xila-task",
+ "xila-users",
+ "xila-virtual-file-system",
 ]
 
 [[package]]

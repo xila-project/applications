@@ -30,6 +30,11 @@ pub struct Options<'a> {
     /// Use this repository when several provide the package.
     #[arg(long)]
     pub repository: Option<&'a str>,
+    /// Accept the services of the package: they start at each boot and run as
+    /// root.
+    #[cfg(feature = "package-services")]
+    #[arg(long = "allow-services")]
+    pub allow_services: bool,
 }
 
 /// What `Install::package` designates.

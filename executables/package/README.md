@@ -14,6 +14,7 @@ sudo package upgrade dev.xila.clock
 sudo package upgrade /temporary/clock-0.2.0.xpk
 sudo package upgrade dev.xila.clock@0.1.0 --allow-downgrade
 sudo package upgrade /temporary/clock-0.3.0.xpk --public-key /temporary/new.pub --rotation /temporary/2.json
+sudo package install dev.example.sensor --allow-services
 sudo package remove dev.xila.clock
 sudo package recover
 package list
@@ -226,6 +227,46 @@ failure status if a check or an upgrade fails, or if they stop early.
 `list --upgradable` does not take the package lock. If another package
 operation is running or was interrupted, the output names its package.
 
+## Services
+
+The `package-services` Cargo feature installs the services of a package. It is
+off by default. Without it, the installer refuses a package that has files
+`services/<name>.json`, because the package would install and not work. The board
+also needs the service supervisor of Core (`xila/services`), which defines the
+[service files](https://github.com/xila-project/core/tree/main/subsystems/services#service-files).
+
+**A service starts at each boot and runs as root**
+([Core #1304](https://github.com/xila-project/core/issues/1304)). So it gives a
+package full control of the device. The installer refuses a package with
+services. For each service, it shows the program, the arguments and the network
+rights. To accept them, add `--allow-services`.
+
+- A newer version keeps the approval if the origin pins a package key and the
+  version has only services that are installed, with the same or fewer network
+  rights. The program and the arguments of a service can change. A new service,
+  a new network right and `--allow-downgrade` need the option again.
+  `package upgrade --all` does not accept the option.
+- A change that fails gives back the service files that were there before it. It
+  does not enable another service of the installed version.
+- An upgrade writes a service file again, also after an edit. A file that the
+  administrator removed counts as a new service.
+- The installer writes `/system/services/<package identifier>.<name>.json` and
+  replaces `@bundle/` at the start of a value with the path of the bundle.
+- It refuses a service name with a period or with more than 64 bytes, a file that
+  Core cannot read or that has more than 512 bytes, and a package that brings
+  the device above 8 services.
+- A network right needs the capability `network.connect`, `network.listen` or
+  `network.resolve` in the manifest.
+
+A change takes effect at the next boot. A service that runs during an upgrade or
+a removal continues until it ends or the device restarts.
+
+After a power cut, no service starts that differs from the installed version.
+`package list` reports the interruption. Until `package recover` or the next
+command that changes packages, a service that the upgrade changes, adds or
+removes does not start. Decision
+0064 gives the details.
+
 ## Native packages
 
 A package whose target does not start with `wasm32-` holds native code. Every
@@ -370,3 +411,4 @@ The application must be explicitly registered in each native platform's
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0043. Install native packages with the rules of WebAssembly packages](../../documentation/decisions/0043-install-native-packages-like-webassembly-packages.md)
+- [0064. Install package services only on approval](../../documentation/decisions/0064-install-package-services-on-approval.md)

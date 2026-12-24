@@ -41,6 +41,8 @@ use xila_package_verification::{
     MAX_PUBLIC_KEY_BYTES, MAX_SIGNATURE_BYTES, Sha256Verifier, SuitePublicKey,
 };
 
+#[cfg(feature = "package-services")]
+use crate::services;
 use crate::{
     repository,
     transaction::{LAYOUT, Session},
@@ -234,19 +236,33 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
             running
         ));
     }
-    // Until capability consent and sandbox policy are implemented, do not
-    // silently grant declared capabilities to newly installed code.
-    if !manifest.capabilities().is_empty() {
-        return Err("package requests capabilities; installation policy is not implemented".into());
-    }
+    let mut has_program = false;
     for file in manifest.files() {
         let file = file.map_err(|e| format!("invalid package manifest: {e:?}"))?;
-        // A native executable has no extension convention; `.wasm` marks WebAssembly.
-        if xila_package_manifest::is_bundle_executable(&file.path)
-            && file.path.ends_with(".wasm") != native_package
-        {
-            return Ok(());
+        // Without its services, the package installs but does not work.
+        #[cfg(not(feature = "package-services"))]
+        if file.path.starts_with("services/") && file.path.ends_with(".json") {
+            return Err("package has services, which this firmware cannot install".into());
         }
+        // A native executable has no extension convention; `.wasm` marks WebAssembly.
+        has_program |= xila_package_manifest::is_bundle_executable(&file.path)
+            && file.path.ends_with(".wasm") != native_package;
+    }
+    // Until capability consent and sandbox policy are implemented, do not
+    // silently grant declared capabilities to newly installed code.
+    // `services::check` accepts the network capabilities of approved services.
+    #[cfg(feature = "package-services")]
+    let refused = manifest
+        .capabilities()
+        .iter()
+        .any(|capability| services::network_right(capability).is_none());
+    #[cfg(not(feature = "package-services"))]
+    let refused = !manifest.capabilities().is_empty();
+    if refused {
+        return Err(CAPABILITIES_REFUSED.into());
+    }
+    if has_program {
+        return Ok(());
     }
     Err(if native_package {
         "package contains no bundled native executable"
@@ -560,6 +576,9 @@ async fn developer_key(
     PackageKey::new(generation, key).map_err(|e| format!("unsupported developer key: {e:?}"))
 }
 
+pub(crate) const CAPABILITIES_REFUSED: &str =
+    "package requests capabilities; installation policy is not implemented";
+
 const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
 
 /// Where an archive comes from, and what authenticates it.
@@ -578,6 +597,10 @@ pub enum Source<'a> {
         repository: &'a str,
         entry: &'a RegistryEntry,
     },
+}
+
+fn hexadecimal(digest: &[u8; 32]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Verify `archive` into a staging directory, then activate it. With
@@ -603,6 +626,8 @@ pub async fn install_verified(
     };
     let (staging_name, staging) = new_staging(vfs, task).await?;
     let mut digest = [0; 32];
+    #[cfg(feature = "package-services")]
+    let mut services = Vec::new();
     let verified = async {
         let expected = entry.map(|entry| &entry.archive);
         let manifest = extract(vfs, task, archive, &staging, key, expected, &mut digest).await?;
@@ -614,6 +639,16 @@ pub async fn install_verified(
         let native = is_native(manifest.target());
         let name = manifest.name().to_string();
         let version = manifest.version().to_string();
+        #[cfg(feature = "package-services")]
+        {
+            services = services::check(
+                session,
+                &staging,
+                &manifest,
+                key.is_some() && mode == Mode::Upgrade,
+            )
+            .await?;
+        }
         drop(manifest);
         seal_tree(vfs, task, &staging, native).await?;
         let package_key = match (entry, key) {
@@ -621,6 +656,15 @@ pub async fn install_verified(
             (None, Some(key)) => Some(developer_key(session, &name, key, rotations.len()).await?),
             (None, None) => None,
         };
+        // Last: `services::complete` restores the services after a failure.
+        #[cfg(feature = "package-services")]
+        services::prepare(
+            &mut session.storage,
+            &name,
+            &hexadecimal(&digest),
+            &services,
+        )
+        .await?;
         Ok::<_, String>((name, version, package_key))
     }
     .await;
@@ -633,6 +677,8 @@ pub async fn install_verified(
             };
         }
     };
+    #[cfg(feature = "package-services")]
+    let package = name.clone();
     let origin = Origin {
         schema: Some(ORIGIN_SCHEMA_URL.into()),
         format_version: ORIGIN_FORMAT_VERSION,
@@ -641,12 +687,12 @@ pub async fn install_verified(
         version: version.clone(),
         // Format the digest here, so that no string is allocated during the
         // earlier steps, which need more memory.
-        archive_sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+        archive_sha256: hexadecimal(&digest),
         package_key,
     };
     #[cfg(all(test, target_os = "linux"))]
     crate::heap_probe::start_activation();
-    match installation::activate(
+    let installed = match installation::activate(
         &mut session.storage,
         &LAYOUT,
         &staging_name,
@@ -684,7 +730,10 @@ pub async fn install_verified(
                 Err(cleanup) => Err(format!("{problem}; recovery also failed: {cleanup}")),
             }
         }
-    }
+    };
+    #[cfg(feature = "package-services")]
+    let installed = services::complete(session, &package, &services, installed).await;
+    installed
 }
 
 /// Read the manifest at the start of a local archive, without trusting it:

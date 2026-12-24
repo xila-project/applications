@@ -56,8 +56,8 @@ tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions
-# The workspace run tests the package command without the updates. This one enables them.
-cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates
+# The workspace run tests the package command without its options. This one enables them.
+cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services
 # The workspace run enables debugging. This run covers file transfer without it.
 cargo nextest run --locked -p xila-transfer-application --features development_transfer
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
@@ -71,7 +71,7 @@ description = "Measure the peak heap of a package installation on the host"
 run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
 
 [tasks."size:probe"]
-description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_updates, settings, shell, shell_full or transfer"
+description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_services, installer_updates, settings, shell, shell_full or transfer"
 run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]
