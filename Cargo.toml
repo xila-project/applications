@@ -106,6 +106,7 @@ members = [
   "executables/format",
   "executables/wasm",
   "executables/wasm/tests/mqtt_guest",
+  "executables/wasm/tests/tcp_guest",
   "executables/wasm/tests/wasm_test",
   "executables/package",
   "executables/activity",

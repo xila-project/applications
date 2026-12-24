@@ -244,6 +244,30 @@ effect. Read the event, which is ready, then send the command again.
 A guest without a window can run as a service. It must read its events, so that
 the session can send its keep-alive packets.
 
+## TCP client
+
+The feature `tcp` of the guest API adds `wasm::tcp`. A `Client` is one connection
+of the device `/devices/network/tcp_client`. It needs no host import, and a host
+build does not contain it.
+
+```rust,ignore
+let limit = Duration::from_secs(2);
+let mut client = Client::connect("192.168.1.50", 502, limit)?;
+client.set_deadline(Instant::now() + limit);
+client.write_all(b"question")?;
+client.read_exact(&mut answer)?;
+```
+
+`Client` implements `Read` and `Write` of the standard library. Each call waits
+until the deadline and then fails with `ErrorKind::TimedOut`, so a silent server
+cannot block a guest with one task. Set a new deadline before each exchange.
+While the client connects, the host suspends the guest. While it reads or
+writes, the guest asks the device 100 times each second.
+
+The connection has no Transport Layer Security. Only the owner and the group of
+the device can open it. A guest of another user gets
+`ErrorKind::PermissionDenied`.
+
 ## WASI Preview 1
 
 All 46 `wasi_snapshot_preview1` functions are provided (plus the Xila-specific
@@ -611,6 +635,7 @@ such as fs-verity.
 - [0058. Check an absolute real-time deadline every second](../../documentation/decisions/0058-check-the-realtime-clock-every-second.md)
 - [0059. Wait for devices in WASI descriptor calls](../../documentation/decisions/0059-wait-for-devices-in-wasi-descriptor-calls.md)
 - [0065. Share the MQTT frames between the guest API and the shell](../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
+- [0066. Give guests a TCP client with a deadline](../../documentation/decisions/0066-give-guests-a-tcp-client-with-a-deadline.md)
 
 ## Engine selection
 

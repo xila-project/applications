@@ -8,8 +8,8 @@
 //!   over `wasi_snapshot_preview1` and, when the `graphics` feature is enabled,
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
 //!   functions backed by the `host.xila_graphics_call_retry` import, along with
-//!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `mqtt` feature adds a client
-//!   of the MQTT device.
+//!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `mqtt` and `tcp`
+//!   features add clients of the MQTT and TCP devices.
 //! - **Host runtime (`engine_wasmi` and `engine_wamr` features)**:
 //!   The WebAssembly runner (`WasmExecutable`), WASI Preview 1 host imports,
 //!   guest memory translation, and host-side graphics call dispatch.
