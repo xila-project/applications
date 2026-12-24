@@ -33,7 +33,8 @@
       "new_password": "新しいパスワード",
       "password": "パスワード",
       "username": "ユーザー名"
-    }
+    },
+    "title": "アカウントの作成"
   },
   "overview": {
     "title": "開いているアプリケーション",

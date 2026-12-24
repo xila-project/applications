@@ -33,7 +33,8 @@
       "new_password": "New password",
       "password": "Password",
       "username": "User name"
-    }
+    },
+    "title": "Create your account"
   },
   "overview": {
     "title": "Open applications",

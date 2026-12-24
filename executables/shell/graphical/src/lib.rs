@@ -841,6 +841,27 @@ mod tests {
         }
 
         #[task::test]
+        async fn login_form_that_is_too_high_starts_at_the_top_of_its_window() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let login = Login::new(standard.context).await.unwrap();
+
+            manager
+                .lock_function_sync(|| unsafe {
+                    let screen = lvgl::lv_screen_active();
+                    let window = lvgl::lv_obj_get_child(screen, -1);
+                    // The height that the on-screen keyboard leaves.
+                    lvgl::lv_obj_set_height(window, 80);
+                    lvgl::lv_obj_update_layout(window);
+                    assert!(lvgl::lv_obj_get_y(lvgl::lv_obj_get_child(window, 0)) >= 0);
+                    Ok(())
+                })
+                .unwrap();
+
+            drop(login);
+        }
+
+        #[task::test]
         async fn shell_teardown_keeps_screen_and_open_application_window_alive() {
             static SCREEN_DELETE: &str = "screen";
             static PILL_DELETE: &str = "pill";
@@ -1686,6 +1707,7 @@ mod tests {
             ));
             // The form is the normal login, and no session started.
             assert!(!login.is_creating_first_account());
+            assert!(!has_account_heading(manager));
             assert_eq!(login.get_logged_user(), None);
             assert!(context.users_manager.get_user_identifier("alice").is_err());
             assert_eq!(
@@ -1701,6 +1723,54 @@ mod tests {
             #[cfg(feature = "first-boot-assistant")]
             skip_first_boot_assistant(&mut login, manager).await;
             assert_eq!(login.get_logged_user(), Some(other));
+        }
+
+        /// Whether the login card shows the heading of the first account.
+        fn has_account_heading(manager: &'static graphics::Manager) -> bool {
+            manager
+                .lock_function_sync(|| unsafe {
+                    let window = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), -1);
+                    let card = lvgl::lv_obj_get_child(window, 0);
+                    let heading = xila::internationalization::t!(c"login.title");
+                    Ok((0..lvgl::lv_obj_get_child_count(card) as i32).any(|index| {
+                        let child = lvgl::lv_obj_get_child(card, index);
+                        lvgl::lv_obj_check_type(child, &raw const lvgl::lv_label_class)
+                            && core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(child)) == heading
+                    }))
+                })
+                .unwrap()
+        }
+
+        #[task::test]
+        async fn account_heading_fits_a_narrow_card() {
+            let standard = testing::initialize(false, false).await;
+            let manager = headless_graphics_manager().await;
+            let context = context_without_account(&standard, manager).await;
+            let login = Login::new(context).await.unwrap();
+            assert!(has_account_heading(manager));
+
+            manager
+                .lock_function_sync(|| unsafe {
+                    let window = lvgl::lv_obj_get_child(lvgl::lv_screen_active(), -1);
+                    lvgl::lv_obj_set_width(window, 128);
+                    lvgl::lv_obj_update_layout(window);
+                    let card = lvgl::lv_obj_get_child(window, 0);
+                    let heading = lvgl::lv_obj_get_child(card, 0);
+                    assert!(lvgl::lv_obj_get_x(heading) >= 0);
+                    assert!(
+                        lvgl::lv_obj_get_width(heading) <= lvgl::lv_obj_get_content_width(card)
+                    );
+                    let button =
+                        lvgl::lv_obj_get_child_by_type(card, 0, &raw const lvgl::lv_button_class);
+                    let label = lvgl::lv_obj_get_child(button, 0);
+                    assert!(
+                        lvgl::lv_obj_get_width(label) <= lvgl::lv_obj_get_content_width(button)
+                    );
+                    Ok(())
+                })
+                .unwrap();
+
+            drop(login);
         }
 
         #[task::test]

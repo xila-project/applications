@@ -40,6 +40,30 @@ fn wipe(text: &mut String) {
     bytes.clear();
 }
 
+/// Center the card in the form only while it fits.
+///
+/// LVGL centers a card that is too high partly above the window, where no
+/// scroll reaches it, for example while the on-screen keyboard is open.
+unsafe extern "C" fn place_card(event: *mut lvgl::lv_event_t) {
+    // SAFETY: LVGL calls this with a live form, under the graphics lock.
+    unsafe {
+        let form = lvgl::lv_event_get_current_target_obj(event);
+        let card = lvgl::lv_obj_get_child(form, 0);
+        if card.is_null() {
+            return;
+        }
+        let place = if lvgl::lv_obj_get_height(card) > lvgl::lv_obj_get_content_height(form) {
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START
+        } else {
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER
+        };
+        // A style change starts a new layout, which sends this event again.
+        if lvgl::lv_obj_get_style_flex_main_place(form, lvgl::LV_PART_MAIN) != place {
+            lvgl::lv_obj_set_style_flex_main_place(form, place, lvgl::LV_STATE_DEFAULT);
+        }
+    }
+}
+
 pub(crate) struct LoginWidgets {
     user_name_text_area: *mut lvgl::lv_obj_t,
     password_text_area: *mut lvgl::lv_obj_t,
@@ -65,6 +89,8 @@ pub struct Login {
     setting_first_password: bool,
     /// The device has no account and this form creates the first one.
     creating_first_account: bool,
+    /// The heading of the first account form, or null.
+    heading: *mut lvgl::lv_obj_t,
     user: Option<UserIdentifier>,
     /// The first boot assistant and the new account that logs in when it
     /// closes.
@@ -140,6 +166,7 @@ impl Login {
             error_label: widgets.error_label,
             setting_first_password: false,
             creating_first_account: false,
+            heading: core::ptr::null_mut(),
             user: None,
             #[cfg(feature = "first-boot-assistant")]
             assistant: None,
@@ -174,6 +201,13 @@ impl Login {
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
                 lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
             );
+            // The window or the card can change its height.
+            for code in [
+                lvgl::lv_event_code_t_LV_EVENT_SIZE_CHANGED,
+                lvgl::lv_event_code_t_LV_EVENT_CHILD_CHANGED,
+            ] {
+                lvgl::lv_obj_add_event_cb(root, Some(place_card), code, core::ptr::null_mut());
+            }
 
             let card = lvgl::lv_obj_create(root);
             if card.is_null() {
@@ -289,6 +323,13 @@ impl Login {
             }
 
             lvgl::lv_label_set_text(label, t!(c"login.actions.submit").as_ptr());
+            // A long text wraps in a narrow card.
+            lvgl::lv_obj_set_width(label, lvgl::lv_pct(100));
+            lvgl::lv_obj_set_style_text_align(
+                label,
+                lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                lvgl::LV_STATE_DEFAULT,
+            );
             lvgl::lv_obj_center(label);
 
             (button, label)
@@ -436,6 +477,26 @@ impl Login {
                 self.button_label,
                 t!(c"login.actions.create_account").as_ptr(),
             );
+            // The title is over the fields. Without memory, the form has none.
+            let card = lvgl::lv_obj_get_parent(self.user_name_text_area);
+            let title = lvgl::lv_label_create(card);
+            if !title.is_null() {
+                lvgl::lv_label_set_text(title, t!(c"login.title").as_ptr());
+                lvgl::lv_obj_set_style_text_font(
+                    title,
+                    fonts::get_font_large(),
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                // A narrow card wraps the title.
+                lvgl::lv_obj_set_width(title, lvgl::lv_pct(100));
+                lvgl::lv_obj_set_style_text_align(
+                    title,
+                    lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                    lvgl::LV_STATE_DEFAULT,
+                );
+                lvgl::lv_obj_move_to_index(title, lvgl::lv_obj_get_index(self.user_name_text_area));
+                self.heading = title;
+            }
         }
         self.clear_error();
     }
@@ -462,6 +523,10 @@ impl Login {
     fn stop_first_account(&mut self) {
         self.creating_first_account = false;
         unsafe {
+            if !self.heading.is_null() {
+                lvgl::lv_obj_delete(self.heading);
+                self.heading = core::ptr::null_mut();
+            }
             lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr());
             lvgl::lv_textarea_set_placeholder_text(
                 self.password_text_area,
