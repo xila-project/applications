@@ -14,6 +14,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 COPY = ROOT / 'config/lvgl/lv_conf.h'
 CORE_SOURCE = 'git+https://github.com/xila-project/core?branch=main#'
+NEEDS_LOCKED_CORE = ('This check needs the locked Core revision. If a local override replaces Core, '
+                     'remove the override and restore Cargo.lock.')
 
 
 def core_header(metadata):
@@ -22,16 +24,21 @@ def core_header(metadata):
                  if package['name'] == 'xila-graphics'
                  and (package['source'] or '').startswith(CORE_SOURCE)]
     if len(manifests) != 1:
-        raise SystemExit(f'expected one locked xila-graphics package, found {len(manifests)}')
+        raise SystemExit(f'expected one locked xila-graphics package, found {len(manifests)}. '
+                         f'{NEEDS_LOCKED_CORE}')
     return manifests[0].parent / 'include/lv_conf.h'
 
 
 def main(arguments):
     if arguments not in ([], ['--update']):
         raise SystemExit(__doc__)
-    output = subprocess.run(
-        ['cargo', 'metadata', '--locked', '--format-version', '1'],
-        cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout
+    try:
+        output = subprocess.run(
+            ['cargo', 'metadata', '--locked', '--format-version', '1'],
+            cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout
+    except subprocess.CalledProcessError:
+        # Cargo has already printed its own error.
+        raise SystemExit(f'cargo metadata --locked failed. {NEEDS_LOCKED_CORE}') from None
     expected = core_header(json.loads(output)).read_bytes()
     if arguments:
         COPY.write_bytes(expected)
