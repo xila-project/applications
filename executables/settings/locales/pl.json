@@ -8,15 +8,9 @@
   "network": {
     "fields": {
       "address": "Adres",
-      "configuration_mode": "Tryb konfiguracji",
       "dns_servers": "Serwery DNS",
-      "gateway": "Brama",
       "mac_address": "Adres MAC",
       "routes": "Trasy"
-    },
-    "modes": {
-      "dhcp": "DHCP",
-      "static": "Statyczny"
     },
     "status": {
       "no_interfaces": "Brak interfejsu sieciowego"
@@ -58,7 +52,6 @@
     }
   },
   "actions": {
-    "apply": "Zastosuj",
     "cancel": "Anuluj"
   },
   "errors": {
@@ -148,7 +141,6 @@
     }
   },
   "common": {
-    "none": "Brak",
     "unknown": "nieznany"
   },
   "app": {

@@ -8,15 +8,9 @@
   "network": {
     "fields": {
       "address": "Adresse",
-      "configuration_mode": "Mode de configuration",
       "dns_servers": "Serveurs DNS",
-      "gateway": "Passerelle",
       "mac_address": "Adresse MAC",
       "routes": "Routes"
-    },
-    "modes": {
-      "dhcp": "DHCP",
-      "static": "Statique"
     },
     "status": {
       "no_interfaces": "Aucune interface réseau"
@@ -58,7 +52,6 @@
     }
   },
   "actions": {
-    "apply": "Appliquer",
     "cancel": "Annuler"
   },
   "errors": {
@@ -148,7 +141,6 @@
     }
   },
   "common": {
-    "none": "Aucun",
     "unknown": "inconnu"
   },
   "app": {

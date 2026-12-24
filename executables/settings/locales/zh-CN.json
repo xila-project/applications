@@ -13,7 +13,6 @@
     }
   },
   "actions": {
-    "apply": "应用",
     "cancel": "取消"
   },
   "app": {
@@ -55,7 +54,6 @@
     }
   },
   "common": {
-    "none": "无",
     "unknown": "未知"
   },
   "errors": {
@@ -123,15 +121,9 @@
   "network": {
     "fields": {
       "address": "地址",
-      "configuration_mode": "配置模式",
       "dns_servers": "DNS 服务器",
-      "gateway": "网关",
       "mac_address": "MAC 地址",
       "routes": "路由"
-    },
-    "modes": {
-      "dhcp": "DHCP",
-      "static": "静态"
     },
     "status": {
       "no_interfaces": "没有网络接口"
