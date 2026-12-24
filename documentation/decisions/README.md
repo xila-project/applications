@@ -67,3 +67,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0062](0062-free-the-terminal-behind-a-small-device-node.md) | Free the terminal behind a small device node | Proposed | 2026-12-23 |
 | [0063](0063-select-the-interactive-shell-for-terminal-interrupts.md) | Select the interactive shell for terminal interrupts | Accepted | 2026-12-23 |
 | [0064](0064-install-package-services-on-approval.md) | Install package services only on approval | Proposed | 2026-12-24 |
+| [0065](0065-share-the-mqtt-frames-between-guests-and-the-shell.md) | Share the MQTT frames between the guest API and the shell | Proposed | 2026-12-24 |

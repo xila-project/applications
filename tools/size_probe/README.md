@@ -15,6 +15,7 @@ mise run size:probe shell       # the shell without its default features
 mise run size:probe shell_full  # the shell with its default features
 mise run size:probe settings    # the `settings` command
 mise run size:probe shell,shell/process-control
+mise run size:probe shell,shell/mqtt-command
 mise run size:probe activity
 mise run size:probe activity,activity/process-control
 mise run size:probe transfer    # the `transfer` command

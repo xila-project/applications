@@ -39,6 +39,36 @@ The optional `log-command` Cargo feature adds `log`. It reads the device node
 Members of the `sudo` group can read the lines. Only `root` can set a level or
 remove the lines. `--follow` reads the node four times each second.
 
+## MQTT command
+
+The optional `mqtt-command` Cargo feature adds `mqtt`. It uses the device
+`/devices/network/mqtt_client`, which the firmware mounts with the `mqtt`
+feature of Core.
+
+| Command | Effect |
+|---|---|
+| `mqtt publish HOST TOPIC [MESSAGE]` | Sends one message, then ends the session. |
+| `mqtt subscribe HOST FILTER` | Prints the topic and the payload of each message. Press Enter to stop. |
+
+| Option | Effect |
+|---|---|
+| `-p`, `--port` | Selects the port. The default is 1883, or 8883 with `--tls`. |
+| `-s`, `--tls` | Connects with Transport Layer Security. |
+| `-q`, `--quality` | Selects the quality of service: 0 or 1 for `publish`, 0 to 2 for `subscribe`. The default is 0. |
+| `-r`, `--retain` | Asks the broker to keep the message (`publish` only). |
+| `-c`, `--count` | Stops after this number of messages (`subscribe` only). |
+| `-i`, `--identifier` | Selects the client identifier. By default, the broker selects one. |
+| `-u`, `--user` | Selects the user name. |
+| `--password-file` | Reads the password from the first line of a file. |
+
+There is no option for the password itself, because arguments appear in the
+history and in task listings. The command prints a payload without a change,
+as `cat` does. `publish` succeeds when the device sent the message. With quality
+1, it does not report the acknowledgement of the broker
+([Core issue 1276](https://github.com/xila-project/core/issues/1276)). For the
+same reason, it refuses quality 2: the session would end before the handshake,
+and the broker could drop the message.
+
 ## Interactive editing
 
 The `line-editing`, `history` and `completion` Cargo features are enabled by
@@ -411,6 +441,7 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
+- [0065. Share the MQTT frames between the guest API and the shell](../../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
 
 ## Interrupting a command
 

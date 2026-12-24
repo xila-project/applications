@@ -193,6 +193,14 @@
     "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
     "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
   },
+  "mqtt": {
+    "errors": {
+      "device": "O dispositivo MQTT não abre: {arg0}",
+      "password_file": "Não é possível ler o arquivo de senha: {arg0}",
+      "session": "A sessão MQTT falhou: {arg0}",
+      "usage": "Uso: mqtt publish HOST TÓPICO [MENSAGEM] ou mqtt subscribe HOST FILTRO. A qualidade é 0 ou 1 para publish e de 0 a 2 para subscribe."
+    }
+  },
   "wifi": {
     "channel": "canal",
     "connected": "Conectado a {arg0}.",

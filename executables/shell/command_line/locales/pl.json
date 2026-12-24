@@ -199,6 +199,14 @@
     "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
     "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
   },
+  "mqtt": {
+    "errors": {
+      "device": "Nie można otworzyć urządzenia MQTT: {arg0}",
+      "password_file": "Nie można odczytać pliku hasła: {arg0}",
+      "session": "Sesja MQTT nie powiodła się: {arg0}",
+      "usage": "Użycie: mqtt publish HOST TEMAT [WIADOMOŚĆ] lub mqtt subscribe HOST FILTR. Jakość to 0 lub 1 dla publish oraz od 0 do 2 dla subscribe."
+    }
+  },
   "wifi": {
     "channel": "kanał",
     "connected": "Połączono z siecią {arg0}.",

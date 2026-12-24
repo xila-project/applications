@@ -610,6 +610,7 @@ such as fs-verity.
 - [0049. Serve the task metrics import on both engines](../../documentation/decisions/0049-serve-task-metrics-on-both-engines.md)
 - [0058. Check an absolute real-time deadline every second](../../documentation/decisions/0058-check-the-realtime-clock-every-second.md)
 - [0059. Wait for devices in WASI descriptor calls](../../documentation/decisions/0059-wait-for-devices-in-wasi-descriptor-calls.md)
+- [0065. Share the MQTT frames between the guest API and the shell](../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
 
 ## Engine selection
 

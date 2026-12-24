@@ -133,6 +133,9 @@ pub enum Error<'a> {
     /// A `wifi` action failed.
     #[cfg(feature = "wifi-command")]
     Wifi(crate::commands::wifi::WifiError),
+    /// An `mqtt` action failed.
+    #[cfg(feature = "mqtt-command")]
+    Mqtt(crate::commands::mqtt::MqttError),
     /// `reset --factory` stopped before it completed. Run it again to finish.
     #[cfg(feature = "factory-reset")]
     FactoryReset(authentication::Error),
@@ -589,6 +592,8 @@ impl Display for Error<'_> {
             }
             #[cfg(feature = "wifi-command")]
             Error::Wifi(error) => write!(formatter, "{error}"),
+            #[cfg(feature = "mqtt-command")]
+            Error::Mqtt(error) => write!(formatter, "{error}"),
             Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {
                 write!(
