@@ -38,6 +38,16 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## On-screen keyboard layout
+
+The `keyboard-azerty` and `keyboard-qwertz` features add **Keyboard layout** to
+the Appearance tab. Each feature adds the layout in Core. The choice offers
+**Automatic** and the layouts of the build. **Automatic** follows the language
+of the build. A change applies at once and is saved with the appearance. A
+build without these features has QWERTY only, so Settings shows no choice. A
+board must enable the features of Settings: the Core features alone do not add
+the choice.
+
 ## Screen idle
 
 The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**

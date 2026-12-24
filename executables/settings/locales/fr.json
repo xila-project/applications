@@ -38,10 +38,14 @@
     "fields": {
       "brightness": "Luminosité",
       "dark_mode": "Mode sombre",
+      "keyboard_layout": "Disposition du clavier",
       "primary_color": "Couleur principale",
       "screen_dim": "Atténuer l’écran après",
       "screen_off": "Éteindre l’écran après",
       "secondary_color": "Couleur secondaire"
+    },
+    "keyboard": {
+      "automatic": "Automatique"
     },
     "idle": {
       "minutes_1": "1 minute",
