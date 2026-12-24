@@ -2836,6 +2836,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-mqtt-service"
+version = "0.1.0"
+dependencies = [
+ "xila-io-error",
+ "xila-wasm",
+ "xila-wasm-response",
+]
+
+[[package]]
 name = "xila-native-loader"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#fc90effb1e8cf30f522469943d481fec6b1e380f"
