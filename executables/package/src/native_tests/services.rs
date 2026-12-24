@@ -321,6 +321,7 @@ async fn a_change_waits_for_the_recovery_of_the_services() {
         let archive = fixture("3.0.0", &developer, services).archive();
         let problem = run(&device, &archive, &allowed(UPGRADE)).await.unwrap_err();
         assert!(problem.contains("not valid"), "{problem}");
+        assert!(problem.contains("sudo package remove"), "{problem}");
         assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
         assert_eq!(installed(&device).await, state);
     }

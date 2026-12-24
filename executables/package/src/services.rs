@@ -259,7 +259,11 @@ pub async fn prepare(
     let marker = path(&format!("{package}{PENDING_SUFFIX}"));
     let removal = digest.is_empty();
     if !removal {
-        finish(storage, package).await?;
+        finish(storage, package).await.map_err(|problem| {
+            format!(
+                "cannot recover the services of {package}: {problem}. If `sudo package recover` fails too, run `sudo package remove {package}`, then install it again"
+            )
+        })?;
     }
     let interrupted = removal && storage.exists(&marker).await?;
     let installed = storage.list(DIRECTORY.as_str()).await?;
