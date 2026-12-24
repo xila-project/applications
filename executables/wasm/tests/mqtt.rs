@@ -8,68 +8,23 @@
 
 #[path = "support/mqtt_broker.rs"]
 mod mqtt_broker;
+#[path = "support/network_guest.rs"]
+mod network_guest;
 
-use core::time::Duration;
-use embassy_futures::{
-    join::join,
-    select::{Either, select},
-};
 use mqtt_broker::{Broker, DISCONNECT, RETAIN, publication};
-use xila::{
-    executable::{self, build_crate},
-    task,
-};
+use xila::task;
 
 testing_support::instantiate_global_allocator!();
 
 /// Runs a scenario of the guest and the broker side at the same time.
 async fn run(scenario: &str, port: u16, broker: impl AsyncFnOnce(Broker)) {
-    let standard = testing::initialize(false, true).await;
+    let (standard, task) = network_guest::prepare("xila-wasm-mqtt-guest").await;
     let context = standard.context;
-    let task = context.task_manager.get_current_task_identifier().await;
     mqtt_broker::mount(context, task).await;
-    let module = build_crate("xila-wasm-mqtt-guest").unwrap();
-    testing::load_file(context.virtual_file_system, module, "/mqtt_guest.wasm")
-        .await
-        .unwrap();
-    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
-        .mount(context, task, "/applications/executables/wasm")
-        .await
-        .unwrap();
-
     let listener = Broker::listen(context, port).await;
-    let port = port.to_string();
-    let arguments = [
-        "--developer-mode",
-        "/mqtt_guest.wasm",
-        "--",
-        scenario,
-        &port,
-    ]
-    .map(String::from)
-    .to_vec();
-    let guest = async {
-        executable::execute(
-            context,
-            "/applications/executables/wasm",
-            arguments,
-            standard,
-            None,
-        )
-        .await
-        .unwrap()
-        .join()
-        .await
-    };
-    match select(
-        join(guest, broker(listener)),
-        task::sleep(Duration::from_secs(20)),
-    )
-    .await
-    {
-        Either::First((status, ())) => assert_eq!(status, 0),
-        Either::Second(()) => panic!("the test timed out"),
-    }
+    let arguments = [scenario, &port.to_string()];
+    let status = network_guest::run(standard, &arguments, broker(listener)).await;
+    assert_eq!(status, 0);
 }
 
 #[task::test]
