@@ -2823,6 +2823,7 @@ name = "xila-modbus-mqtt"
 version = "0.1.0"
 dependencies = [
  "rmodbus",
+ "xila-wasm-response",
 ]
 
 [[package]]
