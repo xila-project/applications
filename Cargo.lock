@@ -2942,7 +2942,7 @@ dependencies = [
 [[package]]
 name = "xila-services"
 version = "0.1.0"
-source = "git+https://github.com/xila-project/core?branch=main#27e6bd2f06e032f64272ba4456c45046b227b09d"
+source = "git+https://github.com/xila-project/core?branch=main#7e1d59f9b0b6c722e27c37d7c75d0281e14afb87"
 dependencies = [
  "miniserde",
  "xila-executable",
