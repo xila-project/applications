@@ -167,6 +167,8 @@ pub mod time_zone;
 pub mod time_zone_form;
 #[cfg(feature = "time-zone-names")]
 pub mod time_zone_names;
+#[cfg(feature = "package-upgrade-count")]
+pub(crate) mod upgrades;
 
 pub use about::AboutTab;
 pub use appearance::AppearanceTab;

@@ -229,6 +229,9 @@ writes a warning to standard error. This is not a failure.
 Both commands stop between two packages on a shutdown request. They return a
 failure status if a check or an upgrade fails, or if they stop early.
 
+Another application can get the number of upgrades with `count_upgrades`, which
+does the same checks. Settings uses it.
+
 `list --upgradable` does not take the package lock. If another package
 operation is running or was interrupted, the output names its package.
 

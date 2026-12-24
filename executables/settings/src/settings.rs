@@ -180,6 +180,11 @@ impl Settings {
                         refresh_interval.get_or_insert(core::time::Duration::from_secs(1));
                     }
                 }
+                #[cfg(feature = "package-upgrade-count")]
+                Tab::About(about) => {
+                    let _guard = self.graphics_manager.lock().await;
+                    about.upgrades.update();
+                }
                 _ => {}
             }
         }
@@ -201,11 +206,21 @@ impl Settings {
                 }
             }
         });
-        if let Some(interval) = refresh_interval {
-            embassy_futures::select::select(events, task::sleep(interval)).await;
-        } else {
-            events.await;
+        let wait = async {
+            if let Some(interval) = refresh_interval {
+                embassy_futures::select::select(events, task::sleep(interval)).await;
+            } else {
+                events.await;
+            }
+        };
+        #[cfg(feature = "package-upgrade-count")]
+        for tab in &mut self.tabs {
+            if let Tab::About(about) = tab {
+                about.upgrades.wait(self.graphics_manager, wait).await;
+                return true;
+            }
         }
+        wait.await;
 
         true
     }

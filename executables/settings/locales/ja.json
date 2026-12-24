@@ -82,7 +82,14 @@
       "license": "ライセンス:",
       "memory": "メモリ:",
       "operating_system": "オペレーティングシステム:",
+      "upgrades": "アップデート：",
       "version": "バージョン:"
+    },
+    "upgrades": {
+      "checking": "確認中…",
+      "failed": "確認に失敗しました",
+      "no_connection": "ネットワークに接続できません",
+      "none": "なし"
     }
   },
   "password": {

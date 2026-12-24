@@ -82,7 +82,14 @@
       "license": "Lizenz:",
       "memory": "Speicher:",
       "operating_system": "Betriebssystem:",
+      "upgrades": "Aktualisierungen:",
       "version": "Version:"
+    },
+    "upgrades": {
+      "checking": "Wird geprüft…",
+      "failed": "Die Prüfung ist fehlgeschlagen",
+      "no_connection": "Keine Netzwerkverbindung",
+      "none": "Keine"
     }
   },
   "password": {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::repository::updates::{Repositories, Status};
+use crate::repository::updates::{CheckError, Repositories, Status, count_upgrades};
 use xila::task::signal::Signal;
 
 const FIRST: &str = "example.xila.first";
@@ -85,6 +85,28 @@ async fn an_upgrade_saves_a_new_root_with_an_expired_index() {
         assert_eq!(repositories[0].index_version, 1);
     }
     installed(&device, NAME, "1.0.0").await;
+}
+
+#[task::test]
+async fn counts_the_upgrades_without_a_change() {
+    let (device, mut registry) = setup(&[FIRST, LAST]).await;
+    let count = || count_upgrades(device.standard.context);
+    assert_eq!(count().await, Ok(0));
+    let developer = signer(1);
+    registry.publish(&[
+        &named(FIRST, "1.1.0", &developer),
+        &named(LAST, "1.0.0", &developer),
+    ]);
+    assert_eq!(count().await, Ok(1));
+    installed(&device, FIRST, "1.0.0").await;
+    assert_eq!(registry.pages.lock().unwrap().archive_requests, 0);
+    // Without an answer of the repository, the count is not "no upgrade".
+    registry.pages.lock().unwrap().disconnect = Some(format!("/{INDEX_PATH}"));
+    assert_eq!(count().await, Err(CheckError::NoConnection));
+    registry.pages.lock().unwrap().disconnect = None;
+    registry.index_expires = 1_700_000_000;
+    registry.publish(&[&named(FIRST, "1.1.0", &developer)]);
+    assert_eq!(count().await, Err(CheckError::Failed));
 }
 
 /// Check `name` as `package list --upgradable` does.

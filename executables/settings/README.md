@@ -71,6 +71,27 @@ submission or dismissal; Settings saves no network profiles or credentials.
 Unsupported authentication methods are displayed but cannot be selected for
 connection. See the native example's `--mock-wifi` mode for hardware-free testing.
 
+## Package upgrades
+
+The `package-upgrade-count` Cargo feature adds **Upgrades** to the About tab. It
+is off by default. Enable it in firmware that also has the `package` command.
+
+Settings checks the repositories each time the user opens the tab. It runs the
+checks of `package list --upgradable`: it reads signed metadata only, saves
+nothing and downloads no archive. The line shows one of these values:
+
+| Value | Meaning |
+| --- | --- |
+| Checking… | The check runs. |
+| None | No installed package has an upgrade. |
+| A number | The number of packages with an upgrade. |
+| No network connection | A connection to a repository failed. |
+| The check failed | Another problem occurred. `package list --upgradable` names it. |
+
+The interface stays responsive during the check. The check stops when the user
+leaves the tab or closes Settings. A number can be less than the real one when
+the check of another package fails.
+
 ## Time zone
 
 The General tab shows the current time zone and updates the local time once
@@ -166,3 +187,4 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 - [0032. Confirm factory reset in the shell and Settings](../../documentation/decisions/0032-confirm-factory-reset-in-applications.md)
 - [0034. Release the graphics lock before an await that can suspend](../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
 - [0052. Run a first boot assistant after the first account](../../documentation/decisions/0052-run-a-first-boot-assistant-after-the-first-account.md)
+- [0072. Check for package upgrades in the Settings task](../../documentation/decisions/0072-check-for-upgrades-in-the-settings-task.md)
