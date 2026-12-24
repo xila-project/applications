@@ -209,6 +209,39 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn('ci:', result.stdout)
 
+    def test_a_release_attaches_the_presentation_document_of_its_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            # A builder that records its `presentation` arguments and writes the
+            # registry entry that the metadata check compares.
+            builder = directory / 'xila-package'
+            builder.write_text(
+                '#!/bin/sh\n'
+                'case "$1" in\n'
+                'registry) jq "{metadata}" packaging/clock.json > "$6" ;;\n'
+                'presentation) echo "$*" ;;\n'
+                'esac\n'
+            )
+            builder.chmod(0o755)
+            (directory / 'clock.xpk').touch()
+            (directory / 'clock.xpk.pub').touch()
+            commit = '0' * 40
+            result = subprocess.run(
+                ['bash', 'tools/ci/verify_package.sh'], text=True, capture_output=True, cwd=ROOT,
+                env=os.environ | {
+                    'CI_PACKAGE_DIRECTORY': str(directory), 'CI_PACKAGE_MANIFEST': 'packaging/clock.json',
+                    'XILA_PACKAGE_EXECUTABLE': str(builder), 'GITHUB_REPOSITORY': 'owner/repository',
+                    'GITHUB_SHA': commit, 'GITHUB_STEP_SUMMARY': '',
+                },
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            'presentation build packaging/clock.json executables/clock '
+            f'https://raw.githubusercontent.com/owner/repository/{commit}/executables/clock/ '
+            f'{directory}/clock.presentation.json\n', result.stdout)
+        release = (ROOT / '.github/workflows/ci.yml').read_text().split('\n  release:\n', 1)[1]
+        self.assertIn('"$archive.pub" "$presentation"', release)
+
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
         tasks = manifest('mise.ci.toml')['tasks']

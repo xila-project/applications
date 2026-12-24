@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Verify the package with xila-package, write
-# the SHA-256 sidecar that releases attach, and report the digest.
+# Verify the package with xila-package, write the SHA-256 sidecar and the
+# presentation document that releases attach, and report the digest.
 #
 # Environment: CI_PACKAGE_DIRECTORY (the package output directory),
 # CI_PACKAGE_MANIFEST (the developer manifest, packaging/<application>.json),
 # XILA_PACKAGE_EXECUTABLE (the package builder),
-# GITHUB_STEP_SUMMARY (optional).
+# GITHUB_REPOSITORY and GITHUB_SHA (the released commit, which the
+# presentation document pins), GITHUB_STEP_SUMMARY (optional).
 set -euo pipefail
 
 directory="${CI_PACKAGE_DIRECTORY:?}"
@@ -46,6 +47,13 @@ if [[ "$actual" != "$expected" ]]; then
   exit 1
 fi
 echo "Registry entry carries the catalog metadata of $(basename "$manifest")"
+
+# Catalogs show the README of a version from this document. It pins the README
+# at the released commit. A maintainer copies it to the registry, which signs it.
+application="$(basename "$manifest" .json)"
+"$executable" presentation build "$manifest" "executables/$application" \
+  "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:?}/${GITHUB_SHA:?}/executables/$application/" \
+  "${archive%.xpk}.presentation.json"
 echo "Verified $(basename "$archive") (SHA-256 $digest)"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
