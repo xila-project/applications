@@ -3,6 +3,9 @@
 use super::*;
 use xila::services;
 
+mod power_cuts;
+mod supervisor;
+
 const ARCHIVE: &str = "/temporary/package.xpk";
 const ALLOWED: &str = "--allow-services";
 
