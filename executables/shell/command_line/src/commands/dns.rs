@@ -9,7 +9,7 @@ use xila::{
     network::{self, DnsQueryKind},
 };
 
-use super::{CommandContext, UserCommand};
+use super::{CommandContext, UserCommand, interrupt::unless_stopped};
 
 pub struct DnsResolveCommand;
 
@@ -24,7 +24,12 @@ impl UserCommand for DnsResolveCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        execute_dns_resolve(context, options).await
+        // A dropped query frees its slot in the resolver.
+        unless_stopped!(
+            context.stop_request(),
+            execute_dns_resolve(context, options),
+            Ok(()),
+        )
     }
 }
 

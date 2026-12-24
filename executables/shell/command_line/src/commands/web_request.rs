@@ -7,7 +7,7 @@ use xila::{
 };
 use xila_http::{HttpRequestBuilder, Url};
 
-use super::{CommandContext, UserCommand};
+use super::{CommandContext, UserCommand, interrupt::unless_stopped};
 
 fn select_client_device_path(url: &Url<'_>) -> Option<&'static str> {
     match url.scheme {
@@ -30,7 +30,12 @@ impl UserCommand for WebRequestCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        execute_web_request(context, options).await
+        // A dropped request closes its device file, which cancels the request.
+        unless_stopped!(
+            context.stop_request(),
+            execute_web_request(context, options),
+            Ok(()),
+        )
     }
 }
 
