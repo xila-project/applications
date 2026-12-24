@@ -1174,7 +1174,13 @@ async fn badge_card_and_input_use_shared_theme_roles() {
         let badge_background = unsafe { lvgl::lv_obj_get_style_bg_color(native_badge, 0) };
         let card_background = unsafe { lvgl::lv_obj_get_style_bg_color(native_card, 0) };
         let input_border = unsafe { lvgl::lv_obj_get_style_border_color(native_input, 0) };
-        assert!(unsafe { lvgl::lv_color_eq(badge_background, palette.destructive) });
+        let badge_text = unsafe { lvgl::lv_obj_get_style_text_color(native_badge, 0) };
+        // A destructive badge has destructive text on a tint of that color.
+        // 20 % of opacity in a dark theme, 10 % in a light theme.
+        let tint = if palette.dark { 51 } else { 25 };
+        let expected = unsafe { lvgl::lv_color_mix(palette.destructive, palette.background, tint) };
+        assert!(unsafe { lvgl::lv_color_eq(badge_background, expected) });
+        assert!(unsafe { lvgl::lv_color_eq(badge_text, palette.destructive) });
         assert!(unsafe { lvgl::lv_color_eq(card_background, palette.card) });
         assert!(unsafe { lvgl::lv_color_eq(input_border, palette.destructive) });
     }
