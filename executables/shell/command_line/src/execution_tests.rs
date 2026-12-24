@@ -1412,6 +1412,8 @@ async fn rename_checks_parent_paths_relative_to_the_mounted_filesystem() {
 /// attempt to set them fails with the next entry of `set_errors` (`None`
 /// or no entry left: the attempt succeeds).
 struct LoginTerminalState {
+    #[cfg(feature = "terminal-interrupt")]
+    foreground: std::sync::Mutex<Option<task::ForegroundTask>>,
     input: std::sync::Mutex<(Vec<u8>, Vec<bool>)>,
     attributes: std::sync::Mutex<xila::file_system::character_device::TerminalAttributes>,
     get_error: Option<xila::io_error::Kind>,
@@ -1454,6 +1456,8 @@ impl LoginTerminalState {
         ignores_changes: bool,
     ) -> &'static Self {
         Box::leak(Box::new(Self {
+            #[cfg(feature = "terminal-interrupt")]
+            foreground: std::sync::Mutex::new(None),
             input: std::sync::Mutex::new((input.iter().rev().copied().collect(), Vec::new())),
             attributes: std::sync::Mutex::new(
                 xila::file_system::character_device::TerminalAttributes::INTERACTIVE,
@@ -1558,7 +1562,7 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
 
     fn control(
         &self,
-        _: &mut core::task::Context<'_>,
+        _context: &mut core::task::Context<'_>,
         command: xila::file_system::ControlCommandIdentifier,
         input: &xila::shared::AnyByLayout,
         output: &mut xila::shared::AnyByLayout,
@@ -1569,6 +1573,18 @@ impl xila::file_system::DirectBaseOperations for LoginTerminal {
         };
         let graphical = self.0.graphical_output.lock().unwrap().is_some();
         xila::file_system::ready(|| match command {
+            #[cfg(feature = "terminal-interrupt")]
+            xila::file_system::character_device::SET_FOREGROUND_TASK::IDENTIFIER => {
+                let generation =
+                    *xila::file_system::character_device::SET_FOREGROUND_TASK::cast_input(input)?;
+                let mut foreground = self.0.foreground.lock().unwrap();
+                if generation == 0 {
+                    *foreground = None;
+                } else {
+                    *foreground = Some(task::get_instance().foreground_task(_context, generation)?);
+                }
+                Ok(())
+            }
             IS_A_TERMINAL::IDENTIFIER if graphical => {
                 *IS_A_TERMINAL::cast_output(output)? = 1;
                 Ok(())
@@ -2232,6 +2248,22 @@ impl ExecutableTrait for Identify {
                     .collect(),
             };
             IDENTIFY_RUNS.lock().unwrap().push(run);
+            #[cfg(feature = "terminal-interrupt")]
+            if arguments.first().is_some_and(|argument| {
+                matches!(
+                    argument.as_str(),
+                    "wait_interrupt" | "wait_nested" | "wait_file"
+                )
+            }) {
+                core::future::poll_fn(|_| {
+                    if manager.termination_requested(task) {
+                        core::task::Poll::Ready(())
+                    } else {
+                        core::task::Poll::Pending
+                    }
+                })
+                .await;
+            }
             Ok(())
         })
     }
@@ -3898,4 +3930,150 @@ async fn processes_lists_tasks_and_stop_escalates_only_if_needed() {
 fn process_commands_are_absent_when_disabled() {
     assert!(crate::commands::resolve_user_command("processes").is_none());
     assert!(crate::commands::resolve_user_command("stop").is_none());
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_stops_sudo_and_the_pipeline_and_returns_to_the_prompt() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let input = b"sudo identify wait_interrupt | identify wait_interrupt; echo unexpected\nsecret\necho $?\nexit\n";
+    let (mut shell, terminal, user, group) = sudo_shell("interrupt_user", true, input).await;
+    let interrupt = async {
+        while IDENTIFY_RUNS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|run| run.marker == "wait_interrupt")
+            .count()
+            != 2
+        {
+            task::yield_now().await;
+        }
+        let target = terminal.foreground.lock().unwrap().expect("no foreground");
+        target.interrupt().unwrap();
+    };
+    let result = select(
+        join(shell.main_stream(), interrupt),
+        task::Manager::sleep(core::time::Duration::from_secs(5)),
+    )
+    .await;
+    assert!(matches!(result, Either::First((Ok(()), ()))));
+    assert!(terminal.foreground.lock().unwrap().is_none());
+    assert_eq!(shell_identity(&shell), (user, group));
+    let runs = identify_runs("wait_interrupt");
+    assert!(
+        runs.iter()
+            .any(|run| run.user == xila::users::UserIdentifier::ROOT)
+    );
+    assert!(runs.iter().any(|run| run.user == user));
+    let output = sudo_output(&mut shell).await;
+    assert!(output.contains("\n@:/sudo_paths$ 130\n"), "{output:?}");
+    assert!(!output.contains("unexpected"));
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn foreground_selection_is_cleared_on_launch_failure() {
+    let (mut shell, terminal) =
+        shell_with_login_terminal("/devices/failed_launch", b"no_such_command\n").await;
+    shell.main_stream().await.unwrap();
+    assert!(terminal.foreground.lock().unwrap().is_none());
+    assert_ne!(shell.last_status, 0);
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_wakes_sleep_before_its_deadline() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/interrupt_sleep", b"").await;
+    let interrupt = async {
+        task::yield_now().await;
+        let target = terminal
+            .foreground
+            .lock()
+            .unwrap()
+            .expect("sleep has started");
+        target.interrupt().unwrap();
+    };
+    let result = select(
+        join(shell.execute_submitted("sleep 3"), interrupt),
+        task::Manager::sleep(core::time::Duration::from_secs(1)),
+    )
+    .await;
+    assert!(matches!(result, Either::First((Ok(130), ()))));
+    assert!(terminal.foreground.lock().unwrap().is_none());
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_reaches_the_next_command_after_a_nested_shell() {
+    interrupt_nested_shell("shell; identify wait_nested", "wait_nested").await;
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_stops_a_shell_reading_commands_from_a_file() {
+    interrupt_nested_shell("shell < /commands", "wait_file").await;
+    assert!(identify_runs("unexpected_line").is_empty());
+}
+
+#[cfg(feature = "terminal-interrupt")]
+async fn interrupt_nested_shell(command: &str, marker: &str) {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/nested_shell", b"exit\n").await;
+    let context = shell.context;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        shell.task,
+        &[
+            (&"/applications/executables/shell", crate::ShellExecutable),
+            (&"/applications/executables/identify", Identify)
+        ]
+    )
+    .await
+    .unwrap();
+    for (name, value) in [
+        ("User", "root"),
+        ("Host", "test"),
+        ("PATH", "/applications/executables"),
+    ] {
+        context
+            .task_manager
+            .set_environment_variable(shell.task, name, value)
+            .unwrap();
+    }
+    write_file(
+        &shell,
+        "/commands",
+        b"identify wait_file\nidentify unexpected_line\n",
+    )
+    .await;
+    let interrupt = async {
+        while identify_runs(marker).is_empty() {
+            task::yield_now().await;
+        }
+        let target = terminal
+            .foreground
+            .lock()
+            .unwrap()
+            .expect("outer selection");
+        target.interrupt().unwrap();
+    };
+    let result = select(
+        join(shell.execute_submitted(command), interrupt),
+        task::Manager::sleep(core::time::Duration::from_secs(2)),
+    )
+    .await;
+    assert!(matches!(result, Either::First((Ok(130), ()))));
+    assert!(terminal.foreground.lock().unwrap().is_none());
 }

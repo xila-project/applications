@@ -73,6 +73,10 @@ pub struct Shell {
     standard: Standard<'static>,
     current_directory: PathOwned,
     running: bool,
+    #[cfg(feature = "terminal-interrupt")]
+    // None outside a submitted line. Otherwise record whether any
+    // foreground pipeline on this line selected the terminal.
+    terminal_selected: Option<bool>,
     user: String,
     host: String,
     last_status: usize,
@@ -185,6 +189,8 @@ impl Shell {
                 task,
                 current_directory,
                 running: true,
+                #[cfg(feature = "terminal-interrupt")]
+                terminal_selected: None,
                 user: String::new(),
                 host: String::new(),
                 last_status: 0,
@@ -252,7 +258,7 @@ impl Shell {
             match core::str::from_utf8(&input) {
                 Ok(source) => {
                     // The idle future reserves space for its largest await (applications#398).
-                    if let Err(error) = Box::pin(self.execute_line(source)).await {
+                    if let Err(error) = Box::pin(self.execute_submitted(source)).await {
                         self.last_status = 2;
                         self.diagnostic(error).await;
                     }
@@ -475,6 +481,11 @@ impl Shell {
                 break;
             }
             if !self.running {
+                break;
+            }
+            #[cfg(feature = "terminal-interrupt")]
+            if self.context.task_manager.termination_requested(self.task) {
+                self.last_status = 130;
                 break;
             }
             line_number += 1;

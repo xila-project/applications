@@ -113,6 +113,11 @@ impl Shell {
                 tasks
                     .grant_identity(task, user, group)
                     .map_err(Error::FailedToSetTaskUser)?;
+                #[cfg(feature = "terminal-interrupt")]
+                tasks
+                    .follow_parent_interrupts()
+                    .await
+                    .map_err(|_| Error::FailedToExecuteCommand)?;
                 tasks
                     .replace_environment_variables(task, environment)
                     .map_err(|_| Error::FailedToExecuteCommand)?;

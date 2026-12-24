@@ -7,7 +7,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use xila::{executable::execute, file_system::Path};
+use xila::file_system::Path;
 
 impl Shell {
     pub async fn execute<'a, I>(&mut self, input: I, paths: &str) -> Result<usize>
@@ -51,8 +51,20 @@ impl Shell {
 
         let arguments: Vec<String> = arguments.into_iter().map(|s| s.to_string()).collect();
 
-        let status = execute(self.context, path, arguments, standard, None)
-            .await
+        #[cfg(not(feature = "terminal-interrupt"))]
+        let command =
+            xila::executable::execute(self.context, path, arguments, standard, None).await;
+        #[cfg(feature = "terminal-interrupt")]
+        let command = xila::executable::execute_with(
+            self.context,
+            path,
+            arguments,
+            standard,
+            None,
+            xila::executable::Launch::default().with_parent_interrupts(),
+        )
+        .await;
+        let status = command
             .map_err(|error| match error {
                 xila::executable::Error::PermissionDenied
                 | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {

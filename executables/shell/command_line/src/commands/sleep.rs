@@ -28,7 +28,20 @@ impl UserCommand for SleepCommand {
     {
         let arguments = SleepArguments::parse(options)?;
         let duration = parse_duration(arguments.duration).ok_or(Error::InvalidSleepDuration)?;
+        #[cfg(not(feature = "terminal-interrupt"))]
         xila::task::sleep(duration).await;
+        #[cfg(feature = "terminal-interrupt")]
+        {
+            // A stop signal wakes this task even when the timer is pending.
+            let stopped = core::future::poll_fn(|_| {
+                if _context.termination_requested() {
+                    core::task::Poll::Ready(())
+                } else {
+                    core::task::Poll::Pending
+                }
+            });
+            embassy_futures::select::select(stopped, xila::task::sleep(duration)).await;
+        }
         Ok(())
     }
 }

@@ -151,6 +151,7 @@ run = """
 set -eu
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features
+cargo nextest run --locked -p xila-command-line-shell --lib --features terminal-interrupt
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features line-editing -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features line-editing
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features factory-reset -E "test(factory_reset)"

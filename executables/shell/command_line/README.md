@@ -411,3 +411,21 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0035. Allocate shell command futures when commands run](../../../documentation/decisions/0035-box-shell-command-execution.md)
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
+
+## Interrupting a command
+
+Enable `terminal-interrupt` on the board and in the shell. Press Control+C
+to interrupt a foreground command or pipeline in canonical mode. The shell
+starts a new prompt line and sets `$?` to 130. Background jobs keep running.
+A command must check its signals to stop. In raw mode, the command receives
+the byte `0x03` unchanged.
+
+Limits:
+
+- While a command runs in canonical mode and the input queue is full, the
+  console waits up to 200 ms for each packet, or each host line on Unix. Then
+  it drops the data. A command that pauses longer loses input, for example a
+  paste into `cat > file` during a long flash write.
+- A large paste into a command that does not read delays the interrupt.
+- A process that a program starts itself, native or WebAssembly, does not
+  receive the interrupt.
