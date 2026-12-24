@@ -143,7 +143,9 @@ impl AppearanceTab {
                 t!("appearance.colors.rose"),
                 t!("appearance.colors.violet")
             ))?;
-            let width = if super::is_compact() { 150 } else { 220 };
+            // A dropdown cuts the text that does not fit beside its symbol. The
+            // compact width holds the longest English option.
+            let width = if super::is_compact() { 164 } else { 220 };
             let row = super::setting_row(tab, t!(c"appearance.fields.primary_color"))?;
             self.primary = check(lvgl::lv_dropdown_create(row))?;
             lvgl::lv_dropdown_set_options(self.primary, options.as_ptr());
