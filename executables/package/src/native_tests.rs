@@ -1309,6 +1309,45 @@ async fn an_expired_index_does_not_stop_a_new_root_key() {
 }
 
 #[task::test]
+async fn a_check_writes_the_repository_state_only_when_it_changes() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    let (vfs, task) = (device.vfs, device.task);
+    let path = format!("{}/xila.json", repository::REPOSITORIES);
+    // A lookup of a package that is not listed checks the repository.
+    let check = ["install", "example.xila.absent"];
+    // The first check accepts the root and the index of the seeded repository.
+    package(&mut device.standard, &check).await.unwrap_err();
+    let mut marked = Vec::new();
+    File::read_from_path(vfs, task, Path::from_str(&path), &mut marked)
+        .await
+        .unwrap();
+    // The parser accepts this space. A write of the state removes it.
+    marked.push(b' ');
+    write(vfs, task, &path, &marked).await;
+
+    package(&mut device.standard, &check).await.unwrap_err();
+    let mut saved = Vec::new();
+    File::read_from_path(vfs, task, Path::from_str(&path), &mut saved)
+        .await
+        .unwrap();
+    assert_eq!(saved, marked);
+
+    registry.publish(&[&release]);
+    package(&mut device.standard, &check).await.unwrap_err();
+    let repositories = repository::list(vfs, task).await.unwrap();
+    assert_eq!(repositories[0].index_version, 2);
+    saved.clear();
+    File::read_from_path(vfs, task, Path::from_str(&path), &mut saved)
+        .await
+        .unwrap();
+    assert_ne!(saved.last(), Some(&b' '));
+}
+
+#[task::test]
 async fn upgrading_from_a_repository_moves_between_webassembly_and_native() {
     let mut device = Device::new().await;
     let developer = signer(1);

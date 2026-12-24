@@ -73,7 +73,8 @@ package contents and manifests from unprivileged writes.
 The installer saves the accepted root and index versions, the root and
 repository keys of the accepted root, and the minimum signature policy for the
 root, repository and package roles. It uses those values when it verifies the
-next publication, including after a restart.
+next publication, including after a restart. A check that accepts nothing new
+does not write them again.
 
 The key in the configuration only authenticates the first root. After that, the
 saved root keys authenticate `root.json`. When none of them signed it, the

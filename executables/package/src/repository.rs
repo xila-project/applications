@@ -590,7 +590,9 @@ async fn synchronize_root(
 ///
 /// With [`Persist::Save`], a new root is saved before the index is read. An
 /// index that is refused, for example an expired one, must not keep a removed
-/// root key in use.
+/// root key in use. The second write occurs only for a new index version, so that
+/// periodic checks do not wear the flash memory. A registry must give each new
+/// root or index a new version.
 async fn synchronize(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
@@ -638,8 +640,9 @@ async fn synchronize(
             };
             rejected(name, INDEX_PATH, e) + hint
         })?;
+    let index_changed = repository.index_version != index.version;
     repository.index_version = index.version;
-    if persist == Persist::Save {
+    if persist == Persist::Save && index_changed {
         save(vfs, task, &state).await?;
     }
     Ok((state, trusted, index))
