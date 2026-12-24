@@ -72,8 +72,10 @@ sudo package upgrade /temporary/clock-0.4.0.xpk --allow-untrusted --discard-deve
 
 The option names the package that loses its pin. The command refuses an archive
 of another package. It does not authenticate the publisher of the new archive,
-and the new installation pins no key. Compare the old key fingerprint that the
-command shows with the one of the developer. To pin a key again, give
+and the new installation pins no key. The command shows the fingerprint of the
+old key only after the replacement, as a record. Nothing ties the new archive to
+the installed package. Before you run the command, get the SHA-256 of the
+archive from the developer another way and compare it. To pin a key again, give
 `--public-key` with the next version. The option does not apply to a package
 from a repository, to `--all` or with `--allow-downgrade`. See decision 0073.
 
