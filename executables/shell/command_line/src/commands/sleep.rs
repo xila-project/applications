@@ -1,7 +1,7 @@
 use core::time::Duration;
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, UserCommand};
+use super::{CommandContext, UserCommand, interrupt::unless_stopped};
 use crate::{Error, Result};
 
 pub struct SleepCommand;
@@ -18,7 +18,7 @@ pub(super) struct SleepArguments<'a> {
 impl UserCommand for SleepCommand {
     async fn execute<'a, I, C>(
         &self,
-        _context: &mut C,
+        context: &mut C,
         options: &mut getargs::Options<&'a str, I>,
         _paths: &str,
     ) -> Result<(), Error<'a>>
@@ -28,20 +28,7 @@ impl UserCommand for SleepCommand {
     {
         let arguments = SleepArguments::parse(options)?;
         let duration = parse_duration(arguments.duration).ok_or(Error::InvalidSleepDuration)?;
-        #[cfg(not(feature = "terminal-interrupt"))]
-        xila::task::sleep(duration).await;
-        #[cfg(feature = "terminal-interrupt")]
-        {
-            // A stop signal wakes this task even when the timer is pending.
-            let stopped = core::future::poll_fn(|_| {
-                if _context.termination_requested() {
-                    core::task::Poll::Ready(())
-                } else {
-                    core::task::Poll::Pending
-                }
-            });
-            embassy_futures::select::select(stopped, xila::task::sleep(duration)).await;
-        }
+        unless_stopped!(context.stop_request(), xila::task::sleep(duration), ());
         Ok(())
     }
 }

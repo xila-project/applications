@@ -36,7 +36,7 @@ use xila::{
     virtual_file_system::{Directory, File},
 };
 
-use super::{CommandContext, UserCommand};
+use super::{CommandContext, UserCommand, interrupt::unless_stopped};
 use crate::{
     Error,
     sudo::{Password, PasswordReadError, read_hidden_line},
@@ -53,6 +53,17 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
 /// Association, authentication and the first lease take a few seconds.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Run a wait for the radio until it ends or until a stop request.
+///
+/// The controller has no command that cancels a scan or a connection attempt.
+/// It completes an operation that it accepted, also after the command stops.
+/// Thus a stopped `connect` can still join the network and save it.
+macro_rules! stoppable {
+    ($stop:expr, $wait:expr $(,)?) => {
+        unless_stopped!($stop, $wait, Err(WifiError::Control(Kind::Interrupted)))
+    };
+}
 
 pub struct WifiCommand;
 
@@ -206,9 +217,15 @@ impl UserCommand for WifiCommand {
         C: CommandContext,
     {
         let arguments = WifiArguments::parse(options)?;
-        run(context, arguments.action, arguments.name)
-            .await
-            .map_err(Error::Wifi)
+        #[cfg(feature = "terminal-interrupt")]
+        let stop = context.stop_request();
+        let result = run(context, arguments.action, arguments.name).await;
+        // A stop request ends the command without a message.
+        #[cfg(feature = "terminal-interrupt")]
+        if result.is_err() && stop.requested() {
+            return Ok(());
+        }
+        result.map_err(Error::Wifi)
     }
 }
 
@@ -323,11 +340,12 @@ async fn scan<C: CommandContext>(
     context: &mut C,
     interface: &mut File<'_>,
 ) -> Result<(), WifiError> {
-    turn_radio_on(interface).await?;
+    let stop = context.stop_request();
+    stoppable!(stop, turn_radio_on(interface))?;
     interface
         .control(START_WIFI_SCAN, &WifiScanConfiguration::default())
         .await?;
-    wait_for_scan(interface).await?;
+    stoppable!(stop, wait_for_scan(interface))?;
     let count = interface.control(GET_WIFI_SCAN_RESULT_COUNT, &()).await?;
     let mut output = String::new();
     if count.count == 0 {
@@ -468,7 +486,8 @@ async fn connect<C: CommandContext>(
     let mut display_name = String::new();
     write_name(&mut display_name, &ssid);
     let display_name = display_name.as_str();
-    turn_radio_on(interface).await?;
+    let stop = context.stop_request();
+    stoppable!(stop, turn_radio_on(interface))?;
     let capabilities: WifiCapabilities = interface.control(GET_WIFI_CAPABILITIES, &()).await?;
     // The scan of an earlier command or of Settings names the security of the
     // network. A hidden network is not in the results: its security follows
@@ -507,7 +526,7 @@ async fn connect<C: CommandContext>(
     if interface.control(GET_WIFI_CONNECTION_STATE, &()).await? != WifiConnectionState::DISCONNECTED
     {
         // The controller accepts a connection only while it is disconnected.
-        disconnect(interface).await?;
+        stoppable!(stop, disconnect(interface))?;
     }
     // Name the security, so that an open network is never joined unnoticed.
     context
@@ -521,10 +540,12 @@ async fn connect<C: CommandContext>(
         .control(CONNECT_WIFI_CLIENT, &configuration)
         .await?;
     drop(configuration);
-    wait_for_state(interface, CONNECT_TIMEOUT, |state| {
-        state == WifiConnectionState::CONNECTED || state == WifiConnectionState::DISCONNECTED
-    })
-    .await?;
+    stoppable!(
+        stop,
+        wait_for_state(interface, CONNECT_TIMEOUT, |state| {
+            state == WifiConnectionState::CONNECTED || state == WifiConnectionState::DISCONNECTED
+        }),
+    )?;
     if interface.control(GET_WIFI_CONNECTION_STATE, &()).await? != WifiConnectionState::CONNECTED {
         let reason = interface
             .control(GET_WIFI_LAST_CONNECTION_ERROR, &())
@@ -636,7 +657,7 @@ async fn forget<C: CommandContext>(
                     information.ssid.as_bytes().ok() != Some(name.as_bytes())
                 }));
     if !skip {
-        disconnect(interface).await?;
+        stoppable!(context.stop_request(), disconnect(interface))?;
     }
     // The driver keeps its own in-memory copy of this profile until the
     // radio restarts, and reads this file again at every start.

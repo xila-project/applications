@@ -21,6 +21,7 @@ mod find;
 mod grep;
 mod head;
 mod help;
+mod interrupt;
 #[cfg(feature = "network")]
 mod ip;
 mod list;
@@ -102,14 +103,16 @@ use self::{
     dns::DnsResolveCommand, ip::IpCommand, ping::PingCommand, web_request::WebRequestCommand,
 };
 
+pub use interrupt::StopRequest;
+
 pub trait CommandContext {
     fn executable_context(&self) -> &'static ExecutableContext;
     fn task_id(&self) -> TaskIdentifier;
-    #[cfg(feature = "terminal-interrupt")]
-    fn termination_requested(&self) -> bool {
-        self.executable_context()
-            .task_manager
-            .termination_requested(self.task_id())
+    fn stop_request(&self) -> StopRequest {
+        #[cfg(feature = "terminal-interrupt")]
+        return StopRequest::new(self.executable_context().task_manager, self.task_id());
+        #[cfg(not(feature = "terminal-interrupt"))]
+        StopRequest::default()
     }
     fn current_directory(&self) -> &Path;
     fn set_current_directory(&mut self, directory: PathOwned);
@@ -557,9 +560,8 @@ mod tests {
     }
 
     impl super::CommandContext for HelpContext {
-        #[cfg(feature = "terminal-interrupt")]
-        fn termination_requested(&self) -> bool {
-            false
+        fn stop_request(&self) -> super::StopRequest {
+            Default::default()
         }
         fn executable_context(&self) -> &'static xila::executable::ExecutableContext {
             self.executable_context

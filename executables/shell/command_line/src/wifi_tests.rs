@@ -855,3 +855,66 @@ async fn ip_waits_for_a_busy_interface() {
         "{output}"
     );
 }
+
+/// Run `command`, ask the shell task to stop, and expect the command to end
+/// long before its own timeout and without a message.
+#[cfg(feature = "terminal-interrupt")]
+async fn assert_stops(mut shell: Shell, command: &str) {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    use xila::task::signal::Signal;
+
+    let manager = shell.context.task_manager;
+    let task = shell.task;
+    let stop = async {
+        task::Manager::sleep(Duration::from_millis(200)).await;
+        manager.send_signal(task, Signal::Termination).unwrap();
+    };
+    let result = select(
+        join(shell.execute_line(command), stop),
+        task::Manager::sleep(Duration::from_secs(3)),
+    )
+    .await;
+    assert!(matches!(result, Either::First(_)), "{command}");
+    assert_eq!(contents(&shell, "/shell-errors").await, "", "{command}");
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn a_stop_request_ends_a_wifi_scan() {
+    let mut fixture = MockWifiConfiguration::demo();
+    fixture.scan_latency = Duration::from_secs(20);
+    assert_stops(shell_with_fixture_timings(b"", fixture).await, "wifi scan").await;
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn a_stop_request_ends_a_ping() {
+    let shell = shell(b"").await;
+    let context = shell.context;
+    let (packets, controller) = xila::network::create_loopback_device();
+    context
+        .network_manager
+        .unwrap()
+        .mount_interface(shell.task, "test0", packets, controller, None)
+        .await
+        .unwrap();
+    let mut interface = File::open(
+        context.virtual_file_system,
+        shell.task,
+        "/devices/network/test0",
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await
+    .unwrap();
+    let address = xila::network::IpCidr::new_ipv4([10, 0, 0, 1], 24);
+    interface
+        .control(xila::network::ADD_IP_ADDRESS, &address.into())
+        .await
+        .unwrap();
+    interface.close(context.virtual_file_system).await.unwrap();
+    // No host has this address, so each request waits for its timeout.
+    assert_stops(shell, "ping -c 100 -t 60 10.0.0.2").await;
+}
