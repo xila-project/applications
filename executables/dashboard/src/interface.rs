@@ -14,7 +14,7 @@ use dashboard::{
     model::Reload,
     net::device::Devices,
     query::CHART_POINTS,
-    response::{PanelData, Series},
+    response::{PanelData, Series, spread},
     storage::Storage,
     text::{age, error_message},
 };
@@ -519,15 +519,9 @@ impl Interface {
         Ok(())
     }
 
-    /// Draws the series scaled to their common range, newest points on the
-    /// right, and returns that range.
+    /// Draws the series scaled to their common range, each sample at its time,
+    /// and returns that range.
     unsafe fn draw_chart(chart: &Chart, series: &[Series]) -> wasm::Result<Option<(f64, f64)>> {
-        let points = series
-            .iter()
-            .map(|series| series.points.len())
-            .max()
-            .unwrap_or(0)
-            .max(2);
         let range = series.iter().flat_map(|series| series.points.iter()).fold(
             None,
             |range: Option<(f32, f32)>, value| match range {
@@ -535,31 +529,33 @@ impl Interface {
                 Some((low, high)) => Some((low.min(*value), high.max(*value))),
             },
         );
-        unsafe {
-            chart_set_point_count(chart.object, points as u32)?;
-            let mut values = vec![POINT_NONE; points];
-            for (position, slot) in chart.slots.iter().enumerate() {
-                values.fill(POINT_NONE);
-                if let (Some(series), Some((low, high))) = (series.get(position), range) {
-                    let offset = points - series.points.len();
-                    let span = high - low;
-                    for (index, value) in series.points.iter().enumerate() {
+        let window = series
+            .iter()
+            .filter_map(|series| series.span)
+            .reduce(|window, span| (window.0.min(span.0), window.1.max(span.1)))
+            .unwrap_or_default();
+        let mut slots = [None; CHART_POINTS as usize];
+        let mut values = [POINT_NONE; CHART_POINTS as usize];
+        for (position, series_slot) in chart.slots.iter().enumerate() {
+            slots.fill(None);
+            if let Some(series) = series.get(position) {
+                spread(&series.points, series.span, window, &mut slots);
+            }
+            for (value, slot) in values.iter_mut().zip(slots) {
+                *value = match (slot, range) {
+                    (Some(sample), Some((low, high))) => {
+                        let span = high - low;
                         let fraction = if span > 0.0 {
-                            (value - low) / span
+                            (sample - low) / span
                         } else {
                             0.5
                         };
-                        values[offset + index] = CHART_MARGIN
-                            + (fraction * (CHART_TOP - 2 * CHART_MARGIN) as f32) as i32;
+                        CHART_MARGIN + (fraction * (CHART_TOP - 2 * CHART_MARGIN) as f32) as i32
                     }
-                }
-                chart_set_values(
-                    chart.object,
-                    *slot,
-                    values.as_ptr(),
-                    u32::try_from(values.len()).map_err(|_| -1)?,
-                )?;
+                    _ => POINT_NONE,
+                };
             }
+            unsafe { chart_set_values(chart.object, *series_slot, values.as_ptr(), CHART_POINTS)? };
         }
         Ok(range.map(|(low, high)| (f64::from(low), f64::from(high))))
     }

@@ -34,6 +34,8 @@ pub struct Series {
     pub last: Option<f64>,
     /// Chart points, oldest first; empty for value panels.
     pub points: Vec<f32>,
+    /// Times of the first and of the last sample, in milliseconds.
+    pub span: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -152,6 +154,41 @@ impl Downsampler {
     }
 }
 
+/// Puts `points`, which cover `span`, at their time in `window`. `slots` are
+/// the chart points, evenly spaced over `window`. The points are assumed to be
+/// evenly spaced over `span`: the slots between two points are interpolated.
+/// Without a time, the points cover the whole window.
+pub fn spread(
+    points: &[f32],
+    span: Option<(f64, f64)>,
+    window: (f64, f64),
+    slots: &mut [Option<f32>],
+) {
+    slots.fill(None);
+    let (Some(last), Some(end)) = (points.len().checked_sub(1), slots.len().checked_sub(1)) else {
+        return;
+    };
+    let width = window.1 - window.0;
+    let slot = |time: f64| {
+        if width > 0.0 {
+            (((time - window.0) / width * end as f64 + 0.5) as usize).min(end)
+        } else {
+            end
+        }
+    };
+    let (from, to) = span.map_or((0, end), |(first, last)| (slot(first), slot(last)));
+    if from >= to {
+        slots[to] = Some(points[last]);
+        return;
+    }
+    for (offset, value) in slots[from..=to].iter_mut().enumerate() {
+        let position = offset as f32 * last as f32 / (to - from) as f32;
+        let index = position as usize;
+        let next = points[(index + 1).min(last)];
+        *value = Some(points[index] + (next - points[index]) * (position - index as f32));
+    }
+}
+
 /// What the schema says about a column.
 struct Field {
     time: bool,
@@ -210,6 +247,7 @@ fn parse_field<S: Source>(json: &mut Reader<S>) -> Result<Field> {
 
 fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind) -> Result<()> {
     let mut fields: Option<Vec<Field>> = None;
+    let mut span: Option<(f64, f64)> = None;
     json.object(|json, key| match key {
         "schema" => json.object(|json, key| {
             if key == "fields" {
@@ -235,7 +273,12 @@ fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind
                 let time = field.map_or(column == 0, |field| field.time);
                 column += 1;
                 if time {
-                    return json.skip();
+                    return json.array(|json| {
+                        if let Some(time) = json.optional_number()? {
+                            span = Some((span.map_or(time, |span| span.0), time));
+                        }
+                        Ok(())
+                    });
                 }
                 let capacity = match kind {
                     Kind::Value => 0,
@@ -255,6 +298,7 @@ fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind
                         name: field.map(|field| field.name.clone()).unwrap_or_default(),
                         last,
                         points: points.finish(),
+                        span,
                     },
                     kind,
                 );
@@ -322,6 +366,18 @@ mod tests {
             &mut data,
         )?;
         Ok(data)
+    }
+
+    #[test]
+    fn points_show_at_their_time() {
+        let mut slots = [None; 5];
+        spread(&[0.0, 4.0], Some((10.0, 30.0)), (10.0, 30.0), &mut slots);
+        assert_eq!(slots, [0.0, 1.0, 2.0, 3.0, 4.0].map(Some));
+        // A series that starts later covers the right part only.
+        spread(&[1.0, 2.0], Some((20.0, 30.0)), (10.0, 30.0), &mut slots);
+        assert_eq!(slots, [None, None, Some(1.0), Some(1.5), Some(2.0)]);
+        spread(&[7.0], Some((10.0, 10.0)), (10.0, 10.0), &mut slots);
+        assert_eq!(slots, [None, None, None, None, Some(7.0)]);
     }
 
     #[test]
