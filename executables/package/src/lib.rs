@@ -15,6 +15,8 @@ mod install;
 mod native_tests;
 mod privilege;
 mod repository;
+#[cfg(feature = "package-services")]
+mod services;
 mod transaction;
 
 use alloc::{
@@ -209,6 +211,18 @@ fn describe(installed: &install::Installed) -> String {
     }
 }
 
+/// Write the lines about services that `session` collected.
+#[cfg(feature = "package-services")]
+async fn write_report(
+    standard: &mut Standard<'static>,
+    session: &mut transaction::Session,
+) -> Result<(), String> {
+    for line in core::mem::take(&mut session.report) {
+        write_line(standard, &line).await?;
+    }
+    Ok(())
+}
+
 /// Install or upgrade a package from a repository or a local archive.
 async fn install_command(
     standard: &mut Standard<'static>,
@@ -224,6 +238,10 @@ async fn install_command(
         .await;
     let target = options.target();
     let options = options.options;
+    #[cfg(feature = "package-services")]
+    {
+        session.allow_services = options.allow_services;
+    }
     if mode == Mode::UpgradeOrDowngrade {
         write_line(
             standard,
@@ -300,6 +318,8 @@ async fn install_command(
             }
         }
     };
+    #[cfg(feature = "package-services")]
+    write_report(standard, session).await?;
     write_line(standard, &line).await
 }
 
@@ -444,7 +464,14 @@ async fn updates_command(
                 // fail. The download is deleted now, so there is more space.
                 let recovered = match session.as_deref_mut() {
                     Some(session) => {
-                        installation::recover(&mut session.storage, &transaction::LAYOUT).await
+                        let recovered =
+                            installation::recover(&mut session.storage, &transaction::LAYOUT).await;
+                        #[cfg(feature = "package-services")]
+                        {
+                            services::recover(session).await;
+                            write_report(standard, session).await?;
+                        }
+                        recovered
                     }
                     None => Ok(Default::default()),
                 };
@@ -470,6 +497,10 @@ async fn updates_command(
                 format!("Upgraded {name} (completed by a recovery)")
             }
         };
+        #[cfg(feature = "package-services")]
+        if let Some(session) = session.as_deref_mut() {
+            write_report(standard, session).await?;
+        }
         write_line(standard, &line).await?;
     }
     if session.is_none() && unfinished.is_none() {
@@ -539,6 +570,12 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
     if let Some(line) = transaction::describe(&session.recovery) {
         write_line(standard, &line).await?;
     }
+    #[cfg(feature = "package-services")]
+    let recovered_services = !session.report.is_empty();
+    #[cfg(not(feature = "package-services"))]
+    let recovered_services = false;
+    #[cfg(feature = "package-services")]
+    write_report(standard, &mut session).await?;
     match command {
         cli::Command::Install(options) => {
             install_command(standard, &mut session, options, Mode::Install).await
@@ -552,6 +589,10 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
                 || options.allow_untrusted
             {
                 return Err("--all does not accept repository or local archive options".into());
+            }
+            #[cfg(feature = "package-services")]
+            if options.allow_services {
+                return Err("--allow-services needs the name of one package".into());
             }
             updates_command(standard, Some(&mut session)).await
         }
@@ -591,9 +632,17 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
                 write_error_line(standard, &format!("package: warning: {problem}")).await;
                 session.storage.ignored_record = Some(transaction::LAYOUT.origin(name));
             }
+            #[cfg(feature = "package-services")]
+            services::prepare(&mut session.storage, name, "", &[]).await?;
             let removed = installation::remove(&mut session.storage, &transaction::LAYOUT, name)
                 .await
-                .map_err(|e| format!("cannot remove {name}: {e}"))?;
+                .map_err(|e| format!("cannot remove {name}: {e}"));
+            // After a failure, the next recovery finishes or restores the services.
+            #[cfg(feature = "package-services")]
+            let finished = services::finish(&mut session.storage, name).await;
+            let removed = removed?;
+            #[cfg(feature = "package-services")]
+            finished?;
             let version = removed
                 .map(|origin| format!(" {}", origin.version))
                 .unwrap_or_default();
@@ -605,7 +654,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
         }
         cli::Command::Recover => {
             let removed = session.recovery.removed.len();
-            if session.recovery.transaction.is_none() && removed == 0 {
+            if session.recovery.transaction.is_none() && removed == 0 && !recovered_services {
                 write_line(standard, "Nothing to recover.").await?;
             } else if removed != 0 {
                 write_line(
@@ -653,10 +702,11 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                 updates_command(standard, None).await?;
                 return standard.out().flush().await.map_err(|e| e.to_string());
             }
-            if transaction::VirtualStorage::new(vfs, task)
-                .exists(transaction::JOURNAL)
-                .await?
-            {
+            let mut storage = transaction::VirtualStorage::new(vfs, task);
+            let interrupted = storage.exists(transaction::JOURNAL).await?;
+            #[cfg(feature = "package-services")]
+            let interrupted = interrupted || !services::pending(&mut storage).await?.is_empty();
+            if interrupted {
                 write_error_line(
                     standard,
                     "package: an interrupted package operation is pending; run `sudo package recover`",

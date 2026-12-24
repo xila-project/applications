@@ -182,6 +182,12 @@ pub struct Session {
     _lock: PackageLock,
     pub storage: VirtualStorage,
     pub recovery: Recovery,
+    /// The administrator accepts the services of the package.
+    #[cfg(feature = "package-services")]
+    pub allow_services: bool,
+    /// Lines about services that the command did not print yet.
+    #[cfg(feature = "package-services")]
+    pub report: Vec<String>,
 }
 
 /// Take the package lock, create the package directories and recover.
@@ -194,12 +200,18 @@ pub async fn begin(
         _lock: lock()?,
         storage: VirtualStorage::new(vfs, task),
         recovery: Recovery::default(),
+        #[cfg(feature = "package-services")]
+        allow_services: false,
+        #[cfg(feature = "package-services")]
+        report: Vec::new(),
     };
     repository::ensure_directory(vfs, task, install::INSTALLED_ROOT).await?;
     repository::ensure_directory(vfs, task, repository::ORIGINS).await?;
     session.recovery = installation::recover(&mut session.storage, &LAYOUT)
         .await
         .map_err(|e| format!("cannot recover the interrupted package operation: {e}"))?;
+    #[cfg(feature = "package-services")]
+    crate::services::recover(&mut session).await;
     Ok(session)
 }
 
