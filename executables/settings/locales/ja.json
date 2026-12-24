@@ -8,15 +8,9 @@
   "network": {
     "fields": {
       "address": "アドレス",
-      "configuration_mode": "設定モード",
       "dns_servers": "DNS サーバー",
-      "gateway": "ゲートウェイ",
       "mac_address": "MAC アドレス",
       "routes": "ルート"
-    },
-    "modes": {
-      "dhcp": "DHCP",
-      "static": "静的"
     },
     "status": {
       "no_interfaces": "ネットワークインターフェースがありません"
@@ -58,7 +52,6 @@
     }
   },
   "actions": {
-    "apply": "適用",
     "cancel": "キャンセル"
   },
   "errors": {
@@ -148,7 +141,6 @@
     }
   },
   "common": {
-    "none": "なし",
     "unknown": "不明"
   },
   "app": {
