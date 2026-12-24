@@ -2767,6 +2767,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-mqtt-frames"
+version = "0.1.0"
+dependencies = [
+ "xila-device",
+]
+
+[[package]]
 name = "xila-native-loader"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#27e6bd2f06e032f64272ba4456c45046b227b09d"
