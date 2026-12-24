@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "Zatrzymaj"
+  },
   "input": {
     "command_placeholder": "Wpisz polecenie..."
   },

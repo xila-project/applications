@@ -203,3 +203,122 @@ async fn runs_its_arguments_as_a_command_and_keeps_the_output() {
         .unwrap();
     assert!(application.join().await.is_ok());
 }
+
+/// The first button at or below `object` whose label is `text`. The caller
+/// holds the graphics lock.
+#[cfg(all(
+    feature = "terminal-interrupt",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+unsafe fn find_button(
+    object: *mut xila::graphics::lvgl::lv_obj_t,
+    text: &str,
+) -> Option<*mut xila::graphics::lvgl::lv_obj_t> {
+    use xila::graphics::lvgl;
+    unsafe {
+        if lvgl::lv_obj_has_class(object, &lvgl::lv_button_class) && labels_contain(object, text) {
+            return Some(object);
+        }
+        (0..lvgl::lv_obj_get_child_count(object))
+            .find_map(|index| find_button(lvgl::lv_obj_get_child(object, index as i32), text))
+    }
+}
+
+#[cfg(all(
+    feature = "terminal-interrupt",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+#[task::test]
+async fn stop_button_interrupts_the_selected_task() {
+    use alloc::vec;
+    use core::time::Duration;
+    use xila::executable::ExecutableTrait;
+    use xila::executable::mount_executables;
+    use xila::file_system::{AccessFlags, character_device::SET_FOREGROUND_TASK};
+    use xila::graphics::lvgl;
+
+    let standard = testing::initialize(true, false).await;
+    let context = standard.context;
+    let task_manager = context.task_manager;
+    let parent = task_manager.get_current_task_identifier().await;
+    mount_executables!(
+        context,
+        &context.virtual_file_system,
+        parent,
+        &[(
+            &"/applications/executables/command_line_shell",
+            command_line_shell::ShellExecutable
+        ),]
+    )
+    .await
+    .unwrap();
+    let graphics_manager = xila::graphics::ffi_manager();
+    // The command ends at once, so the shell does not select a task later.
+    let (application, identifier) = task_manager
+        .spawn(parent, "Terminal", None, move |_| {
+            terminal::TerminalExecutable::main(standard, vec!["true".into()])
+        })
+        .await
+        .unwrap();
+    task::sleep(Duration::from_millis(500)).await;
+
+    let button = graphics_manager
+        // SAFETY: the session holds the graphics lock.
+        .with_lvgl(|_lvgl| unsafe { Ok(find_button(lvgl::lv_screen_active(), "Stop")) })
+        .await
+        .unwrap()
+        .expect("the window has no Stop button");
+    let is_disabled = || {
+        graphics_manager.with_lvgl(|_lvgl| {
+            // SAFETY: the session holds the graphics lock and the window is open.
+            Ok(unsafe { lvgl::lv_obj_has_state(button, lvgl::LV_STATE_DISABLED as _) })
+        })
+    };
+    assert!(is_disabled().await.unwrap());
+
+    let virtual_file_system = &context.virtual_file_system;
+    let path = alloc::format!("/devices/terminal_{identifier}");
+    let mut device = virtual_file_system
+        .open(&path.as_str(), AccessFlags::READ_WRITE.into(), parent)
+        .await
+        .unwrap();
+    let generation = task_manager.authority(parent).unwrap().generation();
+    device
+        .control(SET_FOREGROUND_TASK, &generation)
+        .await
+        .unwrap();
+    assert!(!is_disabled().await.unwrap());
+
+    graphics_manager
+        .with_lvgl(|_lvgl| {
+            // SAFETY: the session holds the graphics lock and the window is open.
+            unsafe {
+                lvgl::lv_obj_send_event(
+                    button,
+                    lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                    core::ptr::null_mut(),
+                )
+            };
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut interrupted = false;
+    for _ in 0..500 {
+        interrupted = task_manager.take_interrupt(parent).unwrap();
+        if interrupted {
+            break;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(interrupted, "Stop did not interrupt the selected task");
+
+    device.control(SET_FOREGROUND_TASK, &0).await.unwrap();
+    assert!(is_disabled().await.unwrap());
+
+    device.close(virtual_file_system).await.unwrap();
+    task_manager
+        .send_signal(identifier, task::signal::Signal::Termination)
+        .unwrap();
+    assert!(application.join().await.is_ok());
+}

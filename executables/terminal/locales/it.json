@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "Interrompi"
+  },
   "input": {
     "command_placeholder": "Inserisci un comando..."
   },

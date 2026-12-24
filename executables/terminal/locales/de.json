@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "Stopp"
+  },
   "input": {
     "command_placeholder": "Befehl eingeben ..."
   },

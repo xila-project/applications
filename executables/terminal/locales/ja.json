@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "停止"
+  },
   "input": {
     "command_placeholder": "コマンドを入力してください..."
   },

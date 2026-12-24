@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "Arrêter"
+  },
   "input": {
     "command_placeholder": "Saisissez votre commande..."
   },

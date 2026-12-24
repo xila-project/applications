@@ -23,6 +23,8 @@ struct TerminalWidgets {
     send: *mut lvgl::lv_obj_t,
     clear: *mut lvgl::lv_obj_t,
     complete: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "terminal-interrupt")]
+    stop: *mut lvgl::lv_obj_t,
 }
 
 pub(crate) struct Inner {
@@ -34,6 +36,11 @@ pub(crate) struct Inner {
     send: *mut lvgl::lv_obj_t,
     clear: *mut lvgl::lv_obj_t,
     complete: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "terminal-interrupt")]
+    stop: *mut lvgl::lv_obj_t,
+    /// The task that the Stop button interrupts.
+    #[cfg(feature = "terminal-interrupt")]
+    foreground: Option<xila::task::ForegroundTask>,
     validated_input: VecDeque<u8>,
     command_input: Box<CommandInput>,
     command_output: CommandOutput,
@@ -87,6 +94,10 @@ impl Terminal {
                 send: widgets.send,
                 clear: widgets.clear,
                 complete: widgets.complete,
+                #[cfg(feature = "terminal-interrupt")]
+                stop: widgets.stop,
+                #[cfg(feature = "terminal-interrupt")]
+                foreground: None,
                 validated_input: VecDeque::with_capacity(128),
                 command_input,
                 command_output: CommandOutput::default(),
@@ -171,7 +182,9 @@ impl Terminal {
             label
         };
 
-        // Command bar: the field, then Clear and the primary Send action.
+        // Command bar: the field, then Stop, Clear and the primary Send action.
+        #[cfg(feature = "terminal-interrupt")]
+        let stop;
         let (input, send, clear, complete) = unsafe {
             let bar = lvgl::lv_obj_create(window.as_object_mutable());
             if bar.is_null() {
@@ -210,6 +223,11 @@ impl Terminal {
                 lvgl::LV_STATE_DEFAULT,
             );
 
+            #[cfg(feature = "terminal-interrupt")]
+            {
+                stop = Self::stop_button(bar)?;
+            }
+
             let clear = Self::icon_button(bar, lvgl::LV_SYMBOL_TRASH)?;
             lvgl::lv_theme_shadcn_set_variant(
                 clear,
@@ -232,7 +250,58 @@ impl Terminal {
             send,
             clear,
             complete,
+            #[cfg(feature = "terminal-interrupt")]
+            stop,
         })
+    }
+
+    /// The button that interrupts the command that runs. It is disabled until
+    /// the shell selects a task.
+    ///
+    /// # Safety
+    /// `parent` must be live and the caller must hold the LVGL lock.
+    #[cfg(feature = "terminal-interrupt")]
+    unsafe fn stop_button(parent: *mut lv_obj_t) -> Result<*mut lv_obj_t> {
+        unsafe {
+            let button = Self::icon_button(parent, t!(c"actions.stop").to_bytes_with_nul())?;
+            lvgl::lv_theme_shadcn_set_variant(
+                button,
+                lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_OUTLINE,
+            );
+            lvgl::lv_obj_add_state(button, lvgl::LV_STATE_DISABLED as _);
+            Ok(button)
+        }
+    }
+
+    /// Enable Stop while a task is selected. In raw mode, the program reads the
+    /// keys and no key interrupts it, so Stop is disabled too.
+    ///
+    /// # Safety
+    /// The window must be open and the caller must hold the LVGL lock.
+    #[cfg(feature = "terminal-interrupt")]
+    unsafe fn update_stop_button(inner: &Inner) {
+        let enabled = inner.foreground.is_some() && inner.command_input.attributes().is_canonical();
+        unsafe {
+            if enabled {
+                lvgl::lv_obj_remove_state(inner.stop, lvgl::LV_STATE_DISABLED as _);
+            } else {
+                lvgl::lv_obj_add_state(inner.stop, lvgl::LV_STATE_DISABLED as _);
+            }
+        }
+    }
+
+    #[cfg(feature = "terminal-interrupt")]
+    pub(crate) fn set_foreground_task(
+        &self,
+        foreground: Option<xila::task::ForegroundTask>,
+    ) -> Result<()> {
+        let mut inner = self.inner.try_write().map_err(|_| Error::WouldBlock)?;
+        let _lock = self.graphics_manager.try_lock().ok_or(Error::WouldBlock)?;
+        Self::check_open(&inner)?;
+        inner.foreground = foreground;
+        // SAFETY: the window is open and `_lock` holds the graphics lock.
+        unsafe { Self::update_stop_button(&inner) };
+        Ok(())
     }
 
     /// A toolbar button showing one symbol.
@@ -333,6 +402,11 @@ impl Terminal {
                 attributes.is_canonical() && !attributes.is_echo_enabled(),
             );
         }
+        // SAFETY: the window is open and `_lock` holds the graphics lock.
+        #[cfg(feature = "terminal-interrupt")]
+        unsafe {
+            Self::update_stop_button(&inner)
+        };
         Ok(())
     }
 
@@ -424,6 +498,8 @@ impl Terminal {
 
     pub async fn handle_events(&self) -> Result<bool> {
         let mut running = true;
+        #[cfg(feature = "terminal-interrupt")]
+        let mut interrupt = None;
 
         let notify_input = {
             // Lock the state before the graphics: the wait for the state can
@@ -449,6 +525,15 @@ impl Terminal {
                     }
                     EventKind::Clicked if event.is_target(inner.send) => {
                         Self::submit(&mut inner)?;
+                    }
+                    #[cfg(feature = "terminal-interrupt")]
+                    EventKind::Clicked if event.is_target(inner.stop) => {
+                        interrupt = inner.foreground;
+                        // As Control+C, drop the input that waits.
+                        inner.validated_input.clear();
+                        // SAFETY: the guard holds the graphics lock and the
+                        // input widget stays live in the window.
+                        unsafe { lvgl::lv_group_focus_obj(inner.input) };
                     }
                     EventKind::Clicked if event.is_target(inner.complete) => {
                         if !inner.command_input.attributes().is_canonical() {
@@ -485,6 +570,13 @@ impl Terminal {
             }
             !validated_input.is_empty()
         };
+
+        // The interrupt wakes tasks: send it after the locks are free.
+        #[cfg(feature = "terminal-interrupt")]
+        if let Some(task) = interrupt {
+            // The task can end before the click. There is nothing to stop then.
+            let _ = task.interrupt();
+        }
 
         if !running {
             self.input_closed
