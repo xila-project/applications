@@ -1,6 +1,7 @@
 //! `package upgrade --allow-downgrade`.
 
 use super::*;
+use xila_package_manifest::MANIFEST_PATH;
 
 const WARNING: &str = "The user data stay.";
 const KEY_HINT: &str = "To install it, remove the package first.";
@@ -44,6 +45,47 @@ async fn a_named_older_version_needs_the_downgrade_option() {
     assert!(
         output.starts_with(&format!("Upgraded {NAME} from 1.0.0 to 1.1.0")),
         "{output}"
+    );
+}
+
+#[task::test]
+async fn a_bundle_without_an_origin_record_refuses_an_older_version() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let mut registry = Registry::mount(&device).await;
+    let old = Fixture::native("1.0.0", &developer);
+    let new = Fixture::native("1.1.0", &developer);
+    registry.publish(&[&new]);
+    package(&mut device.standard, &["install", NAME])
+        .await
+        .unwrap();
+    device
+        .vfs
+        .remove(device.task, Path::from_str(&LAYOUT.origin(NAME)))
+        .await
+        .unwrap();
+    registry.publish(&[&old, &new]);
+
+    let named = format!("{NAME}@1.0.0");
+    let (succeeded, _, errors) = output(&device, &["upgrade", &named]).await;
+    assert!(!succeeded);
+    // The check before the download refuses it, not the activation.
+    assert!(errors.contains("cannot upgrade package"), "{errors}");
+    assert!(errors.contains("is not newer"), "{errors}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
+
+    // Without a manifest, the version is unknown.
+    let manifest = format!("{}/{MANIFEST_PATH}", LAYOUT.bundle(NAME));
+    device
+        .vfs
+        .remove(device.task, Path::from_str(&manifest))
+        .await
+        .unwrap();
+    let (succeeded, _, errors) = output(&device, &["upgrade", &named]).await;
+    assert!(!succeeded);
+    assert!(
+        errors.contains(&format!("package remove {NAME}")),
+        "{errors}"
     );
 }
 
