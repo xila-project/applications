@@ -102,6 +102,25 @@ async fn a_service_needs_the_approval_of_the_administrator() {
 }
 
 #[task::test]
+async fn a_webassembly_service_is_shown_with_all_network_clients() {
+    let device = Device::new().await;
+    let runtime = (
+        LOGGER.0,
+        r#"{"executable":"/applications/executables/wasm"}"#,
+    );
+    let module = (CLEANER.0, r#"{"executable":"/a.wasm"}"#);
+    let archive = fixture("1.0.0", &signer(1), &[runtime, module]).archive();
+    let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
+    assert_eq!(
+        problem
+            .matches("network: all network clients of the device")
+            .count(),
+        2,
+        "{problem}"
+    );
+}
+
+#[task::test]
 async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
     let device = Device::new().await;
     let developer = signer(1);

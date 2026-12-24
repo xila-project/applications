@@ -182,6 +182,13 @@ pub async fn check(
     Ok(services)
 }
 
+/// The path of the WebAssembly runtime.
+const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
+
+fn is_webassembly(service: &Service) -> bool {
+    service.executable == WEBASSEMBLY_RUNTIME || service.executable.ends_with(".wasm")
+}
+
 /// One line for each service: what it starts, and its network rights. The
 /// quotes escape the characters that change a terminal.
 fn describe(services: &[ServiceFile]) -> String {
@@ -195,6 +202,12 @@ fn describe(services: &[ServiceFile]) -> String {
             "\n  {name:?}: {:?} {:?}, network:",
             service.executable, service.arguments
         ));
+        // The rights do not apply to a WebAssembly program (Core decision
+        // 0224), and a service runs as root.
+        if is_webassembly(&service) {
+            lines.push_str(" all network clients of the device");
+            continue;
+        }
         for (right, _) in RIGHTS
             .iter()
             .filter(|(_, right)| service.network.contains(*right))
