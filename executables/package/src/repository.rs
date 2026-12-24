@@ -786,6 +786,15 @@ async fn rotation_records(
     match mode {
         Mode::Install => {}
         Mode::Upgrade | Mode::UpgradeDiscardingKey | Mode::UpgradeOrDowngrade => {
+            // Without an origin record, the manifest holds the version.
+            let version;
+            let installed = match installed {
+                Some(origin) => installation::Installed::Recorded(origin),
+                None => {
+                    version = unrecorded_version(vfs, task, &found.entry.name).await?;
+                    installation::Installed::Unrecorded(&version)
+                }
+            };
             installation::check_upgrade::<String>(
                 installed,
                 &origin_of(found),
@@ -796,6 +805,23 @@ async fn rotation_records(
         }
     }
     Ok(records)
+}
+
+/// The version in the manifest of a bundle that has no origin record.
+async fn unrecorded_version(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    name: &str,
+) -> Result<String, String> {
+    install::installed_manifest(vfs, task, name)
+        .await
+        .and_then(|manifest| manifest.ok_or_else(|| "the installed manifest is missing".into()))
+        .map(|manifest| manifest.version().into())
+        .map_err(|problem| {
+            format!(
+                "cannot upgrade {name}: {problem}; remove it with `package remove {name}` and install it again"
+            )
+        })
 }
 
 /// Why the installer refuses an upgrade. A downgrade across a key rotation also

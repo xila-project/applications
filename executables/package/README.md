@@ -179,6 +179,10 @@ the installed one. Give one version of one package (`NAME@VERSION`) or one local
 archive. The command refuses the option with `--all` or with a name without a
 version. `upgrade --all` and the recovery never install an older version.
 
+A bundle without an origin record follows the same version rule, with the
+version in its manifest. It accepts each repository and key. If its manifest is
+missing or invalid, remove the package and install it again.
+
 The installed version itself is still refused. The other rules of an upgrade
 apply: the archive comes from the same source, fits the target and the Xila
 release, and the pinned package key authorizes it. So a version from before a
