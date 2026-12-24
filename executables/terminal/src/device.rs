@@ -16,6 +16,8 @@ use xila::{
 };
 
 use crate::terminal::Terminal;
+#[cfg(feature = "terminal-interrupt")]
+use xila::file_system::character_device::SET_FOREGROUND_TASK;
 
 // Private control queried by the command-line shell. The kind byte comes
 // from the device kind registry, not from a literal
@@ -173,6 +175,11 @@ impl BaseOperations for TerminalDevice {
                 IS_A_TERMINAL::cast_output(output).map(|is_a_terminal| *is_a_terminal = 1),
             ),
             REQUIRES_FULL_LINE_REDRAW::IDENTIFIER => Poll::Ready(Ok(())),
+            #[cfg(feature = "terminal-interrupt")]
+            SET_FOREGROUND_TASK::IDENTIFIER => match self.terminal() {
+                Some(terminal) => terminal.poll_foreground_task(context, task, input),
+                None => Poll::Ready(Err(Kind::BrokenPipe)),
+            },
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER | SET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
                 match self.terminal() {
                     Some(terminal) => terminal.poll_control(context, task, command, input, output),
@@ -190,6 +197,32 @@ impl MountOperations for TerminalDevice {}
 impl CharacterDevice for TerminalDevice {}
 
 impl Terminal {
+    /// Select the task that the Stop button interrupts. Zero clears the
+    /// selection.
+    #[cfg(feature = "terminal-interrupt")]
+    fn poll_foreground_task(
+        &self,
+        context: &mut Context,
+        task: &TaskContext<'_>,
+        input: &AnyByLayout,
+    ) -> Poll<Result<()>> {
+        let generation = match SET_FOREGROUND_TASK::cast_input(input) {
+            Ok(generation) => *generation,
+            Err(error) => return Poll::Ready(Err(error)),
+        };
+        // The task manager checks that the caller can signal this task.
+        let foreground = match generation {
+            0 => None,
+            _ => match xila::task::get_instance().foreground_task(task, generation) {
+                Ok(foreground) => Some(foreground),
+                Err(error) => return Poll::Ready(Err(error.into())),
+            },
+        };
+        self.poll_graphics(context, task, || {
+            self.set_foreground_task(foreground).map_err(map_error)
+        })
+    }
+
     fn poll_read(
         &self,
         context: &mut Context,

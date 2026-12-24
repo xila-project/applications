@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "Detener"
+  },
   "input": {
     "command_placeholder": "Introduce un comando..."
   },

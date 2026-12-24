@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "stop": "停止"
+  },
   "errors": {
     "failed_to_create_object": "创建对象失败",
     "failed_to_execute": "执行失败：{arg0}",

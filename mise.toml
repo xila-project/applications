@@ -55,7 +55,7 @@ description = "Test application crates on the host"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions,xila-terminal/terminal-interrupt
 # The workspace run tests the package command without its options. This one enables them.
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services
 # The workspace run enables debugging. This run covers file transfer without it.
