@@ -1,0 +1,17 @@
+[package]
+name = "xila-modbus-mqtt"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Publishes the registers of Modbus TCP devices over MQTT, as a service without a screen."
+
+[lints]
+workspace = true
+
+[dependencies]
+rmodbus = { version = "0.13.0", default-features = false, features = ["alloc"] }
+
+[lib]
+name = "modbus_mqtt"

@@ -128,6 +128,7 @@ members = [
   "executables/weather",
   "executables/dashboard",
   "executables/home_assistant",
+  "executables/modbus_mqtt",
   "executables/shortcuts",
   "executables/shell/command_line",
   "executables/shell/graphical",

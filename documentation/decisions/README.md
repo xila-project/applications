@@ -69,3 +69,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0064](0064-install-package-services-on-approval.md) | Install package services only on approval | Proposed | 2026-12-24 |
 | [0065](0065-share-the-mqtt-frames-between-guests-and-the-shell.md) | Share the MQTT frames between the guest API and the shell | Proposed | 2026-12-24 |
 | [0066](0066-give-guests-a-tcp-client-with-a-deadline.md) | Give guests a TCP client with a deadline | Proposed | 2026-12-24 |
+| [0067](0067-read-modbus-devices-in-a-service-without-a-screen.md) | Read Modbus devices in a service without a screen | Proposed | 2026-12-24 |
