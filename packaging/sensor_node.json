@@ -1,0 +1,17 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.sensor-node",
+  "version": "0.1.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Connects digital inputs, outputs and temperature sensors to Home Assistant, as a service without a screen.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/sensor_node"
+  },
+  "presentation": {
+    "readme": "README.md"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

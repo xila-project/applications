@@ -229,6 +229,9 @@ service has no certification, and the timing depends on the network.
 - This package is not tested on a board, not with a real DS18B20 and not with
   Home Assistant. The tests use virtual lines, a simulated bus and a small
   broker on a computer.
+- The firmware needs the Cargo features `services`, `mqtt` and `gpio`, and
+  `one_wire` for the temperatures. Its installer needs the feature
+  `package-services`. No board image has all of them yet.
 - No analog input. The boards with Wi-Fi reserve the analog converter for the
   random numbers of secure connections
   ([platforms#339](https://github.com/xila-project/platforms/issues/339)).

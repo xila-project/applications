@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APPS = ("calculator", "clock", "weather", "pixel_painter", "tile_merge", "serpent", "text_editor", "synth", "digits", "story_writer", "dashboard", "home_assistant", "shortcuts", "hardware_lab")
 # Packages with services and without a shortcut. Continuous integration builds
 # and checks them, but no release publishes them yet.
-SERVICES = ("modbus_mqtt",)
+SERVICES = ("modbus_mqtt", "sensor_node")
 SCHEMA = "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
 SOURCE_PREFIX = "https://github.com/xila-project/applications/tree/main/executables/"
 SHORTCUT_SCHEMA = "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json"
