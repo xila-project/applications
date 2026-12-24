@@ -23,6 +23,11 @@
 //! [`ErrorKind::WouldBlock`] and has no effect. The next call that reads an
 //! event returns this event without a wait. Then send the command again.
 //!
+//! When there is no room for 30 seconds, the command fails with
+//! [`ErrorKind::TimedOut`]. The network can be gone then: the device has no time
+//! limit for a connection that takes no more bytes. Drop the client and connect
+//! again.
+//!
 //! A message with a quality above [`Quality::AtMostOnce`] keeps its room until
 //! the broker acknowledges it. A later command can wait for this.
 //!
@@ -61,6 +66,8 @@ use std::{
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two attempts to send a command.
 const COMMAND_INTERVAL: Duration = Duration::from_millis(10);
+/// The longest wait for room for a command.
+const COMMAND_LIMIT: Duration = Duration::from_secs(30);
 
 /// A session with a broker. The host ends the session when the client drops.
 pub struct Client {
@@ -194,6 +201,7 @@ impl Client {
 
     fn send(&mut self, command: &Command<'_>) -> io::Result<()> {
         let frame = command.encode().map_err(input_output_error)?;
+        let start = Instant::now();
         loop {
             // One write carries one frame. The descriptor does not wait: a
             // write that waits can move a part of a long frame only, and the
@@ -204,6 +212,9 @@ impl Client {
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     if self.receive()? {
                         return Err(error);
+                    }
+                    if start.elapsed() >= COMMAND_LIMIT {
+                        return Err(ErrorKind::TimedOut.into());
                     }
                     sleep(COMMAND_INTERVAL);
                 }
