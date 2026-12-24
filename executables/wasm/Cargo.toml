@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 portable-atomic-util = { workspace = true, optional = true }
 xila_task_metrics = { workspace = true }
+mqtt_frames = { workspace = true, optional = true }
 leb128fmt = { version = "0.1", default-features = false, optional = true }
 wasmparser = { version = "0.228", default-features = false, optional = true }
 wasmi = { version = "2.0.6", default-features = false, features = [
@@ -36,6 +37,8 @@ wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "
 
 [features]
 guest = []
+# The MQTT client of the guest API (`wasm::mqtt`).
+mqtt = ["guest", "dep:mqtt_frames"]
 c_bindings = [
   "guest",
   "graphics",
@@ -111,8 +114,10 @@ serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
 # The time zone test uses `xila::local_time`.
 # The shortcuts test injects input events.
+# The MQTT test mounts the MQTT client device.
 xila = { workspace = true, features = [
   "graphics_input_injection",
+  "mqtt",
   "time_zone",
 ] }
 # The path cancellation test holds the namespace lock with another task.

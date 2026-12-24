@@ -1,6 +1,8 @@
 #[cfg(feature = "graphics")]
 mod graphics;
 
+#[cfg(feature = "mqtt")]
+pub mod mqtt;
 pub mod task_metrics;
 mod wasi;
 

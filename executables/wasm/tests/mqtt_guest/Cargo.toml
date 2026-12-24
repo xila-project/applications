@@ -1,0 +1,17 @@
+[package]
+name = "xila-wasm-mqtt-guest"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, features = ["memory_32", "mqtt"] }
+
+[[bin]]
+name = "wasm_mqtt_guest"
+path = "src/main.rs"

@@ -73,6 +73,7 @@ pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_pain
 # - Libraries
 shell_authentication = { package = "xila-shell-authentication", path = "libraries/shell_authentication" }
 key_names = { package = "xila-key-names", path = "libraries/key_names" }
+mqtt_frames = { package = "xila-mqtt-frames", path = "libraries/mqtt_frames" }
 xila_network_retry = { package = "xila-network-retry", path = "libraries/network_retry" }
 xila_task_metrics = { package = "xila-task-metrics", path = "libraries/task_metrics" }
 wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_response" }
@@ -104,6 +105,7 @@ members = [
   "executables/hexdump",
   "executables/format",
   "executables/wasm",
+  "executables/wasm/tests/mqtt_guest",
   "executables/wasm/tests/wasm_test",
   "executables/package",
   "executables/activity",

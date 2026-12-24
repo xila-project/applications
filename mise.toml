@@ -80,7 +80,7 @@ run = "node tools/localization/check.mjs && node --test translation.extractor.te
 
 [tasks."docs:guest"]
 description = "Build WebAssembly guest API documentation"
-run = "cargo doc --locked --package xila-wasm --no-default-features --features default_guest --target wasm32-wasip1 --no-deps"
+run = "cargo doc --locked --package xila-wasm --no-default-features --features default_guest,mqtt --target wasm32-wasip1 --no-deps"
 
 [tasks."docs:host"]
 description = "Build host application and runtime documentation"
