@@ -244,7 +244,9 @@ also needs the service supervisor of Core (`xila/services`), which defines the
 ([Core #1304](https://github.com/xila-project/core/issues/1304)). So it gives a
 package full control of the device. The installer refuses a package with
 services. For each service, it shows the program, the arguments and the network
-rights. To accept them, add `--allow-services`.
+rights. The rights do not apply to a WebAssembly program. For a WebAssembly
+service, the installer therefore shows `all network clients of the device`. To
+accept the services, add `--allow-services`.
 
 - A newer version keeps the approval if the origin pins a package key and the
   version has only services that are installed, with the same or fewer network

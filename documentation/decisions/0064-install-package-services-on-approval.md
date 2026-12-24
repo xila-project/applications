@@ -17,7 +17,7 @@ The installer changes a bundle in a journaled transaction (decision 0012). A ser
 ## Decision
 
 - The Cargo feature `package-services` contains all the code. It is off by default.
-- The installer refuses a package with services, unless the administrator gives `--allow-services`. The message says that the services run as root. For each service, it shows the program, the arguments and the network rights, with escaped control characters. A new installation always needs the option.
+- The installer refuses a package with services, unless the administrator gives `--allow-services`. The message says that the services run as root. For each service, it shows the program, the arguments and the network rights, with escaped control characters. The rights do not apply to a WebAssembly program ([Core decision 0224](https://github.com/xila-project/core/blob/main/documentation/decisions/0224-deny-network-access-unless-a-launch-grants-it.md)). For a WebAssembly service, the message therefore shows all network clients of the device. A new installation always needs the option.
 - An upgrade keeps the approval if the installed origin pins a package key, and if each service of the new version is installed with the same or more network rights. The activation then requires a newer version from the same key or from a rotation that this key signed. A new service, a new network right and a downgrade need the option again.
 - Without the feature, the installer refuses a package with services. The package would install, but it would not work.
 - `package upgrade --all` cannot give the approval.
