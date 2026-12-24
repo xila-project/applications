@@ -188,11 +188,14 @@ impl InterfacePanel {
             cancel_button
         };
 
-        // Title
+        // The title is the name of the interface, which needs no translation.
+        // A file name has no NUL byte.
+        let mut title = interface.clone();
+        title.push('\0');
         unsafe {
             let title_label = lvgl::lv_label_create(button_container);
-            let title_text = c"Interface Configuration";
-            lvgl::lv_label_set_text(title_label, title_text.as_ptr() as *const _);
+            // LVGL copies this text.
+            lvgl::lv_label_set_text(title_label, title.as_ptr().cast());
         }
 
         // A Wi-Fi interface has two pages. Another interface has one, which
@@ -447,6 +450,12 @@ mod tests {
                     );
                     assert!(close.x1 >= 0 && close.x2 < width);
                     assert!(close.y1 >= outer.y1 && close.y2 < height);
+                    let bar = lvgl::lv_obj_get_child(panel.main_container, 0);
+                    let title = lvgl::lv_obj_get_child(bar, 1);
+                    let text = core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(title));
+                    assert_eq!(text.to_str(), Ok(name));
+                    let title = area(title);
+                    assert!(title.x1 > close.x2 && title.x2 < width);
                     let content = area(content);
                     assert!(content.y1 > close.y2);
                     assert!(content.y2 <= outer.y2 && content.y2 < height);
