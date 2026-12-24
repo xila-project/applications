@@ -217,9 +217,9 @@ run = "actionlint"
 
 # Native libraries are installed on demand through mise bootstrap.
 [bootstrap.packages]
+# clang also installs the shared libclang library, which bindgen loads.
 "apt:clang" = { env = "ci" }
 "apt:mold" = { env = "ci" }
-"apt:libclang-dev" = { env = "ci" }
 "apt:cmake" = { env = "wamr" }
 "apt:pkg-config" = { env = "host" }
 "apt:libasound2-dev" = { env = "host" }
