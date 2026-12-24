@@ -30,11 +30,11 @@ The installer changes a bundle in a journaled transaction (decision 0012). A ser
   4. If the origin of the installed bundle has the digest of the marker, write the service files of this bundle and remove the previous files. If the package is not installed any more, remove all its files. In each other case, give the previous files their names back.
   5. Remove the marker.
 - The recovery of the bundles runs first. Then the recovery of the services does steps 4 and 5 for each marker. So a change that fails gives back the files that were there before it. It never reads a service from a bundle that nobody approved: a firmware without services can have installed this bundle.
-- A recovery of the services that fails is only a message. `package remove` must stay available to free space.
+- A recovery of the services that fails, for example because the origin cannot be read, is only a message. It keeps the marker. `package remove` must stay available to free space. An installation or an upgrade of this package stops until the recovery succeeds: a new marker would lose the digest of the approved archive.
 
 ## Impact on the design priorities
 
-- Flash memory: 13,128 bytes more with the feature (size probe, `thumbv7em-none-eabihf`, 2026-12-24). This includes the service file parser of Core, which a board with the supervisor already links. With the feature off, the refusal of a package with services adds 152 bytes. The comparison of an upgrade with the installed services uses 648 bytes.
+- Flash memory: 13,648 bytes more with the feature than without it (size probe, `thumbv7em-none-eabihf`, 2026-12-24). This includes the service file parser of Core, which a board with the supervisor already links. With the feature off, the refusal of a package with services adds 152 bytes. The comparison of an upgrade with the installed services uses 648 bytes.
 - RAM: no static RAM. The installer holds the service files of one package, at most 4 KiB, during an installation. It checks the number of files before it reads the first one.
 - CPU time: two directory reads for each command that changes packages.
 - Security and stability: no package gets a program that runs as root without the approval of the administrator. After a power cut, no service starts that differs from the installed version. The supervisor keeps each service in its own task, so a failed service does not stop another one.

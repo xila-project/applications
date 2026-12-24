@@ -2,6 +2,7 @@
 
 use super::*;
 use xila::services;
+use xila_package_manager::installation;
 
 mod power_cuts;
 mod supervisor;
@@ -277,6 +278,76 @@ async fn an_invalid_service_or_an_undeclared_right_is_refused() {
     fixture.capabilities = &["network.connect"];
     let archive = fixture.archive();
     run(&device, &archive, &allowed(INSTALL)).await.unwrap();
+}
+
+/// The state after an upgrade that failed before it wrote the new services: the
+/// bundle has version 2.0.0 and the files of version 1.0.0 are set aside.
+async fn interrupted_upgrade(developer: &SigningKey) -> (Device, Vec<(String, String)>) {
+    let device = Device::new().await;
+    for (version, service, command) in [
+        ("1.0.0", LOGGER, allowed(INSTALL)),
+        ("2.0.0", NEW_LOGGER, allowed(UPGRADE)),
+    ] {
+        let archive = fixture(version, developer, &[service]).archive();
+        run(&device, &archive, &command).await.unwrap();
+    }
+    let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
+    let origin = installation::origin(&mut storage, &transaction::LAYOUT, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    disable_services(&device).await;
+    let state = alloc::vec![
+        (format!("{NAME}.logger.json.previous"), LOGGER.1.to_string()),
+        (format!("{NAME}.pending"), origin.archive_sha256),
+    ];
+    for (name, contents) in &state {
+        let path = format!("{}/{name}", services::DIRECTORY.as_str());
+        write(device.vfs, device.task, &path, contents.as_bytes()).await;
+    }
+    (device, state)
+}
+
+/// A later change must not take the files of the old version for the ones of the
+/// installed version.
+#[task::test]
+async fn a_change_waits_for_the_recovery_of_the_services() {
+    let developer = signer(1);
+    let (device, state) = interrupted_upgrade(&developer).await;
+    // The recovery fails while it cannot read the service of the bundle.
+    let service = format!("{}/{}", transaction::LAYOUT.bundle(NAME), NEW_LOGGER.0);
+    write(device.vfs, device.task, &service, b"{").await;
+    for services in [&[][..], &[CLEANER]] {
+        let archive = fixture("3.0.0", &developer, services).archive();
+        let problem = run(&device, &archive, &allowed(UPGRADE)).await.unwrap_err();
+        assert!(problem.contains("not valid"), "{problem}");
+        assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+        assert_eq!(installed(&device).await, state);
+    }
+    // A removal does not need the services.
+    run(&device, &[], &["remove", NAME]).await.unwrap();
+    assert_eq!(installed(&device).await, []);
+
+    let (device, _) = interrupted_upgrade(&developer).await;
+    let archive = fixture("3.0.0", &developer, &[]).archive();
+    run(&device, &archive, &UPGRADE).await.unwrap();
+    assert_eq!(installed(&device).await, []);
+}
+
+#[task::test]
+async fn an_origin_that_cannot_be_read_keeps_the_marker() {
+    let (device, state) = interrupted_upgrade(&signer(1)).await;
+    let path = transaction::LAYOUT.origin(NAME);
+    let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
+    let origin = storage.read(&path, 4096).await.unwrap().unwrap();
+    write(device.vfs, device.task, &path, b"{").await;
+    let report = run(&device, &[], &["recover"]).await.unwrap();
+    assert!(report.contains("Cannot recover the services"), "{report}");
+    assert_eq!(installed(&device).await, state);
+
+    write(device.vfs, device.task, &path, &origin).await;
+    run(&device, &[], &["recover"]).await.unwrap();
+    assert_eq!(installed(&device).await, expected(&[NEW_LOGGER]));
 }
 
 #[task::test]
