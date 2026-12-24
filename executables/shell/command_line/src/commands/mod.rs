@@ -27,6 +27,8 @@ mod list;
 mod ln;
 #[cfg(feature = "log-command")]
 mod log;
+#[cfg(feature = "mqtt-command")]
+pub(crate) mod mqtt;
 mod mv;
 #[cfg(feature = "network")]
 mod ping;
@@ -180,6 +182,8 @@ pub enum UserCommandKind {
     TimeZone,
     #[cfg(feature = "wifi-command")]
     Wifi,
+    #[cfg(feature = "mqtt-command")]
+    Mqtt,
     Touch,
     Sleep,
     Help,
@@ -350,6 +354,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     ),
     #[cfg(feature = "wifi-command")]
     ("wifi", UserCommandKind::Wifi, wifi::WifiArguments::HELP),
+    #[cfg(feature = "mqtt-command")]
+    ("mqtt", UserCommandKind::Mqtt, mqtt::MqttArguments::HELP),
     ("help", UserCommandKind::Help, help::HelpArguments::HELP),
     ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
     ("find", UserCommandKind::Find, find::FindArguments::HELP),
@@ -488,6 +494,8 @@ where
         }
         #[cfg(feature = "wifi-command")]
         UserCommandKind::Wifi => WifiCommand.execute(context, options, paths).await,
+        #[cfg(feature = "mqtt-command")]
+        UserCommandKind::Mqtt => mqtt::MqttCommand.execute(context, options, paths).await,
         UserCommandKind::Touch => TouchCommand.execute(context, options, paths).await,
         UserCommandKind::Sleep => SleepCommand.execute(context, options, paths).await,
         UserCommandKind::Help => help::HelpCommand.execute(context, options, paths).await,
@@ -630,6 +638,8 @@ mod tests {
             ("ip", UserCommandKind::Ip),
             #[cfg(feature = "wifi-command")]
             ("wifi", UserCommandKind::Wifi),
+            #[cfg(feature = "mqtt-command")]
+            ("mqtt", UserCommandKind::Mqtt),
         ] {
             let mut context = HelpContext {
                 output: alloc::string::String::new(),

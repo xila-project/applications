@@ -19,6 +19,7 @@ device = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
 xila = { workspace = true, default-features = false }
 xila_http = { workspace = true, optional = true }
+mqtt_frames = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
 
@@ -65,6 +66,10 @@ time-commands = [
 # log levels. It needs that device node, which the firmware mounts with the log
 # ring buffer. Off by default, so that boards without the ring leave it out.
 log-command = ["dep:device"]
+# The `mqtt` command: publish and subscribe on an MQTT broker. It needs the
+# device `/devices/network/mqtt_client`, which the firmware mounts. Off by
+# default, so that boards without the device leave it out.
+mqtt-command = ["dep:mqtt_frames"]
 # The `time_zone` command: show and set the system time zone. It links the
 # time zone code of Core (about 11 KB on Cortex-M); boards with little flash
 # leave it out.
@@ -91,6 +96,7 @@ xila-package-application = { path = "../../package" }
 critical-section = { workspace = true, features = ["std"] }
 xila = { workspace = true, default-features = false, features = [
   "log_ring_buffer",
+  "mqtt",
 ] }
 
 [[test]]

@@ -2411,6 +2411,7 @@ dependencies = [
  "xila-drivers-core",
  "xila-drivers-peripherals",
  "xila-little-fs",
+ "xila-mqtt-frames",
  "xila-network-retry",
  "xila-package-application",
  "xila-peripherals",

@@ -26,6 +26,8 @@ mod execution;
 mod interactive;
 #[cfg(feature = "line-editing")]
 mod line_editor;
+#[cfg(all(test, feature = "mqtt-command"))]
+mod mqtt_tests;
 mod parser;
 mod resolver;
 #[cfg(feature = "line-editing")]

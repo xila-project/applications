@@ -193,6 +193,14 @@
     "failed": "Il ripristino si è interrotto. Avvialo di nuovo per completarlo.",
     "restart_manually": "Dati cancellati. Riavvia il dispositivo manualmente."
   },
+  "mqtt": {
+    "errors": {
+      "device": "Il dispositivo MQTT non si apre: {arg0}",
+      "password_file": "Impossibile leggere il file della password: {arg0}",
+      "session": "La sessione MQTT non è riuscita: {arg0}",
+      "usage": "Uso: mqtt publish HOST ARGOMENTO [MESSAGGIO] o mqtt subscribe HOST FILTRO. La qualità è 0 o 1 per publish e da 0 a 2 per subscribe."
+    }
+  },
   "wifi": {
     "channel": "canale",
     "connected": "Connesso a {arg0}.",

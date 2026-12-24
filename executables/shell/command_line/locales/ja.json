@@ -190,6 +190,14 @@
     "failed": "リセットが中断されました。もう一度実行して完了してください。",
     "restart_manually": "データを消去しました。デバイスを手動で再起動してください。"
   },
+  "mqtt": {
+    "errors": {
+      "device": "MQTT デバイスを開けません: {arg0}",
+      "password_file": "パスワードファイルを読み取れません: {arg0}",
+      "session": "MQTT セッションが失敗しました: {arg0}",
+      "usage": "使い方: mqtt publish ホスト トピック [メッセージ]、mqtt subscribe ホスト フィルター。品質は publish では 0 または 1、subscribe では 0 から 2 です"
+    }
+  },
   "wifi": {
     "channel": "チャンネル",
     "connected": "{arg0} に接続しました。",
