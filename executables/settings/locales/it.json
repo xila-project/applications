@@ -67,6 +67,7 @@
     }
   },
   "actions": {
+    "apply": "Applica",
     "cancel": "Annulla"
   },
   "errors": {

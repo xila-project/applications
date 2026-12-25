@@ -67,6 +67,7 @@
     }
   },
   "actions": {
+    "apply": "Anwenden",
     "cancel": "Abbrechen"
   },
   "errors": {

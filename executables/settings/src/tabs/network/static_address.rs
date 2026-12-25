@@ -10,7 +10,6 @@ use crate::{Error, Result};
 use alloc::{format, string::String};
 use core::{ffi::CStr, net::Ipv4Addr, ptr::null_mut};
 use xila::{
-    file_system::ControlCommand,
     graphics::{Event, EventKind, lvgl},
     internationalization::t,
     log,

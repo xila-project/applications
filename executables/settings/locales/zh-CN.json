@@ -20,6 +20,7 @@
     }
   },
   "actions": {
+    "apply": "应用",
     "cancel": "取消"
   },
   "app": {

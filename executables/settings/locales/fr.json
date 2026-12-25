@@ -22,13 +22,13 @@
       "mode_static": "Adresse statique",
       "use_dhcp": "Utiliser DHCP",
       "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
-      "applied": "Appliqué jusqu'au prochain redémarrage.",
-      "failed": "Impossible d'appliquer les valeurs.",
-      "failed_dhcp": "Impossible d'appliquer les valeurs. DHCP est utilisé.",
+      "applied": "Appliqué jusqu’au prochain redémarrage.",
+      "failed": "Impossible d’appliquer les valeurs.",
+      "failed_dhcp": "Impossible d’appliquer les valeurs. DHCP est utilisé.",
       "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
-      "invalid_gateway": "La passerelle n'est pas valide.",
-      "gateway_outside": "La passerelle n'est pas dans le réseau de l'adresse.",
-      "invalid_server": "Le serveur DNS n'est pas valide."
+      "invalid_gateway": "La passerelle n’est pas valide.",
+      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
+      "invalid_server": "Le serveur DNS n’est pas valide."
     }
   },
   "appearance": {
@@ -67,6 +67,7 @@
     }
   },
   "actions": {
+    "apply": "Appliquer",
     "cancel": "Annuler"
   },
   "errors": {

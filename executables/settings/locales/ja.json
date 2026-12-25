@@ -67,6 +67,7 @@
     }
   },
   "actions": {
+    "apply": "適用",
     "cancel": "キャンセル"
   },
   "errors": {
