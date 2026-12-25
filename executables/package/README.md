@@ -208,6 +208,20 @@ key rotation is refused. To install it, run `package remove` and then
 The user data stay. An older version can fail to read them. A downgrade needs
 the older archive, so a package from a repository needs a network.
 
+## Withdrawn versions
+
+A repository can withdraw a version with a security problem and give a reason.
+`install` and `upgrade` refuse this version, also from a local archive that a
+repository verifies. A local archive with `--public-key` or `--allow-untrusted`
+reads no index, so it is not refused.
+
+An installed version stays and continues to run. `package list` warns about it.
+The command uses no network. It reads the state that the last `install`,
+`upgrade` or `repository add` saved, so a device that runs none of them shows no
+warning. The state holds at most 32 withdrawn versions for each repository. If
+no newer version exists, install an older one with `--allow-downgrade`, or remove
+the package.
+
 ## Check and upgrade installed packages
 
 The `package-updates` Cargo feature enables two commands. It is off by default.
@@ -233,6 +247,7 @@ one package.
 
 `upgrade --all` reports each result. It accepts only a newer compatible
 release with the pinned package key or a verified chain of rotations.
+A withdrawn package without a newer release is a warning, not a failure.
 Each upgrade uses its own journaled transaction. A failure leaves earlier
 upgrades in place and the command continues with the next package. If the
 recovery of a failed upgrade also fails, the command stops. No other package

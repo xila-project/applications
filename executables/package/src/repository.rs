@@ -126,7 +126,9 @@ fn configuration_path(name: &str) -> String {
     format!("{REPOSITORIES}/{name}.json")
 }
 
-/// Format of [`RepositoryState`]. Increment it with each change of the record.
+/// Format of [`RepositoryState`]. Increment it with each change of the record,
+/// except for an optional field that a system can ignore. A system refuses a
+/// state of another format, and the user then loses the saved versions.
 const STATE_FORMAT_VERSION: u32 = 1;
 
 /// Keep the policy floor, the keys and the versions in one record so a failed
@@ -144,7 +146,22 @@ struct RepositoryState {
     root_keys: Vec<String>,
     /// Repository keys of the last accepted root.
     repository_keys: Vec<String>,
+    /// For the warning of `package list`, which uses no network. Absent in the
+    /// state of an older system and without a withdrawal.
+    withdrawn: Option<Vec<Withdrawn>>,
 }
+
+/// An installed version that the repository withdrew.
+#[derive(Serialize, Deserialize)]
+pub struct Withdrawn {
+    pub name: String,
+    pub version: String,
+    /// At most 96 printable ASCII characters: the index check refuses others.
+    pub reason: String,
+}
+
+/// Bounds the saved state, which must stay below [`MAX_MANIFEST_BYTES`].
+const MAX_WITHDRAWN: usize = 32;
 
 impl RepositoryState {
     /// The state of a repository without an accepted root.
@@ -158,6 +175,7 @@ impl RepositoryState {
             minimum_package_policy: floor.package,
             root_keys: Vec::new(),
             repository_keys: Vec::new(),
+            withdrawn: None,
         }
     }
 
@@ -642,10 +660,63 @@ async fn synchronize(
         })?;
     let index_changed = repository.index_version != index.version;
     repository.index_version = index.version;
-    if persist == Persist::Save && index_changed {
-        save(vfs, task, &state).await?;
+    if index_changed {
+        state.withdrawn = withdrawn_packages(vfs, task, &state.repository.name, &index).await?;
+        if persist == Persist::Save {
+            save(vfs, task, &state).await?;
+        }
     }
     Ok((state, trusted, index))
+}
+
+/// The installed packages of `repository` whose version `index` withdraws. An
+/// index without a withdrawal reads no file.
+async fn withdrawn_packages(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    repository: &str,
+    index: &Index,
+) -> Result<Option<Vec<Withdrawn>>, String> {
+    if index.files.iter().all(|file| file.withdrawn.is_none()) {
+        return Ok(None);
+    }
+    let mut withdrawn = Vec::new();
+    for name in install::list(vfs, task).await? {
+        // `package list` reports a damaged record. It must not stop an upgrade.
+        let Ok(Some(origin)) = origin(vfs, task, &name).await else {
+            continue;
+        };
+        if origin.repository.as_deref() == Some(repository)
+            && let Some(reason) = trust::withdrawal(index, &name, &origin.version)
+        {
+            withdrawn.push(Withdrawn {
+                name,
+                version: origin.version,
+                reason: reason.into(),
+            });
+            if withdrawn.len() == MAX_WITHDRAWN {
+                break;
+            }
+        }
+    }
+    Ok(Some(withdrawn).filter(|withdrawn| !withdrawn.is_empty()))
+}
+
+/// The withdrawn versions that each repository state holds, with the name of the
+/// repository. A version can be replaced since the state was saved. `package
+/// repository list` reports a damaged state.
+pub async fn withdrawn(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Vec<(String, Withdrawn)>, String> {
+    let mut withdrawn = Vec::new();
+    for name in names(vfs, task).await? {
+        if let Ok(state) = load(vfs, task, &name).await {
+            let versions = state.withdrawn.into_iter().flatten();
+            withdrawn.extend(versions.map(|version| (name.clone(), version)));
+        }
+    }
+    Ok(withdrawn)
 }
 
 pub(crate) struct Match {
@@ -694,7 +765,14 @@ async fn find(
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,
         Err(trust::Error::NotListed) => return Ok(None),
-        Err(e) => return Err(rejected(&repository.name, name, e)),
+        Err(e) => {
+            let problem = rejected(&repository.name, name, e);
+            let reason = version.and_then(|version| trust::withdrawal(&index, name, version));
+            return Err(match reason {
+                Some(reason) => format!("{problem}: {reason}"),
+                None => problem,
+            });
+        }
     };
     for path in paths {
         let (bytes, signature) = fetch_signed(
@@ -1398,6 +1476,7 @@ mod tests {
             path: path.into(),
             sha256: "a".repeat(64),
             size: 1,
+            withdrawn: None,
         };
         let mut files = alloc::vec![
             file("packages/dev/xila/clock/0.1.0.json"),
