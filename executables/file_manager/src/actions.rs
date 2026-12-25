@@ -280,8 +280,8 @@ impl FileManager {
 
     async fn show_error(&mut self, error: crate::Error) {
         // A closed window shows no dialog. The log then tells that a part of a copy remains.
-        if !self.running && matches!(error, crate::Error::CopyRemains(_)) {
-            xila::log::warning!("File Manager: {error}");
+        if let (false, crate::Error::CopyRemains(kind)) = (self.running, &error) {
+            xila::log::warning!("File Manager: a part of the copy remains: {kind}");
         }
         let mut title = t!(c"actions.failed");
         let (remaining, kind) = match error {
@@ -393,7 +393,11 @@ impl FileManager {
 ))]
 mod tests {
     use super::*;
-    use embassy_futures::yield_now;
+    use core::cell::Cell;
+    use embassy_futures::{
+        select::{Either3, select3},
+        yield_now,
+    };
     use xila::graphics::lvgl::*;
 
     /// An operation that ends only when it is cancelled.
@@ -412,46 +416,96 @@ mod tests {
         )
     }
 
+    async fn until(flag: &Cell<bool>) {
+        while !flag.get() {
+            yield_now().await;
+        }
+    }
+
+    /// The message box of the dialog. A closed dialog has none.
+    ///
+    /// # Safety
+    /// The caller must hold the graphics lock. `browser` must be live.
+    unsafe fn message_box(browser: *mut lv_obj_t) -> Option<*mut lv_obj_t> {
+        // SAFETY: the dialog is the last child of the window, which holds the browser.
+        unsafe {
+            let backdrop = lv_obj_get_child(lv_obj_get_parent(browser), -1);
+            if backdrop == browser {
+                return None;
+            }
+            Some(lv_obj_get_child(backdrop, 0)).filter(|child| !child.is_null())
+        }
+    }
+
+    /// Wait until the dialog shows `text`.
+    async fn shows(graphics: &xila::graphics::Manager, browser: *mut lv_obj_t, text: &CStr) {
+        loop {
+            let shown = graphics
+                .with_lvgl(|_| {
+                    // SAFETY: the graphics lock protects the window and the dialog.
+                    Ok(unsafe {
+                        message_box(browser).is_some_and(|message_box| {
+                            let label = lv_obj_get_child(lv_msgbox_get_content(message_box), 0);
+                            CStr::from_ptr(lv_label_get_text(label)) == text
+                        })
+                    })
+                })
+                .await
+                .unwrap();
+            if shown {
+                return;
+            }
+            task::Manager::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     #[task::test]
     async fn the_dialog_the_window_and_a_stop_request_cancel_an_operation() {
         let context = testing::initialize(true, false).await.context;
         let graphics = context.graphics_manager.unwrap();
         let mut manager = FileManager::new(context, "/").await.unwrap();
-        // The dialog is the last child of the window, which holds the browser.
         let browser: *mut lv_obj_t = manager.browser().as_ptr().cast();
 
+        // The button cancels the operation. The dialog opens again, and then shows the removal
+        // of an incomplete copy.
         let progress = Progress::default();
-        let click = async {
-            loop {
-                task::Manager::sleep(Duration::from_millis(5)).await;
-                let clicked = graphics
-                    .with_lvgl(|_| {
-                        // SAFETY: the graphics lock protects the window and the dialog.
-                        Ok(unsafe {
-                            let backdrop = lv_obj_get_child(lv_obj_get_parent(browser), -1);
-                            if backdrop == browser {
-                                false
-                            } else {
-                                let footer = lv_msgbox_get_footer(lv_obj_get_child(backdrop, 0));
-                                lv_obj_send_event(
-                                    lv_obj_get_child(footer, 0),
-                                    lv_event_code_t_LV_EVENT_CLICKED,
-                                    core::ptr::null_mut(),
-                                );
-                                true
-                            }
-                        })
-                    })
-                    .await
-                    .unwrap();
-                if clicked {
-                    core::future::pending::<()>().await;
-                }
-            }
+        let opened_again = Cell::new(false);
+        let removal_shown = Cell::new(false);
+        let user = async {
+            shows(graphics, browser, c"message").await;
+            graphics
+                .with_lvgl(|_| {
+                    // SAFETY: the graphics lock protects the window and the dialog.
+                    unsafe {
+                        let footer = lv_msgbox_get_footer(message_box(browser).unwrap());
+                        lv_obj_send_event(
+                            lv_obj_get_child(footer, 0),
+                            lv_event_code_t_LV_EVENT_CLICKED,
+                            core::ptr::null_mut(),
+                        );
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            shows(graphics, browser, c"message").await;
+            opened_again.set(true);
+            shows(graphics, browser, t!(c"actions.removing_copy")).await;
+            removal_shown.set(true);
+            core::future::pending::<()>().await;
         };
-        let operation = pin!(run_until_cancelled(&progress));
+        let operation = pin!(async {
+            run_until_cancelled(&progress).await;
+            until(&opened_again).await;
+            progress.cleanup.set(true);
+            until(&removal_shown).await;
+        });
         let follow = manager.follow(c"name", c"message", &progress, operation);
-        assert!(matches!(select(follow, click).await, Either::First(())));
+        let limit = task::Manager::sleep(Duration::from_secs(5));
+        assert!(matches!(
+            select3(follow, user, limit).await,
+            Either3::First(())
+        ));
         assert!(manager.running);
 
         // The close of the window cancels the operation, and the application then ends.
