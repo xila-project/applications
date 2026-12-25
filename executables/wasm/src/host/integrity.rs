@@ -442,10 +442,11 @@ pub(super) async fn read_package_source(
             // The installed manifest specifies SHA-256 (Core store suite 1).
             let digest = xila::code_store::Digest::decode(1, &expected_digest)
                 .map_err(|_| IntegrityError::InvalidManifest)?;
-            if let Some(entry) = lookup(digest)
-                && let Some(module) = entry.acquire(digest, length)
-            {
-                return Ok(ModuleBytes::Stored(module));
+            if let Some(entry) = lookup(digest) {
+                if let Some(module) = entry.acquire(digest, length) {
+                    return Ok(ModuleBytes::Stored(module));
+                }
+                super::code_store::warn_refused(path.as_str());
             }
         }
         let mut verifier = ContentVerifier::new(expected_size, expected_digest)
