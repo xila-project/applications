@@ -15,8 +15,9 @@ use std::{
 };
 
 use console_protocol::{
-    EntryKind, Event, FailureCode, INTERRUPT, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE,
-    MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request, encode_frame,
+    EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
+    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request,
+    encode_frame,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -51,6 +52,7 @@ enum Response {
     Entry(String),
     Data(Vec<u8>),
     DataEnd([u8; 32]),
+    UnsupportedVersion(u8, u8),
     Exited(i32),
     #[cfg(feature = "development_debugging")]
     Screenshot(u16, u16, console_protocol::debugging::PixelFormat),
@@ -100,7 +102,14 @@ fn responses(output: &[u8]) -> Vec<Response> {
                 Message::FileStatistics { kind, size } => Response::FileStatistics(kind, size),
                 Message::Entry { name, .. } => Response::Entry(name.into()),
                 Message::Data { data } => Response::Data(data.to_vec()),
-                Message::DataEnd { digest } => Response::DataEnd(digest),
+                Message::DataEnd { algorithm, digest } => {
+                    assert_eq!(algorithm, HashAlgorithm::Sha256);
+                    Response::DataEnd(digest)
+                }
+                Message::UnsupportedVersion {
+                    minimum_version,
+                    maximum_version,
+                } => Response::UnsupportedVersion(minimum_version, maximum_version),
                 Message::Exited { status } => Response::Exited(status),
                 #[cfg(feature = "development_debugging")]
                 Message::DebugResponse(console_protocol::debugging::Response::Screenshot(
@@ -256,7 +265,10 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     let file_system = context.virtual_file_system;
 
     // Off by default: no marker, no session.
-    let hello = frames(&[Message::Hello { version: VERSION }]);
+    let hello = frames(&[Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    }]);
     let (status, output) = transfer(context, task, &["serve"], &hello).await;
     assert_ne!(status, 0);
     assert!(responses(&output).is_empty());
@@ -390,7 +402,14 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     let content: Vec<u8> = (0..1300u32).map(|value| value as u8).collect();
     let digest: [u8; 32] = Sha256::digest(&content).into();
     let input = frames(&[
-        Message::Hello { version: VERSION },
+        Message::Hello {
+            minimum_version: VERSION - 1,
+            maximum_version: VERSION + 1,
+        },
+        Message::Hello {
+            minimum_version: VERSION + 1,
+            maximum_version: VERSION + 2,
+        },
         Message::WriteBegin {
             path: "/transfer-test/file.bin",
             size: content.len() as u64,
@@ -405,7 +424,10 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteData {
             data: &content[1024..],
         },
-        Message::WriteEnd { digest },
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest,
+        },
         Message::Statistics {
             path: "/transfer-test/file.bin",
         },
@@ -422,7 +444,10 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
             mode: None,
         },
         Message::WriteData { data: b"x" },
-        Message::WriteEnd { digest: [0; 32] },
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: [0; 32],
+        },
         Message::Statistics {
             path: "/transfer-test/file.bin",
         },
@@ -465,6 +490,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
             privileged: true,
             debugging: false,
         },
+        Response::UnsupportedVersion(VERSION, VERSION),
         Response::Done,
         Response::Done,
         Response::Done,
@@ -628,7 +654,10 @@ async fn a_write_applies_or_preserves_permissions_and_keeps_the_owner() {
                 mode: given_mode,
             },
             Message::WriteData { data },
-            Message::WriteEnd { digest },
+            Message::WriteEnd {
+                algorithm: HashAlgorithm::Sha256,
+                digest,
+            },
             Message::End,
         ]);
         let (status, output) = transfer(context, task, &["serve"], &input).await;
@@ -701,6 +730,7 @@ async fn root_keeps_the_target_when_the_staging_path_cannot_be_chowned_safely() 
             mode: None,
         },
         Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
             digest: Sha256::digest([]).into(),
         },
         Message::Read { path: target },
@@ -1433,6 +1463,7 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
         },
         Message::WriteData { data: &data },
         Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
             digest: Sha256::digest(data).into(),
         },
         Message::Run {
