@@ -1,5 +1,5 @@
 //! WebAssembly modules in the code store, prepared for reading in place.
-//! See decision 0077 and Applications #489.
+//! It also keeps the images of native programs. See decision 0077 and Applications #489.
 use crate::{
     install, repository,
     transaction::{self, JOURNAL, LAYOUT, VirtualStorage},
@@ -12,7 +12,14 @@ use xila::{
     task::TaskIdentifier,
     virtual_file_system::{File, VirtualFileSystem},
 };
+#[cfg(feature = "stored-native-programs")]
+use xila::{
+    file_system::{Kind, Permission},
+    native_loader::StoredRecord,
+};
 use xila_package_manager::installation::{RECORD_SUFFIX, Storage};
+#[cfg(feature = "stored-native-programs")]
+use xila_package_manifest::EXECUTABLES_DIRECTORY;
 use xila_package_manifest::{ManifestFile, decode_sha256, is_bundle_executable, valid_identifier};
 use xila_package_verification::Sha256Verifier;
 
@@ -77,6 +84,9 @@ pub trait ImageIndex {
     }
 }
 
+/// The generation and the stored digest that the record of a native program names.
+type Record = (u32, Digest);
+
 /// The generation, the stored digest and the bytes of a claim in use.
 type Claim = (u32, Digest, Vec<u8>);
 
@@ -122,7 +132,17 @@ pub(crate) async fn reconcile(
         xila::log::warning!("No memory for the claims of the code store");
         return None;
     };
-    match images.retire_others(&live).await {
+    #[cfg(feature = "stored-native-programs")]
+    let records = images.records().await;
+    #[cfg(not(feature = "stored-native-programs"))]
+    let records: Result<[Record; 0], String> = Ok([]);
+    // One record that cannot be read can name each image, so nothing retires. The only
+    // copy of a native program is in the store.
+    let retired = match records {
+        Ok(records) => images.retire_others(&live, &records).await.map_err(text),
+        Err(error) => Err(error),
+    };
+    match retired {
         Ok(()) => {
             for name in &claims {
                 if !live.iter().any(|claim| name.parse() == Ok(claim.0)) {
@@ -130,7 +150,7 @@ pub(crate) async fn reconcile(
                 }
             }
         }
-        Err(error) => xila::log::warning!("The code store keeps unused images: {error:?}"),
+        Err(error) => xila::log::warning!("The code store keeps unused images: {error}"),
     }
     for package in install::list(vfs, task).await.ok()? {
         let _ = images.fill(&package, &live).await;
@@ -178,15 +198,65 @@ impl Images<'_> {
         Some((generation, stored, bytes))
     }
 
-    /// Retire each image without a live claim. The installer is the only writer of the
-    /// store, so no other owner can need it.
-    async fn retire_others(&self, live: &[Claim]) -> Result<(), Error> {
+    /// The records of the installed native programs. An error is a failed read or a
+    /// failed allocation, and not a record with wrong contents.
+    ///
+    /// The execute permission shows a native program: the installer gives it to no other
+    /// file, and the launch needs it. This does not depend on the manifest.
+    #[cfg(feature = "stored-native-programs")]
+    async fn records(&mut self) -> Result<Vec<Record>, String> {
+        let mut records = Vec::new();
+        for package in step(install::list(self.vfs, self.task).await)? {
+            let directory = format!("{}/{EXECUTABLES_DIRECTORY}", LAYOUT.bundle(&package));
+            // A bundle of the system image can have no programs.
+            if !step(self.storage.exists(&directory).await)? {
+                continue;
+            }
+            for name in step(self.storage.list(&directory).await)? {
+                let path = format!("{directory}/{name}");
+                let statistics = self
+                    .vfs
+                    .get_link_statistics_for_task(self.task, &Path::from_str(&path))
+                    .await
+                    .map_err(|error| format!("{path}: {error:?}"));
+                let statistics = step(statistics)?;
+                let mode = statistics.permissions.get_user();
+                // Another size is an ELF file or a module, and not a failed read.
+                if statistics.kind != Kind::File
+                    || statistics.size != StoredRecord::SIZE as u64
+                    || !mode.contains(Permission::Execute)
+                {
+                    continue;
+                }
+                let bytes = step(self.storage.read(&path, StoredRecord::SIZE).await)?;
+                let bytes = bytes.ok_or_else(|| format!("{path} disappeared"))?;
+                if !bytes.starts_with(&StoredRecord::MAGIC) {
+                    continue;
+                }
+                let record = bytes.as_slice().try_into().map(StoredRecord::decode);
+                if let Ok(Ok(record)) = record {
+                    let space = records.try_reserve(1);
+                    step(space.map_err(|_| "no memory for the records".into()))?;
+                    records.push((record.generation, record.digest));
+                } else {
+                    xila::log::warning!("{package}: {name} is damaged. Install the package again");
+                }
+            }
+            xila::task::yield_now().await;
+        }
+        Ok(records)
+    }
+
+    /// Retire each image without a live claim or a record. The installer is the only
+    /// writer of the store, so no other owner can need it.
+    async fn retire_others(&self, live: &[Claim], records: &[Record]) -> Result<(), Error> {
         let mut generation = 0;
         while let Some((next, stored)) = self.store.next_active(generation)? {
             generation = next;
             if !live
                 .iter()
                 .any(|claim| (claim.0, claim.1) == (next, stored))
+                && !records.contains(&(next, stored))
             {
                 self.store.retire(next, stored)?;
                 xila::task::yield_now().await;
@@ -313,6 +383,21 @@ impl Images<'_> {
         verified.activate().map_err(text)?;
         Ok((generation, stored))
     }
+}
+
+/// The results in [`Images::records`] before the one that fails, for the tests.
+#[cfg(all(test, feature = "stored-native-programs"))]
+pub static STEPS_TO_FAILURE: portable_atomic::AtomicUsize =
+    portable_atomic::AtomicUsize::new(usize::MAX);
+
+/// The result of a read or of an allocation, or a failure that a test injects.
+#[cfg(feature = "stored-native-programs")]
+fn step<T>(result: Result<T, String>) -> Result<T, String> {
+    #[cfg(test)]
+    if STEPS_TO_FAILURE.fetch_sub(1, portable_atomic::Ordering::Relaxed) == 0 {
+        return Err("injected failure".into());
+    }
+    result
 }
 
 fn text(error: impl core::fmt::Debug) -> String {

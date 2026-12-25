@@ -48,7 +48,7 @@ The signed manifest gives the original digest, the length and the path of that f
 keeps the first two fields and changes the format number.
 
 The installer must be the only writer of the partition. It can then retire an image that no live claim
-names, without knowing its history. This rule covers a damaged image, another format, a claim that
+names, without knowing its history. The records of native programs below are the exception. This rule covers a damaged image, another format, a claim that
 cannot be read, a new root file system beside an old store, and a retired image that a damaged bank of
 the store returns. Only one claim of a program is live. A wrong retirement costs one preparation,
 because the file stays. If a running program holds the extent or the memory is short, the program also
@@ -63,6 +63,24 @@ A module above a limit of `ImageIndex::limits` stays in its file:
 | `source_bytes` | 4 MiB | The default source limit of the runner. A board gives the value of its runner |
 | `package_bytes` | 256 KiB | Two times the largest released guest (110268 bytes), with a margin |
 | `package_images` | 4 | A store has 32 records |
+
+### Images of native programs
+
+The bundle of a native program can have a record in place of the ELF file
+([Core 0427](https://github.com/xila-project/core/blob/main/documentation/decisions/0427-start-installed-programs-from-store-records.md)).
+The store then has the only copy of the program, so a wrong retirement costs an installation. The feature
+`stored-native-programs` keeps each active image whose generation and digest are in a record:
+
+- A record is a regular file of 42 bytes directly in `executables/`, with the execute permission and the
+  magic bytes of a record. The installer gives this permission only to the programs of native packages.
+  This does not use the manifest, so a damaged manifest does not cost an image.
+- The installer refuses each archive file that starts with the magic bytes, also in WebAssembly packages.
+  Thus a package cannot name or protect the image of another one.
+- If the installer cannot read a directory, the attributes or a record, or if an allocation fails, no image
+  retires and no claim goes away in this run. A bundle without `executables/` has no records.
+- A damaged record or a record with an unknown version or suite protects no image. The installer writes a
+  warning with the package.
+- The installer does not hash these images. The start of the program does.
 
 ### Power cuts
 
@@ -93,6 +111,9 @@ changes.
 On `thumbv7em-none-eabihf`, a firmware that already has the runner and the store reader pays 10352 bytes
 of flash for the installation (469928 to 480280) and no static RAM. With the feature off, the size
 does not change.
+
+The feature `stored-native-programs` adds 1184 bytes of flash to that firmware (480760 to 481944) and no
+static RAM. While the installer reconciles, it needs a small amount of heap for each record.
 
 The preparation needs heap for the module and for the structures of its validation, which
 0075 lists. It does not need the interpreter stack or the linear memory of the guest. The installer
