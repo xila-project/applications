@@ -88,10 +88,38 @@ fn an_active_check_keeps_its_slot_until_it_ends() {
 }
 
 #[test]
-fn the_table_refuses_new_entries_until_a_slot_is_available() {
+fn invented_names_cannot_refuse_an_account() {
     let mut limiter = Limiter::new();
-    for name in 0..MAXIMUM_ENTRIES as u64 {
-        fail(&mut limiter, Account::Unknown(name), 0);
+    for at in [0, 1, 2] {
+        fail(&mut limiter, BOB, at);
+    }
+    for name in 0..2 * MAXIMUM_ENTRIES as u32 {
+        fail(&mut limiter, Account::Unknown(name), 3 + u64::from(name));
+    }
+    assert_eq!(limiter.entries.len(), MAXIMUM_ENTRIES);
+    // The names do not clear the count of an account.
+    assert!(matches!(
+        limiter.admit(BOB, seconds(31)),
+        Err(Refusal::LockedOut(_))
+    ));
+    // The oldest name gives way, and the newest one keeps its count.
+    fail(&mut limiter, ALICE, 40);
+    let newest = Account::Unknown(2 * MAXIMUM_ENTRIES as u32 - 1);
+    assert!(
+        limiter
+            .entries
+            .iter()
+            .flatten()
+            .any(|entry| entry.account == newest)
+    );
+}
+
+#[test]
+fn a_table_of_accounts_refuses_new_entries_until_a_slot_is_available() {
+    let mut limiter = Limiter::new();
+    for user in 0..MAXIMUM_ENTRIES as u16 {
+        let account = Account::Registered(UserIdentifier::new(1000 + user));
+        fail(&mut limiter, account, 0);
     }
     assert_eq!(limiter.entries.len(), MAXIMUM_ENTRIES);
     assert_eq!(limiter.admit(ALICE, seconds(1)), Err(Refusal::Busy));
