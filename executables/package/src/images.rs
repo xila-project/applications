@@ -25,8 +25,8 @@ const BLOCK: usize = 4096;
 const SUITE: u8 = 1;
 /// The result of `Runtime::prepare_binary`: `CodeStoreEntry::FORMAT` of the runner.
 const FORMAT: u8 = 1;
-// The fields of a claim are in decision 0077. Each format keeps the suite and the stored
-// digest first, so that this version can retire the image of another one.
+// The fields of a claim are in decision 0077. An image whose claim has another format has
+// no live claim, and retires.
 const DIGEST_END: usize = 33;
 const HEADER: usize = 70;
 const CLAIM_LIMIT: usize = HEADER + 96;
