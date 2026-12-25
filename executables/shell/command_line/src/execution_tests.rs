@@ -1912,6 +1912,60 @@ async fn login_restores_echo_when_reading_the_password_fails() {
     );
 }
 
+#[task::test]
+async fn login_reads_the_password_as_utf_8() {
+    let password = "cl\u{e9}\u{20ac}\u{1f511}";
+    let input = format!("alice\n{password}\n{password}\nalice\n{password}\n");
+    let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+    // The first form creates the account, then the login uses the password.
+    for _ in 0..2 {
+        assert_eq!(
+            shell.authenticate().await.unwrap().as_deref(),
+            Some("alice")
+        );
+        shell
+            .context
+            .task_manager
+            .set_user(shell.task, xila::users::UserIdentifier::ROOT)
+            .unwrap();
+    }
+    // Other interfaces give the same text to Core.
+    let context = xila::authentication::Context {
+        virtual_file_system: shell.context.virtual_file_system,
+        task_manager: shell.context.task_manager,
+        users_manager: shell.context.users_manager,
+        task: shell.task,
+    };
+    xila::authentication::user::authenticate_user(&context, "alice", password)
+        .await
+        .unwrap();
+}
+
+#[task::test]
+async fn login_reads_a_refused_line_to_its_end() {
+    let mut input =
+        b"administrator\ncl\xe9 secret\nadministrator\ncl\xc3\nadministrator\n".to_vec();
+    input.extend([b'x'; 300]);
+    input.push(b'\n');
+    input.extend(login_input());
+    let (mut shell, _) = shell_with_login_terminal("/devices/refused_lines", &input).await;
+
+    for _ in 0..2 {
+        assert!(matches!(
+            shell.authenticate().await,
+            Err(crate::Error::InvalidUtf8Input)
+        ));
+    }
+    assert!(matches!(
+        shell.authenticate().await,
+        Err(crate::Error::LineTooLong)
+    ));
+    assert_eq!(
+        shell.authenticate().await.unwrap().as_deref(),
+        Some("administrator")
+    );
+}
+
 /// Standard error written so far, flushed first so that a new handle reads it.
 async fn errors_written(shell: &mut Shell) -> String {
     shell.standard.error().flush().await.unwrap();

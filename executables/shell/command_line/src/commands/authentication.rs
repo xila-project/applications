@@ -21,9 +21,8 @@ const fn is_unsupported(error: xila::io_error::Kind) -> bool {
     )
 }
 
-/// Longest login line in bytes: [`Shell::read_login_line`] stops above 256
-/// bytes, and its last character takes at most two bytes.
-const LOGIN_LINE_CAPACITY: usize = 258;
+/// Longest login line in bytes, the same as for the passwords of `sudo`.
+const LOGIN_LINE_CAPACITY: usize = crate::sudo::MAXIMUM_PASSWORD_BYTES;
 
 /// A password line, overwritten when it is dropped.
 ///
@@ -45,25 +44,44 @@ impl Drop for SecretLine {
 }
 
 impl Shell {
-    // Unlike Standard::read_line, a login prompt must stop at EOF rather than
-    // repeatedly retrying an already closed stdin (e.g. docker run without -i).
+    /// Read one line of UTF-8 text. Return `false` at the end of the input.
+    ///
+    /// Unlike `Standard::read_line`, a login prompt must stop at the end of the
+    /// input and not retry a closed input (for example `docker run` without `-i`).
+    /// A refused line is read to its end, so that the next prompt does not take
+    /// the rest of a password as a user name, with echo on.
     async fn read_login_line(&mut self, buffer: &mut String) -> Result<bool> {
         buffer.clear();
-        let mut byte = [0u8; 1];
+        let mut refusal = None;
+        let mut character = [0u8; 4];
+        let mut length = 0;
         loop {
-            let Some(count) = self.read_input_byte(&mut byte).await? else {
-                return Ok(false);
-            };
-            if count == 0 {
-                return Ok(false);
+            let byte = &mut character[length];
+            let count = self.read_input_byte(core::array::from_mut(byte)).await?;
+            if matches!(count, None | Some(0)) {
+                return refusal.map_or(Ok(false), Err);
             }
-            if byte[0] == b'\n' {
-                return Ok(true);
+            if *byte == b'\n' {
+                if length > 0 {
+                    refusal.get_or_insert(Error::InvalidUtf8Input);
+                }
+                return refusal.map_or(Ok(true), Err);
             }
-            if buffer.len() >= 256 {
-                return Err(Error::LineTooLong);
+            if refusal.is_some() {
+                continue;
             }
-            buffer.push(char::from(byte[0]));
+            match core::str::from_utf8(&character[..=length]) {
+                Ok(text) if buffer.len() + text.len() > LOGIN_LINE_CAPACITY => {
+                    refusal = Some(Error::LineTooLong);
+                }
+                Ok(text) => {
+                    buffer.push_str(text);
+                    length = 0;
+                }
+                // The character is not complete.
+                Err(error) if error.error_len().is_none() => length += 1,
+                Err(_) => refusal = Some(Error::InvalidUtf8Input),
+            }
         }
     }
 
