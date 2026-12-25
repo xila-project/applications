@@ -1,0 +1,449 @@
+//! A fleet source on the test server, and the commands of a device of the fleet.
+use super::*;
+use crate::fleet::{CONFIGURATION, LIST, configuration, saved_list};
+use xila_package_manifest::{
+    FLEET_FORMAT_VERSION, FLEET_LIST_DOMAIN, FLEET_LIST_FORMAT_VERSION, FleetConfiguration,
+    FleetList, FleetPackage, FleetRegistry, encode_fleet_configuration, encode_fleet_list,
+};
+
+const SOURCE: &str = "https://fleet.example";
+const FLEET: &str = "com.example.greenhouses";
+const LIST_PATH: &str = "/1/north.list";
+const STATUS: &[&str] = &["fleet", "status"];
+const APPLY: &[&str] = &["fleet", "apply"];
+const FIRST: &str = "example.xila.first";
+const LAST: &str = "example.xila.last";
+
+/// The list of the group `north`. The key of generation `n` is `signer(20 + n)`.
+fn list(version: u64, packages: &[&Fixture<'_>]) -> FleetList {
+    let packages: Vec<_> = packages
+        .iter()
+        .map(|fixture| FleetPackage {
+            name: fixture.name.into(),
+            version: fixture.version.into(),
+            archive_sha256: describe("archive", &fixture.archive()).sha256,
+        })
+        .collect();
+    let registries = if packages.is_empty() {
+        Vec::new()
+    } else {
+        alloc::vec![FleetRegistry {
+            url: REGISTRY.into(),
+            packages,
+        }]
+    };
+    FleetList {
+        format_version: FLEET_LIST_FORMAT_VERSION,
+        fleet: FLEET.into(),
+        group: "north".into(),
+        key_generation: 1,
+        version,
+        registries,
+        remove: Vec::new(),
+    }
+}
+
+fn fleet_key(generation: u32) -> SigningKey {
+    signer(20 + generation as u8)
+}
+
+/// The file that the owner publishes for `list`.
+fn file(list: &FleetList) -> Vec<u8> {
+    let document = encode_fleet_list(list).unwrap();
+    let key = fleet_key(list.key_generation);
+    let mut file = sign(&key, FLEET_LIST_DOMAIN, document.as_bytes());
+    file.extend_from_slice(document.as_bytes());
+    file
+}
+
+fn publish(registry: &Registry, list: &FleetList) {
+    let mut pages = registry.pages.lock().unwrap();
+    pages
+        .files
+        .insert(format!("{SOURCE}{LIST_PATH}"), file(list));
+}
+
+async fn read(device: &Device, path: &str) -> Option<Vec<u8>> {
+    repository::read_file(device.vfs, device.task, path, 8192)
+        .await
+        .unwrap()
+}
+
+/// Copy the files that `xila-package fleet device` writes for a device of the
+/// group `north`, with `saved` as its first list.
+async fn enrol(device: &Device, saved: &FleetList, approved: bool) {
+    let fleet = FleetConfiguration {
+        format_version: FLEET_FORMAT_VERSION,
+        address: SOURCE.into(),
+        fleet: FLEET.into(),
+        group: "north".into(),
+        key: pin(saved.key_generation, &fleet_key(saved.key_generation)),
+        allow_services: approved,
+        restart: approved,
+    };
+    let text = encode_fleet_configuration(&fleet).unwrap();
+    write(device.vfs, device.task, LIST, &file(saved)).await;
+    write(device.vfs, device.task, CONFIGURATION, text.as_bytes()).await;
+}
+
+#[task::test]
+async fn a_running_device_enters_a_fleet_with_the_copied_files() {
+    let mut device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let (_, text, _) = output(&device, STATUS).await;
+    assert_eq!(text, "This device is in no fleet.\n");
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    enrol(&device, &list(7, &[&release]), false).await;
+
+    let (succeeded, text, _) = output(&device, STATUS).await;
+    assert!(succeeded);
+    assert!(text.contains("List version 7\n"), "{text}");
+    assert!(
+        text.contains(&format!("{NAME}\t1.0.0\tpending\n")),
+        "{text}"
+    );
+    assert_eq!(registry.pages.lock().unwrap().requests, 0);
+
+    // The copied list is already the limit for the first check.
+    publish(&registry, &list(6, &[]));
+    let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+    assert!(problem.contains("rejected"), "{problem}");
+    publish(&registry, &list(8, &[&release]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(saved_version(&device).await, 8);
+    assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+
+    let path = Path::from_str(CONFIGURATION);
+    device.vfs.remove(device.task, path).await.unwrap();
+    let (_, text, _) = output(&device, STATUS).await;
+    assert_eq!(text, "This device is in no fleet.\n");
+}
+
+#[task::test]
+async fn a_list_of_another_fleet_or_group_is_refused() {
+    let mut device = Device::new().await;
+    let registry = Registry::mount(&device).await;
+    let valid = list(1, &[]);
+    let other_group = FleetList {
+        group: "south".into(),
+        ..valid.clone()
+    };
+    let other_fleet = FleetList {
+        fleet: "com.example.other".into(),
+        ..valid.clone()
+    };
+    publish(&registry, &valid);
+    for copied in [&other_group, &other_fleet] {
+        enrol(&device, copied, false).await;
+        for command in [APPLY, STATUS] {
+            let problem = package(&mut device.standard, command).await.unwrap_err();
+            assert!(problem.contains("for another fleet, group"), "{problem}");
+        }
+        assert_eq!(read(&device, LIST).await, Some(file(copied)));
+    }
+    assert_eq!(registry.pages.lock().unwrap().requests, 0);
+
+    enrol(&device, &valid, false).await;
+    for published in [&other_group, &other_fleet] {
+        publish(&registry, published);
+        let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+        assert!(problem.contains("rejected"), "{problem}");
+        assert_eq!(read(&device, LIST).await, Some(file(&valid)));
+    }
+}
+
+#[task::test]
+async fn a_damaged_fleet_file_is_reported() {
+    let mut device = Device::new().await;
+    write(device.vfs, device.task, CONFIGURATION, b"{}").await;
+    for command in [APPLY, STATUS] {
+        let problem = package(&mut device.standard, command).await.unwrap_err();
+        assert!(problem.contains("fleet.json is damaged"), "{problem}");
+    }
+}
+
+fn named<'a>(name: &'a str, version: &'a str, developer: &'a SigningKey) -> Fixture<'a> {
+    Fixture {
+        name,
+        ..Fixture::native(version, developer)
+    }
+}
+
+/// A device of the fleet, with the empty list 1. `approved` permits services and
+/// restarts.
+async fn member(approved: bool) -> (Device, Registry) {
+    let device = Device::new().await;
+    let registry = Registry::mount(&device).await;
+    publish(&registry, &list(1, &[]));
+    enrol(&device, &list(1, &[]), approved).await;
+    (device, registry)
+}
+
+async fn version(device: &Device, name: &str) -> Option<String> {
+    let origin = repository::origin(device.vfs, device.task, name).await;
+    origin.unwrap().map(|origin| origin.version)
+}
+
+async fn saved_version(device: &Device) -> u64 {
+    let fleet = configuration(device.vfs, device.task).await.unwrap();
+    let list = saved_list(device.vfs, device.task, &fleet.unwrap()).await;
+    list.unwrap().version
+}
+
+#[task::test]
+async fn one_list_installs_upgrades_and_returns_to_an_older_version() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let old = named(FIRST, "1.0.0", &developer);
+    let new = named(FIRST, "2.0.0", &developer);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&old, &new, &last]);
+    for (number, first) in [(2, &old), (3, &new), (4, &old)] {
+        publish(&registry, &list(number, &[first, &last]));
+        package(&mut device.standard, APPLY).await.unwrap();
+        assert_eq!(
+            version(&device, FIRST).await.as_deref(),
+            Some(first.version)
+        );
+        assert_eq!(version(&device, LAST).await.as_deref(), Some("1.0.0"));
+        assert_eq!(saved_version(&device).await, number);
+    }
+    assert_eq!(registry.pages.lock().unwrap().archive_requests, 4);
+
+    // A check without a change is one request, and it does not replace the
+    // file: a new file would have the default permissions.
+    let marked = Permissions::from_octal(0o600).unwrap();
+    device
+        .vfs
+        .set_permissions(device.task, Path::from_str(LIST), marked)
+        .await
+        .unwrap();
+    registry.pages.lock().unwrap().requests = 0;
+    let (succeeded, text, _) = output(&device, APPLY).await;
+    assert!(succeeded);
+    assert_eq!(text, "Fleet list version 4: no change.\n");
+    assert_eq!(registry.pages.lock().unwrap().requests, 1);
+    let statistics = device.vfs.get_statistics(&Path::from_str(LIST)).await;
+    assert_eq!(statistics.unwrap().permissions, marked);
+}
+
+#[task::test]
+async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let foreign = Fixture {
+        target: "riscv64gc-unknown-linux-gnu",
+        ..named("example.xila.foreign", "1.0.0", &developer)
+    };
+    let changed = named("example.xila.changed", "1.0.0", &developer);
+    let unlisted = named("example.xila.unlisted", "1.0.0", &developer);
+    let local = Fixture::native("2.0.0", &developer);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&foreign, &changed, &local, &last]);
+    let archive = Fixture::native("1.0.0", &developer).archive();
+    device.install("install", &archive, KEY_PATH).await.unwrap();
+
+    let mut wanted = list(2, &[&foreign, &changed, &unlisted, &local, &last]);
+    wanted.registries[0].packages[1].archive_sha256 = "0".repeat(64);
+    // The device has no repository with this address.
+    let mut unknown = list(2, &[&named(FIRST, "1.0.0", &developer)]).registries;
+    unknown[0].url = "https://unknown.example".into();
+    wanted.registries.insert(0, unknown.remove(0));
+    publish(&registry, &wanted);
+
+    let (succeeded, text, errors) = output(&device, APPLY).await;
+    assert!(!succeeded);
+    assert_eq!(text, format!("Installed {LAST} 1.0.0\n"));
+    for expected in [
+        "example.xila.first: no repository has the address",
+        "example.xila.foreign: example.xila.foreign 1.0.0 not found for",
+        "example.xila.changed: registry entry rejected: another archive",
+        "example.xila.unlisted: example.xila.unlisted 1.0.0 not found for",
+        "example.xila.native: example.xila.native was installed from a local archive",
+        "failed packages: 5",
+    ] {
+        assert!(errors.contains(expected), "{expected}: {errors}");
+    }
+    let requests = {
+        let pages = registry.pages.lock().unwrap();
+        (pages.archive_requests, pages.index_requests)
+    };
+    // Each package reads the index, except the two that need no registry.
+    assert_eq!(requests, (1, 4));
+    assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+}
+
+#[task::test]
+async fn a_refused_archive_keeps_the_installed_version() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let old = Fixture::native("1.0.0", &developer);
+    let new = Fixture::native("1.1.0", &developer);
+    registry.publish(&[&old, &new]);
+    publish(&registry, &list(2, &[&old]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    publish(&registry, &list(3, &[&new]));
+    let url = format!("{REGISTRY}/archives/{NAME}/1.1.0.xpk");
+    let mut archive = new.archive();
+    let middle = archive.len() / 2;
+    archive[middle] ^= 1;
+    let correct = {
+        let mut pages = registry.pages.lock().unwrap();
+        pages.files.insert(url.clone(), archive).unwrap()
+    };
+    let (succeeded, _, errors) = output(&device, APPLY).await;
+    assert!(!succeeded);
+    assert!(errors.contains("archive size or SHA-256"), "{errors}");
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
+    // The device keeps the new list, and the next check completes it.
+    assert_eq!(saved_version(&device).await, 3);
+    registry.pages.lock().unwrap().files.insert(url, correct);
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
+}
+
+/// The first request to the registry has no answer.
+#[task::test]
+async fn a_registry_without_an_answer_is_contacted_one_time() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let first = named(FIRST, "1.0.0", &developer);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&first, &last]);
+    publish(&registry, &list(2, &[&first, &last]));
+    {
+        let mut pages = registry.pages.lock().unwrap();
+        pages.disconnect = Some(format!("/{ROOT_PATH}"));
+        pages.requests = 0;
+    }
+    let (succeeded, _, errors) = output(&device, APPLY).await;
+    assert!(!succeeded);
+    let expected = format!("{LAST}: not checked, an earlier connection to {REGISTRY} failed");
+    assert!(errors.contains(&expected), "{errors}");
+    // The list, then the root.
+    assert_eq!(registry.pages.lock().unwrap().requests, 2);
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(version(&device, LAST).await.as_deref(), Some("1.0.0"));
+}
+
+/// The two repositories can have different root keys.
+#[task::test]
+async fn two_repositories_with_one_address_are_refused() {
+    let (mut device, mut registry) = member(false).await;
+    Registry::configure(&device, registry.pages, "second", REGISTRY).await;
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    publish(&registry, &list(2, &[&release]));
+    registry.pages.lock().unwrap().requests = 0;
+    let (succeeded, _, errors) = output(&device, APPLY).await;
+    assert!(!succeeded);
+    assert!(errors.contains("several repositories have"), "{errors}");
+    assert_eq!(registry.pages.lock().unwrap().requests, 1);
+    package(&mut device.standard, &["repository", "remove", "second"])
+        .await
+        .unwrap();
+    package(&mut device.standard, APPLY).await.unwrap();
+}
+
+#[task::test]
+async fn a_termination_signal_stops_the_check_between_two_packages() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let first = named(FIRST, "1.0.0", &developer);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&first, &last]);
+    publish(&registry, &list(2, &[&first, &last]));
+    // The signal arrives during the first download.
+    let manager = device.standard.context.task_manager;
+    registry.pages.lock().unwrap().terminate = Some((manager, device.task));
+    let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+    assert!(problem.contains(&format!("before {LAST}")), "{problem}");
+    assert_eq!(version(&device, FIRST).await.as_deref(), Some("1.0.0"));
+    assert_eq!(version(&device, LAST).await, None);
+}
+
+#[task::test]
+async fn an_older_list_is_refused() {
+    let (mut device, registry) = member(false).await;
+    publish(&registry, &list(5, &[]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    let other = FleetList {
+        remove: alloc::vec![NAME.into()],
+        ..list(5, &[])
+    };
+    for refused in [&list(4, &[]), &other] {
+        publish(&registry, refused);
+        let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+        assert!(problem.contains("rejected"), "{problem}");
+        assert_eq!(read(&device, LIST).await, Some(file(&list(5, &[]))));
+    }
+    // Without a usable saved list, `status` fails, and the next check accepts
+    // each list of the present key.
+    write(device.vfs, device.task, LIST, b"damaged").await;
+    for version in [4, 3] {
+        package(&mut device.standard, STATUS).await.unwrap_err();
+        publish(&registry, &list(version, &[]));
+        package(&mut device.standard, APPLY).await.unwrap();
+        assert_eq!(saved_version(&device).await, version);
+        let path = Path::from_str(LIST);
+        device.vfs.remove(device.task, path).await.unwrap();
+    }
+}
+
+#[cfg(feature = "package-services")]
+#[task::test]
+async fn services_need_the_approval_of_the_fleet() {
+    let developer = signer(1);
+    let release = Fixture {
+        services: &[("services/logger.json", r#"{"executable":"/logger"}"#)],
+        ..Fixture::native("1.0.0", &developer)
+    };
+    for approved in [false, true] {
+        let (device, mut registry) = member(approved).await;
+        registry.publish(&[&release]);
+        publish(&registry, &list(2, &[&release]));
+        let (succeeded, _, errors) = output(&device, APPLY).await;
+        assert_eq!(succeeded, approved, "{errors}");
+        if succeeded {
+            assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+        } else {
+            assert!(errors.contains("--allow-services"), "{errors}");
+            assert_eq!(version(&device, NAME).await, None);
+        }
+    }
+}
+
+/// Root approved the services of the installed version, and the fleet does not
+/// approve services.
+#[cfg(feature = "package-services")]
+#[task::test]
+async fn an_upgrade_keeps_the_approval_of_the_same_services() {
+    const LOGGER: (&str, &str) = ("services/logger.json", r#"{"executable":"/logger"}"#);
+    const CLEANER: (&str, &str) = ("services/cleaner.json", r#"{"executable":"/cleaner"}"#);
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let mut old = Fixture::native("1.0.0", &developer);
+    let mut same = Fixture::native("1.1.0", &developer);
+    let mut more = Fixture::native("1.2.0", &developer);
+    old.services = &[LOGGER];
+    same.services = &[LOGGER];
+    more.services = &[CLEANER, LOGGER];
+    registry.publish(&[&old, &same, &more]);
+    let target = format!("{NAME}@1.0.0");
+    let install = ["install", &target, "--allow-services"];
+    package(&mut device.standard, &install).await.unwrap();
+    publish(&registry, &list(2, &[&same]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(version(&device, NAME).await.as_deref(), Some("1.1.0"));
+    // A new service and an older version need a new approval.
+    for (number, refused) in [(3, &more), (4, &old)] {
+        publish(&registry, &list(number, &[refused]));
+        let (succeeded, _, errors) = output(&device, APPLY).await;
+        assert!(!succeeded);
+        assert!(errors.contains("--allow-services"), "{errors}");
+        assert_eq!(version(&device, NAME).await.as_deref(), Some("1.1.0"));
+    }
+}

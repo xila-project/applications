@@ -355,6 +355,94 @@ does the same checks. Settings uses it.
 `list --upgradable` does not take the package lock. If another package
 operation is running or was interrupted, the output names its package.
 
+## Follow the list of a fleet
+
+The `fleet` Cargo feature makes a device follow the signed list of its group. The
+list names the exact packages that each device of the group must run. The feature
+is off by default. The owner makes the lists with
+[`xila-package fleet`](https://github.com/xila-project/package_manager/blob/main/documentation/run-a-fleet.md).
+
+```text
+sudo package fleet apply
+package fleet status
+```
+
+Two files in `/configuration/system/packages/` put the device in a fleet:
+
+| File | Content |
+|---|---|
+| `fleet.json` | The address, the fleet, the group, the public key, and the approval of services |
+| `fleet.list` | The last accepted list with its signature |
+
+`xila-package fleet device` writes them on a computer, after it verified the
+list. It also shows the packages, because the device asks no question: the owner of the
+fleet key can select the programs of this device. An installation still needs a
+configured repository, its signed entry and the package key.
+
+Put the files in the storage image of a new device. A device that already runs needs no
+new image. If it is in another fleet, leave this fleet first. Move the files to the
+device, then copy them in this order. The paths below `/temporary` are examples:
+
+```text
+cd /configuration/system/packages
+sudo cp /temporary/fleet.list fleet.list
+sudo cp /temporary/fleet.json fleet.json.new
+sudo mv fleet.json.new fleet.json
+sudo package fleet apply
+```
+
+Without `fleet.json`, the device is in no fleet. `mv` gives the complete file its name in
+one step, so a power cut during the copies leaves the device outside the fleet. Then do
+the steps again.
+
+To leave the fleet, remove `fleet.json` first. The packages stay:
+
+```text
+sudo rm /configuration/system/packages/fleet.json
+sudo rm /configuration/system/packages/fleet.list
+```
+
+The device verifies `fleet.list` with the key of `fleet.json` at each check:
+
+- If the fleet key signed it for another fleet or group, the check stops with an error.
+- If it is missing or damaged, or if the device cannot read it, there is no limit against
+  an old list. The device writes a warning to the log, and accepts each list that the present key signed. This list is
+  then the new limit. `status` gives an error until then.
+
+`apply` reads the list of the group and saves it. It refuses an older list, and
+another list with the same version. Then it installs, upgrades or downgrades each
+package whose archive is not the one of the list. A check without a difference is
+one request, and it writes nothing. A package that is not in the list stays.
+
+The command needs the repository of each registry of the list, with the same
+address. A refused package keeps its installed version, and the command continues
+with the next one. The error line gives the name of the package and the problem. After a
+failed connection to a registry, the command does not contact this registry again before
+the next check.
+
+A package with services needs the approval in `fleet.json`. An upgrade also keeps the
+approval that root gave to the same services with `--allow-services`.
+
+A package that comes from another source, or whose key does not continue the installed
+one, stays refused.
+
+The command installs with the same code as `install` and `upgrade`. For each package
+that differs from the list, it reads the root, the index and the registry entry again,
+each with its signature: six HTTPS requests, then the archive. The index can have up to
+256 KiB. A refused package repeats these requests at each check. A refusal after the
+download, for example of its services, also repeats the archive. If the index does not
+contain the version, there are only four requests. A package without a difference sends no request.
+
+The command does not yet remove the packages that the list names for removal, and it
+refuses a list of another fleet key. It does not restart the device and sends no
+credential to the fleet source. `package upgrade --all` can change a package of the list,
+and the next `apply` restores the version of the list.
+
+`status` uses no network. It compares the saved list with the installed packages.
+
+[Decision 0082](../../documentation/decisions/0082-follow-a-fleet-list-in-the-package-installer.md)
+gives the files and the reasons.
+
 ## Services
 
 The `package-services` Cargo feature installs the services of a package. It is

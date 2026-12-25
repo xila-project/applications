@@ -113,6 +113,22 @@ pub enum RepositoryOperation<'a> {
     },
 }
 
+#[cfg(feature = "fleet")]
+#[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
+pub struct FleetCommand {
+    #[command(subcommand)]
+    pub command: FleetOperation,
+}
+
+#[cfg(feature = "fleet")]
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum FleetOperation {
+    /// Install the packages of the list.
+    Apply,
+    /// Compare the saved list with this device.
+    Status,
+}
+
 /// Show one package: the installed copy, or what the repositories offer.
 #[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
 pub struct Information<'a> {
@@ -201,6 +217,9 @@ pub enum Command<'a> {
     Search(Search<'a>),
     /// Manage package repositories.
     Repository(RepositoryCommand<'a>),
+    /// Follow the package list of a fleet.
+    #[cfg(feature = "fleet")]
+    Fleet(FleetCommand),
 }
 
 /// Native CLI for installing signed Xila application packages.
