@@ -185,18 +185,33 @@ has the layout of the registry. Each file needs its signature in `<file>.sig`:
 - The device saves the accepted versions, as with a network. It then refuses an
   older root or index from the directory and from the server.
 
-Two limits are important for a device without a network:
+Three limits are important for a device without a network:
 
 - **The expiry date depends on the clock.** Board firmware starts the clock at
   its build date. Until the clock is set, the installer only refuses an index
   that expired before the build of the firmware. It does not find an index that
-  expired after the build. Set the clock before the installation: log in as root
-  and run `date --set 2026-12-25T12:00:00Z` with the present time. If the clock
+  expired after the build. Before the installation, an administrator sets the
+  present UTC time:
+
+  ```sh
+  sudo command_line_shell -c 'date --set 2026-12-25T12:00:00Z'
+  ```
+
+  A board without a real-time clock loses the time at each restart. If the clock
   has no time, the installer refuses the index.
-- **The first files have no saved version to compare with.** A new device accepts
-  older files that are signed and not expired. Such an index can list a version
+- **The device does not learn that the registry removed a repository key.** A
+  root document has no expiry date. The device refuses only a root that is older
+  than its saved version. The repository file of the image gives the first saved
+  version. A person who has a removed repository key can thus prepare files that
+  the device accepts, and a correct clock does not prevent this. Get the files
+  directly from the registry.
+- **The first index has no saved version to compare with.** A new device accepts
+  an older index that is signed and not expired. Such an index can list a version
   that the registry withdrew later. Copy the files from the registry immediately
   before the installation.
+
+A package that was installed with `--public-key` has no repository. Remove it
+first, then install it again with `--registry-files`. The user data stay.
 
 See [decision 0084](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md).
 

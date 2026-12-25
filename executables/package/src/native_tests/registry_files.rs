@@ -216,6 +216,20 @@ async fn older_local_registry_files_are_refused() {
     refuse(&device, &registry, "upgrade", &second, &expected).await;
 }
 
+/// The signature is read within the limit of the trusted keys.
+#[task::test]
+async fn an_oversized_local_signature_is_refused() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let release = Fixture::native("1.0.0", &signer(1));
+    registry.publish(&[&release]);
+    copy(&device, &registry).await;
+    let local = format!("{FILES}/{ROOT_PATH}{SIGNATURE_SUFFIX}");
+    write(device.vfs, device.task, &local, &[1; 66]).await;
+    let expected = format!("{local} is larger than 65 bytes");
+    refuse(&device, &registry, "install", &release, &expected).await;
+}
+
 /// The expiry check is the check of the network path.
 #[task::test]
 async fn an_expired_local_index_is_refused() {

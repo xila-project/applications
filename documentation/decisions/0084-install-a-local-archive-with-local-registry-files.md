@@ -25,7 +25,7 @@
 - Flash memory: 1,384 bytes more for the installer (size probe, `thumbv7em-none-eabihf`, 2026-12-25: 298,936 bytes before, 300,320 after). A later correction of a message adds 36 bytes (calculated). About half is help text and messages. The limit for a Cargo feature was 1.5 KB, so there is none.
 - RAM: no static RAM. The heap and the stack are not measured. The files use the same buffers and limits as the network path. The HTTPS client is not in use.
 - CPU time: the same signature checks as with a network.
-- Security and stability: the trust chain replaces a key that the user gives. The directory is not trusted: a wrong file can only cause a refusal.
+- Security and stability: the trust chain replaces a key that the user gives. The directory is not trusted. The device refuses a file that is not signed. It accepts an older signed root or index if it has not saved a later one.
 - Maintainability: one parameter goes through the functions that read registry files.
 
 ## Alternatives that were rejected
@@ -37,7 +37,9 @@
 
 ## Consequences
 
-- A new device has no saved versions. It accepts older files that are signed and not expired by its clock, also when the registry withdrew the version later.
+- The repository file of the image gives the lowest root version. The index has no such version, so a new device accepts an older index that is signed and not expired by its clock, also when the registry withdrew the version later.
+- A device without a network does not learn that the root key removed a repository key, because a root document has no expiry date. A person who has the removed key can prepare a directory with the older root, a new index and an archive, and the device accepts it. A correct clock does not prevent this. The user must get the files directly from the registry, and each new root must increase the root version in the image.
+- An administrator sets the clock with `sudo command_line_shell -c 'date --set TIME'`, because Xila has no root login. A board without a real-time clock loses the time at each restart.
 - The registry signs the index again regularly. A user copies new files for each installation.
 - A package that was installed with `--public-key` has no repository in its origin record. The user must remove it and install it again to use the registry files. The user data stay.
 - The `xila` command line does not copy the files yet, and the boards still document `--public-key`. Issue 516 lists this work.

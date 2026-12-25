@@ -3454,6 +3454,46 @@ async fn date_set_is_root_only_and_records_a_manual_source() {
     );
 }
 
+/// `sudo` does not run `date`, a built-in command, and Xila has no root login.
+/// An administrator sets the time through the Shell executable.
+#[cfg(feature = "time-commands")]
+#[task::test]
+async fn sudo_sets_the_time_through_the_shell_executable() {
+    let (mut shell, _, user, group) = sudo_shell("sudo_date", true, b"secret\n").await;
+    become_root(&shell);
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[(
+            &"/applications/executables/command_line_shell",
+            crate::ShellExecutable
+        )]
+    )
+    .await
+    .unwrap();
+    let manager = shell.context.task_manager;
+    manager.set_user(shell.task, user).unwrap();
+    manager.set_group(shell.task, group).unwrap();
+
+    let status = shell
+        .execute_line("sudo command_line_shell -c 'date --set 2027-01-15T08:00:00Z'")
+        .await
+        .unwrap();
+    assert_eq!(shell_identity(&shell), (user, group));
+    let errors = sudo_errors(&mut shell).await;
+    assert_eq!((status, errors.as_str()), (0, ""));
+    let output = sudo_output(&mut shell).await;
+    assert!(
+        output.contains("UTC set to 2027-01-15 08:00:00"),
+        "{output}"
+    );
+    assert_eq!(
+        shell.context.time_manager.synchronization().unwrap().source,
+        xila::time::ClockSource::Manual
+    );
+}
+
 #[cfg(feature = "time-commands")]
 #[task::test]
 async fn date_shows_local_time_when_tz_is_set() {
