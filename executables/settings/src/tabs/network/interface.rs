@@ -70,11 +70,13 @@ impl InterfacePanel {
         let mut values = GeneralValues::default();
         let [hardware_addresses, addresses, routes, servers] = &mut values;
 
-        let address = file.control(GET_HARDWARE_ADDRESS, &())?;
-        hardware_addresses.push(format!(
-            "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}\0",
-            address[0], address[1], address[2], address[3], address[4], address[5]
-        ));
+        match file.control(GET_HARDWARE_ADDRESS, &()) {
+            Ok([a, b, c, d, e, f]) => hardware_addresses
+                .push(format!("{a:02X}:{b:02X}:{c:02X}:{d:02X}:{e:02X}:{f:02X}\0")),
+            // An interface without Ethernet frames, such as a TUN device.
+            Err(xila::io_error::Kind::Unsupported) => {}
+            Err(error) => return Err(error),
+        }
 
         for index in 0..file.control(GET_IP_ADDRESS_COUNT, &())? {
             let address = file.control(GET_IP_ADDRESS, &index)?;
@@ -289,8 +291,19 @@ mod tests {
     /// An interface whose network stack is busy for the first probe of each set of
     /// reads, as when the interface runner holds it. The set then answers.
     #[expect(clippy::disallowed_types, reason = "host-only unit test")]
-    #[derive(Default)]
-    struct BusyInterface(core::sync::atomic::AtomicBool);
+    struct BusyInterface {
+        probed: core::sync::atomic::AtomicBool,
+        hardware_address: xila::io_error::Result<[u8; 6]>,
+    }
+
+    impl Default for BusyInterface {
+        fn default() -> Self {
+            Self {
+                probed: Default::default(),
+                hardware_address: Ok([2, 0, 0, 0, 0, 1]),
+            }
+        }
+    }
 
     impl xila::file_system::MountOperations for BusyInterface {}
     impl xila::file_system::DirectCharacterDevice for BusyInterface {}
@@ -325,7 +338,7 @@ mod tests {
 
             if (command == GET_KIND::IDENTIFIER || command == GET_HARDWARE_ADDRESS::IDENTIFIER)
                 && !self
-                    .0
+                    .probed
                     .fetch_xor(true, core::sync::atomic::Ordering::Relaxed)
             {
                 context.waker().wake_by_ref();
@@ -337,8 +350,9 @@ mod tests {
                 }
                 IS_LINK_UP::IDENTIFIER => IS_LINK_UP::cast_output(output).map(|up| *up = 1),
                 GET_STATE::IDENTIFIER => GET_STATE::cast_output(output).map(|state| *state = 1),
-                GET_HARDWARE_ADDRESS::IDENTIFIER => GET_HARDWARE_ADDRESS::cast_output(output)
-                    .map(|address| *address = [2, 0, 0, 0, 0, 1]),
+                GET_HARDWARE_ADDRESS::IDENTIFIER => self.hardware_address.and_then(|value| {
+                    GET_HARDWARE_ADDRESS::cast_output(output).map(|address| *address = value)
+                }),
                 GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER => {
                     GET_MAXIMUM_TRANSMISSION_UNIT::cast_output(output).map(|size| *size = 1500)
                 }
@@ -360,6 +374,51 @@ mod tests {
                 _ => Err(xila::io_error::Kind::Unsupported),
             })
         }
+    }
+
+    async fn mount_without_hardware_address(
+        context: &xila::executable::ExecutableContext,
+        name: &str,
+        error: xila::io_error::Kind,
+    ) {
+        let interface = BusyInterface {
+            hardware_address: Err(error),
+            ..Default::default()
+        };
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .virtual_file_system
+            .mount_character_device(task, format!("/devices/network/{name}").as_str(), interface)
+            .await
+            .unwrap();
+    }
+
+    #[task::test]
+    async fn an_interface_can_have_no_hardware_address() {
+        use xila::io_error::Kind;
+
+        let context = testing::initialize(true, false).await.context;
+        let mut results = Vec::new();
+        for (name, error) in [("tun0", Kind::Unsupported), ("fault0", Kind::InputOutput)] {
+            mount_without_hardware_address(context, name, error).await;
+            let mut file = open_interface(context.virtual_file_system, name)
+                .await
+                .unwrap();
+            let mut values = GeneralValues::default();
+            let result = read_when_free(&mut || {
+                values = InterfacePanel::read_general_values(&mut file)?;
+                Ok(())
+            })
+            .await;
+            results.push(result.map(|()| values));
+            file.close(context.virtual_file_system).await.unwrap();
+        }
+        let [tunnel, fault] = results.try_into().unwrap();
+        let [hardware_addresses, addresses, ..] = tunnel.unwrap();
+        assert!(hardware_addresses.is_empty());
+        assert_eq!(addresses, ["192.168.1.10/24\0"]);
+        // Each other error stays an error.
+        assert_eq!(fault.unwrap_err(), Kind::InputOutput);
     }
 
     #[task::test]
@@ -400,10 +459,11 @@ mod tests {
             .mount_character_device(task, "/devices/network/busy0", BusyInterface::default())
             .await
             .unwrap();
+        mount_without_hardware_address(context, "tun0", xila::io_error::Kind::Unsupported).await;
         let graphics_manager = graphics::ffi_manager();
 
         for (width, height) in [(320, 240), (480, 320)] {
-            for (name, has_tabs) in [("busy0", false), ("wlan0", true)] {
+            for (name, has_tabs) in [("busy0", false), ("tun0", false), ("wlan0", true)] {
                 let (mut window, network) = {
                     let mut lock = graphics_manager.lock().await;
                     // SAFETY: the guard holds the lock, and the display exists.

@@ -163,10 +163,12 @@ async fn show_address<C: CommandContext>(
             bool::try_from(status).map_err(|_| Error::FailedToOpenFile(Kind::InvalidArgument))?;
         let status: &str = if status { "Up" } else { "Down" };
 
-        let hardware_address = file
-            .control(xila::network::GET_HARDWARE_ADDRESS, &())
-            .await
-            .map_err(Error::FailedToOpenFile)?;
+        let hardware_address = match file.control(xila::network::GET_HARDWARE_ADDRESS, &()).await {
+            Ok(address) => Some(address),
+            // An interface without Ethernet frames, such as a TUN device.
+            Err(Kind::Unsupported) => None,
+            Err(error) => return Err(Error::FailedToOpenFile(error)),
+        };
 
         let maximum_transmission_unit = file
             .control(xila::network::GET_MAXIMUM_TRANSMISSION_UNIT, &())
@@ -179,17 +181,13 @@ async fn show_address<C: CommandContext>(
                 index, entry.name, state, status, maximum_transmission_unit
             ))
             .await?;
-        context
-            .write_out_fmt(format_args!(
-                "   Hardware Address: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n",
-                hardware_address[0],
-                hardware_address[1],
-                hardware_address[2],
-                hardware_address[3],
-                hardware_address[4],
-                hardware_address[5]
-            ))
-            .await?;
+        if let Some([a, b, c, d, e, f]) = hardware_address {
+            context
+                .write_out_fmt(format_args!(
+                    "   Hardware Address: {a:02x}:{b:02x}:{c:02x}:{d:02x}:{e:02x}:{f:02x}\n"
+                ))
+                .await?;
+        }
 
         let mut lines = String::new();
         read_when_free(&mut || {
