@@ -60,6 +60,7 @@ pub(crate) async fn resume(
     // A sample costs more than the budget of the call: let other tasks run
     // however often the guest asks.
     xila::task::yield_now().await;
+    instance.data().stop().check()?;
     let manager = instance.data().context.task_manager;
     let status = instance
         .data_and_memory()

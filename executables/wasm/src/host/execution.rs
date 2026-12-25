@@ -155,6 +155,7 @@ pub(super) async fn resume_call<Results: wasmi::WasmResults>(
                         // A sample costs more than the fuel of the call:
                         // let other tasks run however often the guest asks.
                         xila::task::yield_now().await;
+                        stop(store).check()?;
                         let context = store.data().context;
                         let (bytes, data) = memory.data_and_store_mut(&mut *store);
                         request.complete(
