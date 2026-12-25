@@ -130,8 +130,8 @@ async fn accept(broker: &mut Broker, port: u16) {
     assert_eq!(broker.accept_subscription().await.0, filter.as_bytes());
 }
 
-/// Reads the next publication and confirms it when its quality is 1. Answers
-/// each keep-alive packet.
+/// Reads the next publication. A value has quality 1, and this confirms it. A
+/// retained message has quality 0. Answers each keep-alive packet.
 async fn next(broker: &mut Broker) -> (String, String, bool) {
     const QUALITY_1: u8 = PUBLISH | 2;
     loop {
@@ -140,17 +140,22 @@ async fn next(broker: &mut Broker) -> (String, String, bool) {
             broker.send(&[0xd0, 0]).await;
             continue;
         }
-        let kind = packet[0] & !RETAIN;
-        assert!([PUBLISH, QUALITY_1].contains(&kind), "packet {kind:#x}");
+        let is_value = packet[0] & RETAIN == 0;
+        let kind = if is_value {
+            QUALITY_1
+        } else {
+            PUBLISH | RETAIN
+        };
+        assert_eq!(packet[0], kind, "{packet:?}");
         let start = 2 + usize::from(packet[1] & 0x80 != 0);
         let length = usize::from(u16::from_be_bytes([packet[start], packet[start + 1]]));
         let (topic, mut payload) = packet[start + 2..].split_at(length);
-        if kind == QUALITY_1 {
+        if is_value {
             broker.send(&[0x40, 2, payload[0], payload[1]]).await;
             payload = &payload[2..];
         }
         let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
-        return (text(topic), text(payload), packet[0] & RETAIN != 0);
+        return (text(topic), text(payload), !is_value);
     }
 }
 

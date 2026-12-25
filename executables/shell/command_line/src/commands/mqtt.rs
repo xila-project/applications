@@ -11,8 +11,7 @@ use core::{fmt, pin::pin};
 use embassy_futures::select::{Either, select};
 use getargs_derive::GetArgs;
 use mqtt_frames::{
-    Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, DEVICE_PATH, Event, EventReader,
-    NO_IDENTIFIER, Quality,
+    Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, DEVICE_PATH, Event, EventReader, Quality,
 };
 use xila::{
     file_system::AccessFlags, internationalization::t, io_error::Kind, virtual_file_system::File,
@@ -20,6 +19,9 @@ use xila::{
 
 use super::{CommandContext, UserCommand, directory::resolve_path};
 use crate::{Error, SIGNAL_POLL_INTERVAL, sudo::wipe};
+
+/// The identifier of the only command that needs a result.
+const IDENTIFIER: u16 = 1;
 
 pub struct MqttCommand;
 
@@ -40,7 +42,7 @@ pub(super) struct MqttArguments<'a> {
     /// Connect with Transport Layer Security.
     #[arg(short = 's', long = "tls")]
     secure: bool,
-    /// The quality of service: 0 or 1 for publish, 0 to 2 for subscribe.
+    /// The quality of service: 0 to 2.
     #[arg(short = 'q', long = "quality", default_value_t = 0)]
     quality: u8,
     /// Ask the broker to keep the message for later subscribers, for publish.
@@ -70,6 +72,8 @@ pub enum MqttError {
     PasswordFile(Kind),
     /// The session with the broker failed.
     Session(Kind),
+    /// The broker refused the filter of the subscription.
+    Subscription,
 }
 
 impl fmt::Display for MqttError {
@@ -87,6 +91,7 @@ impl fmt::Display for MqttError {
             Self::Session(error) => {
                 write!(formatter, "{}", t!("mqtt.errors.session", arg0 = error))
             }
+            Self::Subscription => write!(formatter, "{}", t!("mqtt.errors.subscription")),
         }
     }
 }
@@ -121,21 +126,15 @@ impl UserCommand for MqttCommand {
         let arguments = MqttArguments::parse(options)?;
         let quality = Quality::from_number(arguments.quality);
         let command = match (arguments.action, quality, arguments.message) {
-            // The session ends without a wait for the handshake of quality 2, so
-            // the broker could drop the message (xila-project/core#1276).
-            ("publish", Some(quality), message)
-                if arguments.count.is_none() && quality != Quality::ExactlyOnce =>
-            {
-                Command::Publish {
-                    identifier: NO_IDENTIFIER,
-                    topic: arguments.topic,
-                    payload: message.unwrap_or_default().as_bytes(),
-                    quality,
-                    retain: arguments.retain,
-                }
-            }
+            ("publish", Some(quality), message) if arguments.count.is_none() => Command::Publish {
+                identifier: IDENTIFIER,
+                topic: arguments.topic,
+                payload: message.unwrap_or_default().as_bytes(),
+                quality,
+                retain: arguments.retain,
+            },
             ("subscribe", Some(maximum_quality), None) if !arguments.retain => Command::Subscribe {
-                identifier: NO_IDENTIFIER,
+                identifier: IDENTIFIER,
                 filter: arguments.topic,
                 maximum_quality,
             },
@@ -273,13 +272,9 @@ async fn publish(
 ) -> Result<(), MqttError> {
     while !matches!(next_event(device, reader).await?, Event::Connected { .. }) {}
     device.write(&command.encode()?).await?;
-    // The session runs the commands in order, so its end without an error
-    // proves that it sent the message.
-    device.write(&Command::Disconnect.encode()?).await?;
-    while !matches!(
-        next_event(device, reader).await?,
-        Event::Disconnected { .. }
-    ) {}
+    // The caller closes the device, and this ends the session. The device does
+    // not wait for acknowledgements then.
+    while !matches!(next_event(device, reader).await?, Event::Completed { .. }) {}
     Ok(())
 }
 
@@ -296,6 +291,7 @@ async fn subscribe<C: CommandContext>(
     // byte at a time leaves the lines after it in the input.
     let mut input = [0; 1];
     let mut watch_input = true;
+    let mut is_subscribing = false;
     while count != Some(0) {
         let event = {
             let mut event = pin!(next_event(device, reader));
@@ -307,7 +303,16 @@ async fn subscribe<C: CommandContext>(
                     context.standard().input().read(&mut input).await
                 };
                 match select(&mut event, standard_input).await {
-                    Either::First(event) => break event.map_err(Error::Mqtt)?,
+                    Either::First(event) => {
+                        break event.map_err(|error| {
+                            Error::Mqtt(match error {
+                                MqttError::Session(Kind::ProtocolError) if is_subscribing => {
+                                    MqttError::Subscription
+                                }
+                                error => error,
+                            })
+                        })?;
+                    }
                     Either::Second(Ok(0)) => watch_input = false,
                     Either::Second(result) => {
                         result.map_err(Error::FailedToReadFile)?;
@@ -328,6 +333,7 @@ async fn subscribe<C: CommandContext>(
                     .write(&frame)
                     .await
                     .map_err(|error| Error::Mqtt(error.into()))?;
+                is_subscribing = true;
             }
             Event::Message(message) => {
                 context.write_out(message.topic.as_bytes()).await?;
@@ -335,7 +341,7 @@ async fn subscribe<C: CommandContext>(
                 context.write_out_line(message.payload).await?;
                 count = count.map(|count| count - 1);
             }
-            Event::Completed { .. } => {}
+            Event::Completed { .. } => is_subscribing = false,
             Event::Disconnected { .. } => return Ok(()),
         }
     }

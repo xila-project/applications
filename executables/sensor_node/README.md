@@ -151,6 +151,10 @@ The service publishes an input or an output when it changes, and at the latest
 after `longest_period`. It publishes each measurement of a sensor. After a
 command, it publishes the state of the output.
 
+The broker confirms each of these values (quality 1). A broker that omits one
+confirmation, but sends the later ones, breaks the MQTT rules. The service does
+not find this, so a lost value can be missing until the next publication.
+
 An old value never stays as a present one:
 
 - When the service cannot read an input or a sensor, it publishes `None` at once.
@@ -248,10 +252,9 @@ service has no certification, and the timing depends on the network.
   [core#1463](https://github.com/xila-project/core/pull/1463). On an older one,
   a service that publishes often does not find a lost network.
 - A broker can hang while its computer still answers, or a proxy can answer in
-  its place. The service finds this after about 9 seconds, but only when it
-  publishes nothing for 4 seconds. A service that publishes more often keeps the
-  session, and `without_broker` does not apply
-  ([core#1465](https://github.com/xila-project/core/issues/1465)).
+  its place. The service finds this after about 9 seconds when it publishes
+  nothing for 4 seconds, and after about 30 seconds in the other cases. The
+  state `without_broker` applies then.
 - The service sets no last will, because the guest library cannot set one. So the
   broker keeps `online` when the device loses its power. The inputs and the
   temperatures expire in Home Assistant. Home Assistant has no expiry for a

@@ -3392,6 +3392,7 @@ dependencies = [
 name = "xila-wasm-mqtt-guest"
 version = "0.1.0"
 dependencies = [
+ "xila-mqtt-service",
  "xila-wasm",
 ]
 

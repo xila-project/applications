@@ -1,10 +1,10 @@
 # 0065. Share the MQTT frames between the guest API and the shell
 
-- Status: Proposed
+- Status: Proposed. The refusal of quality 2 and the missing results are superseded by [0081](0081-confirm-the-values-of-the-mqtt-services.md).
 - Date: 2026-12-24
 - Source: Recorded ([Issue 525](https://github.com/xila-project/applications/issues/525))
 - Crates: xila-mqtt-frames, xila-wasm, xila-command-line-shell
-- Review trigger: the device gives a result for each command ([Core #1276](https://github.com/xila-project/core/issues/1276)), or the host supports descriptor subscriptions in `poll_oneoff`
+- Review trigger: the host supports descriptor subscriptions in `poll_oneoff`
 
 ## Context
 

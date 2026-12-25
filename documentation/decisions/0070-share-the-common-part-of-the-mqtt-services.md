@@ -1,6 +1,6 @@
 # 0070. Share the common part of the MQTT services
 
-- Status: Proposed
+- Status: Proposed. The missing check for a broker that hangs is superseded by [0081](0081-confirm-the-values-of-the-mqtt-services.md).
 - Date: 2026-12-24
 - Source: Recorded ([Issue 672](https://github.com/xila-project/applications/issues/672))
 - Crates: xila-mqtt-service

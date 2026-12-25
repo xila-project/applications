@@ -7,7 +7,9 @@ use embassy_futures::{
 };
 use xila::{
     executable::{self, Standard, build_crate},
+    file_system::StateFlags,
     task::{self, TaskIdentifier},
+    virtual_file_system::File,
 };
 
 const RUNNER: &str = "/applications/executables/wasm";
@@ -73,5 +75,30 @@ pub async fn run_until(
     let guest = run_guest(standard, guest_arguments);
     if let Either::First(status) = with_limit(select(guest, server)).await {
         panic!("the guest ended with the status {status}");
+    }
+}
+
+/// Replaces the standard error of the guest with a pipe. Returns its reader.
+#[allow(dead_code, reason = "only the test of a service uses it")]
+pub async fn read_errors(standard: &mut Standard<'static>) -> File<'static> {
+    let file_system = standard.context.virtual_file_system;
+    let pipe = File::create_unnamed_pipe(file_system, 4096, StateFlags::empty());
+    let (reader, writer) = pipe.await.unwrap();
+    core::mem::replace(&mut standard.standard_error, writer)
+        .close(file_system)
+        .await
+        .unwrap();
+    reader
+}
+
+/// Reads the standard error of a service until it contains `text`.
+#[allow(dead_code, reason = "only the test of a service uses it")]
+pub async fn expect_error(errors: &mut File<'static>, text: &str) {
+    let mut messages = Vec::new();
+    while !String::from_utf8_lossy(&messages).contains(text) {
+        let mut buffer = [0; 256];
+        let count = errors.read(&mut buffer).await.unwrap();
+        assert_ne!(count, 0, "the service closed its standard error");
+        messages.extend_from_slice(&buffer[..count]);
     }
 }

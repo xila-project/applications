@@ -1,6 +1,7 @@
 //! Tests of the `mqtt` command against a scripted broker.
 use super::*;
 use crate::execution::write_all;
+use alloc::format;
 use core::time::Duration;
 use embassy_futures::{
     join::join,
@@ -100,22 +101,67 @@ async fn publish_sends_the_message_with_the_credentials_of_the_file() {
     assert_eq!(contents(&shell, "/output").await, "");
 }
 
-/// The broker owns a message of quality 1 when it arrives.
 #[task::test]
-async fn publish_sends_quality_1_without_a_wait_for_its_acknowledgement() {
+async fn publish_waits_until_the_broker_has_the_message() {
     const PORT: u16 = 51316;
     let mut shell = shell(b"", true).await;
-    let line = "mqtt publish -p 51316 -q 1 127.0.0.1 a/b on";
+    // The packet types of the answers, and the packet between two of them.
+    for (quality, answers) in [(1, &[0x40][..]), (2, &[0x50, 0x70])] {
+        let line = format!("mqtt publish -p 51316 -q {quality} 127.0.0.1 a/b on");
+        let status = run(&mut shell, PORT, &line, async |broker| {
+            broker.accept_session(PORT).await;
+            let ([high, low], message) = broker.unconfirmed_publication().await;
+            assert_eq!(message, publication(0, "a/b", b"on"));
+            for (index, answer) in answers.iter().enumerate() {
+                if index != 0 {
+                    assert_eq!(broker.packet().await, [0x62, 2, high, low]);
+                }
+                let wait = task::sleep(Duration::from_millis(100));
+                assert!(matches!(
+                    select(broker.packet(), wait).await,
+                    Either::Second(())
+                ));
+                broker.send(&[*answer, 2, high, low]).await;
+            }
+            assert_eq!(broker.packet().await, DISCONNECT);
+        })
+        .await;
+        assert_eq!(status, 0, "{}", contents(&shell, "/errors").await);
+    }
+}
+
+#[task::test]
+async fn publish_fails_when_the_session_is_lost_before_the_acknowledgement() {
+    const PORT: u16 = 51317;
+    let mut shell = shell(b"", true).await;
+    let line = "mqtt publish -p 51317 -q 1 127.0.0.1 a/b on";
     let status = run(&mut shell, PORT, line, async |broker| {
         broker.accept_session(PORT).await;
-        let packet = broker.packet().await;
-        // The packet identifier comes after the topic.
-        let body = [&packet[7..9], b"on"].concat();
-        assert_eq!(packet, publication(2, "a/b", &body));
-        assert_eq!(broker.packet().await, DISCONNECT);
+        broker.unconfirmed_publication().await;
+        broker.end().await;
     })
     .await;
-    assert_eq!(status, 0, "{}", contents(&shell, "/errors").await);
+    assert_ne!(status, 0);
+    let errors = contents(&shell, "/errors").await;
+    assert!(errors.contains("The MQTT session failed"), "{errors}");
+}
+
+#[task::test]
+async fn a_refused_subscription_has_its_own_error() {
+    const PORT: u16 = 51318;
+    let mut shell = shell(b"", true).await;
+    let line = "mqtt subscribe -p 51318 127.0.0.1 secret";
+    let status = run(&mut shell, PORT, line, async |broker| {
+        broker.accept_session(PORT).await;
+        broker.refuse_subscription().await;
+    })
+    .await;
+    assert_ne!(status, 0);
+    let errors = contents(&shell, "/errors").await;
+    assert!(
+        errors.contains("The broker refused the subscription"),
+        "{errors}"
+    );
 }
 
 #[task::test]
@@ -201,10 +247,6 @@ async fn invalid_arguments_and_a_missing_device_give_an_error() {
     for (line, expected) in [
         ("mqtt listen host a", "Usage: mqtt publish"),
         ("mqtt publish -q 3 host a", "Usage: mqtt publish"),
-        (
-            "mqtt publish -q 2 host a",
-            "The quality is 0 or 1 for publish",
-        ),
         ("mqtt publish -c 3 host a", "Usage: mqtt publish"),
         ("mqtt subscribe host a b", "Usage: mqtt publish"),
         ("mqtt subscribe -r host a", "Usage: mqtt publish"),

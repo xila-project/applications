@@ -17,7 +17,6 @@ use std::{
     fmt::Write,
     fs::File,
     process::ExitCode,
-    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -188,7 +187,7 @@ fn serve(
                 session.publish(&topics.value(&sensor.entry.name), &payload, false)?;
             }
         }
-        sleep(interval);
+        session.sleep(interval);
     }
 }
 

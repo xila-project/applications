@@ -1,10 +1,11 @@
 //! The guest of the test `mqtt`: one task that subscribes and publishes.
-//! Usage: `mqtt_guest exchange|crowded|refused PORT`.
+//! Usage: `mqtt_guest exchange|crowded|refused|results|lost|service PORT`.
 
 #[cfg(target_arch = "wasm32")]
 mod guest {
+    use mqtt_service::{configuration::Broker, service};
     use std::{io::ErrorKind, time::Duration};
-    use wasm::mqtt::{Client, Connect, Event, Quality};
+    use wasm::mqtt::{Client, Command, Connect, Event, Quality};
 
     fn connect(port: u16) -> Client {
         let mut client = Client::connect(&Connect {
@@ -77,6 +78,53 @@ mod guest {
         client.finish().unwrap();
     }
 
+    fn publish(client: &mut Client, identifier: u16, payload: &[u8]) {
+        let command = Command::Publish {
+            identifier,
+            topic: "state",
+            payload,
+            quality: Quality::AtLeastOnce,
+            retain: false,
+        };
+        client.send(&command).unwrap();
+    }
+
+    /// Waits for the result of a message, then ends the session after another.
+    pub fn results(port: u16) {
+        let mut client = connect(port);
+        publish(&mut client, 7, b"1");
+        let expected = Event::Completed { identifier: 7 };
+        assert_eq!(client.wait_event().unwrap(), expected);
+        publish(&mut client, 8, b"2");
+        client.finish().unwrap();
+    }
+
+    /// Loses the session before the result.
+    pub fn lost(port: u16) {
+        let mut client = connect(port);
+        publish(&mut client, 7, b"1");
+        let error = client.finish().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
+    }
+
+    /// Publishes one value in each session, as a service does.
+    pub fn service(port: u16) {
+        let broker = Broker {
+            host: "127.0.0.1".into(),
+            port: Some(port),
+            ..Broker::default()
+        };
+        let serve = |session: &mut service::Session<'_>| {
+            session.subscribe("a/set")?;
+            session.publish("a/state", "ON", false)?;
+            loop {
+                session.receive()?;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        service::run("guest", &broker, &|_| {}, serve, || {})
+    }
+
     /// Reports the end of a session that no broker accepts.
     pub fn refused(port: u16) {
         let mut client = Client::connect(&Connect {
@@ -108,6 +156,9 @@ fn main() {
         "exchange" => guest::exchange(port),
         "crowded" => guest::crowded(port),
         "refused" => guest::refused(port),
+        "results" => guest::results(port),
+        "lost" => guest::lost(port),
+        "service" => guest::service(port),
         _ => panic!("unknown scenario"),
     }
 }

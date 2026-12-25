@@ -34,27 +34,38 @@
 //! Read the events also when the guest only publishes. While an event waits,
 //! the session sends no keep-alive packets, and the broker can close it.
 //!
+//! # Results of the commands
+//!
+//! [`Client::send`] takes a command with an identifier. The session returns the
+//! identifier in [`Event::Completed`] when the broker accepted the command. For
+//! a message with [`Quality::AtMostOnce`], the event tells only that the client
+//! sent it. [`Client::publish`] and the other short calls ask for no result.
+//!
+//! There is no event for a refusal: the session ends. After
+//! [`Event::Disconnected`], a command without its result has an unknown state.
+//! Send it again in a new session.
+//!
+//! When commands wait and no result arrives for 30 seconds, the calls that do
+//! not suspend the guest fail with [`ErrorKind::TimedOut`]. The result of another
+//! command starts this time again.
+//!
 //! # Limits
 //!
-//! - A command has no result of its own. When the broker refuses it, the
-//!   session ends with [`Event::Disconnected`].
 //! - The size of a command and of a message depends on the buffers of the
 //!   device, 1 KiB each by default. A command that is too long fails.
-//! - After [`Client::finish`], a message with [`Quality::AtLeastOnce`] was sent,
-//!   but its acknowledgement can be missing.
-//! - Do not call [`Client::finish`] directly after a publication with
-//!   [`Quality::ExactlyOnce`]. The session ends without a wait for the
-//!   handshake, and the broker can then drop the message. No event tells that
-//!   the handshake is complete (xila-project/core#1276), so keep the session
-//!   open.
+//! - [`Client::finish`] waits only for the commands with an identifier. A
+//!   message without one can be lost when its quality is above
+//!   [`Quality::AtMostOnce`], because the session ends before the
+//!   acknowledgement.
 
 extern crate std;
 
 use super::device_file::set_waiting;
-use mqtt_frames::{Command, DEVICE_PATH, Error, EventReader, NO_IDENTIFIER};
 pub use mqtt_frames::{
-    Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, Message, Protocol, Quality,
+    Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, Message, NO_IDENTIFIER, Protocol,
+    Quality,
 };
+use mqtt_frames::{DEVICE_PATH, Error, EventReader};
 use std::{
     fs::{File, OpenOptions},
     io::{self, ErrorKind, Read, Write},
@@ -66,7 +77,7 @@ use std::{
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two attempts to send a command.
 const COMMAND_INTERVAL: Duration = Duration::from_millis(10);
-/// The longest wait for room for a command.
+/// The longest wait for room for a command, and for the next result.
 const COMMAND_LIMIT: Duration = Duration::from_secs(30);
 
 /// A session with a broker. The host ends the session when the client drops.
@@ -75,6 +86,10 @@ pub struct Client {
     reader: EventReader,
     /// The reader holds a complete event that the guest did not get yet.
     event_waits: bool,
+    /// The number of commands that wait for their result.
+    unanswered: u16,
+    /// The time of the last result, or of the first command that waits.
+    answered: Instant,
 }
 
 fn input_output_error(error: Error) -> io::Error {
@@ -99,6 +114,8 @@ impl Client {
             file,
             reader: EventReader::default(),
             event_waits: false,
+            unanswered: 0,
+            answered: Instant::now(),
         };
         client.send(&Command::Connect(*options))?;
         Ok(client)
@@ -139,9 +156,15 @@ impl Client {
         })
     }
 
-    /// Sends the commands that the device holds, then ends the session.
-    /// Messages that arrive meanwhile are dropped.
+    /// Waits for the results of the commands with an identifier, then ends the
+    /// session. Messages that arrive meanwhile are dropped. The wait has no limit
+    /// when the broker answers the keep-alive packets but confirms no command.
     pub fn finish(mut self) -> io::Result<()> {
+        while self.unanswered != 0 {
+            if let Event::Disconnected { .. } = self.wait_event()? {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+        }
         while let Err(error) = self.send(&Command::Disconnect) {
             if error.kind() != ErrorKind::WouldBlock {
                 return Err(error);
@@ -156,6 +179,13 @@ impl Client {
                 };
             }
         }
+    }
+
+    /// Whether a command with an identifier waits for its result. The device
+    /// holds one result, and takes no command before the guest reads it. So read
+    /// the events often while this is true.
+    pub fn waits_for_results(&self) -> bool {
+        self.unanswered != 0
     }
 
     /// Returns an event that is ready, or `None`. It does not wait.
@@ -201,10 +231,17 @@ impl Client {
 
     fn take_event(&mut self) -> io::Result<Event<'_>> {
         self.event_waits = false;
-        self.reader.event().map_err(input_output_error)
+        let event = self.reader.event().map_err(input_output_error)?;
+        if let Event::Completed { .. } = event {
+            self.unanswered = self.unanswered.saturating_sub(1);
+            self.answered = Instant::now();
+        }
+        Ok(event)
     }
 
-    fn send(&mut self, command: &Command<'_>) -> io::Result<()> {
+    /// Sends a command. Its identifier selects whether it has a result. Use
+    /// [`Self::connect`] and [`Self::finish`] for the other commands.
+    pub fn send(&mut self, command: &Command<'_>) -> io::Result<()> {
         let frame = command.encode().map_err(input_output_error)?;
         let start = Instant::now();
         loop {
@@ -212,7 +249,15 @@ impl Client {
             // write that waits can move a part of a long frame only, and the
             // device refuses a part.
             match self.file.write(&frame) {
-                Ok(count) if count == frame.len() => return Ok(()),
+                Ok(count) if count == frame.len() => {
+                    if command.identifier() != NO_IDENTIFIER {
+                        if self.unanswered == 0 {
+                            self.answered = Instant::now();
+                        }
+                        self.unanswered += 1;
+                    }
+                    return Ok(());
+                }
                 Ok(_) => return Err(ErrorKind::WriteZero.into()),
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     if self.receive()? {
@@ -245,7 +290,12 @@ impl Client {
                         return Ok(true);
                     }
                 }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(false),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if self.unanswered != 0 && self.answered.elapsed() >= COMMAND_LIMIT {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                    return Ok(false);
+                }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

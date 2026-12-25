@@ -133,9 +133,15 @@ then restart the device.
 | `homeassistant/sensor/modbus-meter/voltage/config` | the discovery message | yes |
 
 The service publishes a value when it changes, and at the latest after
-`longest_period`. The unique identifier in Home Assistant is
-`modbus-meter-voltage`. It comes from the names only, so you can change a label,
-an address or a unit and keep the entity.
+`longest_period`. The broker confirms each value (quality 1). When values wait
+and the broker confirms none for 30 seconds, the session ends, and the next
+session publishes all the values again. A broker that omits one confirmation,
+but sends the later ones, breaks the MQTT rules. The service does not find this,
+so a lost value can be missing until it changes or until `longest_period`.
+
+The unique identifier in Home Assistant is `modbus-meter-voltage`. It comes from
+the names only, so you can change a label, an address or a unit and keep the
+entity.
 
 The broker keeps the old discovery message when you remove or rename a register,
 change its kind or the prefix, or set `discovery` to `false`. Home Assistant then
@@ -163,12 +169,13 @@ command `mqtt` needs the Cargo feature `mqtt-command` of the shell.
   again with the same delays. The delay starts again at 1 second only after a
   session of 60 seconds. It reads no device while it has no broker.
 - **The network is lost.** The MQTT device of Xila ends the session when the
-  network gives no answer for 90 seconds. A command that finds no room for 30
-  seconds ends it earlier. Then the service connects again. Home Assistant shows
+  network gives no answer for 90 seconds. It ends earlier, after 30 seconds, when
+  a value waits for its confirmation or a command finds no room. Then the service
+  connects again. Home Assistant shows
   the values as unavailable after two times the longest period.
-- **The broker hangs, but the network answers.** While the service publishes
-  often, nothing ends the session
-  ([core#1465](https://github.com/xila-project/core/issues/1465)).
+- **The broker hangs, but the network answers.** The service ends the session
+  when values wait and the broker confirms none for 30 seconds. Then it connects
+  again.
 
 A device can refuse a request with an exception:
 
