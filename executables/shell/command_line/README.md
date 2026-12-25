@@ -326,6 +326,15 @@ is available. A POSIX TZ string such as `JST-9` also works.
 `sudo` checks the `time_zone` arguments before it asks for the password. It
 also refuses to set the time zone with `-u USER` when `USER` is not root.
 
+## File utilities
+
+The default `file-utilities` Cargo feature adds the built-in commands `find`,
+`grep`, `head`, `tail`, `tree` and `wc`. A board with little flash memory can
+leave them out: disable the default features and select the others that the
+board needs. The commands are 16,124 bytes on the Arduino Nano 33 BLE
+([Applications #281](https://github.com/xila-project/applications/issues/281)).
+Without the feature, `help` and command completion do not show these names.
+
 ## Process control
 
 The default `process-control` Cargo feature adds two built-in commands.

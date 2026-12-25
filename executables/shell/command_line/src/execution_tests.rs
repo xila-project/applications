@@ -397,6 +397,7 @@ async fn redirection_appends_truncates_and_reads_without_extra_newlines() {
     );
 }
 
+#[cfg(feature = "file-utilities")]
 #[task::test]
 async fn grep_streams_matching_lines_and_reports_status_and_line_errors() {
     let mut shell = shell().await;
@@ -495,12 +496,12 @@ async fn bounded_pipelines_stream_large_output_and_close_early_consumers() {
     let payload = "x".repeat(3000);
     assert_eq!(
         shell
-            .execute_line(&format!("echo '{payload}'|cat|wc -c>/count"))
+            .execute_line(&format!("echo '{payload}'|cat|cat>/copy"))
             .await
             .unwrap(),
         0
     );
-    assert_eq!(contents(&shell, "/count").await.trim(), "3001");
+    assert_eq!(contents(&shell, "/copy").await.len(), payload.len() + 1);
     assert_eq!(
         shell
             .execute_line(&format!(
@@ -1148,16 +1149,34 @@ async fn utility_commands_compose_with_streaming_and_redirection() {
             .await
             .contains("Usage: sleep")
     );
-    assert_eq!(shell.execute_line("mkdir /utility-tree; echo saved > /utility-tree/file; chmod 600 /utility-tree/file; tree -L 1 /utility-tree | cat > /tree-output").await.unwrap(), 0);
     assert_eq!(
-        contents(&shell, "/tree-output").await,
-        "/utility-tree\n|-- file\n"
+        shell
+            .execute_line(
+                "mkdir /utility-tree; echo saved > /utility-tree/file; chmod 600 /utility-tree/file"
+            )
+            .await
+            .unwrap(),
+        0
     );
-    assert_eq!(shell.execute_line("mkdir /utility-tree/sub; echo found > /utility-tree/sub/target.txt; find /utility-tree --name target.txt --type f > /find-output").await.unwrap(), 0);
-    assert_eq!(
-        contents(&shell, "/find-output").await,
-        "/utility-tree/sub/target.txt\n"
-    );
+    #[cfg(feature = "file-utilities")]
+    {
+        assert_eq!(
+            shell
+                .execute_line("tree -L 1 /utility-tree | cat > /tree-output")
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            contents(&shell, "/tree-output").await,
+            "/utility-tree\n|-- file\n"
+        );
+        assert_eq!(shell.execute_line("mkdir /utility-tree/sub; echo found > /utility-tree/sub/target.txt; find /utility-tree --name target.txt --type f > /find-output").await.unwrap(), 0);
+        assert_eq!(
+            contents(&shell, "/find-output").await,
+            "/utility-tree/sub/target.txt\n"
+        );
+    }
     assert_eq!(
         shell
             .context
@@ -2498,7 +2517,6 @@ async fn package_help_passes_through_a_pipeline() {
     for command in [
         "package --help > /help",
         "package --help | cat > /piped-help",
-        "package --help | grep repository",
     ] {
         assert_eq!(shell.execute_line(command).await.unwrap(), 0, "{command}");
     }
@@ -2506,18 +2524,23 @@ async fn package_help_passes_through_a_pipeline() {
     let help = contents(&shell, "/help").await;
     assert!(help.len() > PIPE_BYTES);
     assert_eq!(contents(&shell, "/piped-help").await, help);
-    let expected: Vec<&str> = help
-        .lines()
-        .filter(|line| line.contains("repository"))
-        .collect();
-    assert!(!expected.is_empty());
-    assert_eq!(
-        contents(&shell, "/shell-output")
-            .await
+    #[cfg(feature = "file-utilities")]
+    {
+        let command = "package --help | grep repository";
+        assert_eq!(shell.execute_line(command).await.unwrap(), 0);
+        let expected: Vec<&str> = help
             .lines()
-            .collect::<Vec<_>>(),
-        expected
-    );
+            .filter(|line| line.contains("repository"))
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(
+            contents(&shell, "/shell-output")
+                .await
+                .lines()
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
 }
 
 #[cfg(feature = "time-zone-command")]

@@ -20,6 +20,7 @@ mise run size:probe installer_services  # with the services of packages
 mise run size:probe shell       # the shell without its default features
 mise run size:probe shell_full  # the shell with its default features
 mise run size:probe settings    # the `settings` command
+mise run size:probe shell,shell/file-utilities
 mise run size:probe shell,shell/process-control
 mise run size:probe shell,shell/mqtt-command
 mise run size:probe activity
