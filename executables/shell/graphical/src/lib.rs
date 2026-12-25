@@ -1440,11 +1440,18 @@ mod tests {
                 .task_manager
                 .set_user(task, xila::users::UserIdentifier::ROOT)
                 .unwrap();
-            old_context
-                .virtual_file_system
-                .remove(task, "/system/accounts/users/administrator")
-                .await
-                .unwrap();
+            // Without its home too: a new account does not get the identifier of a home
+            // owner, and the file system knows only the users of the first manager.
+            for path in [
+                "/system/accounts/users/administrator",
+                "/users/administrator",
+            ] {
+                old_context
+                    .virtual_file_system
+                    .remove(task, path)
+                    .await
+                    .unwrap();
+            }
             let users = Box::leak(Box::new(xila::users::Manager::new()));
             users
                 .add_group(

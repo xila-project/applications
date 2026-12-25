@@ -1654,11 +1654,18 @@ async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalSt
         .task_manager
         .set_user(shell.task, xila::users::UserIdentifier::ROOT)
         .unwrap();
-    old_context
-        .virtual_file_system
-        .remove(shell.task, "/system/accounts/users/administrator")
-        .await
-        .unwrap();
+    // Without its home too: a new account does not get the identifier of a home owner,
+    // and the file system knows only the users of the first manager.
+    for path in [
+        "/system/accounts/users/administrator",
+        "/users/administrator",
+    ] {
+        old_context
+            .virtual_file_system
+            .remove(shell.task, path)
+            .await
+            .unwrap();
+    }
     let users = Box::leak(Box::new(xila::users::Manager::new()));
     let context = Box::leak(Box::new(xila::executable::ExecutableContext::new(
         old_context.task_manager,
