@@ -162,6 +162,29 @@ async fn keeps_a_package_without_a_newer_compatible_release() {
     assert_eq!(registry.pages.lock().unwrap().archive_requests, 3);
 }
 
+/// One withdrawn package is not a failure, and the others get their upgrades.
+#[task::test]
+async fn keeps_a_withdrawn_package_and_upgrades_the_others() {
+    let (device, mut registry) = setup(&[NAME, LAST]).await;
+    let developer = signer(1);
+    registry.withdrawn = alloc::vec![(NAME, "1.0.0")];
+    registry.publish(&[
+        &named(NAME, "1.0.0", &developer),
+        &named(LAST, "1.1.0", &developer),
+    ]);
+    assert_eq!(count_upgrades(device.standard.context).await, Ok(1));
+    for command in [CHECK, UPGRADE] {
+        let (succeeded, _, errors) = output(&device, command).await;
+        assert!(succeeded, "{errors}");
+        assert!(
+            errors.ends_with("1.0.0 stays installed, but it is withdrawn: unsafe parser\n"),
+            "{errors}"
+        );
+    }
+    installed(&device, NAME, "1.0.0").await;
+    installed(&device, LAST, "1.1.0").await;
+}
+
 /// `FIRST` and `LAST` from the repository `xila`, `NAME` from `other`.
 async fn setup_two_repositories() -> (Device, Registry, Registry) {
     let (mut device, registry) = setup(&[FIRST, LAST]).await;

@@ -756,8 +756,23 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
                 )
                 .await;
             }
+            let withdrawn = repository::withdrawn(vfs, task).await?;
             for name in install::list(vfs, task).await? {
-                let origin = match described_origin(standard, task, &name).await {
+                let origin = described_origin(standard, task, &name).await;
+                for (repository, withdrawn) in &withdrawn {
+                    if let Some(origin) = &origin
+                        && origin.repository.as_ref() == Some(repository)
+                        && withdrawn.name == name
+                        && withdrawn.version == origin.version
+                    {
+                        let line = format!(
+                            "package: warning: {name}: {repository} withdrew the installed version {}: {}",
+                            withdrawn.version, withdrawn.reason
+                        );
+                        write_error_line(standard, &line).await;
+                    }
+                }
+                let origin = match origin {
                     Some(origin) => format!(
                         "\t{}\t{}",
                         origin.version,

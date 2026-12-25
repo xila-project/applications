@@ -592,6 +592,7 @@ impl DirectBaseOperations for Client {
 }
 
 const REGISTRY: &str = "https://registry.example";
+const WITHDRAWAL_REASON: &str = "unsafe parser";
 
 /// The entry that pins the archive and the developer key.
 fn registry_entry(fixture: &Fixture<'_>, archive: &[u8]) -> RegistryEntry {
@@ -628,6 +629,8 @@ struct Registry {
     root_signer: u8,
     repository_signer: u8,
     firmware_keys: Vec<NamedKey>,
+    /// The name and version of each withdrawn entry.
+    withdrawn: Vec<(&'static str, &'static str)>,
     /// Each published root with its signature. `publish` serves them all.
     roots: BTreeMap<u64, (Vec<u8>, Vec<u8>)>,
 }
@@ -680,6 +683,7 @@ impl Registry {
             root_signer: 7,
             repository_signer: 9,
             firmware_keys: Vec::new(),
+            withdrawn: Vec::new(),
             roots: BTreeMap::new(),
         }
     }
@@ -771,6 +775,7 @@ impl Registry {
                     path,
                     sha256: listed.sha256,
                     size: listed.size,
+                    withdrawn: None,
                 });
             }
             let url = entry.archive.url.clone();
@@ -787,6 +792,11 @@ impl Registry {
                 path,
                 sha256: listed.sha256,
                 size: listed.size,
+                withdrawn: self
+                    .withdrawn
+                    .iter()
+                    .any(|version| *version == (fixture.name, fixture.version))
+                    .then(|| WITHDRAWAL_REASON.into()),
             });
             archives.push((url, archive));
         }
@@ -844,6 +854,7 @@ mod services;
 mod unreadable_records;
 #[cfg(feature = "package-updates")]
 mod updates;
+mod withdrawn;
 
 /// The activation fails once, then the recovery of the installer completes it.
 #[task::test]

@@ -10,7 +10,7 @@ use alloc::{
     vec::Vec,
 };
 use xila::{executable::ExecutableContext, task::TaskIdentifier};
-use xila_package_manager::installation::Mode;
+use xila_package_manager::{installation::Mode, trust};
 use xila_package_manifest::SemanticVersion;
 
 use super::{Match, Metadata, Persist, apply, find, load, origin, rotation_records, synchronize};
@@ -20,7 +20,9 @@ pub enum Status {
     /// Installed from a local archive, or seeded without an origin.
     NoRepository,
     Current,
-    /// The repository offers no release that can replace the installed one.
+    /// The repository offers no release that can replace the installed one, or
+    /// withdrew every release. The text has the reason when it withdrew the
+    /// installed one.
     Kept(String),
     Available(String),
     Upgraded(String),
@@ -63,8 +65,8 @@ impl Repositories {
             .cached
             .take()
             .filter(|previous| previous.repository.name == repository);
-        let metadata = match previous {
-            Some(found) => Metadata::Authenticated(found.repository, found.trusted, found.index),
+        let (source, trusted, index) = match previous {
+            Some(found) => (found.repository, found.trusted, found.index),
             None => {
                 let state = load(vfs, task, repository).await?;
                 let persist = if session.is_some() {
@@ -84,12 +86,19 @@ impl Repositories {
                         return Err(problem);
                     }
                 };
-                Metadata::Authenticated(state.repository, trusted, index)
+                (state.repository, trusted, index)
             }
         };
+        let reason = trust::withdrawal(&index, name, &installed.version).map(ToString::to_string);
+        let kept = || kept(name, repository, &installed.version, reason.as_deref());
+        // The installed version stays, so this is not a failure of the command.
+        if let Err(trust::Error::Withdrawn) = trust::candidates(&index, name, None) {
+            return Ok(kept());
+        }
+        let metadata = Metadata::Authenticated(source, trusted, index);
         let Some(found) = find(context, task, metadata, name, None, Persist::ReadOnly).await?
         else {
-            return Ok(kept(name, repository, &installed.version));
+            return Ok(kept());
         };
         let found = &*self.cached.insert(found);
         if found.entry.version == installed.version {
@@ -98,7 +107,7 @@ impl Repositories {
         if SemanticVersion::parse(&found.entry.version)
             <= SemanticVersion::parse(&installed.version)
         {
-            return Ok(kept(name, repository, &installed.version));
+            return Ok(kept());
         }
         let records = rotation_records(vfs, task, found, Some(&installed), Mode::Upgrade).await?;
         let Some(session) = session else {
@@ -156,8 +165,13 @@ pub async fn count_upgrades(context: &'static ExecutableContext) -> Result<usize
     }
 }
 
-fn kept(name: &str, repository: &str, version: &str) -> Status {
-    Status::Kept(format!(
+fn kept(name: &str, repository: &str, version: &str, withdrawn: Option<&str>) -> Status {
+    let mut text = format!(
         "{name}: {repository} offers no newer compatible release, {version} stays installed"
-    ))
+    );
+    if let Some(reason) = withdrawn {
+        text += ", but it is withdrawn: ";
+        text += reason;
+    }
+    Status::Kept(text)
 }
