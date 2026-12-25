@@ -5,7 +5,7 @@
     "resume": "Reprendre"
   },
   "status": {
-    "game_over": "Partie terminée - appuyez sur Recommencer",
+    "game_over": "Partie terminée – appuyez sur Recommencer",
     "paused": "En pause",
     "ready": "Utilisez les flèches ou glissez pour commencer",
     "score": "Score {score}   Record {best}"

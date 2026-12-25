@@ -1,0 +1,52 @@
+[
+  {
+    "application": "clock",
+    "file": "executables/wasm/tests/clock.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  },
+  {
+    "application": "dashboard",
+    "file": "executables/wasm/tests/dashboard.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  },
+  {
+    "application": "home_assistant",
+    "file": "executables/wasm/tests/home_assistant.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  },
+  {
+    "application": "pixel_painter",
+    "file": "executables/wasm/tests/pixel_painter.rs",
+    "calls": "\\bstatus\\(\\s*manager\\s*,\\s*\"([^\"]+)\""
+  },
+  {
+    "application": "tile_merge",
+    "file": "executables/wasm/tests/tile_merge.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  },
+  {
+    "application": "serpent",
+    "file": "executables/wasm/tests/serpent.rs",
+    "calls": "\\bstatus\\(\\s*manager\\s*,\\s*\"([^\"]+)\""
+  },
+  {
+    "application": "text_editor",
+    "file": "executables/wasm/tests/text_editor.rs",
+    "calls": "\\blocalization::text\\(\\s*\"text_editor\"\\s*,\\s*\"([^\"]+)\""
+  },
+  {
+    "application": "shortcuts",
+    "file": "executables/wasm/tests/shortcuts.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  },
+  {
+    "application": "hardware_lab",
+    "file": "executables/wasm/tests/hardware_lab.rs",
+    "calls": "\\b(?:shows|click)\\(\\s*manager\\s*,\\s*\"([^\"]+)\""
+  },
+  {
+    "application": "digits",
+    "file": "executables/wasm/tests/digits.rs",
+    "calls": "\\btext\\(\\s*\"([^\"]+)\"\\s*\\)"
+  }
+]
