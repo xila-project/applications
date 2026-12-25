@@ -46,6 +46,14 @@ impl xila::executable::ExecutableTrait for PackageExecutable {
     }
 }
 
+// The records in the bundles are then the only owners of the native images.
+#[cfg(not(feature = "stored-native-programs"))]
+const _: () = assert!(
+    !xila::STARTS_STORED_PROGRAMS,
+    "enable `stored-native-programs`: without it the installer retires the images of native \
+     programs and accepts an archive with a record"
+);
+
 async fn write_line(standard: &mut Standard<'static>, line: &str) -> Result<(), String> {
     match standard.out().write_line(line.as_bytes()).await {
         Ok(_) => Ok(()),

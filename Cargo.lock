@@ -2262,6 +2262,7 @@ dependencies = [
  "xila-log",
  "xila-memory",
  "xila-memory-file-system",
+ "xila-native-loader",
  "xila-network",
  "xila-services",
  "xila-shared",
@@ -2859,6 +2860,7 @@ version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#d9221331067c2bc3c5258639677d6d061fd21514"
 dependencies = [
  "xila-abi-application",
+ "xila-code-store",
  "xila-stackful",
  "xila-task",
  "xila-version",

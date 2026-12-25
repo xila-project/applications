@@ -204,6 +204,15 @@ gives its `images::ImageIndex` to `main`, on the thread that owns the store:
 [Decision 0077](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
 gives the record, the recovery rules and the limits. The installed file is always usable.
 
+The `stored-native-programs` feature is also off by default. The bundle of a native program can have a
+record of 42 bytes (`StoredRecord` of Core) in place of the ELF file. The installer then keeps the
+image that the record names, and it refuses an archive with a file that starts like a record. A board
+that enables `native-stored-executables` of Core must also enable this feature. If it does not, the
+build stops with a message. The installer does not write these records yet.
+
+Limit: `stored-native-programs` also links the preparation of WebAssembly modules with WAMR. A board
+with native programs only cannot use it yet ([Core #689](https://github.com/xila-project/core/issues/689)).
+
 ## Return to an older version
 
 `package upgrade --allow-downgrade` also accepts a version that is older than

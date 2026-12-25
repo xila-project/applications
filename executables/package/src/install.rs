@@ -294,6 +294,8 @@ async fn extract(
         let mut active: Option<File<'static>> = None;
         let mut block = [0u8; BLOCKSIZE];
         let mut checked = false;
+        #[cfg(feature = "stored-native-programs")]
+        let mut starts = false;
 
         let result = async {
             let mut hasher = Sha256Verifier::new();
@@ -327,6 +329,17 @@ async fn extract(
                     write_all(output, manifest.bytes()).await?;
                     close_output(vfs, &mut active).await?;
                     checked = true;
+                }
+                // Only the installer writes the record of a stored program. A record of
+                // a package could name or protect the image of another one. The chunk
+                // that starts a file is empty: its contents start in the next block.
+                #[cfg(feature = "stored-native-programs")]
+                if core::mem::replace(&mut starts, chunk.first)
+                    && chunk
+                        .bytes
+                        .starts_with(&xila::native_loader::StoredRecord::MAGIC)
+                {
+                    return Err("package contains a record of the code store".into());
                 }
                 if chunk.first {
                     let file = verifier

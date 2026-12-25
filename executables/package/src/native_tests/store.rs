@@ -11,6 +11,9 @@ use xila::{
     little_fs, virtual_file_system,
 };
 
+#[cfg(feature = "stored-native-programs")]
+mod records;
+
 const ARCHIVE: &str = "/temporary/image.xpk";
 const CLAIMS: &str = "/configuration/system/packages/images";
 /// A second package.
@@ -79,6 +82,8 @@ impl Backend for Flash {
         Ok(())
     }
     fn mapped(&self, offset: u32, length: u32) -> Result<&[u8], Error> {
+        #[cfg(feature = "stored-native-programs")]
+        assert!(!records::is_unread(offset, length));
         Ok(&self.bytes[offset as usize..][..length as usize])
     }
     fn execution_address(&self, offset: u32) -> Result<usize, Error> {
@@ -194,15 +199,14 @@ async fn supply(device: &Device, version: &str, module: &[u8]) {
     write(device.vfs, device.task, ARCHIVE, &fixture.archive()).await;
 }
 
-/// Run `command` after `before`, then recover from a power cut in each of its writes:
-/// after the first byte, the first half and the end, or after `every_byte` of the disk.
-/// The store has space for one image, so an extent without an owner is an error.
-async fn cut(before: &[&str], command: &[&str], every_byte: bool) {
-    let standard = testing::initialize(false, false).await;
-    let disk = UpgradeDisk::new();
-    let options = || little_fs::Options::new(256);
+fn options() -> little_fs::Options {
+    little_fs::Options::new(256)
+}
+
+/// A device on a new file system of `disk`, with the key of `signer(1)`.
+async fn format_disk(standard: &Standard<'static>, disk: &'static UpgradeDisk) -> Device {
     let filesystem = little_fs::FileSystem::new_format(disk, options()).unwrap();
-    let mut device = mount(&standard, filesystem).await;
+    let device = mount(standard, filesystem).await;
     let tasks = standard.context.task_manager;
     tasks.set_user(device.task, UserIdentifier::ROOT).unwrap();
     virtual_file_system::hierarchy::create_default_hierarchy(device.vfs, device.task)
@@ -210,6 +214,16 @@ async fn cut(before: &[&str], command: &[&str], every_byte: bool) {
         .unwrap();
     let key = public_key(&signer(1));
     write(device.vfs, device.task, KEY_PATH, key.as_bytes()).await;
+    device
+}
+
+/// Run `command` after `before`, then recover from a power cut in each of its writes:
+/// after the first byte, the first half and the end, or after `every_byte` of the disk.
+/// The store has space for one image, so an extent without an owner is an error.
+async fn cut(before: &[&str], command: &[&str], every_byte: bool) {
+    let standard = testing::initialize(false, false).await;
+    let disk = UpgradeDisk::new();
+    let mut device = format_disk(&standard, disk).await;
     let mut flash = erased(1);
     let index = Index::open(Some(disk), &flash);
     let mut module = FIRST;

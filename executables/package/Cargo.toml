@@ -13,6 +13,12 @@ workspace = true
 # Put the WebAssembly modules of installed packages in the code store, prepared for
 # the classic interpreter of WAMR (decision 0077).
 prepare-webassembly-with-wamr = ["xila/code_store", "dep:wamr-rust-sdk"]
+# Keep the images in the code store that the records of native packages name, and refuse
+# an archive with such a record. A board that starts programs from records needs it.
+stored-native-programs = [
+  "prepare-webassembly-with-wamr",
+  "xila/native_stored_image",
+]
 # `upgrade --discard-developer-key`: replace a local installation that pins a
 # developer key with an archive that is not authenticated.
 discard-developer-key = []
