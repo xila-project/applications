@@ -1,5 +1,5 @@
 use crate::error::Result;
-use alloc::{ffi::CString, string::String};
+use alloc::{boxed::Box, ffi::CString, string::String};
 use xila::authentication;
 use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
@@ -122,9 +122,14 @@ impl PasswordTab {
     /// Change the password if an event asked for it. The caller must not hold
     /// the graphics lock: the change reads and writes the account files.
     pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
-        if !core::mem::take(&mut self.change_requested) {
-            return;
+        if core::mem::take(&mut self.change_requested) {
+            // The state of the change is large, and Settings keeps the future
+            // of this function as long as the window.
+            Box::pin(self.apply_change(graphics_manager)).await;
         }
+    }
+
+    async fn apply_change(&mut self, graphics_manager: &'static graphics::Manager) {
         let passwords = {
             let _guard = graphics_manager.lock().await;
             self.read_passwords()

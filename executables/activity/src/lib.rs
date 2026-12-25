@@ -22,7 +22,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{num::NonZeroUsize, time::Duration};
 use interface::{Action, View};
 use model::{Config, MemorySample};
-use xila::executable::{self, ExecutableTrait, Standard};
+use xila::executable::{self, ExecutableContext, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
 #[cfg(feature = "process-control")]
 use xila::{
@@ -33,13 +33,17 @@ use xila::{
 pub struct ActivityExecutable;
 impl ExecutableTrait for ActivityExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(run(standard, arguments))
+        Box::pin(run(standard.context, arguments))
     }
 }
 
-async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), NonZeroUsize> {
+/// Activity does not use the standard streams. A parameter would keep them open,
+/// and in memory, as long as the window.
+async fn run(
+    context: &'static ExecutableContext,
+    arguments: Vec<String>,
+) -> Result<(), NonZeroUsize> {
     let mut config = Config::parse(&arguments).map_err(|_| code(2))?;
-    let context = standard.context;
     let graphics = context.graphics_manager.ok_or(code(1))?;
     let mut view = View::new(graphics).await?;
     let mut shown_controls = None;
@@ -117,7 +121,8 @@ async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), 
             sampler.sample(context.task_manager);
             name_tasks(&mut sampler, context.task_manager);
             if now >= next_devices {
-                devices = devices::count(context.virtual_file_system, task).await;
+                // The state of the count is large, and the count is rare.
+                devices = Box::pin(devices::count(context.virtual_file_system, task)).await;
                 next_devices = now + devices::PERIOD;
             }
             view.refresh(
@@ -166,7 +171,14 @@ async fn stops_on_a_termination_request() {
     let parent = task_manager.get_current_task_identifier().await;
     let (application, identifier) = task_manager
         .spawn(parent, "Activity", None, move |_| {
-            ActivityExecutable::main(standard, Vec::new())
+            let future = ActivityExecutable::main(standard, Vec::new());
+            // The program keeps this future as long as its window. The future must not hold the
+            // standard streams, which an async function stores two times.
+            let size = size_of_val(&*future);
+            let program = size_of::<load::Sampler>() + size_of::<View>();
+            let limit = program + 2 * size_of::<Standard>();
+            assert!(size < limit, "{size} bytes, limit {limit}");
+            future
         })
         .await
         .unwrap();

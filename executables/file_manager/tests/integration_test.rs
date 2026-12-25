@@ -70,14 +70,20 @@ async fn opens_the_root_directory_in_browse_mode() {
 #[task::test]
 async fn stops_on_a_termination_request() {
     use core::time::Duration;
-    use xila::executable::ExecutableTrait;
+    use xila::executable::{ExecutableTrait, Standard};
 
     let standard = testing::initialize(true, false).await;
     let task_manager = standard.context.task_manager;
     let parent = task_manager.get_current_task_identifier().await;
     let (application, identifier) = task_manager
         .spawn(parent, "Files", None, move |_| {
-            file_manager::FileManagerExecutable::main(standard, vec![])
+            let future = file_manager::FileManagerExecutable::main(standard, vec![]);
+            // The program keeps this future as long as its window. The future must not hold the
+            // standard streams, which an async function stores two times.
+            let size = size_of_val(&*future);
+            let limit = size_of::<file_manager::FileManager>() + 2 * size_of::<Standard>();
+            assert!(size < limit, "{size} bytes, limit {limit}");
+            future
         })
         .await
         .unwrap();

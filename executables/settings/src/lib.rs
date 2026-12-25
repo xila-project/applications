@@ -27,7 +27,7 @@ pub use settings::*;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
-use xila::executable::{self, ExecutableTrait, Standard};
+use xila::executable::{self, ExecutableContext, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
 use xila::virtual_file_system::VirtualFileSystem;
 
@@ -44,20 +44,19 @@ impl SettingsExecutable {
 }
 
 impl ExecutableTrait for SettingsExecutable {
-    fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(main(standard, arguments))
+    fn main(standard: Standard<'static>, _: Vec<String>) -> executable::MainFuture {
+        Box::pin(main(standard.context))
     }
 }
 
-pub async fn main(
-    standard: Standard<'static>,
-    _: Vec<String>,
-) -> core::result::Result<(), NonZeroUsize> {
-    let mut settings = Settings::new(standard.context)
+/// Settings does not use the standard streams. A parameter would keep them open,
+/// and in memory, as long as the window.
+pub async fn main(context: &'static ExecutableContext) -> core::result::Result<(), NonZeroUsize> {
+    let mut settings = Box::pin(Settings::new(context))
         .await
         .map_err(|_| NonZeroUsize::new(1).unwrap())?;
 
-    let task_manager = standard.context.task_manager;
+    let task_manager = context.task_manager;
     let task = task_manager.get_current_task_identifier().await;
     // A stop request wakes the wait for events.
     while !task_manager.termination_requested(task) && settings.handle_events().await {}

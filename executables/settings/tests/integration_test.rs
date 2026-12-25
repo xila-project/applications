@@ -45,14 +45,20 @@ async fn main() {
 #[task::test]
 async fn stops_on_a_termination_request() {
     use core::time::Duration;
-    use xila::executable::ExecutableTrait;
+    use xila::executable::{ExecutableTrait, Standard};
 
     let standard = testing::initialize(true, true).await;
     let task_manager = standard.context.task_manager;
     let parent = task_manager.get_current_task_identifier().await;
     let (application, identifier) = task_manager
         .spawn(parent, "Settings", None, move |_| {
-            settings::SettingsExecutable::main(standard, vec![])
+            let future = settings::SettingsExecutable::main(standard, vec![]);
+            // The program keeps this future as long as its window. The future must not hold the
+            // standard streams, which an async function stores two times.
+            let size = size_of_val(&*future);
+            let limit = size_of::<settings::Settings>() + 2 * size_of::<Standard>();
+            assert!(size < limit, "{size} bytes, limit {limit}");
+            future
         })
         .await
         .unwrap();

@@ -29,7 +29,7 @@ use alloc::{
 use core::{num::NonZeroUsize, time::Duration};
 use error::*;
 use portable_atomic_util::Arc;
-use xila::executable::Standard;
+use xila::executable::{ExecutableContext, Standard};
 use xila::graphics;
 use xila::log;
 use xila::task::{self, TaskIdentifier};
@@ -58,9 +58,9 @@ fn device_path(task: TaskIdentifier) -> String {
 async fn mount_and_open(
     task: TaskIdentifier,
     device: &'static TerminalDevice,
-    standard: &Standard<'static>,
+    context: &'static ExecutableContext,
 ) -> Result<Standard<'static>> {
-    let virtual_file_system = &standard.context.virtual_file_system;
+    let virtual_file_system = context.virtual_file_system;
     let path = device_path(task);
     let path = path.as_str();
 
@@ -71,22 +71,14 @@ async fn mount_and_open(
         .mount_static(task, &path, ItemStatic::CharacterDevice(device))
         .await?;
 
-    let standard = Standard::open(
-        &path,
-        &path,
-        &path,
-        task,
-        virtual_file_system,
-        standard.context,
-    )
-    .await?;
+    let standard = Standard::open(&path, &path, &path, task, virtual_file_system, context).await?;
 
     Ok(standard)
 }
 
 async fn inner_main(
     task: TaskIdentifier,
-    standard: &Standard<'static>,
+    context: &'static ExecutableContext,
     arguments: Vec<String>,
 ) -> Result<()> {
     let terminal = Arc::new(Terminal::new(graphics::ffi_manager()).await?);
@@ -94,18 +86,15 @@ async fn inner_main(
     let device: &'static TerminalDevice =
         Box::leak(Box::new(TerminalDevice::new(terminal.clone())));
 
-    let result = run_shell(task, &terminal, device, standard, arguments).await;
+    let result = run_shell(task, &terminal, device, context, arguments).await;
 
     // A program can still use the terminal, so the window is deleted here. This
     // also ends the input of the child shell, after a stop request too.
     terminal.shut_down().await;
     device.release();
 
-    let _ = standard
-        .context
-        .virtual_file_system
-        .remove(task, &device_path(task).as_str())
-        .await;
+    let path = device_path(task);
+    let _ = Box::pin(context.virtual_file_system.remove(task, &path.as_str())).await;
 
     result
 }
@@ -118,20 +107,26 @@ async fn run_shell(
     task: TaskIdentifier,
     terminal: &Terminal,
     device: &'static TerminalDevice,
-    standard: &Standard<'static>,
+    context: &'static ExecutableContext,
     arguments: Vec<String>,
 ) -> Result<()> {
-    let task_manager = standard.context.task_manager;
+    let task_manager = context.task_manager;
 
-    let standard = mount_and_open(task, device, standard).await?;
+    // The launch has a large state, and the loop below lasts as long as the
+    // window. The block of the launch is free before the loop starts.
+    Box::pin(async move {
+        let standard = mount_and_open(task, device, context).await?;
 
-    xila::executable::execute(
-        standard.context,
-        "/applications/executables/command_line_shell",
-        arguments,
-        standard,
-        None,
-    )
+        xila::executable::execute(
+            context,
+            "/applications/executables/command_line_shell",
+            arguments,
+            standard,
+            None,
+        )
+        .await?;
+        Ok::<_, Error>(())
+    })
     .await?;
 
     while !task_manager.termination_requested(task) && terminal.handle_events().await? {
@@ -141,21 +136,24 @@ async fn run_shell(
     Ok(())
 }
 
-pub async fn main(
-    mut standard: Standard<'static>,
+/// Not an `async fn`: it would keep the standard streams two times, as long as
+/// the window. The terminal uses only the error stream, to report a failure.
+pub fn main(
+    standard: Standard<'static>,
     arguments: Vec<String>,
-) -> core::result::Result<(), NonZeroUsize> {
-    let task_manager = &standard.context.task_manager;
-    let task = task_manager.get_current_task_identifier().await;
+) -> impl Future<Output = core::result::Result<(), NonZeroUsize>> {
+    let context = standard.context;
+    let (_, _, mut error_stream) = standard.split();
 
-    if let Err(error) = inner_main(task, &standard, arguments).await {
-        let _ = standard
-            .error()
-            .write_line(error.to_string().as_bytes())
-            .await;
-        log::error!("Terminal executable error: {}", error);
-        return Err(error.into());
+    async move {
+        let task = context.task_manager.get_current_task_identifier().await;
+
+        if let Err(error) = inner_main(task, context, arguments).await {
+            let _ = error_stream.write_line(error.to_string().as_bytes()).await;
+            log::error!("Terminal executable error: {}", error);
+            return Err(error.into());
+        }
+
+        Ok(())
     }
-
-    Ok(())
 }
