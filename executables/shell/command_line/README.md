@@ -423,7 +423,8 @@ Use `sudo` for a command that needs root, for example `sudo passwd alice`. No
 option takes a password. The Shell asks for it as `sudo` does: only on a terminal
 that can turn echo off. The current password has the retry limit of `sudo` and
 of the login. The Shell checks the options, the right and the names before it
-asks. A change that started runs to its end, also after Control+C.
+asks. A change that started runs to its end, also after Control+C. The system log
+gets the caller, the account and the outcome of each change, but no password.
 
 See [0089](../../../documentation/decisions/0089-manage-accounts-with-linux-commands-in-the-shell.md).
 

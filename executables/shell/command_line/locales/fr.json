@@ -1,15 +1,9 @@
 {
-  "accounts": {
-    "current_password": "Mot de passe actuel : ",
-    "password_changed": "Mot de passe modifié.",
-    "errors": {
-      "name_required": "Indiquez le nom du compte : passwd NAME.",
-      "root_required": "{arg0} nécessite les droits root. Utilisez sudo {arg0}."
-    }
-  },
   "authentication": {
+    "password_changed": "Mot de passe modifié.",
     "prompts": {
       "confirm_password": "Confirmez le nouveau mot de passe : ",
+      "current_password": "Mot de passe actuel : ",
       "new_password": "Nouveau mot de passe : ",
       "password": "Mot de passe : ",
       "username": "Nom d’utilisateur : ",
@@ -42,6 +36,8 @@
     }
   },
   "errors": {
+    "account_name_required": "Indiquez le nom du compte : passwd NAME.",
+    "account_root_required": "{arg0} nécessite les droits root. Utilisez sudo {arg0}.",
     "authentication_wait": "Attendez avant de réessayer.",
     "argument_parsing_error": "Erreur d’analyse des arguments : {arg0}",
     "authentication_failed": "Échec de l’authentification : {arg0}",

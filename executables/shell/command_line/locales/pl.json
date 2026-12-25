@@ -1,15 +1,9 @@
 {
-  "accounts": {
-    "current_password": "Obecne hasło: ",
-    "password_changed": "Hasło zostało zmienione.",
-    "errors": {
-      "name_required": "Podaj nazwę konta: passwd NAME.",
-      "root_required": "{arg0} wymaga uprawnień roota. Użyj sudo {arg0}."
-    }
-  },
   "authentication": {
+    "password_changed": "Hasło zostało zmienione.",
     "prompts": {
       "confirm_password": "Potwierdź nowe hasło: ",
+      "current_password": "Obecne hasło: ",
       "new_password": "Nowe hasło: ",
       "password": "Hasło: ",
       "username": "Nazwa użytkownika: ",
@@ -44,6 +38,8 @@
     }
   },
   "errors": {
+    "account_name_required": "Podaj nazwę konta: passwd NAME.",
+    "account_root_required": "{arg0} wymaga uprawnień roota. Użyj sudo {arg0}.",
     "authentication_wait": "Odczekaj przed ponowną próbą.",
     "argument_parsing_error": "Błąd parsowania argumentów: {arg0}",
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",

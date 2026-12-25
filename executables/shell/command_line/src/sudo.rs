@@ -122,7 +122,7 @@ enum Command {
     Account(crate::accounts::Command),
 }
 
-/// Result of one `sudo` attempt, as written to the system log.
+/// Result of one `sudo` or account command, as written to the system log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
     InvalidUsage,
@@ -146,6 +146,7 @@ pub(crate) enum Outcome {
 /// One line of the audit log. It never holds the password. Every field that
 /// the caller can choose is escaped.
 pub(crate) struct AuditRecord<'a> {
+    pub(crate) program: &'a str,
     pub(crate) caller: &'a str,
     pub(crate) caller_identifier: UserIdentifier,
     pub(crate) target: &'a str,
@@ -157,7 +158,8 @@ impl fmt::Display for AuditRecord<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "sudo: caller \"{}\" ({}), target \"{}\", command \"",
+            "{}: caller \"{}\" ({}), target \"{}\", command \"",
+            self.program,
             self.caller.escape_debug(),
             self.caller_identifier.as_u16(),
             self.target.escape_debug()
@@ -198,7 +200,7 @@ impl fmt::Display for AuditRecord<'_> {
     }
 }
 
-/// Write `record` to the system log.
+/// Write the outcome of `sudo` to the system log.
 fn audit(
     caller: &str,
     caller_identifier: UserIdentifier,
@@ -206,14 +208,19 @@ fn audit(
     command: &[String],
     outcome: Outcome,
 ) {
-    let record = AuditRecord {
+    write_to_log(&AuditRecord {
+        program: "sudo",
         caller,
         caller_identifier,
         target,
         command,
         outcome,
-    };
-    match outcome {
+    });
+}
+
+/// Write `record` to the system log.
+pub(crate) fn write_to_log(record: &AuditRecord<'_>) {
+    match record.outcome {
         Outcome::Completed(_) => xila::log::information!("{record}"),
         _ => xila::log::warning!("{record}"),
     }
@@ -506,7 +513,10 @@ impl Shell {
             },
             #[cfg(feature = "account-commands")]
             Command::Account(kind) => {
-                if let Err(error) = self.run_account_command(kind, command, target).await {
+                if let Err(error) = self
+                    .run_account_command(kind, command, target, &mut None)
+                    .await
+                {
                     audit(Outcome::Completed(error.command_status()));
                     return Err(error);
                 }
@@ -543,7 +553,7 @@ impl Shell {
     /// Ask the user `caller` for their own password with `prompt` and check it.
     ///
     /// The retry limit is shared with every other password check of the user.
-    /// The error comes with the outcome for the audit log of `sudo`.
+    /// The error comes with the outcome for the audit log.
     pub(crate) async fn authenticate_caller(
         &mut self,
         caller: UserIdentifier,

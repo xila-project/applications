@@ -610,11 +610,11 @@ impl Display for Error<'_> {
             Error::AccountRootRequired(command) => write!(
                 formatter,
                 "{}",
-                t!("accounts.errors.root_required", arg0 = command.as_str())
+                t!("errors.account_root_required", arg0 = command.as_str())
             ),
             #[cfg(feature = "account-commands")]
             Error::AccountNameRequired => {
-                write!(formatter, "{}", t!("accounts.errors.name_required"))
+                write!(formatter, "{}", t!("errors.account_name_required"))
             }
             Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {

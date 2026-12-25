@@ -88,6 +88,7 @@ fn the_password_is_capped_without_reallocating() {
 fn the_audit_record_names_caller_target_command_and_outcome() {
     let command = strings(&["/applications/executables/package", "install", "a\"b"]);
     let record = AuditRecord {
+        program: "sudo",
         caller: "administrator",
         caller_identifier: UserIdentifier::new(1000),
         target: "root",
@@ -117,6 +118,7 @@ fn the_audit_record_names_caller_target_command_and_outcome() {
 fn the_audit_record_escapes_the_fields_the_caller_chooses() {
     let command = strings(&["identify\nsudo: forged"]);
     let record = AuditRecord {
+        program: "sudo",
         caller: "administrator\"",
         caller_identifier: UserIdentifier::new(1000),
         target: "root\n\u{1b}[2Jsudo: caller \"x\"",

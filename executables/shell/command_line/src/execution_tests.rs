@@ -2694,8 +2694,10 @@ async fn run_account_line(
 #[cfg(feature = "account-commands")]
 #[task::test]
 async fn passwd_checks_the_current_password_of_the_caller() {
-    let input = b"wrong\nsecret\nnew\nother\nsecret\nnew\nnew\n";
-    let (mut shell, terminal, user, group) = sudo_shell("account_self", false, input).await;
+    // The last two changes use a password with a character outside ASCII.
+    let input = "wrong\nsecret\nnew\nother\nsecret\nn\u{e9}w\nn\u{e9}w\nn\u{e9}w\n\u{e9}\n\u{e9}\n";
+    let (mut shell, terminal, user, group) =
+        sudo_shell("account_self", false, input.as_bytes()).await;
     let shell = &mut shell;
 
     let error = xila::authentication::Error::InvalidPassword;
@@ -2707,18 +2709,10 @@ async fn passwd_checks_the_current_password_of_the_caller() {
         run_account_line(shell, (user, group), "passwd", 1).await,
         format!("{}\n", crate::Error::PasswordsDoNotMatch)
     );
-    run_account_line(shell, (user, group), "passwd", 0).await;
+    for _ in 0..2 {
+        run_account_line(shell, (user, group), "passwd", 0).await;
+    }
     assert_eq!(terminal.echo_per_byte(), vec![false; input.len()]);
-
-    let context = xila::authentication::Context {
-        virtual_file_system: shell.context.virtual_file_system,
-        task_manager: shell.context.task_manager,
-        users_manager: shell.context.users_manager,
-        task: shell.task,
-    };
-    xila::authentication::user::authenticate_user(&context, "account_self", "new")
-        .await
-        .unwrap();
 }
 
 #[cfg(feature = "account-commands")]
@@ -2752,7 +2746,9 @@ async fn an_administrator_changes_locks_and_reads_the_password_of_an_account() {
     ] {
         run_account_line(shell, (user, group), line, 1).await;
     }
-    run_account_line(shell, root, "passwd account_missing", 1).await;
+    for line in ["passwd account_missing", "passwd root"] {
+        run_account_line(shell, root, line, 1).await;
+    }
     // Each refusal came before a prompt.
     assert_eq!(terminal.unread(), input);
 

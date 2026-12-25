@@ -1,15 +1,9 @@
 {
-  "accounts": {
-    "current_password": "Aktuelles Passwort: ",
-    "password_changed": "Passwort geändert.",
-    "errors": {
-      "name_required": "Geben Sie den Namen des Kontos an: passwd NAME.",
-      "root_required": "{arg0} erfordert Root-Rechte. Verwenden Sie sudo {arg0}."
-    }
-  },
   "authentication": {
+    "password_changed": "Passwort geändert.",
     "prompts": {
       "confirm_password": "Neues Passwort bestätigen: ",
+      "current_password": "Aktuelles Passwort: ",
       "new_password": "Neues Passwort: ",
       "password": "Passwort: ",
       "username": "Benutzername: ",
@@ -42,6 +36,8 @@
     }
   },
   "errors": {
+    "account_name_required": "Geben Sie den Namen des Kontos an: passwd NAME.",
+    "account_root_required": "{arg0} erfordert Root-Rechte. Verwenden Sie sudo {arg0}.",
     "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "argument_parsing_error": "Fehler beim Verarbeiten der Argumente: {arg0}",
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",

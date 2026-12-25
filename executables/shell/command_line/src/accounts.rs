@@ -6,7 +6,12 @@
 //! arguments, the identity and the names are checked before any prompt. Each
 //! change runs in a short-lived task with the root identity.
 
-use crate::{Error, Result, Shell, commands::BUILTINS, execution::write_all, sudo::Password};
+use crate::{
+    Error, Result, Shell,
+    commands::BUILTINS,
+    execution::write_all,
+    sudo::{AuditRecord, Outcome, Password, write_to_log},
+};
 use alloc::{
     format,
     string::{String, ToString},
@@ -123,7 +128,10 @@ impl<'a> Arguments<'a> {
             name: Some(name), ..
         }) = self
         {
-            find_account(users, name)?;
+            // Root has no account record.
+            if find_account(users, name)? == UserIdentifier::ROOT {
+                return Err(authentication::Error::UnknownAccount);
+            }
         }
         Ok(())
     }
@@ -268,15 +276,40 @@ impl Shell {
             .get_user(self.task)
             .map_err(Error::FailedToGetTaskUser)?;
         check(command, arguments, user, false)?;
-        self.run_account_command(command, arguments, user).await
+        let mut refusal = None;
+        let result = self
+            .run_account_command(command, arguments, user, &mut refusal)
+            .await;
+        if !matches!(command, Command::Identity | Command::Groups) {
+            let users = self.context.users_manager;
+            let caller = users.get_user_name(user).unwrap_or_default();
+            // Of the arguments, only the name of an account goes to the log: a
+            // user can type a password there by mistake.
+            let target = arguments[1..]
+                .iter()
+                .find(|name| users.get_user_identifier(name).is_ok())
+                .map_or("", String::as_str);
+            let status = result.as_ref().map_or_else(Error::command_status, |()| 0);
+            write_to_log(&AuditRecord {
+                program: &arguments[0],
+                caller: &caller,
+                caller_identifier: user,
+                target,
+                command: &arguments[..1],
+                outcome: refusal.unwrap_or(Outcome::Completed(status)),
+            });
+        }
+        result
     }
 
-    /// Run an account command as `user`, after [`check`].
+    /// Run an account command as `user`, after [`check`]. `refusal` gets the
+    /// outcome of a failed check of the current password, for the log.
     pub(crate) async fn run_account_command(
         &mut self,
         command: Command,
         arguments: &[String],
         user: UserIdentifier,
+        refusal: &mut Option<Outcome>,
     ) -> Result<()> {
         let users = self.context.users_manager;
         let parsed = Arguments::parse(command, arguments)
@@ -304,9 +337,14 @@ impl Shell {
                         .get_user_name(user)
                         .map_err(|_| authentication::Error::UnknownAccount)
                         .map_err(Error::AccountChangeFailed)?;
-                    self.authenticate_caller(user, &name, t!("accounts.current_password"))
-                        .await
-                        .map_err(|(_, error)| error)?;
+                    self.authenticate_caller(
+                        user,
+                        &name,
+                        t!("authentication.prompts.current_password"),
+                    )
+                    .await
+                    .inspect_err(|(outcome, _)| *refusal = Some(*outcome))
+                    .map_err(|(_, error)| error)?;
                     Some(name)
                 } else {
                     None
@@ -322,7 +360,7 @@ impl Shell {
         };
         let mut output = output.map_err(Error::AccountChangeFailed)?;
         if sets_password {
-            output = format!("{}\n", t!("accounts.password_changed"));
+            output = format!("{}\n", t!("authentication.password_changed"));
         }
         write_all(self.standard.out(), output.as_bytes()).await
     }
@@ -375,6 +413,8 @@ impl Shell {
                     return Ok(Err(authentication::Error::InvalidPassword));
                 };
                 if let Some(name) = own_name {
+                    // Core issue 1525: check the current password and change it
+                    // in one operation, when Core has one.
                     let change =
                         authentication::user::change_user_password(&context, &name, password);
                     return Ok(change.await.map(|()| String::new()));
