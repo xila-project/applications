@@ -11,6 +11,11 @@
 mod mqtt_broker;
 #[path = "support/network_guest.rs"]
 mod network_guest;
+#[path = "support/service_installation.rs"]
+mod service_installation;
+
+#[path = "modbus_mqtt/installation.rs"]
+mod installation;
 
 use embassy_futures::select::{Either, select};
 use mqtt_broker::{Broker, PUBLISH, RETAIN, loopback};
@@ -20,10 +25,10 @@ use std::{
     time::{Duration, Instant},
 };
 use xila::{
-    executable::ExecutableContext,
+    executable::{ExecutableContext, Standard},
     file_system::StateFlags,
     network::{Port, TcpSocket, tcp_client::TcpClientDevice},
-    task,
+    task::{self, TaskIdentifier},
     virtual_file_system::File,
 };
 
@@ -115,6 +120,18 @@ impl Meter {
     }
 }
 
+/// Prepares the network and its devices.
+async fn environment() -> (Standard<'static>, TaskIdentifier) {
+    let (standard, task) = network_guest::prepare("xila-modbus-mqtt").await;
+    let context = standard.context;
+    mqtt_broker::mount(context, task).await;
+    TcpClientDevice::new(context.network_manager.unwrap(), context.task_manager)
+        .mount(context.virtual_file_system, task)
+        .await
+        .unwrap();
+    (standard, task)
+}
+
 /// Runs the service with `configuration` until `script` ends. The script gets
 /// the broker on `port`, the device on the next port and the standard error of
 /// the service.
@@ -123,13 +140,8 @@ async fn run_text(
     configuration: &str,
     script: impl AsyncFnOnce(&'static ExecutableContext, Broker, Meter, File<'static>),
 ) {
-    let (mut standard, task) = network_guest::prepare("xila-modbus-mqtt").await;
+    let (mut standard, task) = environment().await;
     let context = standard.context;
-    mqtt_broker::mount(context, task).await;
-    TcpClientDevice::new(context.network_manager.unwrap(), context.task_manager)
-        .mount(context.virtual_file_system, task)
-        .await
-        .unwrap();
     File::write_to_path(
         context.virtual_file_system,
         task,
