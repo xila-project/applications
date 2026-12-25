@@ -3033,6 +3033,7 @@ dependencies = [
  "xila-drivers-peripherals",
  "xila-little-fs",
  "xila-network-retry",
+ "xila-package-application",
  "xila-peripherals",
  "xila-task",
  "xila-testing",

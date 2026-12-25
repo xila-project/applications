@@ -14,7 +14,7 @@ use xila_package_manager::installation::Mode;
 use xila_package_manifest::SemanticVersion;
 
 use super::{Match, Metadata, Persist, apply, find, load, origin, rotation_records, synchronize};
-use crate::{http, transaction::Session};
+use crate::{http, install, transaction::Session};
 
 pub enum Status {
     /// Installed from a local archive, or seeded without an origin.
@@ -111,6 +111,48 @@ impl Repositories {
         // the archives, and the next download can succeed.
         let upgraded = apply(session, vfs, task, found, &records, None, Mode::Upgrade).await?;
         Ok(Status::Upgraded(crate::describe(&upgraded)))
+    }
+}
+
+/// Why [`count_upgrades`] has no count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckError {
+    /// A connection to a repository failed.
+    NoConnection,
+    /// Another problem, such as a damaged record or a clock that is not set.
+    Failed,
+}
+
+/// Count the installed packages with an upgrade, with the checks of `package
+/// list --upgradable`. It saves nothing and takes no lock. A drop of the future
+/// stops its requests.
+///
+/// A count above zero can be less than the real number when the check of
+/// another package fails.
+pub async fn count_upgrades(context: &'static ExecutableContext) -> Result<usize, CheckError> {
+    let vfs = context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let names = install::list(vfs, task)
+        .await
+        .map_err(|_| CheckError::Failed)?;
+    let mut repositories = Repositories::default();
+    let mut count = 0;
+    let mut failure = None;
+    for name in names {
+        match repositories.update(context, task, &name, None).await {
+            Ok(Status::Available(_)) => count += 1,
+            Ok(_) => {}
+            Err(problem) if http::is_connection_failure(&problem) => {
+                failure = Some(CheckError::NoConnection);
+            }
+            Err(_) => {
+                failure.get_or_insert(CheckError::Failed);
+            }
+        }
+    }
+    match failure {
+        Some(failure) if count == 0 => Err(failure),
+        _ => Ok(count),
     }
 }
 

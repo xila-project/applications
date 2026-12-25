@@ -26,6 +26,8 @@ use alloc::{
     vec::Vec,
 };
 use core::num::NonZeroUsize;
+#[cfg(feature = "package-updates")]
+pub use repository::updates::{CheckError, count_upgrades};
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};

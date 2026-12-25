@@ -9,7 +9,14 @@
       "license": "许可证：",
       "memory": "内存：",
       "operating_system": "操作系统：",
+      "upgrades": "可用更新：",
       "version": "版本："
+    },
+    "upgrades": {
+      "checking": "正在检查…",
+      "failed": "检查失败",
+      "no_connection": "无网络连接",
+      "none": "无"
     }
   },
   "actions": {

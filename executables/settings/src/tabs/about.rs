@@ -13,6 +13,8 @@ use xila::{
 pub struct AboutTab {
     container: *mut lvgl::lv_obj_t,
     list: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "package-upgrade-count")]
+    pub(crate) upgrades: super::upgrades::UpgradeCount,
 }
 
 impl AboutTab {
@@ -24,6 +26,8 @@ impl AboutTab {
         let tab = Self {
             container: null_mut(),
             list: null_mut(),
+            #[cfg(feature = "package-upgrade-count")]
+            upgrades: super::upgrades::UpgradeCount::new(context),
         };
         Ok((tab, cpu_summary))
     }
@@ -67,6 +71,12 @@ impl AboutTab {
         let version = CString::new(about::get_version_string())
             .map_err(|_| crate::error::Error::FailedToCreateUiElement)?;
         self.create_list_item(t!(c"about.fields.version"), &version)?;
+
+        #[cfg(feature = "package-upgrade-count")]
+        {
+            let value = self.create_list_item(t!(c"about.fields.upgrades"), c"")?;
+            self.upgrades.attach(parent_tabview, self.container, value);
+        }
 
         // The platform build exports the commit and date of the final firmware;
         // a plain build has neither and shows unknown instead.
@@ -141,7 +151,8 @@ impl AboutTab {
         None
     }
 
-    fn create_list_item(&mut self, name: &CStr, value: &CStr) -> Result<()> {
+    /// Add one row and return the label of its value.
+    fn create_list_item(&mut self, name: &CStr, value: &CStr) -> Result<*mut lvgl::lv_obj_t> {
         unsafe {
             // Name on the left, value on the right, wrapping when it is long.
             let row = super::check(lvgl::lv_obj_create(self.list))?;
@@ -177,8 +188,7 @@ impl AboutTab {
                 value_label,
                 lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_WRAP,
             );
+            Ok(value_label)
         }
-
-        Ok(())
     }
 }

@@ -20,6 +20,7 @@ embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 time_zone = { workspace = true }
 xila_network_retry = { workspace = true, optional = true }
+installer = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 little_fs = { workspace = true }
@@ -45,6 +46,10 @@ first-boot-assistant = []
 # Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery"]
 test_harness = ["task/test_harness"]
+# A line on the About tab with the number of available package upgrades.
+# Settings asks the repositories each time the user opens the tab. Enable it in
+# firmware that also has the `package` command.
+package-upgrade-count = ["dep:installer", "installer/package-updates"]
 # The choice of the on-screen keyboard layout on the Appearance tab. Each
 # feature adds a layout in Core. Without them, the build has QWERTY only, and
 # Settings has no choice.

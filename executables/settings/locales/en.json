@@ -82,7 +82,14 @@
       "license": "License:",
       "memory": "Memory:",
       "operating_system": "Operating System:",
+      "upgrades": "Upgrades:",
       "version": "Version:"
+    },
+    "upgrades": {
+      "checking": "Checking…",
+      "failed": "The check failed",
+      "no_connection": "No network connection",
+      "none": "None"
     }
   },
   "password": {
