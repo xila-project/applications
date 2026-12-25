@@ -10,10 +10,24 @@
       "address": "アドレス",
       "dns_servers": "DNS サーバー",
       "mac_address": "MAC アドレス",
-      "routes": "ルート"
+      "routes": "ルート",
+      "gateway": "ゲートウェイ",
+      "dns_server": "DNS サーバー"
     },
     "status": {
       "no_interfaces": "ネットワークインターフェースがありません"
+    },
+    "address": {
+      "mode_dhcp": "DHCP のアドレス",
+      "mode_static": "固定アドレス",
+      "use_dhcp": "DHCP を使用",
+      "not_saved": "これらの値は保存されません。再起動すると起動時の設定に戻ります。",
+      "applied": "次の再起動まで適用されます。",
+      "failed": "値を適用できません。DHCP を使用します。",
+      "invalid_address": "アドレスとプレフィックスを入力してください。例: 192.168.1.10/24",
+      "invalid_gateway": "ゲートウェイが無効です。",
+      "gateway_outside": "ゲートウェイがアドレスのネットワーク内にありません。",
+      "invalid_server": "DNS サーバーが無効です。"
     }
   },
   "appearance": {

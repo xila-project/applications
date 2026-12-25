@@ -130,10 +130,24 @@
       "address": "地址",
       "dns_servers": "DNS 服务器",
       "mac_address": "MAC 地址",
-      "routes": "路由"
+      "routes": "路由",
+      "gateway": "网关",
+      "dns_server": "DNS 服务器"
     },
     "status": {
       "no_interfaces": "没有网络接口"
+    },
+    "address": {
+      "mode_dhcp": "地址来自 DHCP",
+      "mode_static": "静态地址",
+      "use_dhcp": "使用 DHCP",
+      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
+      "applied": "已应用，下次重启前有效。",
+      "failed": "无法应用这些值。将使用 DHCP。",
+      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
+      "invalid_gateway": "网关无效。",
+      "gateway_outside": "网关不在该地址所在的网络中。",
+      "invalid_server": "DNS 服务器无效。"
     }
   },
   "password": {

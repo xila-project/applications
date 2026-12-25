@@ -1,0 +1,502 @@
+//! The IPv4 page of an interface: a static address, or DHCP.
+//!
+//! The values apply to the running network stack only. Core stores no address
+//! configuration, so a restart returns to the configuration of the start. This
+//! is also how a user leaves a wrong address. The DHCP button does it without a
+//! restart.
+
+use super::open_interface;
+use crate::{Error, Result};
+use alloc::{format, string::String};
+use core::{ffi::CStr, net::Ipv4Addr, ptr::null_mut};
+use xila::{
+    file_system::ControlCommand,
+    graphics::{Event, EventKind, lvgl},
+    internationalization::t,
+    log,
+    network::{
+        ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
+        GET_DNS_SERVER_COUNT, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT,
+        IpAddress, IpAddressAbi, IpCidr, IpCidrAbi, REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS,
+        REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE,
+    },
+    virtual_file_system::{File, VirtualFileSystem},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Configuration {
+    dhcp: bool,
+    address: Option<(Ipv4Addr, u8)>,
+    gateway: Option<Ipv4Addr>,
+    name_server: Option<Ipv4Addr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Request {
+    Static {
+        address: Ipv4Addr,
+        prefix: u8,
+        gateway: Option<Ipv4Addr>,
+        name_server: Option<Ipv4Addr>,
+    },
+    Dhcp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Invalid {
+    Address,
+    Gateway,
+    GatewayOutside,
+    NameServer,
+}
+
+/// An address that one host can have.
+fn is_host(address: Ipv4Addr) -> bool {
+    let first = address.octets()[0];
+    first != 0 && first != 127 && first < 224
+}
+
+/// Check the three fields. An empty gateway or name server is absent.
+fn check(
+    address: &str,
+    gateway: &str,
+    name_server: &str,
+) -> core::result::Result<Request, Invalid> {
+    let (address, prefix) = address.trim().split_once('/').ok_or(Invalid::Address)?;
+    let address: Ipv4Addr = address.parse().map_err(|_| Invalid::Address)?;
+    let prefix: u8 = prefix.parse().map_err(|_| Invalid::Address)?;
+    if !(1..=30).contains(&prefix) || !is_host(address) {
+        return Err(Invalid::Address);
+    }
+    let mask = u32::MAX << (32 - prefix);
+    // The first and the last address of a network are not hosts.
+    let is_edge = |value: Ipv4Addr| {
+        let host = u32::from(value) & !mask;
+        host == 0 || host == !mask
+    };
+    if is_edge(address) {
+        return Err(Invalid::Address);
+    }
+    let optional = |text: &str, invalid| match text.trim() {
+        "" => Ok(None),
+        text => text
+            .parse()
+            .ok()
+            .filter(|value| is_host(*value))
+            .map(Some)
+            .ok_or(invalid),
+    };
+    let gateway = optional(gateway, Invalid::Gateway)?;
+    if let Some(gateway) = gateway {
+        if u32::from(gateway) & mask != u32::from(address) & mask {
+            return Err(Invalid::GatewayOutside);
+        }
+        if gateway == address || is_edge(gateway) {
+            return Err(Invalid::Gateway);
+        }
+    }
+    let name_server = match name_server.trim() {
+        // A name server on this host is valid.
+        text if text.starts_with("127.") => Some(text.parse().map_err(|_| Invalid::NameServer)?),
+        text => optional(text, Invalid::NameServer)?,
+    };
+    Ok(Request::Static {
+        address,
+        prefix,
+        gateway,
+        name_server,
+    })
+}
+
+async fn read(file: &mut File<'_>) -> xila::io_error::Result<Configuration> {
+    let mut configuration = Configuration {
+        dhcp: file.control(GET_DHCP_STATE, &()).await? != 0,
+        ..Default::default()
+    };
+    for index in 0..file.control(GET_IP_ADDRESS_COUNT, &()).await? {
+        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index).await?)?;
+        if let IpCidr::IPv4(cidr) = address {
+            let address = Ipv4Addr::from(cidr.address.into_inner());
+            configuration.address = Some((address, cidr.prefix_length));
+            break;
+        }
+    }
+    for index in 0..file.control(GET_ROUTE_COUNT, &()).await? {
+        let route = Route::try_from(file.control(GET_ROUTE, &index).await?)?;
+        if let IpAddress::IPv4(router) = route.via_router {
+            configuration.gateway = Some(router.into_inner().into());
+            break;
+        }
+    }
+    for index in 0..file.control(GET_DNS_SERVER_COUNT, &()).await? {
+        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index).await?)?;
+        if let IpAddress::IPv4(server) = server {
+            configuration.name_server = Some(server.into_inner().into());
+            break;
+        }
+    }
+    Ok(configuration)
+}
+
+/// Stop DHCP and remove each IPv4 address, route and name server.
+async fn clear(file: &mut File<'_>) -> xila::io_error::Result<()> {
+    // This removes what the lease owns.
+    file.control(SET_DHCP_STATE, &0).await?;
+    // From the last index, so that a removal does not move a later entry.
+    for index in (0..file.control(GET_IP_ADDRESS_COUNT, &()).await?).rev() {
+        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index).await?)?;
+        if matches!(address, IpCidr::IPv4(_)) {
+            file.control(REMOVE_IP_ADDRESS, &index).await?;
+        }
+    }
+    for index in (0..file.control(GET_ROUTE_COUNT, &()).await?).rev() {
+        let route = Route::try_from(file.control(GET_ROUTE, &index).await?)?;
+        if matches!(route.via_router, IpAddress::IPv4(_)) {
+            file.control(REMOVE_ROUTE, &index).await?;
+        }
+    }
+    for index in (0..file.control(GET_DNS_SERVER_COUNT, &()).await?).rev() {
+        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index).await?)?;
+        if matches!(server, IpAddress::IPv4(_)) {
+            file.control(REMOVE_DNS_SERVER, &index).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn use_dhcp(file: &mut File<'_>) -> xila::io_error::Result<()> {
+    let cleared = clear(file).await;
+    // Start DHCP also when a removal failed.
+    file.control(SET_DHCP_STATE, &1).await?;
+    cleared
+}
+
+async fn set(file: &mut File<'_>, request: Request) -> xila::io_error::Result<()> {
+    let Request::Static {
+        address,
+        prefix,
+        gateway,
+        name_server,
+    } = request
+    else {
+        return use_dhcp(file).await;
+    };
+    clear(file).await?;
+    let address = IpCidr::new_ipv4(address.octets(), prefix);
+    file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(address))
+        .await?;
+    if let Some(gateway) = gateway {
+        let route = Route::new_default_ipv4(gateway.octets());
+        file.control(ADD_ROUTE, &RouteAbi::from(route)).await?;
+    }
+    if let Some(name_server) = name_server {
+        let server = IpAddress::new_ipv4(name_server.octets());
+        file.control(ADD_DNS_SERVER, &IpAddressAbi::from(server))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Apply a request. A static configuration that fails part way leaves DHCP
+/// active, so that the interface stays reachable.
+async fn apply(file: &mut File<'_>, request: Request) -> xila::io_error::Result<()> {
+    let result = set(file, request).await;
+    if result.is_err() && request != Request::Dhcp {
+        use_dhcp(file).await?;
+    }
+    result
+}
+
+/// The widgets of the page. The panel that holds them deletes them.
+pub(super) struct AddressPanel {
+    mode: *mut lvgl::lv_obj_t,
+    fields: [*mut lvgl::lv_obj_t; 3],
+    apply: *mut lvgl::lv_obj_t,
+    dhcp: *mut lvgl::lv_obj_t,
+    status: *mut lvgl::lv_obj_t,
+    request: Option<Request>,
+}
+
+/// The present configuration of an interface.
+pub(super) struct Present(Configuration);
+
+impl Present {
+    /// The caller must not hold the graphics lock.
+    pub(super) async fn read(file: &mut File<'_>) -> xila::io_error::Result<Self> {
+        read(file).await.map(Self)
+    }
+}
+
+fn check_object(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    if object.is_null() {
+        Err(Error::FailedToCreateObject)
+    } else {
+        Ok(object)
+    }
+}
+
+/// LVGL copies the text.
+unsafe fn set_text(label: *mut lvgl::lv_obj_t, text: &CStr) {
+    unsafe { lvgl::lv_label_set_text(label, text.as_ptr()) };
+}
+
+unsafe fn button(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::lv_obj_t> {
+    unsafe {
+        let button = check_object(lvgl::lv_button_create(parent))?;
+        set_text(check_object(lvgl::lv_label_create(button))?, text);
+        Ok(button)
+    }
+}
+
+impl AddressPanel {
+    /// Fill `page`, which is live and empty. The caller holds the graphics
+    /// lock.
+    pub(super) fn new(page: *mut lvgl::lv_obj_t, present: &Present) -> Result<Self> {
+        let configuration = present.0;
+        unsafe {
+            lvgl::lv_obj_set_flex_flow(page, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
+            let mode = check_object(lvgl::lv_label_create(page))?;
+
+            let texts = [
+                configuration
+                    .address
+                    .map(|(address, prefix)| format!("{address}/{prefix}\0")),
+                configuration.gateway.map(|gateway| format!("{gateway}\0")),
+                configuration
+                    .name_server
+                    .map(|server| format!("{server}\0")),
+            ];
+            let labels = [
+                t!(c"network.fields.address"),
+                t!(c"network.fields.gateway"),
+                t!(c"network.fields.dns_server"),
+            ];
+            let mut fields = [null_mut(); 3];
+            for ((field, label), text) in fields.iter_mut().zip(labels).zip(texts) {
+                set_text(check_object(lvgl::lv_label_create(page))?, label);
+                *field = check_object(lvgl::lv_textarea_create(page))?;
+                lvgl::lv_textarea_set_one_line(*field, true);
+                lvgl::lv_textarea_set_max_length(*field, 18);
+                lvgl::lv_obj_set_width(*field, lvgl::lv_pct(100));
+                if let Some(text) = text {
+                    lvgl::lv_textarea_set_text(*field, text.as_ptr().cast());
+                }
+            }
+
+            let apply = button(page, t!(c"actions.apply"))?;
+            let dhcp = button(page, t!(c"network.address.use_dhcp"))?;
+            let status = check_object(lvgl::lv_label_create(page))?;
+            lvgl::lv_obj_set_width(status, lvgl::lv_pct(100));
+            lvgl::lv_label_set_long_mode(status, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_WRAP);
+
+            let panel = Self {
+                mode,
+                fields,
+                apply,
+                dhcp,
+                status,
+                request: None,
+            };
+            panel.show_mode(configuration.dhcp);
+            set_text(status, t!(c"network.address.not_saved"));
+            Ok(panel)
+        }
+    }
+
+    unsafe fn show_mode(&self, dhcp: bool) {
+        let text = if dhcp {
+            t!(c"network.address.mode_dhcp")
+        } else {
+            t!(c"network.address.mode_static")
+        };
+        unsafe { set_text(self.mode, text) };
+    }
+
+    fn field(&self, index: usize) -> String {
+        // SAFETY: the fields live as long as the panel, and the caller of
+        // `handle_event` holds the graphics lock.
+        let text = unsafe { CStr::from_ptr(lvgl::lv_textarea_get_text(self.fields[index])) };
+        String::from_utf8_lossy(text.to_bytes()).into_owned()
+    }
+
+    /// The caller holds the graphics lock.
+    pub(super) fn handle_event(&mut self, event: &Event) {
+        if event.code != EventKind::Clicked {
+            return;
+        }
+        if event.is_target(self.dhcp) {
+            self.request = Some(Request::Dhcp);
+        } else if event.is_target(self.apply) {
+            match check(&self.field(0), &self.field(1), &self.field(2)) {
+                Ok(request) => self.request = Some(request),
+                Err(invalid) => {
+                    let text = match invalid {
+                        Invalid::Address => t!(c"network.address.invalid_address"),
+                        Invalid::Gateway => t!(c"network.address.invalid_gateway"),
+                        Invalid::GatewayOutside => t!(c"network.address.gateway_outside"),
+                        Invalid::NameServer => t!(c"network.address.invalid_server"),
+                    };
+                    // SAFETY: as in `field`.
+                    unsafe { set_text(self.status, text) };
+                }
+            }
+        }
+    }
+
+    /// Apply the request of an event and show the result. The caller must not
+    /// hold the graphics lock.
+    pub(super) async fn run_pending(
+        &mut self,
+        virtual_file_system: &VirtualFileSystem,
+        interface: &str,
+        graphics_manager: &'static xila::graphics::Manager,
+    ) {
+        let Some(request) = self.request.take() else {
+            return;
+        };
+        let result: Result<()> = async {
+            let mut file = open_interface(virtual_file_system, interface).await?;
+            let result = apply(&mut file, request).await;
+            let closed = file.close(virtual_file_system).await;
+            result.and(closed)?;
+            Ok(())
+        }
+        .await;
+        let _guard = graphics_manager.lock().await;
+        let text = match &result {
+            Ok(()) => t!(c"network.address.applied"),
+            Err(error) => {
+                log::error!("Failed to set the address of {}: {:?}", interface, error);
+                t!(c"network.address.failed")
+            }
+        };
+        // SAFETY: the guard holds the lock, and `&mut self` keeps the panel.
+        unsafe {
+            set_text(self.status, text);
+            if result.is_ok() {
+                self.show_mode(request == Request::Dhcp);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn address(text: &str) -> Ipv4Addr {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn accepts_a_host_with_and_without_optional_fields() {
+        assert_eq!(
+            check(" 192.168.1.10/24 ", "192.168.1.1", "127.0.0.1"),
+            Ok(Request::Static {
+                address: address("192.168.1.10"),
+                prefix: 24,
+                gateway: Some(address("192.168.1.1")),
+                name_server: Some(address("127.0.0.1")),
+            })
+        );
+        assert_eq!(
+            check("10.0.0.2/30", "", " "),
+            Ok(Request::Static {
+                address: address("10.0.0.2"),
+                prefix: 30,
+                gateway: None,
+                name_server: None,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_fields() {
+        for text in [
+            "",
+            "192.168.1.10",
+            "192.168.1.10/0",
+            "192.168.1.10/31",
+            "192.168.1.0/24",
+            "192.168.1.255/24",
+            "0.1.2.3/24",
+            "127.0.0.2/8",
+            "224.0.0.1/24",
+            "fe80::1/64",
+        ] {
+            assert_eq!(check(text, "", ""), Err(Invalid::Address), "{text}");
+        }
+        let host = "192.168.1.10/24";
+        for (gateway, invalid) in [
+            ("192.168.2.1", Invalid::GatewayOutside),
+            ("192.168.1.10", Invalid::Gateway),
+            ("192.168.1.255", Invalid::Gateway),
+            ("router", Invalid::Gateway),
+        ] {
+            assert_eq!(check(host, gateway, ""), Err(invalid), "{gateway}");
+        }
+        for server in ["255.255.255.255", "0.0.0.0", "1.1.1.1 8.8.8.8", "127.x"] {
+            assert_eq!(
+                check(host, "", server),
+                Err(Invalid::NameServer),
+                "{server}"
+            );
+        }
+    }
+
+    #[task::test]
+    async fn applies_to_the_stack_and_returns_to_dhcp() {
+        let context = testing::initialize(false, false).await.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, xila::users::UserIdentifier::ROOT)
+            .unwrap();
+        let network_manager =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new(xila::network::initialize(
+                context.task_manager,
+                context.virtual_file_system,
+                context.time_manager,
+                &testing_support::RandomDevice,
+            )));
+        let (packets, controller) = xila::network::create_loopback_device();
+        network_manager
+            .mount_interface(task, "test0", packets, controller, None)
+            .await
+            .unwrap();
+        let mut file = open_interface(context.virtual_file_system, "test0")
+            .await
+            .unwrap();
+
+        let request = check("192.168.1.10/24", "192.168.1.1", "192.168.1.2").unwrap();
+        apply(&mut file, request).await.unwrap();
+        let expected = Configuration {
+            dhcp: false,
+            address: Some((address("192.168.1.10"), 24)),
+            gateway: Some(address("192.168.1.1")),
+            name_server: Some(address("192.168.1.2")),
+        };
+        assert_eq!(read(&mut file).await, Ok(expected));
+        // A second apply replaces the values. It does not add to them.
+        let request = check("10.0.0.2/8", "", "").unwrap();
+        apply(&mut file, request).await.unwrap();
+        assert_eq!(
+            read(&mut file).await,
+            Ok(Configuration {
+                address: Some((address("10.0.0.2"), 8)),
+                ..Default::default()
+            })
+        );
+        assert_eq!(file.control(GET_IP_ADDRESS_COUNT, &()).await, Ok(1));
+
+        apply(&mut file, Request::Dhcp).await.unwrap();
+        assert_eq!(
+            read(&mut file).await,
+            Ok(Configuration {
+                dhcp: true,
+                ..Default::default()
+            })
+        );
+        file.close(context.virtual_file_system).await.unwrap();
+    }
+}

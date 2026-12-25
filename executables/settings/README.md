@@ -188,3 +188,17 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 - [0034. Release the graphics lock before an await that can suspend](../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
 - [0052. Run a first boot assistant after the first account](../../documentation/decisions/0052-run-a-first-boot-assistant-after-the-first-account.md)
 - [0072. Check for package upgrades in the Settings task](../../documentation/decisions/0072-check-for-upgrades-in-the-settings-task.md)
+
+## Static address
+
+The `static-address` feature adds the **IPv4** page to each network interface.
+It is off by default. The page shows the present values and has three fields:
+the address with its prefix (`192.168.1.10/24`), the gateway and one DNS
+server. The gateway and the DNS server are optional. The gateway must be in the
+network of the address.
+
+The values apply to the running system only. Core stores no address
+configuration. To leave a wrong address, press **Use DHCP** or restart. If
+Core refuses a value, the interface returns to DHCP. The network stack of Core
+holds one DNS server. A Wi-Fi driver that restarts DHCP after a change of the
+access point can add a lease beside the static address.

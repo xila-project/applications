@@ -1,3 +1,5 @@
+#[cfg(feature = "static-address")]
+use super::static_address::{AddressPanel, Present};
 use super::wifi::{WifiPanel, station_capabilities};
 use crate::{Error, Result, tabs::network::open_interface};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
@@ -30,6 +32,8 @@ impl Drop for PanelConstructionGuard {
 }
 
 pub struct InterfacePanel {
+    #[cfg(feature = "static-address")]
+    address: Box<AddressPanel>,
     main_container: *mut lvgl::lv_obj_t,
 
     cancel_button: *mut lvgl::lv_obj_t,
@@ -116,10 +120,20 @@ impl InterfacePanel {
         })
         .await?;
         let station = station_capabilities(&mut file).await?;
+        #[cfg(feature = "static-address")]
+        let present = Present::read(&mut file).await?;
 
         let (panel, unused) = {
             let _guard = graphics_manager.lock().await;
-            Self::build(interface, parent_tabview, file, &values, station)?
+            Self::build(
+                interface,
+                parent_tabview,
+                file,
+                &values,
+                station,
+                #[cfg(feature = "static-address")]
+                &present,
+            )?
         };
         // `File::close` does not suspend, so a cancellation cannot drop the
         // panel here, without the lock.
@@ -140,6 +154,7 @@ impl InterfacePanel {
         file: File<'static>,
         values: &GeneralValues,
         station: Option<WifiCapabilities>,
+        #[cfg(feature = "static-address")] present: &Present,
     ) -> Result<(Self, Option<File<'static>>)> {
         // Create a container for the entire configuration panel
         let main_container = unsafe { lvgl::lv_obj_create(parent_tabview) };
@@ -200,42 +215,45 @@ impl InterfacePanel {
             lvgl::lv_label_set_text(title_label, title.as_ptr().cast());
         }
 
-        // A Wi-Fi interface has two pages. Another interface has one, which
-        // needs no tab bar.
+        // Each page has a tab. An interface with one page needs no tab bar.
         let mut unused = None;
+        let tabbed = station.is_some() || cfg!(feature = "static-address");
+        let (general, tabview) = if tabbed {
+            let tabview = unsafe { lvgl::lv_tabview_create(main_container) };
+            if tabview.is_null() {
+                return Err(Error::FailedToCreateObject);
+            }
+            unsafe {
+                lvgl::lv_obj_set_width(tabview, lvgl::lv_pct(100));
+                lvgl::lv_obj_set_flex_grow(tabview, 1);
+                crate::tabs::disable_tab_swipe(tabview);
+            }
+            (Self::add_page(tabview, t!(c"tabs.general"))?, tabview)
+        } else {
+            (main_container, null_mut())
+        };
+        Self::create_general_list(general, values);
         let wifi = match station {
             Some(capabilities) => {
-                let tabview = unsafe { lvgl::lv_tabview_create(main_container) };
-                if tabview.is_null() {
-                    return Err(Error::FailedToCreateObject);
-                }
-                unsafe {
-                    lvgl::lv_obj_set_width(tabview, lvgl::lv_pct(100));
-                    lvgl::lv_obj_set_flex_grow(tabview, 1);
-                    crate::tabs::disable_tab_swipe(tabview);
-                }
-                let (general, page) = unsafe {
-                    (
-                        lvgl::lv_tabview_add_tab(tabview, t!(c"tabs.general").as_ptr()),
-                        lvgl::lv_tabview_add_tab(tabview, t!(c"wifi.title").as_ptr()),
-                    )
-                };
-                if general.is_null() || page.is_null() {
-                    return Err(Error::FailedToCreateObject);
-                }
-                Self::create_general_list(general, values);
+                let page = Self::add_page(tabview, t!(c"wifi.title"))?;
                 let panel = Box::new(WifiPanel::new(page, file, capabilities)?);
                 unsafe { lvgl::lv_tabview_set_active(tabview, 1, false) };
                 Some(panel)
             }
             None => {
-                Self::create_general_list(main_container, values);
                 unused = Some(file);
                 None
             }
         };
+        #[cfg(feature = "static-address")]
+        let address = {
+            let page = Self::add_page(tabview, c"IPv4")?;
+            Box::new(AddressPanel::new(page, present)?)
+        };
 
         let interface = Self {
+            #[cfg(feature = "static-address")]
+            address,
             main_container,
             cancel_button,
             interface,
@@ -244,6 +262,31 @@ impl InterfacePanel {
 
         core::mem::forget(construction_guard);
         Ok((interface, unused))
+    }
+
+    fn add_page(
+        tabview: *mut lvgl::lv_obj_t,
+        name: &core::ffi::CStr,
+    ) -> Result<*mut lvgl::lv_obj_t> {
+        // SAFETY: the caller holds the graphics lock and `tabview` is live.
+        let page = unsafe { lvgl::lv_tabview_add_tab(tabview, name.as_ptr()) };
+        if page.is_null() {
+            return Err(Error::FailedToCreateObject);
+        }
+        Ok(page)
+    }
+
+    /// Do the work that an event asked for. The caller must not hold the
+    /// graphics lock.
+    #[cfg(feature = "static-address")]
+    pub async fn run_pending(
+        &mut self,
+        virtual_file_system: &xila::virtual_file_system::VirtualFileSystem,
+        graphics_manager: &'static graphics::Manager,
+    ) {
+        self.address
+            .run_pending(virtual_file_system, &self.interface, graphics_manager)
+            .await;
     }
 
     pub fn needs_refresh(&self) -> bool {
@@ -262,6 +305,8 @@ impl InterfacePanel {
         if let Some(wifi) = &mut self.wifi {
             wifi.handle_event(event);
         }
+        #[cfg(feature = "static-address")]
+        self.address.handle_event(event);
 
         if event.code == EventKind::Clicked && event.is_target(self.cancel_button) {
             log::information!("Cancel button clicked in interface panel");
@@ -506,7 +551,7 @@ mod tests {
                     assert_eq!(lvgl::lv_obj_get_child_count(panel.main_container), 2);
                     assert_eq!(
                         lvgl::lv_obj_check_type(content, &lvgl::lv_tabview_class),
-                        has_tabs
+                        has_tabs || cfg!(feature = "static-address")
                     );
                     assert!(close.x1 >= 0 && close.x2 < width);
                     assert!(close.y1 >= outer.y1 && close.y2 < height);

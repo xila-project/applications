@@ -1,4 +1,6 @@
 mod interface;
+#[cfg(feature = "static-address")]
+mod static_address;
 
 use crate::{Error, Result};
 use alloc::{
@@ -269,6 +271,12 @@ impl NetworkTab {
     /// Open the panel that an event asked for. The caller must not hold the
     /// graphics lock.
     pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
+        #[cfg(feature = "static-address")]
+        if let Some(panel) = &mut self.configuration_panel {
+            panel
+                .run_pending(self.context.virtual_file_system, graphics_manager)
+                .await;
+        }
         let Some(interface) = self.requested_panel.take() else {
             return;
         };
