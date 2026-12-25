@@ -1,9 +1,8 @@
 //! The installation of the package, with the commands of its README.
 
 use super::*;
-use network_guest::GUEST;
 use service_installation::{
-    archive, boot, errors, mount_messages, prepare, shell, shut_down, with_limit,
+    archive, boot, errors, mount_messages, prepare, shell, shut_down, take_program, with_limit,
 };
 
 const INSTALL: &str = "package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.pub --allow-services";
@@ -21,11 +20,7 @@ async fn the_installed_service_reads_a_device_as_the_user_of_its_package() {
     mount_messages(context, task).await;
     prepare(context, task).await;
     let vfs = context.virtual_file_system;
-    let mut module = Vec::new();
-    File::read_from_path(vfs, task, GUEST, &mut module)
-        .await
-        .unwrap();
-    vfs.remove(task, GUEST).await.unwrap();
+    let module = take_program(context, task).await;
     let program = ("executables/modbus_mqtt.wasm", &*module);
 
     // The installer refuses a right that the manifest does not declare, and a

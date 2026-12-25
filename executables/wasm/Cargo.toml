@@ -115,8 +115,10 @@ testing = { workspace = true }
 testing_support = { workspace = true }
 audio = { workspace = true }
 device = { workspace = true }
-# The Hardware Lab test mounts mock GPIO lines.
-drivers_peripherals = { workspace = true, features = ["gpio"] }
+# The Hardware Lab and Sensor Node tests mount GPIO lines, and the Sensor Node
+# test a one-wire bus.
+drivers_peripherals = { workspace = true, features = ["gpio", "one_wire"] }
+embedded-hal = "1.0"
 peripherals = { workspace = true, features = ["gpio", "mock"] }
 # The tests of the services install signed packages.
 package_application = { package = "xila-package-application", path = "../package", features = [

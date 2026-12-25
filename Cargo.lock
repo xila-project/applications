@@ -3344,6 +3344,7 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "embedded-hal 1.0.0",
  "getargs",
  "getargs-derive",
  "leb128fmt",
