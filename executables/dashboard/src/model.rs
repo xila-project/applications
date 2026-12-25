@@ -22,6 +22,13 @@ impl Configuration {
             .filter(|imported| imported.uid == uid)
     }
 
+    /// Title of the screen: the name of the imported dashboard. It is empty
+    /// until a dashboard is imported, and with manual panels.
+    pub fn title(&self) -> &str {
+        self.current_import()
+            .map_or("", |imported| imported.title.as_str())
+    }
+
     /// Panels to show, in order: the dashboard's, except the hidden ones,
     /// when a dashboard is set, else the manual panels.
     pub fn visible_panels(&self) -> Vec<&Panel> {
@@ -163,6 +170,19 @@ mod tests {
         assert_eq!(titles(&configuration), ["CPU", "Disk"]);
         let reloaded = Configuration::parse(&configuration.to_json()).unwrap();
         assert_eq!(titles(&reloaded), ["CPU", "Disk"]);
+    }
+
+    #[test]
+    fn the_title_is_the_name_of_the_imported_dashboard() {
+        let mut configuration = configuration();
+        assert_eq!(configuration.title(), "");
+        configuration.apply_import(Ok(import(std::vec![panel("1", "CPU")])));
+        assert_eq!(configuration.title(), "Servers");
+        // A cache from another dashboard does not name this one.
+        configuration.dashboard = Some(String::from("other"));
+        assert_eq!(configuration.title(), "");
+        configuration.dashboard = None;
+        assert_eq!(configuration.title(), "");
     }
 
     #[test]

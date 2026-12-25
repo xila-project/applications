@@ -28,6 +28,9 @@ token.
 - **Refresh:** on the configured period, and when a tile or the grid is
   tapped. The reload button fetches the dashboard definition again; it does
   not change how values refresh.
+- **Colors:** secondary text uses the muted color of the theme. Chart series,
+  threshold levels and errors use colors of the Core palette that have a
+  contrast of at least 3:1 with the light and the dark background.
 
 ## Panels: imported or manual
 

@@ -6,6 +6,7 @@
 
 embedded_i18n::i18n!("locales");
 
+pub mod colors;
 pub mod configuration;
 pub mod error;
 pub mod format;

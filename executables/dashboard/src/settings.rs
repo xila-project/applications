@@ -4,6 +4,7 @@
 //! serial-shell route when saved.
 
 use dashboard::{
+    colors,
     configuration::{
         Configuration, DEFAULT_REFRESH_SECONDS, Invalid, Kind, MAXIMUM_EXPRESSION_LENGTH,
         MAXIMUM_PANELS, MAXIMUM_TITLE_LENGTH, Panel, RANGES, is_valid_uid, number_text,
@@ -22,10 +23,6 @@ use std::{thread::sleep, time::Duration};
 use wasm::*;
 
 use crate::widgets::*;
-
-const ERROR_COLOR: u32 = 0xEF4444;
-const SUCCESS_COLOR: u32 = 0x22C55E;
-const MUTED_COLOR: u32 = 0x71717A;
 
 pub struct Context<'a> {
     pub storage: Option<&'a Storage>,
@@ -67,14 +64,14 @@ struct Editor {
     kind: ObjectHandle,
     range_row: ObjectHandle,
     range: ObjectHandle,
-    message: ObjectHandle,
+    message: Message,
 }
 
 pub struct Settings {
     window: ObjectHandle,
     root: ObjectHandle,
     draft: Configuration,
-    message: ObjectHandle,
+    message: Message,
     url: ObjectHandle,
     data_source: ObjectHandle,
     refresh: ObjectHandle,
@@ -107,7 +104,7 @@ pub struct Settings {
 unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
     unsafe {
         let caption = paragraph(parent, text, FONT_SMALL)?;
-        object_set_text_color(caption, MUTED_COLOR, 0)?;
+        mute(caption)?;
         Ok(caption)
     }
 }
@@ -120,7 +117,7 @@ unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle
 struct Page {
     root: ObjectHandle,
     bar: ObjectHandle,
-    message: ObjectHandle,
+    message: Message,
     body: ObjectHandle,
 }
 
@@ -134,8 +131,10 @@ unsafe fn page(window: ObjectHandle, title: &str) -> wasm::Result<Page> {
         let heading = label(bar, title, FONT_LARGE)?;
         object_set_width(heading, 0)?;
         object_set_flex_grow(heading, 1)?;
-        let message = paragraph(root, "", FONT_SMALL)?;
-        set_hidden(message, true)?;
+        let message = Message::new(
+            paragraph(root, "", FONT_SMALL)?,
+            paragraph(root, "", FONT_SMALL)?,
+        )?;
         let body = container(root)?;
         object_set_width(body, percentage(100)?)?;
         object_set_flex_grow(body, 1)?;
@@ -270,7 +269,7 @@ impl Settings {
                 set_text(toggle_label, caption)?;
                 self.actions.push((toggle, Action::ToggleToken));
                 let hint = paragraph(content, t!("settings.token_hint"), FONT_SMALL)?;
-                object_set_text_color(hint, MUTED_COLOR, 0)?;
+                mute(hint)?;
                 self.token_hint = hint;
                 set_hidden(hint, self.token_visible)?;
             } else {
@@ -399,13 +398,8 @@ impl Settings {
         Ok(())
     }
 
-    unsafe fn show_message(&self, text: &str, color: u32) -> wasm::Result<()> {
-        unsafe {
-            set_text(self.message, text)?;
-            object_set_text_color(self.message, color, 0)?;
-            set_hidden(self.message, text.is_empty())?;
-        }
-        Ok(())
+    unsafe fn show_message(&self, text: &str, color: Option<u32>) -> wasm::Result<()> {
+        unsafe { self.message.show(text, color) }
     }
 
     /// Reads the connection fields into the draft.
@@ -450,7 +444,7 @@ impl Settings {
     }
 
     unsafe fn busy(&self, text: &str) -> wasm::Result<()> {
-        unsafe { self.show_message(text, MUTED_COLOR)? };
+        unsafe { self.show_message(text, None)? };
         sleep(Duration::from_millis(30));
         Ok(())
     }
@@ -458,11 +452,11 @@ impl Settings {
     unsafe fn test(&mut self, context: &Context<'_>) -> wasm::Result<()> {
         unsafe {
             if let Err(invalid) = self.read_fields()? {
-                return self.show_message(invalid_message(invalid), ERROR_COLOR);
+                return self.show_message(invalid_message(invalid), Some(colors::ERROR));
             }
             let token = match self.connection(context) {
                 Ok(token) => String::from(token),
-                Err(message) => return self.show_message(&message, ERROR_COLOR),
+                Err(message) => return self.show_message(&message, Some(colors::ERROR)),
             };
             self.busy(t!("settings.testing"))?;
             let panel = self
@@ -482,9 +476,9 @@ impl Settings {
                         );
                     let text =
                         t!("settings.connected", title = panel.title, value = value).to_string();
-                    self.show_message(&text, SUCCESS_COLOR)
+                    self.show_message(&text, Some(colors::SUCCESS))
                 }
-                Err(error) => self.show_message(&error_message(&error), ERROR_COLOR),
+                Err(error) => self.show_message(&error_message(&error), Some(colors::ERROR)),
             }
         }
     }
@@ -492,20 +486,22 @@ impl Settings {
     unsafe fn reload(&mut self, context: &Context<'_>) -> wasm::Result<()> {
         unsafe {
             if let Err(invalid) = self.read_fields()? {
-                return self.show_message(invalid_message(invalid), ERROR_COLOR);
+                return self.show_message(invalid_message(invalid), Some(colors::ERROR));
             }
             if !self.draft.dashboard.as_deref().is_some_and(is_valid_uid) {
-                return self.show_message(invalid_message(Invalid::Dashboard), ERROR_COLOR);
+                return self.show_message(invalid_message(Invalid::Dashboard), Some(colors::ERROR));
             }
             let token = match self.connection(context) {
                 Ok(token) => String::from(token),
-                Err(message) => return self.show_message(&message, ERROR_COLOR),
+                Err(message) => return self.show_message(&message, Some(colors::ERROR)),
             };
             self.busy(t!("settings.importing"))?;
             let result = grafana::import(&mut Devices, &self.draft, &token);
             match self.draft.apply_import(result) {
-                Reload::Imported => self.show_message("", MUTED_COLOR)?,
-                Reload::Failed(error) => self.show_message(&error_message(&error), ERROR_COLOR)?,
+                Reload::Imported => self.show_message("", None)?,
+                Reload::Failed(error) => {
+                    self.show_message(&error_message(&error), Some(colors::ERROR))?
+                }
             }
             self.build_panels()
         }
@@ -514,19 +510,22 @@ impl Settings {
     unsafe fn save(&mut self, context: &Context<'_>) -> wasm::Result<Outcome> {
         unsafe {
             if let Err(invalid) = self.read_fields()?.and_then(|()| self.draft.validate()) {
-                self.show_message(invalid_message(invalid), ERROR_COLOR)?;
+                self.show_message(invalid_message(invalid), Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
             let Some(storage) = context.storage else {
-                self.show_message(&error_message(&Error::Storage), ERROR_COLOR)?;
+                self.show_message(&error_message(&Error::Storage), Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             };
             if self.token.is_empty() && !self.token_saved {
-                self.show_message(t!("invalid.token"), ERROR_COLOR)?;
+                self.show_message(t!("invalid.token"), Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
             if self.saved_token_would_move() {
-                self.show_message(&error_message(&Error::TokenForNewServer), ERROR_COLOR)?;
+                self.show_message(
+                    &error_message(&Error::TokenForNewServer),
+                    Some(colors::ERROR),
+                )?;
                 return Ok(Outcome::Stay);
             }
             if !self.token.is_empty()
@@ -536,11 +535,11 @@ impl Settings {
                     Error::MissingToken => String::from(t!("invalid.token")),
                     error => error_message(&error),
                 };
-                self.show_message(&text, ERROR_COLOR)?;
+                self.show_message(&text, Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
             if let Err(error) = storage.save(&self.draft) {
-                self.show_message(&error_message(&error), ERROR_COLOR)?;
+                self.show_message(&error_message(&error), Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
         }
@@ -573,7 +572,6 @@ impl Settings {
             ));
             self.actions
                 .push((button(bar, t!("editor.done"), PRIMARY)?, Action::EditorDone));
-            object_set_text_color(message, ERROR_COLOR, 0)?;
             caption(root, t!("editor.title"))?;
             let title = field(root, &panel.title, MAXIMUM_TITLE_LENGTH as u32)?;
             caption(root, t!("editor.expression"))?;
@@ -693,8 +691,9 @@ impl Settings {
         let previous = editor.index.and_then(|index| self.draft.panels.get(index));
         match unsafe { Self::editor_panel(editor, previous)? } {
             Err(invalid) => unsafe {
-                set_text(editor.message, invalid_message(invalid))?;
-                set_hidden(editor.message, false)
+                editor
+                    .message
+                    .show(invalid_message(invalid), Some(colors::ERROR))
             },
             Ok(panel) => {
                 match editor.index {
