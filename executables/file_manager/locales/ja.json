@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "操作をキャンセルしました",
+    "cancelled_copy": "コピー元は変更されていません。不完全なコピーは削除されました。",
+    "cancelled_deletion": "すでに削除した項目は元に戻りません。",
     "choose_destination": "操作を選び、移動先またはコピー先のフォルダーを選択してください。",
     "confirm_delete": "この項目とその内容を完全に削除しますか。",
     "copy": "コピー",
     "copy_remains": "コピーに失敗しました。コピー先に一部が残っています。",
+    "copying": "コピー中…",
     "delete": "削除",
+    "deleting": "削除中…",
     "failed": "ファイル操作に失敗しました",
     "move": "移動",
+    "moving": "移動中…",
     "new_name": "新しい名前",
+    "removing_copy": "不完全なコピーを削除中…",
     "rename": "名前を変更",
     "source_remains": "コピーは完了しましたが、元の項目を完全には削除できませんでした。",
     "transfer": "転送"

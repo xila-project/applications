@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "Action cancelled",
+    "cancelled_copy": "The source is unchanged. The incomplete copy was removed.",
+    "cancelled_deletion": "The items that are already deleted stay deleted.",
     "choose_destination": "Choose an action, then select a destination folder.",
     "confirm_delete": "Permanently delete this item and its contents?",
     "copy": "Copy",
     "copy_remains": "The copy failed. Part of it remains at the destination.",
+    "copying": "Copying…",
     "delete": "Delete",
+    "deleting": "Deleting…",
     "failed": "File action failed",
     "move": "Move",
+    "moving": "Moving…",
     "new_name": "New name",
+    "removing_copy": "Removing the incomplete copy…",
     "rename": "Rename",
     "source_remains": "The copy is complete, but the source was not removed completely.",
     "transfer": "Transfer"

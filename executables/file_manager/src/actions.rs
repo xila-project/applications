@@ -1,17 +1,23 @@
 use alloc::{boxed::Box, ffi::CString, string::String};
-use core::ffi::CStr;
+use core::{convert::Infallible, ffi::CStr, time::Duration};
 use embassy_futures::select::{Either, select};
 use embedded_i18n::t;
-use xila::graphics::{
-    EventKind, FileBrowserMode, FileBrowserStatus, GraphicsGuard,
-    file_browser::BrowseAction,
-    modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
+use xila::{
+    graphics::{
+        EventKind, FileBrowserMode, FileBrowserStatus, GraphicsGuard,
+        file_browser::BrowseAction,
+        modal_dialog::{DefaultButton, Dialog, DialogOptions, DialogStatus},
+    },
+    task,
 };
 
 use crate::{
     FileManager, Result,
-    file_operations::{Files, split},
+    file_operations::{Files, Progress, split},
 };
+
+/// An operation that ends sooner shows no dialog.
+const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
 
 impl FileManager {
     pub(super) async fn handle_action(&mut self) {
@@ -28,6 +34,8 @@ impl FileManager {
 
     async fn choose_action(&mut self, path: &str) -> Result<()> {
         let name = CString::new(split(path).1)?;
+        let progress = Progress::default();
+        let files = self.files(&progress);
         let result = match self
             .dialog(DialogOptions {
                 title: &name,
@@ -54,7 +62,7 @@ impl FileManager {
                     .await?;
                 match self.next_browser_action().await {
                     Some(BrowseAction::Name(Some(name))) => {
-                        self.files().rename(path, &name).await.map_err(Into::into)
+                        files.rename(path, &name).await.map_err(Into::into)
                     }
                     // A long press before the name field opened. Close the field.
                     Some(BrowseAction::Entry(_)) => return self.close_name_field().await,
@@ -74,22 +82,100 @@ impl FileManager {
                 {
                     return Ok(());
                 }
-                self.files()
-                    .delete(String::from(path))
+                let deletion = files.delete(String::from(path));
+                self.follow(&name, t!(c"actions.deleting"), &progress, deletion)
                     .await
-                    .map_err(Into::into)
+                    .map_err(|error| {
+                        if progress.stopped(error) {
+                            crate::Error::DeletionCancelled
+                        } else {
+                            error.into()
+                        }
+                    })
             }
-            DialogStatus::Button(2) => self.transfer(path, &name).await,
+            DialogStatus::Button(2) => self.transfer(path, &name, &progress).await,
             _ => return Ok(()),
         };
-        self.graphics_manager
-            .with_lvgl(|lvgl| {
-                // SAFETY: the graphics lock protects the window-owned browser.
-                unsafe { self.browser.as_ref() }.refresh(lvgl);
-                Ok(())
-            })
-            .await?;
+        // A window that ends during the operation can have deleted the browser.
+        if self.running {
+            self.graphics_manager
+                .with_lvgl(|lvgl| {
+                    // SAFETY: the graphics lock protects the window-owned browser.
+                    unsafe { self.browser.as_ref() }.refresh(lvgl);
+                    Ok(())
+                })
+                .await?;
+        }
         result
+    }
+
+    /// Run `operation`. While it takes long, a dialog shows it and can cancel it.
+    async fn follow<T>(
+        &mut self,
+        name: &CStr,
+        message: &CStr,
+        progress: &Progress,
+        operation: impl Future<Output = T>,
+    ) -> T {
+        let mut dialog = None;
+        let result = match select(operation, self.watch(name, message, progress, &mut dialog)).await
+        {
+            Either::First(result) => result,
+            Either::Second(never) => match never {},
+        };
+        if let Some(dialog) = dialog {
+            let mut guard = self.graphics_manager.lock().await;
+            let _ = guard.with_lvgl(|lvgl| dialog.delete(lvgl));
+        }
+        result
+    }
+
+    /// Show the dialog of an operation. Its button, the end of the window and a stop request
+    /// cancel the operation, which then ends on its own.
+    async fn watch(
+        &mut self,
+        name: &CStr,
+        message: &CStr,
+        progress: &Progress,
+        dialog: &mut Option<Dialog>,
+    ) -> Infallible {
+        loop {
+            task::Manager::sleep(PROGRESS_PERIOD).await;
+            let mut guard = self.graphics_manager.lock().await;
+            if !self.process_window_events(&mut guard)
+                || self.context().task_manager.termination_requested(self.task)
+            {
+                progress.cancelled.set(true);
+                continue;
+            }
+            let buttons = [DefaultButton::Cancel.label()];
+            let options = DialogOptions {
+                title: name,
+                message: if progress.cleanup.get() {
+                    t!(c"actions.removing_copy")
+                } else {
+                    message
+                },
+                buttons: &buttons,
+                destructive: false,
+            };
+            // A failed dialog is tried again after the next period.
+            let _ = guard.with_lvgl(|lvgl| -> xila::graphics::Result<()> {
+                match dialog {
+                    None => {
+                        // SAFETY: the window owns the new dialog and stays live.
+                        let new = unsafe { Dialog::create(lvgl, self.window.as_object(), options) };
+                        *dialog = Some(new?);
+                    }
+                    Some(dialog) if dialog.get_status(lvgl) != DialogStatus::Pending => {
+                        progress.cancelled.set(true);
+                        dialog.reset(lvgl, options)?;
+                    }
+                    Some(_) => {}
+                }
+                Ok(())
+            });
+        }
     }
 
     async fn close_name_field(&mut self) -> Result<()> {
@@ -105,11 +191,11 @@ impl FileManager {
         Ok(())
     }
 
-    fn files(&self) -> Files<'static> {
-        Files(self.context().virtual_file_system, self.task)
+    fn files<'a>(&self, progress: &'a Progress) -> Files<'a> {
+        Files(self.context().virtual_file_system, self.task, progress)
     }
 
-    async fn transfer(&mut self, path: &str, name: &CStr) -> Result<()> {
+    async fn transfer(&mut self, path: &str, name: &CStr, progress: &Progress) -> Result<()> {
         let move_entry = match self
             .dialog(DialogOptions {
                 title: name,
@@ -158,7 +244,14 @@ impl FileManager {
             };
             match selected {
                 Some(Some(destination)) => {
-                    return self.files().transfer(path, &destination, move_entry).await;
+                    let message = if move_entry {
+                        t!(c"actions.moving")
+                    } else {
+                        t!(c"actions.copying")
+                    };
+                    let files = self.files(progress);
+                    let transfer = files.transfer(path, &destination, move_entry);
+                    return self.follow(name, message, progress, transfer).await;
                 }
                 Some(None) => return Ok(()),
                 None => self.wait_for_window_event().await,
@@ -167,19 +260,32 @@ impl FileManager {
     }
 
     async fn show_error(&mut self, error: crate::Error) {
+        let mut title = t!(c"actions.failed");
         let (remaining, kind) = match error {
             crate::Error::FileSystem(kind) => ("", Some(kind)),
             crate::Error::SourceRemains(kind) => (t!("actions.source_remains"), Some(kind)),
             crate::Error::CopyRemains(kind) => (t!("actions.copy_remains"), Some(kind)),
+            crate::Error::CopyCancelled => {
+                title = t!(c"actions.cancelled");
+                (t!("actions.cancelled_copy"), None)
+            }
+            crate::Error::DeletionCancelled => {
+                title = t!(c"actions.cancelled");
+                (t!("actions.cancelled_deletion"), None)
+            }
             _ => ("", None),
         };
-        let message = kind.and_then(|kind| {
-            let separator = if remaining.is_empty() { "" } else { "\n" };
-            CString::new(alloc::format!("{remaining}{separator}{kind}")).ok()
-        });
+        let message = match kind {
+            Some(kind) => {
+                let separator = if remaining.is_empty() { "" } else { "\n" };
+                alloc::format!("{remaining}{separator}{kind}")
+            }
+            None => remaining.into(),
+        };
+        let message = CString::new(message).ok();
         let _ = self
             .dialog(DialogOptions {
-                title: t!(c"actions.failed"),
+                title,
                 message: message.as_deref().unwrap_or(c""),
                 buttons: &[DefaultButton::Ok.label()],
                 destructive: false,
@@ -250,5 +356,62 @@ impl FileManager {
             self.process_window_events(&mut guard);
         }
         None
+    }
+}
+
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod tests {
+    use super::*;
+    use embassy_futures::yield_now;
+    use xila::graphics::lvgl::*;
+
+    #[task::test]
+    async fn the_button_of_the_dialog_cancels_an_operation() {
+        let context = testing::initialize(true, false).await.context;
+        let graphics = context.graphics_manager.unwrap();
+        let mut manager = FileManager::new(context, "/").await.unwrap();
+        // The dialog is the last child of the window, which holds the browser.
+        let browser: *mut lv_obj_t = manager.browser().as_ptr().cast();
+        let progress = Progress::default();
+        // The operation ends only when it is cancelled.
+        let operation = async {
+            while !progress.cancelled.get() {
+                yield_now().await;
+            }
+        };
+        let click = async {
+            loop {
+                task::Manager::sleep(Duration::from_millis(5)).await;
+                let clicked = graphics
+                    .with_lvgl(|_| {
+                        // SAFETY: the graphics lock protects the window and the dialog.
+                        Ok(unsafe {
+                            let backdrop = lv_obj_get_child(lv_obj_get_parent(browser), -1);
+                            if backdrop == browser {
+                                false
+                            } else {
+                                let footer = lv_msgbox_get_footer(lv_obj_get_child(backdrop, 0));
+                                lv_obj_send_event(
+                                    lv_obj_get_child(footer, 0),
+                                    lv_event_code_t_LV_EVENT_CLICKED,
+                                    core::ptr::null_mut(),
+                                );
+                                true
+                            }
+                        })
+                    })
+                    .await
+                    .unwrap();
+                if clicked {
+                    core::future::pending::<()>().await;
+                }
+            }
+        };
+        let follow = manager.follow(c"name", c"message", &progress, operation);
+        assert!(matches!(select(follow, click).await, Either::First(())));
+        assert!(manager.running);
     }
 }

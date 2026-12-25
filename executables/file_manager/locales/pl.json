@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "Anulowano działanie",
+    "cancelled_copy": "Źródło się nie zmieniło. Niepełna kopia została usunięta.",
+    "cancelled_deletion": "Usunięte już elementy pozostają usunięte.",
     "choose_destination": "Wybierz działanie, a następnie folder docelowy.",
     "confirm_delete": "Trwale usunąć ten element i jego zawartość?",
     "copy": "Kopiuj",
     "copy_remains": "Kopiowanie nie powiodło się. Część pozostała w miejscu docelowym.",
+    "copying": "Kopiowanie…",
     "delete": "Usuń",
+    "deleting": "Usuwanie…",
     "failed": "Operacja na pliku nie powiodła się",
     "move": "Przenieś",
+    "moving": "Przenoszenie…",
     "new_name": "Nowa nazwa",
+    "removing_copy": "Usuwanie niepełnej kopii…",
     "rename": "Zmień nazwę",
     "source_remains": "Kopia jest kompletna, ale źródło nie zostało w pełni usunięte.",
     "transfer": "Przenieś lub skopiuj"

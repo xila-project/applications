@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "Ação cancelada",
+    "cancelled_copy": "A origem não mudou. A cópia incompleta foi removida.",
+    "cancelled_deletion": "Os itens já excluídos continuam excluídos.",
     "choose_destination": "Escolha uma ação e depois uma pasta de destino.",
     "confirm_delete": "Excluir permanentemente este item e seu conteúdo?",
     "copy": "Copiar",
     "copy_remains": "A cópia falhou. Parte dela permanece no destino.",
+    "copying": "Copiando…",
     "delete": "Excluir",
+    "deleting": "Excluindo…",
     "failed": "Falha na operação de arquivo",
     "move": "Mover",
+    "moving": "Movendo…",
     "new_name": "Novo nome",
+    "removing_copy": "Removendo a cópia incompleta…",
     "rename": "Renomear",
     "source_remains": "A cópia está completa, mas a origem não foi removida por inteiro.",
     "transfer": "Transferir"

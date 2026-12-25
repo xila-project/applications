@@ -1,10 +1,11 @@
 use alloc::{string::String, vec, vec::Vec};
+use core::cell::Cell;
 use embassy_futures::yield_now;
 use xila::{
     file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Size},
     io_error::{self, Result},
     task::TaskIdentifier,
-    virtual_file_system::VirtualFileSystem,
+    virtual_file_system::{File, VirtualFileSystem},
 };
 
 use crate::Error;
@@ -16,7 +17,36 @@ const PRIVATE_DIRECTORY: Permissions = match Permissions::from_octal(0o700) {
     None => unreachable!(),
 };
 
-pub(super) struct Files<'a>(pub &'a VirtualFileSystem, pub TaskIdentifier);
+/// The state that a long operation shares with the dialog that shows it.
+#[derive(Default)]
+pub(super) struct Progress {
+    /// The user asked to stop.
+    pub cancelled: Cell<bool>,
+    /// A copy that failed removes what it created. This step does not stop.
+    pub cleanup: Cell<bool>,
+}
+
+impl Progress {
+    /// Let other tasks and the dialog run, then stop a cancelled operation.
+    async fn step(&self) -> Result<()> {
+        yield_now().await;
+        if self.cancelled.get() && !self.cleanup.get() {
+            return Err(io_error::Kind::Interrupted);
+        }
+        Ok(())
+    }
+
+    /// Whether `error` comes from the cancellation.
+    pub fn stopped(&self, error: io_error::Kind) -> bool {
+        self.cancelled.get() && error == io_error::Kind::Interrupted
+    }
+}
+
+pub(super) struct Files<'a>(
+    pub &'a VirtualFileSystem,
+    pub TaskIdentifier,
+    pub &'a Progress,
+);
 
 pub(super) fn split(path: &str) -> (&str, &str) {
     let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
@@ -54,8 +84,7 @@ impl Files<'_> {
     pub async fn delete(&self, mut path: String) -> Result<()> {
         let root_length = path.len();
         loop {
-            // Let the screen refresh during a large tree.
-            yield_now().await;
+            self.2.step().await?;
             match self.0.remove(self.1, Path::from_str(&path)).await {
                 Ok(()) if path.len() == root_length => return Ok(()),
                 Ok(()) => path.truncate(split(&path).0.len()),
@@ -123,10 +152,15 @@ impl Files<'_> {
 
         let mut created = false;
         if let Err(error) = self.copy_tree(&source, &destination, &mut created).await {
+            self.2.cleanup.set(true);
             if created && self.delete(destination).await.is_err() {
                 return Err(Error::CopyRemains(error));
             }
-            return Err(error.into());
+            return Err(if self.2.stopped(error) {
+                Error::CopyCancelled
+            } else {
+                error.into()
+            });
         }
         if move_entry {
             self.delete(source).await.map_err(Error::SourceRemains)?;
@@ -163,7 +197,7 @@ impl Files<'_> {
         let mut buffer = vec![0; COPY_BUFFER_SIZE];
 
         loop {
-            yield_now().await;
+            self.2.step().await?;
             let from = Path::from_str(&source);
             let to = Path::from_str(&destination);
             let statistics = self.0.get_link_statistics_for_task(self.1, &from).await?;
@@ -230,7 +264,7 @@ impl Files<'_> {
         if input.get_statistics().await?.kind != Kind::File {
             return Err(io_error::Kind::Unsupported);
         }
-        let mut output = self
+        let output = self
             .0
             .open_with_permissions(
                 &destination,
@@ -243,9 +277,23 @@ impl Files<'_> {
                 permissions,
             )
             .await?;
-        *created = true;
+        let result = self.copy_content(input, output, buffer).await;
+        // A part of a file must not look complete. The files are closed here. When the removal
+        // fails, the caller removes the tree again and reports what remains.
+        if result.is_err() && self.0.remove(self.1, destination).await.is_err() {
+            *created = true;
+        }
+        result
+    }
+
+    async fn copy_content(
+        &self,
+        mut input: File<'_>,
+        mut output: File<'_>,
+        buffer: &mut [u8],
+    ) -> Result<()> {
         loop {
-            yield_now().await;
+            self.2.step().await?;
             let size = input.read(buffer).await?;
             if size == 0 {
                 break;
@@ -271,15 +319,17 @@ impl Files<'_> {
 ))]
 mod tests {
     use super::*;
+    use embassy_futures::select::{Either, select};
     use xila::file_system::MemoryDevice;
-    use xila::{task, virtual_file_system::File};
+    use xila::task;
 
     #[task::test]
     async fn copies_moves_and_removes_nested_entries() {
         let context = testing::initialize(false, false).await.context;
         let vfs = context.virtual_file_system;
         let task = context.task_manager.get_current_task_identifier().await;
-        let files = Files(vfs, task);
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
         for path in ["/tree", "/tree/branch", "/target", "/external"] {
             vfs.create_directory(task, &path).await.unwrap();
         }
@@ -438,7 +488,9 @@ mod tests {
         context.task_manager.set_user(task, user).unwrap();
 
         assert!(matches!(
-            Files(vfs, task).transfer("/tree", "/target", false).await,
+            Files(vfs, task, &Progress::default())
+                .transfer("/tree", "/target", false)
+                .await,
             Err(Error::FileSystem(io_error::Kind::PermissionDenied))
         ));
         assert_eq!(
@@ -447,7 +499,9 @@ mod tests {
             Err(io_error::Kind::NotFound)
         );
         assert!(matches!(
-            Files(vfs, task).transfer("/locked", "/target", false).await,
+            Files(vfs, task, &Progress::default())
+                .transfer("/locked", "/target", false)
+                .await,
             Err(Error::CopyRemains(io_error::Kind::PermissionDenied))
         ));
         vfs.get_link_statistics_for_task(task, &Path::from_str("/target/locked/branch/data"))
@@ -488,7 +542,8 @@ mod tests {
             .unwrap();
         context.task_manager.set_user(task, user).unwrap();
 
-        let files = Files(vfs, task);
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
         assert_eq!(
             files.delete(String::from("/protected/item")).await,
             Err(io_error::Kind::PermissionDenied)
@@ -506,5 +561,99 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    /// Run `operation`, and cancel it when `started` becomes true.
+    async fn cancel<T>(
+        progress: &Progress,
+        operation: impl Future<Output = T>,
+        mut started: impl AsyncFnMut() -> bool,
+    ) -> T {
+        let canceller = async {
+            while !started().await {
+                yield_now().await;
+            }
+            progress.cancelled.set(true);
+            core::future::pending::<()>().await
+        };
+        match select(operation, canceller).await {
+            Either::First(result) => result,
+            Either::Second(()) => unreachable!("the canceller does not end"),
+        }
+    }
+
+    #[task::test]
+    async fn a_cancelled_or_full_copy_leaves_no_part() {
+        let context = testing::initialize(false, false).await.context;
+        let vfs = context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
+        for path in ["/tree", "/target", "/small"] {
+            vfs.create_directory(task, &path).await.unwrap();
+        }
+        let bytes = vec![63; COPY_BUFFER_SIZE * 64];
+        for path in ["/tree/first", "/tree/second"] {
+            File::write_to_path(vfs, task, path, &bytes).await.unwrap();
+        }
+        let exists = async |path: &str| {
+            vfs.get_link_statistics_for_task(task, &Path::from_str(path))
+                .await
+                .is_ok()
+        };
+
+        // A cancelled copy, and a cancelled move to the same place, keep the source only.
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        let copy = files.transfer("/tree/first", "/target", false);
+        assert!(matches!(
+            cancel(&progress, copy, async || exists("/target/first").await).await,
+            Err(Error::CopyCancelled)
+        ));
+        assert!(!exists("/target/first").await);
+        assert!(exists("/tree/first").await);
+
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        let copy = files.transfer("/tree", "/target", false);
+        assert!(matches!(
+            cancel(&progress, copy, async || exists("/target/tree").await).await,
+            Err(Error::CopyCancelled)
+        ));
+        assert!(!exists("/target/tree").await);
+
+        // A full volume removes the copy too. The source stays.
+        let small = little_fs::FileSystem::new_format(
+            MemoryDevice::<512>::new_static(1024 * 96),
+            little_fs::Options::new(256),
+        )
+        .unwrap();
+        vfs.mount_file_system(small, "/small", task).await.unwrap();
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        assert!(matches!(
+            files.transfer("/tree", "/small", true).await,
+            Err(Error::FileSystem(io_error::Kind::NoSpace))
+        ));
+        assert!(!exists("/small/tree").await);
+        assert!(exists("/tree/first").await);
+        assert!(exists("/tree/second").await);
+
+        // A copy onto the parent of the source finds its own name and removes nothing.
+        vfs.create_directory(task, &"/tree/tree").await.unwrap();
+        assert!(matches!(
+            files.transfer("/tree/tree", "/", false).await,
+            Err(Error::FileSystem(io_error::Kind::AlreadyExists))
+        ));
+        assert!(exists("/tree/tree").await);
+
+        // A cancelled deletion keeps the entries that it did not remove yet.
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        let deletion = files.delete(String::from("/tree"));
+        let result = cancel(&progress, deletion, async || {
+            !exists("/tree/first").await || !exists("/tree/second").await
+        })
+        .await;
+        assert_eq!(result, Err(io_error::Kind::Interrupted));
+        assert!(exists("/tree").await);
     }
 }

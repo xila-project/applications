@@ -27,6 +27,12 @@ pub enum Error {
     /// A failed copy could not be removed completely from the destination.
     #[cfg(feature = "file-actions")]
     CopyRemains(xila::io_error::Kind),
+    /// The user stopped a copy or a move. The incomplete copy is removed.
+    #[cfg(feature = "file-actions")]
+    CopyCancelled,
+    /// The user stopped a deletion. The entries that it removed stay removed.
+    #[cfg(feature = "file-actions")]
+    DeletionCancelled,
 }
 
 impl Error {
@@ -102,6 +108,10 @@ impl Display for Error {
             Error::SourceRemains(error) => write!(formatter, "Source not removed: {error}"),
             #[cfg(feature = "file-actions")]
             Error::CopyRemains(error) => write!(formatter, "Partial copy not removed: {error}"),
+            #[cfg(feature = "file-actions")]
+            Error::CopyCancelled => write!(formatter, "Copy cancelled"),
+            #[cfg(feature = "file-actions")]
+            Error::DeletionCancelled => write!(formatter, "Deletion cancelled"),
         }
     }
 }
