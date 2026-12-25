@@ -45,6 +45,22 @@ pub trait Engine: Copy + Send + Sync + 'static {
 
     fn settings(&self) -> EngineSettings;
 
+    /// Only engines that can borrow immutable bytes supply a lookup.
+    #[cfg(feature = "code_store")]
+    fn code_store(&self) -> Option<super::CodeStoreLookup> {
+        None
+    }
+
+    #[cfg(feature = "code_store")]
+    fn prepare_stored(
+        &self,
+        _: super::StoredModule,
+        _: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        Err(super::Error::NotAWasmFile)
+    }
+
     /// Prepare the source and create a runtime for the launch.
     fn prepare(
         &self,

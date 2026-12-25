@@ -587,9 +587,10 @@ block synchronously cannot be preempted, and a timeout must retain their resourc
 An executable inside `/applications/bundles/<package>/executables/` is a
 **managed** package executable. Before compiling it, the runner reads the
 bundle's installed `.xila/manifest.json` (written and sealed by the
-installer after verifying the package) and hashes the executable while
-reading it into the buffer that is compiled, using
-`xila-package-manifest` and `xila-package-verification::ContentVerifier`. It
+installer after verifying the package). It checks the digest of the bytes
+that the engine loads. The file path uses
+`xila-package-verification::ContentVerifier`. The code store checks its
+prepared image against the protected record for that manifest digest. The runner
 refuses the executable, with a `wasm: refusing to run <path>: <reason>`
 message, when the manifest is missing, invalid, describes another package or
 does not declare the file; when the size or SHA-256 differs; or when a bundle
@@ -729,6 +730,26 @@ default 12 KiB interpreter stack
 
 WAMR does not support memory64, automatic initializers or browser hosts.
 Tables must declare a maximum within the board limit.
+
+### Run from the code store
+
+The optional `code_store` feature selects WAMR classic and the read-only
+loader. It is off by default. Do not combine it with
+`engine_wamr_fast_interpreter`. Wasmi continues to use a writable copy.
+
+Set `WamrEngine::code_store` to a function that looks up a manifest digest
+on the thread that owns the store. Return a `CodeStoreEntry` for the
+generation or `None` on a miss. The sealed installation record binds the
+original digest to the prepared digest and `CodeStoreEntry::FORMAT`.
+Prepare the verified original with `Runtime::prepare_binary`. Discard
+the buffer on error. Keep the original file unchanged. The fallback
+prepares its verified RAM copy before loading it. Observe the mapping
+requirements of `CodeStoreEntry::new`. The lease stays live until WAMR unloads
+the module. Keep the protected executable file in the bundle. The runner
+checks its metadata on a hit and reads and verifies the file on a miss.
+
+No board supplies the lookup yet. [Decision 0075](../../documentation/decisions/0075-run-wasm-modules-from-the-code-store.md)
+describes the package transaction that must populate the store.
 
 ### Update the WAMR forks
 

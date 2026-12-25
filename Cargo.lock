@@ -1987,7 +1987,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "wamr-rust-sdk"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-12-shared-c-library#c5b31c170175a2a4d6ca37e4e75c9776e0d8e4fd"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-25-read-only-binary#e78ae31e76b94dcd6a2f3d06f98d23cd89169ff4"
 dependencies = [
  "portable-atomic",
  "wamr-sys",
@@ -1996,7 +1996,7 @@ dependencies = [
 [[package]]
 name = "wamr-sys"
 version = "1.0.0"
-source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-12-shared-c-library#c5b31c170175a2a4d6ca37e4e75c9776e0d8e4fd"
+source = "git+https://github.com/AlixANNERAUD/wamr-rust-sdk?tag=xila-integration-2026-12-25-read-only-binary#e78ae31e76b94dcd6a2f3d06f98d23cd89169ff4"
 dependencies = [
  "bindgen 0.72.1",
  "cc",
@@ -2251,6 +2251,7 @@ source = "git+https://github.com/xila-project/core?branch=main#fc90effb1e8cf30f5
 dependencies = [
  "embedded-i18n",
  "xila-authentication",
+ "xila-code-store",
  "xila-crash",
  "xila-executable",
  "xila-file-system",
@@ -2408,6 +2409,15 @@ dependencies = [
  "xila-time-zone",
  "xila-wasm",
  "xila-wasm-guest-build",
+]
+
+[[package]]
+name = "xila-code-store"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/core?branch=main#fc90effb1e8cf30f522469943d481fec6b1e380f"
+dependencies = [
+ "portable-atomic",
+ "sha2",
 ]
 
 [[package]]

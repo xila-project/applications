@@ -4,10 +4,10 @@
 //! installer verified its package (manifest signature, unless explicitly
 //! overridden at installation, and every file hash) and sealed the bundle,
 //! so the installed `.xila/manifest.json` is the authoritative record of the
-//! expected size and SHA-256 of each file. Before compiling a managed
-//! executable, the loader reads that manifest, then hashes the executable
-//! while reading it into the buffer that is compiled. Anything that does not
-//! match is refused; no option disables this check for managed paths.
+//! expected size and SHA-256 of each file. Check the original file against
+//! the manifest. For a prepared image, check its binding to the original
+//! in the protected installation record and verify the mapped digest.
+//! No option disables these checks for managed paths.
 //!
 //! Any other path names an **unmanaged** executable, such as a development
 //! build. It has no authenticated expected digest, so it runs only in
@@ -328,6 +328,22 @@ async fn expected_content(
     close_after(virtual_file_system, file, result).await
 }
 
+pub(super) enum ModuleBytes {
+    File(Vec<u8>),
+    #[cfg(feature = "code_store")]
+    Stored(super::StoredModule),
+}
+
+#[cfg(feature = "code_store")]
+impl AsRef<[u8]> for ModuleBytes {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::File(bytes) => bytes,
+            Self::Stored(module) => module.as_ref(),
+        }
+    }
+}
+
 /// Read a managed executable into memory, refusing it unless its exact
 /// bytes match the size and SHA-256 recorded by its installed manifest.
 ///
@@ -346,6 +362,33 @@ pub async fn read_package_executable(
     maximum_size: usize,
     source_headroom: usize,
 ) -> Result<Vec<u8>> {
+    match read_package_source(
+        virtual_file_system,
+        task,
+        identifier,
+        executable,
+        maximum_size,
+        source_headroom,
+        #[cfg(feature = "code_store")]
+        None,
+    )
+    .await?
+    {
+        ModuleBytes::File(bytes) => Ok(bytes),
+        #[cfg(feature = "code_store")]
+        ModuleBytes::Stored(_) => unreachable!("no code store was supplied"),
+    }
+}
+
+pub(super) async fn read_package_source(
+    virtual_file_system: &VirtualFileSystem,
+    task: TaskIdentifier,
+    identifier: &str,
+    executable: &str,
+    maximum_size: usize,
+    source_headroom: usize,
+    #[cfg(feature = "code_store")] lookup: Option<super::CodeStoreLookup>,
+) -> Result<ModuleBytes> {
     let bundle = join(BUNDLES_DIRECTORY, identifier)?;
     // The bundle and the directories holding the manifest and the
     // executable must be real, root-protected directories, so the files
@@ -394,6 +437,17 @@ pub async fn read_package_executable(
         if size != expected_size {
             return Err(IntegrityError::SizeMismatch);
         }
+        #[cfg(feature = "code_store")]
+        if let Some(lookup) = lookup {
+            // The installed manifest specifies SHA-256 (Core store suite 1).
+            let digest = xila::code_store::Digest::decode(1, &expected_digest)
+                .map_err(|_| IntegrityError::InvalidManifest)?;
+            if let Some(entry) = lookup(digest)
+                && let Some(module) = entry.acquire(digest, length)
+            {
+                return Ok(ModuleBytes::Stored(module));
+            }
+        }
         let mut verifier = ContentVerifier::new(expected_size, expected_digest)
             .map_err(|_| IntegrityError::SizeMismatch)?;
         let mut buffer = allocate_source(length, source_headroom).map_err(IntegrityError::Limit)?;
@@ -408,7 +462,7 @@ pub async fn read_package_executable(
             verification::Error::DigestMismatch => IntegrityError::DigestMismatch,
             _ => IntegrityError::SizeMismatch,
         })?;
-        Ok(buffer)
+        Ok(ModuleBytes::File(buffer))
     }
     .await;
     close_after(virtual_file_system, file, result).await
