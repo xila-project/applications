@@ -29,8 +29,13 @@ Editable format 3 package manifests live in `packaging/`. They record the
 package identity and minimum Xila version (`xila_version`). The package
 workflow stages the WASI executable and its shortcuts, then builds and
 verifies a signed `.xpk` archive and its SHA-256 digest. Pull requests use a
-test signing key. Release jobs publish the signed archive, its digest and the
-presentation document in the GitHub release. That document pins the README at
+test signing key. Release jobs publish the signed archive, its digest, the
+presentation document and the component inventory in the GitHub release. The
+inventory is a CycloneDX document (`.cdx.json`) that names the packages, the
+module, the data files and the archive with their digests
+([decision 0085](documentation/decisions/0085-publish-a-component-inventory-of-each-application-bundle.md)).
+`mise run build:inventory` writes it after `mise run build:applications`. The
+presentation document pins the README at
 the released commit. The registry signs it when a maintainer adds it. Release
 jobs also commit the archive to the `gh-pages` branch, which
 GitHub Pages serves at

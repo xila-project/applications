@@ -42,6 +42,9 @@ run = "cargo test --locked --target wasm32-wasip1 -p xila-wasm --no-default-feat
 [tasks."build:applications"]
 extends = "ci:rust-wasi"
 
+[tasks."build:inventory"]
+extends = "ci:rust-wasi"
+
 [tasks."test:workspace"]
 extends = "ci:rust-wasi"
 
@@ -273,7 +276,7 @@ description = "Build and sign the staged application"
 run = "bash tools/ci/build_signed_package.sh"
 
 [tasks."ci:verify-package"]
-description = "Verify the produced package with xila-package, write its SHA-256 sidecar and report the digest"
+description = "Verify the produced package with xila-package, write its SHA-256 sidecar and its component inventory, and report the digest"
 run = "bash tools/ci/verify_package.sh"
 
 [tasks."ci:quality-extra"]

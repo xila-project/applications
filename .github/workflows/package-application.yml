@@ -40,6 +40,11 @@ jobs:
         with:
           name: wasi-applications
           path: ${{ runner.temp }}/wasi-applications
+      - name: "Setup | Download component inventories"
+        uses: actions/download-artifact@v8
+        with:
+          name: wasi-inventories
+          path: ${{ runner.temp }}/wasi-applications
       - name: "Setup | Locked package builder commit"
         id: package_manager
         run: mise run ci:package-manager-revision
