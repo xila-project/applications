@@ -191,14 +191,25 @@ boot and supports restart. Use firmware recovery at boot on other boards.
 
 ## Static address
 
-The `static-address` feature adds the **IPv4** page to each network interface.
-It is off by default. The page shows the present values and has three fields:
+The `static-address` feature adds the **IPv4** page to each network interface
+that has a hardware address. It is off by default. The page has three fields:
 the address with its prefix (`192.168.1.10/24`), the gateway and one DNS
 server. The gateway and the DNS server are optional. The gateway must be in the
 network of the address.
 
-The values apply to the running system only. Core stores no address
-configuration. To leave a wrong address, press **Use DHCP** or restart. If
-Core refuses a value, the interface returns to DHCP. The network stack of Core
-holds one DNS server. A Wi-Fi driver that restarts DHCP after a change of the
-access point can add a lease beside the static address.
+**Apply** and **Use DHCP** change the running system. They also save the values
+for the next start when the firmware enables
+`xila/network_persistent_configuration`, the user is root and the interface is
+an Ethernet or a Wi-Fi interface. If not, the page says that a restart restores
+the start configuration.
+
+To leave a wrong address, press **Use DHCP**. A restart does not remove a saved
+address. If Core refuses a value, the interface returns to DHCP and nothing is
+saved. **Apply** can close open connections, because it removes the old address.
+
+Do not enable the feature with the Espressif Wi-Fi driver before
+[platforms#764](https://github.com/xila-project/platforms/issues/764) is
+corrected. This driver also starts DHCP on an interface with a static address,
+at the start and when the network or the access point changes. The old gateway
+and DNS server stay, so the new network can be unusable. The page then shows
+"Address from DHCP" above the static values. **Use DHCP** removes them.

@@ -23,6 +23,8 @@
       "use_dhcp": "Usar DHCP",
       "not_saved": "Estos valores no se guardan. Un reinicio restaura la configuración de arranque.",
       "applied": "Aplicado hasta el próximo reinicio.",
+      "saved": "Aplicado y guardado.",
+      "save_failed": "Los valores están activos, pero no se pudieron guardar. Un reinicio restaura la configuración anterior.",
       "failed": "No se pueden aplicar los valores.",
       "failed_dhcp": "No se pueden aplicar los valores. Se usa DHCP.",
       "invalid_address": "Introduzca una dirección y un prefijo, por ejemplo 192.168.1.10/24.",

@@ -66,7 +66,7 @@ cargo nextest run --locked -p xila-transfer-application --features development_t
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 # The workspace run has one keyboard layout. This run covers the choice of the layout
 # and the number of upgrades.
-cargo nextest run --locked -p xila-settings --features xila/graphics_rendering_xrgb8888,keyboard-azerty,keyboard-qwertz,package-upgrade-count,static-address
+cargo nextest run --locked -p xila-settings --features xila/graphics_rendering_xrgb8888,keyboard-azerty,keyboard-qwertz,package-upgrade-count,static-address,xila/network_persistent_configuration
 cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
 cargo nextest run --locked -p xila-command-line-shell --features mqtt-command mqtt
 """

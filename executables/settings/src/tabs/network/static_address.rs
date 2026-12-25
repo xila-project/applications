@@ -1,25 +1,28 @@
 //! The IPv4 page of an interface: a static address, or DHCP.
 //!
-//! The values apply to the running network stack only. Core stores no address
-//! configuration, so a restart returns to the configuration of the start. This
-//! is also how a user leaves a wrong address. The DHCP button does it without a
-//! restart.
+//! The values apply to the running network stack. Core then stores them for the
+//! next start, if its `network_persistent_configuration` feature is on and the
+//! user is root. If not, a restart returns to the configuration of the start.
+//! The DHCP button is the way back from a wrong address.
 
 use super::open_interface;
 use crate::{Error, Result};
 use alloc::{format, string::String};
 use core::{ffi::CStr, net::Ipv4Addr, ptr::null_mut};
 use xila::{
+    executable::ExecutableContext,
     graphics::{Event, EventKind, lvgl},
     internationalization::t,
     log,
     network::{
         ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
-        GET_DNS_SERVER_COUNT, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT,
-        IpAddress, IpAddressAbi, IpCidr, IpCidrAbi, REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS,
-        REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE,
+        GET_DNS_SERVER_COUNT, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND, GET_ROUTE,
+        GET_ROUTE_COUNT, InterfaceKind, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi,
+        REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS, REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE,
+        STORES_CONFIGURATION,
     },
-    virtual_file_system::{File, VirtualFileSystem},
+    users::UserIdentifier,
+    virtual_file_system::File,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +34,7 @@ struct Configuration {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Request {
+pub(super) enum Request {
     Static {
         address: Ipv4Addr,
         prefix: u8,
@@ -94,11 +97,7 @@ fn check(
             return Err(Invalid::Gateway);
         }
     }
-    let name_server = match name_server.trim() {
-        // A name server on this host is valid.
-        text if text.starts_with("127.") => Some(text.parse().map_err(|_| Invalid::NameServer)?),
-        text => optional(text, Invalid::NameServer)?,
-    };
+    let name_server = optional(name_server, Invalid::NameServer)?;
     Ok(Request::Static {
         address,
         prefix,
@@ -213,17 +212,42 @@ pub(super) struct AddressPanel {
     apply: *mut lvgl::lv_obj_t,
     dhcp: *mut lvgl::lv_obj_t,
     status: *mut lvgl::lv_obj_t,
-    request: Option<Request>,
+    pub(super) request: Option<Request>,
+    can_save: bool,
 }
 
 /// The present configuration of an interface.
-pub(super) struct Present(Configuration);
+pub(super) struct Present {
+    configuration: Configuration,
+    can_save: bool,
+}
 
 impl Present {
     /// The caller must not hold the graphics lock.
-    pub(super) async fn read(file: &mut File<'_>) -> xila::io_error::Result<Self> {
-        read(file).await.map(Self)
+    pub(super) async fn read(
+        context: &ExecutableContext,
+        file: &mut File<'_>,
+    ) -> xila::io_error::Result<Self> {
+        Ok(Self {
+            configuration: read(file).await?,
+            can_save: can_save(context, file).await?,
+        })
     }
+}
+
+/// Whether `Manager::save_configuration` accepts this user and this interface.
+async fn can_save(
+    context: &ExecutableContext,
+    file: &mut File<'_>,
+) -> xila::io_error::Result<bool> {
+    if !STORES_CONFIGURATION || context.network_manager.is_none() {
+        return Ok(false);
+    }
+    let tasks = context.task_manager;
+    let task = tasks.get_current_task_identifier().await;
+    let kind = InterfaceKind::try_from(file.control(GET_KIND, &()).await?);
+    Ok(tasks.get_user(task) == Ok(UserIdentifier::ROOT)
+        && matches!(kind, Ok(InterfaceKind::Ethernet | InterfaceKind::WiFi)))
 }
 
 fn check_object(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
@@ -260,13 +284,15 @@ impl AddressPanel {
     /// Fill `page`, which is live and empty. The caller holds the graphics
     /// lock.
     pub(super) fn new(page: *mut lvgl::lv_obj_t, present: &Present) -> Result<Self> {
-        let configuration = present.0;
+        let configuration = present.configuration;
         unsafe {
             lvgl::lv_obj_set_flex_flow(page, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
             let mode = check_object(lvgl::lv_label_create(page))?;
-            // Above the fields, so that a user sees it before **Apply**.
-            let note = wrapped_label(page)?;
-            set_text(note, t!(c"network.address.not_saved"));
+            if !present.can_save {
+                // Above the fields, so that a user sees it before **Apply**.
+                let note = wrapped_label(page)?;
+                set_text(note, t!(c"network.address.not_saved"));
+            }
 
             let texts = [
                 configuration
@@ -306,6 +332,7 @@ impl AddressPanel {
                 dhcp,
                 status,
                 request: None,
+                can_save: present.can_save,
             };
             panel.show_mode(configuration.dhcp);
             set_text(status, c"");
@@ -322,12 +349,17 @@ impl AddressPanel {
         unsafe { set_text(self.mode, text) };
     }
 
-    /// Show a result and scroll to it. The display can be too small to show
-    /// it with the buttons.
-    unsafe fn show_status(&self, text: &CStr) {
+    /// Show a result and scroll to it, because the display can be too small to
+    /// show it with the buttons. Without a text, the mode is the result.
+    unsafe fn show_result(&self, text: &CStr) {
+        let result = if text.is_empty() {
+            self.mode
+        } else {
+            self.status
+        };
         unsafe {
             set_text(self.status, text);
-            lvgl::lv_obj_scroll_to_view(self.status, false);
+            lvgl::lv_obj_scroll_to_view(result, false);
         }
     }
 
@@ -356,27 +388,39 @@ impl AddressPanel {
                         Invalid::NameServer => t!(c"network.address.invalid_server"),
                     };
                     // SAFETY: as in `field`.
-                    unsafe { self.show_status(text) };
+                    unsafe { self.show_result(text) };
                 }
             }
         }
     }
 
-    /// Apply the request of an event and show the result. The caller must not
-    /// hold the graphics lock.
-    pub(super) async fn run_pending(
+    /// Apply a request, save it if possible, and show the result. The caller
+    /// must not hold the graphics lock.
+    pub(super) async fn apply_request(
         &mut self,
-        virtual_file_system: &VirtualFileSystem,
+        request: Request,
+        context: &ExecutableContext,
         interface: &str,
         graphics_manager: &'static xila::graphics::Manager,
     ) {
-        let Some(request) = self.request.take() else {
-            return;
-        };
-        let mut present = None;
+        let virtual_file_system = context.virtual_file_system;
+        let (mut present, mut saved) = (None, None);
         let result: Result<()> = async {
             let mut file = open_interface(virtual_file_system, interface).await?;
             let result = apply(&mut file, request).await;
+            // Core stores the present values: save them immediately.
+            if STORES_CONFIGURATION
+                && result.is_ok()
+                && self.can_save
+                && let Some(manager) = context.network_manager
+            {
+                let task = context.task_manager.get_current_task_identifier().await;
+                let result = manager.save_configuration(task, interface).await;
+                if let Err(error) = &result {
+                    log::error!("Failed to save the address of {}: {:?}", interface, error);
+                }
+                saved = Some(result.is_ok());
+            }
             // Also after an error: the page shows what the interface now has.
             present = read(&mut file).await.ok();
             let closed = file.close(virtual_file_system).await;
@@ -393,22 +437,42 @@ impl AddressPanel {
             if let Some(present) = present {
                 self.show_mode(present.dhcp);
             }
-            let text = match &result {
-                Ok(()) if request == Request::Dhcp => {
-                    // The static values are not the present ones.
-                    for field in self.fields {
-                        lvgl::lv_textarea_set_text(field, c"".as_ptr());
-                    }
-                    c""
+            if result.is_ok() && request == Request::Dhcp {
+                // The static values are not the present ones.
+                for field in self.fields {
+                    lvgl::lv_textarea_set_text(field, c"".as_ptr());
                 }
+            }
+            let text = match &result {
+                Ok(()) if saved == Some(false) => t!(c"network.address.save_failed"),
+                Ok(()) if request == Request::Dhcp => c"",
+                Ok(()) if saved.is_some() => t!(c"network.address.saved"),
                 Ok(()) => t!(c"network.address.applied"),
                 Err(_) if present.is_some_and(|present| present.dhcp) => {
                     t!(c"network.address.failed_dhcp")
                 }
                 Err(_) => t!(c"network.address.failed"),
             };
-            self.show_status(text);
+            self.show_result(text);
         }
+    }
+
+    /// Check that the page scrolls to an error and to the mode. The caller
+    /// holds the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn assert_results_are_visible(&mut self) {
+        let assert_visible = |object| unsafe {
+            let [mut area, mut page] = [lvgl::lv_area_t::default(); 2];
+            lvgl::lv_obj_get_coords(object, &mut area);
+            lvgl::lv_obj_get_coords(lvgl::lv_obj_get_parent(object), &mut page);
+            assert!(area.y1 >= page.y1 && area.y2 <= page.y2 && area.y1 < area.y2);
+        };
+        unsafe { lvgl::lv_textarea_set_text(self.fields[0], c"router".as_ptr()) };
+        self.handle_event(&Event::new(EventKind::Clicked, self.apply, None));
+        assert_eq!(self.request, None);
+        assert_visible(self.status);
+        unsafe { self.show_result(c"") };
+        assert_visible(self.mode);
     }
 }
 
@@ -423,12 +487,12 @@ mod tests {
     #[test]
     fn accepts_a_host_with_and_without_optional_fields() {
         assert_eq!(
-            check(" 192.168.1.10/24 ", "192.168.1.1", "127.0.0.1"),
+            check(" 192.168.1.10/24 ", "192.168.1.1", "1.1.1.1"),
             Ok(Request::Static {
                 address: address("192.168.1.10"),
                 prefix: 24,
                 gateway: Some(address("192.168.1.1")),
-                name_server: Some(address("127.0.0.1")),
+                name_server: Some(address("1.1.1.1")),
             })
         );
         assert_eq!(
@@ -467,7 +531,7 @@ mod tests {
         ] {
             assert_eq!(check(host, gateway, ""), Err(invalid), "{gateway}");
         }
-        for server in ["255.255.255.255", "0.0.0.0", "1.1.1.1 8.8.8.8", "127.x"] {
+        for server in ["255.255.255.255", "0.0.0.0", "1.1.1.1 8.8.8.8", "127.0.0.1"] {
             assert_eq!(
                 check(host, "", server),
                 Err(Invalid::NameServer),
@@ -478,27 +542,24 @@ mod tests {
 
     #[task::test]
     async fn applies_to_the_stack_and_returns_to_dhcp() {
-        let context = testing::initialize(false, false).await.context;
+        let context = testing::initialize(false, true).await.context;
         let task = context.task_manager.get_current_task_identifier().await;
         context
             .task_manager
-            .set_user(task, xila::users::UserIdentifier::ROOT)
+            .set_user(task, UserIdentifier::ROOT)
             .unwrap();
-        let network_manager =
-            alloc::boxed::Box::leak(alloc::boxed::Box::new(xila::network::initialize(
-                context.task_manager,
-                context.virtual_file_system,
-                context.time_manager,
-                &testing_support::RandomDevice,
-            )));
         let (packets, controller) = xila::network::create_loopback_device();
-        network_manager
+        context
+            .network_manager
+            .unwrap()
             .mount_interface(task, "test0", packets, controller, None)
             .await
             .unwrap();
         let mut file = open_interface(context.virtual_file_system, "test0")
             .await
             .unwrap();
+        // Core stores nothing for a loopback link.
+        assert!(!Present::read(context, &mut file).await.unwrap().can_save);
 
         let request = check("192.168.1.10/24", "192.168.1.1", "192.168.1.2").unwrap();
         apply(&mut file, request).await.unwrap();
@@ -530,5 +591,75 @@ mod tests {
             })
         );
         file.close(context.virtual_file_system).await.unwrap();
+    }
+
+    /// Run it with `xila/network_persistent_configuration`.
+    #[task::test]
+    async fn saves_the_values_for_the_next_start() {
+        use drivers_core::wifi::{MockWifiConfiguration, MockWifiController};
+
+        let context = testing::initialize(true, true).await.context;
+        let (tasks, files) = (context.task_manager, context.virtual_file_system);
+        let task = tasks.get_current_task_identifier().await;
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
+        let (controller, _runner) = MockWifiController::new(MockWifiConfiguration::demo()).unwrap();
+        let (packets, _) = xila::network::create_loopback_device();
+        let network_manager = context.network_manager.unwrap();
+        network_manager
+            .mount_interface(task, "wlan0", packets, controller, None)
+            .await
+            .unwrap();
+        let mut file = open_interface(files, "wlan0").await.unwrap();
+        let present = Present::read(context, &mut file).await.unwrap();
+        assert_eq!(present.can_save, STORES_CONFIGURATION);
+        if !STORES_CONFIGURATION {
+            return;
+        }
+
+        let graphics_manager = xila::graphics::ffi_manager();
+        let mut panel = {
+            let _guard = graphics_manager.lock().await;
+            // SAFETY: the guard holds the lock.
+            let page = unsafe { lvgl::lv_obj_create(lvgl::lv_screen_active()) };
+            AddressPanel::new(page, &present).unwrap()
+        };
+        let stored = async || {
+            let path = "/configuration/system/network-wlan0.json";
+            let mut text = alloc::vec::Vec::new();
+            File::read_from_path(files, task, path, &mut text)
+                .await
+                .unwrap();
+            String::from_utf8(text).unwrap()
+        };
+        let expect_status = async |panel: &AddressPanel, expected: &CStr| {
+            let _guard = graphics_manager.lock().await;
+            // SAFETY: the guard holds the lock, and the label is live.
+            let status = unsafe { CStr::from_ptr(lvgl::lv_label_get_text(panel.status)) };
+            assert_eq!(status, expected);
+        };
+
+        let request = check("192.168.1.10/24", "192.168.1.1", "").unwrap();
+        panel
+            .apply_request(request, context, "wlan0", graphics_manager)
+            .await;
+        expect_status(&panel, t!(c"network.address.saved")).await;
+        assert!(stored().await.contains("192.168.1.10"));
+
+        panel
+            .apply_request(Request::Dhcp, context, "wlan0", graphics_manager)
+            .await;
+        expect_status(&panel, c"").await;
+        assert!(!stored().await.contains("192.168.1.10"));
+
+        // The values are active when only the save fails. This directory is in
+        // the place of the temporary file of Core.
+        let temporary = "/configuration/system/network-wlan0.json.new";
+        files.create_directory(task, &temporary).await.unwrap();
+        panel
+            .apply_request(request, context, "wlan0", graphics_manager)
+            .await;
+        expect_status(&panel, t!(c"network.address.save_failed")).await;
+        assert!(!read(&mut file).await.unwrap().dhcp);
+        file.close(files).await.unwrap();
     }
 }

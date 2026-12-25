@@ -272,10 +272,18 @@ impl NetworkTab {
     /// graphics lock.
     pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
         #[cfg(feature = "static-address")]
-        if let Some(panel) = &mut self.configuration_panel {
-            panel
-                .run_pending(self.context.virtual_file_system, graphics_manager)
-                .await;
+        if let Some(panel) = &mut self.configuration_panel
+            && let Some(address) = &mut panel.address
+            && let Some(request) = address.request.take()
+        {
+            // The state of the work is large, and the work is rare.
+            Box::pin(address.apply_request(
+                request,
+                self.context,
+                &panel.interface,
+                graphics_manager,
+            ))
+            .await;
         }
         let Some(interface) = self.requested_panel.take() else {
             return;
@@ -284,7 +292,8 @@ impl NetworkTab {
         match Box::pin(InterfacePanel::new(
             self.context,
             interface,
-            self.tab_container,
+            // Over the tab bar: a small display has no height for two bars.
+            self.parent_tabview,
             graphics_manager,
         ))
         .await

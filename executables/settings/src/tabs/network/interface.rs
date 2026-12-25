@@ -33,11 +33,11 @@ impl Drop for PanelConstructionGuard {
 
 pub struct InterfacePanel {
     #[cfg(feature = "static-address")]
-    address: Box<AddressPanel>,
+    pub(super) address: Option<Box<AddressPanel>>,
     main_container: *mut lvgl::lv_obj_t,
 
     cancel_button: *mut lvgl::lv_obj_t,
-    interface: String,
+    pub(super) interface: String,
     wifi: Option<Box<WifiPanel>>,
 }
 
@@ -121,7 +121,12 @@ impl InterfacePanel {
         .await?;
         let station = station_capabilities(&mut file).await?;
         #[cfg(feature = "static-address")]
-        let present = Present::read(&mut file).await?;
+        // An interface without a hardware address cannot return to DHCP.
+        let present = if values[0].is_empty() {
+            None
+        } else {
+            Some(Present::read(context, &mut file).await?)
+        };
 
         let (panel, unused) = {
             let _guard = graphics_manager.lock().await;
@@ -132,7 +137,7 @@ impl InterfacePanel {
                 &values,
                 station,
                 #[cfg(feature = "static-address")]
-                &present,
+                present.as_ref(),
             )?
         };
         // `File::close` does not suspend, so a cancellation cannot drop the
@@ -154,7 +159,7 @@ impl InterfacePanel {
         file: File<'static>,
         values: &GeneralValues,
         station: Option<WifiCapabilities>,
-        #[cfg(feature = "static-address")] present: &Present,
+        #[cfg(feature = "static-address")] present: Option<&Present>,
     ) -> Result<(Self, Option<File<'static>>)> {
         // Create a container for the entire configuration panel
         let main_container = unsafe { lvgl::lv_obj_create(parent_tabview) };
@@ -217,7 +222,9 @@ impl InterfacePanel {
 
         // Each page has a tab. An interface with one page needs no tab bar.
         let mut unused = None;
-        let tabbed = station.is_some() || cfg!(feature = "static-address");
+        let tabbed = station.is_some();
+        #[cfg(feature = "static-address")]
+        let tabbed = tabbed || present.is_some();
         let (general, tabview) = if tabbed {
             let tabview = unsafe { lvgl::lv_tabview_create(main_container) };
             if tabview.is_null() {
@@ -246,10 +253,10 @@ impl InterfacePanel {
             }
         };
         #[cfg(feature = "static-address")]
-        let address = {
-            let page = Self::add_page(tabview, c"IPv4")?;
-            Box::new(AddressPanel::new(page, present)?)
-        };
+        let address = present
+            .map(|present| AddressPanel::new(Self::add_page(tabview, c"IPv4")?, present))
+            .transpose()?
+            .map(Box::new);
 
         let interface = Self {
             #[cfg(feature = "static-address")]
@@ -276,19 +283,6 @@ impl InterfacePanel {
         Ok(page)
     }
 
-    /// Do the work that an event asked for. The caller must not hold the
-    /// graphics lock.
-    #[cfg(feature = "static-address")]
-    pub async fn run_pending(
-        &mut self,
-        virtual_file_system: &xila::virtual_file_system::VirtualFileSystem,
-        graphics_manager: &'static graphics::Manager,
-    ) {
-        self.address
-            .run_pending(virtual_file_system, &self.interface, graphics_manager)
-            .await;
-    }
-
     pub fn needs_refresh(&self) -> bool {
         self.wifi.is_some()
     }
@@ -306,7 +300,9 @@ impl InterfacePanel {
             wifi.handle_event(event);
         }
         #[cfg(feature = "static-address")]
-        self.address.handle_event(event);
+        if let Some(address) = &mut self.address {
+            address.handle_event(event);
+        }
 
         if event.code == EventKind::Clicked && event.is_target(self.cancel_button) {
             log::information!("Cancel button clicked in interface panel");
@@ -534,7 +530,7 @@ mod tests {
                 let mut panel = InterfacePanel::new(
                     context,
                     String::from(name),
-                    network.tab_container,
+                    network.parent_tabview,
                     graphics_manager,
                 )
                 .await
@@ -555,7 +551,7 @@ mod tests {
                     assert_eq!(lvgl::lv_obj_get_child_count(panel.main_container), 2);
                     assert_eq!(
                         lvgl::lv_obj_check_type(content, &lvgl::lv_tabview_class),
-                        has_tabs || cfg!(feature = "static-address")
+                        has_tabs || (name != "tun0" && cfg!(feature = "static-address"))
                     );
                     assert!(close.x1 >= 0 && close.x2 < width);
                     assert!(close.y1 >= outer.y1 && close.y2 < height);
@@ -569,6 +565,10 @@ mod tests {
                     assert!(content.y1 > close.y2);
                     assert!(content.y2 <= outer.y2 && content.y2 < height);
                     assert!(content.y2 > content.y1);
+                }
+                #[cfg(feature = "static-address")]
+                if let Some(address) = &mut panel.address {
+                    address.assert_results_are_visible();
                 }
                 let click = Event::new(EventKind::Clicked, panel.cancel_button, None);
                 assert!(!panel.handle_event(&click));
