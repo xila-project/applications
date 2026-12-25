@@ -6,6 +6,7 @@ use core::{
     time::Duration,
 };
 use ed25519_dalek::{Signer, SigningKey};
+use embassy_futures::select::{Either, select};
 use manifest::{Manifest, ManifestFile, SuitePublicKey, XilaVersion};
 use std::sync::Mutex;
 use verification::Sha256Verifier;
@@ -16,7 +17,7 @@ use xila::{
         Size,
     },
     lifecycle, services,
-    task::{EnvironmentVariable, JoinHandle, TaskIdentifier, signal::Signal},
+    task::{self, EnvironmentVariable, JoinHandle, TaskIdentifier, signal::Signal},
     users::UserIdentifier,
     virtual_file_system::File,
 };
@@ -153,6 +154,18 @@ pub async fn boot(
         .spawn(task, "Services", None, supervisor)
         .await
         .unwrap()
+}
+
+/// Panics with the messages of the service if `future` does not end in time.
+pub async fn with_limit(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    future: impl Future<Output = ()>,
+) {
+    let limit = task::sleep(Duration::from_secs(20));
+    if let Either::Second(()) = select(future, limit).await {
+        panic!("no end after 20 seconds: {}", errors(context, task).await);
+    }
 }
 
 /// Stops the services as before a restart.

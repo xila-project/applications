@@ -2,7 +2,9 @@
 
 use super::*;
 use network_guest::GUEST;
-use service_installation::{archive, boot, errors, mount_messages, prepare, shell, shut_down};
+use service_installation::{
+    archive, boot, errors, mount_messages, prepare, shell, shut_down, with_limit,
+};
 
 const INSTALL: &str = "package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.pub --allow-services";
 const HOME: &str = "/users/service.dev.xila.modbus-mqtt";
@@ -52,7 +54,8 @@ async fn the_installed_service_reads_a_device_as_the_user_of_its_package() {
     vfs.remove(task, path).await.unwrap();
 
     // The first boot creates the directory of the configuration.
-    boot(context, task).await.0.join().await;
+    let first_boot = boot(context, task).await.0.join();
+    with_limit(context, task, first_boot).await;
     let messages = errors(context, task).await;
     assert!(messages.contains(HOME), "{messages}");
     let meter = PORT + 1;
@@ -65,12 +68,11 @@ async fn the_installed_service_reads_a_device_as_the_user_of_its_package() {
     File::write_to_path(vfs, task, path, configuration.as_bytes())
         .await
         .unwrap();
-    let target =
-        format!("{HOME}/applications/dev.xila.modbus-mqtt/configuration/configuration.json");
-    assert!(README.contains(&target));
-    shell(context, task, &format!("cp {path} {target}"))
-        .await
-        .unwrap();
+    let copy = format!(
+        "cp {path} {HOME}/applications/dev.xila.modbus-mqtt/configuration/configuration.json"
+    );
+    assert!(README.contains(&copy));
+    shell(context, task, &copy).await.unwrap();
 
     let mut device = Meter::listen(context, meter).await;
     let mut broker = Broker::listen(context, PORT).await;
@@ -87,9 +89,6 @@ async fn the_installed_service_reads_a_device_as_the_user_of_its_package() {
         expect_availability(&mut broker, "available").await;
         expect_value(&mut broker, "voltage", "230.1").await;
     };
-    let limit = task::sleep(Duration::from_secs(20));
-    if let Either::Second(()) = select(with_meter(meter, values), limit).await {
-        panic!("no value: {}", errors(context, task).await);
-    }
+    with_limit(context, task, with_meter(meter, values)).await;
     shut_down(context, supervisor).await;
 }
