@@ -382,6 +382,7 @@ async fn skips_local_packages_and_refuses_overrides() {
         &["--allow-untrusted"][..],
         &["--public-key", KEY_PATH],
         &["--repository", "xila"],
+        &["--registry-files", "/temporary/registry"],
         &[NAME],
     ] {
         assert!(

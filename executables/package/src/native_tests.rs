@@ -868,6 +868,7 @@ async fn a_package_with_services_is_refused() {
 
 mod downgrade;
 mod recovery;
+mod registry_files;
 #[cfg(feature = "package-services")]
 mod services;
 #[cfg(feature = "prepare-webassembly-with-wamr")]

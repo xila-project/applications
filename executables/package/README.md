@@ -8,6 +8,7 @@ or launcher registration.
 sudo package install dev.xila.clock
 sudo package install dev.xila.clock@0.1.0 --repository xila
 sudo package install /temporary/clock.xpk
+sudo package install /temporary/clock.xpk --registry-files /temporary/registry
 sudo package install /temporary/clock.xpk --public-key /temporary/developer.pub
 sudo package install /temporary/clock.xpk --allow-untrusted
 sudo package upgrade dev.xila.clock
@@ -48,6 +49,9 @@ the offered generation.
   entry of that exact name and version in the configured repositories, and
   requires the entry to pin this archive. Only registry metadata is fetched;
   the archive never leaves the device.
+- `--registry-files DIRECTORY` reads this metadata from a local directory, for
+  a device without a network. The checks are the same. See
+  [Local registry files](#local-registry-files).
 - `--public-key PATH` instead verifies a local archive with an explicitly
   trusted suite-tagged public key file for offline sideloading. The key does
   not become trusted for other packages. The installed origin pins it.
@@ -154,6 +158,47 @@ installed origin records. Before updating a device, keep independent evidence
 of its trusted keys and package origins. Reseed the device with verified new
 pins and packages, or migrate those records from the independently trusted
 state.
+
+## Local registry files
+
+`package install ARCHIVE --registry-files DIRECTORY` installs an archive on a
+device without a network. `package upgrade` has the same option. The directory
+has the layout of the registry. Each file needs its signature in `<file>.sig`:
+
+| File | Necessary |
+| --- | --- |
+| `root.json` | always |
+| `index.json` | always |
+| `packages/<name with / for each dot>/<version>.json` | always, for the version of the archive |
+| `rotations/<name with / for each dot>/<generation>.json` | for each package key after the installed one |
+| `roots/<version>.json` | for each version from the saved one, when no saved root key signed `root.json` |
+
+- The device trusts the root key of its configured repository, not the
+  directory. With more than one repository, select one with `--repository`. An
+  upgrade uses the repository of the installed package.
+- Each check of a network installation applies: root key, repository key, entry,
+  withdrawal, package key, signature and hashes. The code is the same.
+- The installer refuses a missing, changed or older file. With this option it
+  does not send a request, and it does not use a weaker check.
+- The option does not apply with `--public-key` or `--allow-untrusted`, to a
+  package name or to `--all`.
+- The device saves the accepted versions, as with a network. It then refuses an
+  older root or index from the directory and from the server.
+
+Two limits are important for a device without a network:
+
+- **The expiry date depends on the clock.** Board firmware starts the clock at
+  its build date. Until the clock is set, the installer only refuses an index
+  that expired before the build of the firmware. It does not find an index that
+  expired after the build. Set the clock before the installation: log in as root
+  and run `date --set 2026-12-25T12:00:00Z` with the present time. If the clock
+  has no time, the installer refuses the index.
+- **The first files have no saved version to compare with.** A new device accepts
+  older files that are signed and not expired. Such an index can list a version
+  that the registry withdrew later. Copy the files from the registry immediately
+  before the installation.
+
+See [decision 0084](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md).
 
 ## Installation, upgrade and removal
 
@@ -493,3 +538,4 @@ The application must be explicitly registered in each native platform's
 - [0064. Install package services only on approval](../../documentation/decisions/0064-install-package-services-on-approval.md)
 - [0073. Discard a pinned developer key only for a named package](../../documentation/decisions/0073-discard-a-developer-key-only-for-a-named-package.md)
 - [0077. Bind code store entries to package transactions](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
+- [0084. Install a local archive with local registry files](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md)
