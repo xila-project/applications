@@ -47,3 +47,14 @@ caller cannot name a user.
 ## Consequences
 
 The root account has no password record, so the tab refuses it.
+
+The check and the change are two operations of Core, and the change finds the
+account by its name. An administrator can change the account between them:
+
+- If the administrator renames the account and gives its name to another
+  account, the change sets the password of the other account.
+- If the administrator sets a new password, the change replaces it.
+
+A user cannot cause this alone, and the time between the two operations is
+short. [Core #1525](https://github.com/xila-project/core/issues/1525) tracks
+one operation that does both under one lock.

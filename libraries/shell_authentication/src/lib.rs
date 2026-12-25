@@ -261,8 +261,8 @@ pub enum PasswordChangeError {
 ///
 /// One root task checks `current` against the retry limit of the logins and,
 /// only after a success, sets `new`. The user comes from the identity of the
-/// task, so a caller cannot change the password of another user. The root
-/// account has no password record.
+/// task, so a caller cannot name another user. The root account has no password
+/// record.
 pub async fn change_own_password<P>(
     context: authentication::Context<'static>,
     time: &'static time::Manager<'static>,
@@ -300,6 +300,11 @@ where
                     return Err(PasswordChangeError::System);
                 }
             }
+            // The check and the change are two operations of Core, and the change
+            // finds the account by its name (xila-project/core#1525). If an
+            // administrator gives the name to another account between them, the
+            // change sets the password of that account. If an administrator sets
+            // a new password between them, the change replaces it.
             authentication::user::change_user_password(&context, &name, new.as_ref())
                 .await
                 .map_err(|_| PasswordChangeError::System)

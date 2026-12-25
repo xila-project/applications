@@ -163,6 +163,9 @@ impl PasswordTab {
             lvgl::lv_label_set_text(self.password_status_label, message_cstr.as_ptr());
 
             lvgl::lv_theme_shadcn_set_error(self.password_status_label, is_error);
+
+            // The status is below the button, and can be outside a small display.
+            lvgl::lv_obj_scroll_to_view(self.password_status_label, false);
         }
     }
 

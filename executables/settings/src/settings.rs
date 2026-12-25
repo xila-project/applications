@@ -252,6 +252,8 @@ pub(crate) mod tests {
     use xila::{
         file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations},
         io_error,
+        task::TaskIdentifier,
+        users::GroupIdentifier,
     };
 
     /// Set to make the stalled device fail, so that the task that waits for
@@ -287,6 +289,32 @@ pub(crate) mod tests {
         fn write(&self, _: &mut Context<'_>, _: &[u8], _: u64) -> Poll<io_error::Result<usize>> {
             Poll::Pending
         }
+    }
+
+    /// Give `task` the identity of `user`, with the primary group of the user.
+    /// The root group can write to the system directories.
+    fn take_identity(
+        context: &'static xila::executable::ExecutableContext,
+        task: TaskIdentifier,
+        user: UserIdentifier,
+    ) -> GroupIdentifier {
+        let group = context.users_manager.get_user_primary_group(user).unwrap();
+        assert_ne!(group, GroupIdentifier::ROOT);
+        context.task_manager.set_user(task, user).unwrap();
+        context.task_manager.set_group(task, group).unwrap();
+        group
+    }
+
+    /// Give the root identity back to `task`.
+    fn restore_root(context: &'static xila::executable::ExecutableContext, task: TaskIdentifier) {
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        context
+            .task_manager
+            .set_group(task, GroupIdentifier::ROOT)
+            .unwrap();
     }
 
     /// Whether `password` logs `name` in. Account records are readable by
@@ -347,10 +375,7 @@ pub(crate) mod tests {
     ) {
         shell_authentication::reset_for_tests();
         let task = context.task_manager.get_current_task_identifier().await;
-        context
-            .task_manager
-            .set_user(task, UserIdentifier::ROOT)
-            .unwrap();
+        restore_root(context, task);
         let authentication_context = xila::authentication::Context {
             virtual_file_system: context.virtual_file_system,
             task_manager: context.task_manager,
@@ -395,7 +420,7 @@ pub(crate) mod tests {
         assert_eq!(status, system);
         drop(settings);
 
-        context.task_manager.set_user(task, user).unwrap();
+        let group = take_identity(context, task, user);
         let mut settings = Settings::new(context).await.unwrap();
 
         // A wrong current password changes nothing.
@@ -410,6 +435,7 @@ pub(crate) mod tests {
         assert!(!accepts(context, name, "first-password").await);
         // The task of Settings does not keep the root identity.
         assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+        assert_eq!(context.task_manager.get_group(task).unwrap(), group);
 
         // After three wrong passwords, the retry limit refuses the right one.
         for _ in 0..3 {
@@ -421,12 +447,10 @@ pub(crate) mod tests {
         assert_eq!(status, wait);
         assert!(accepts(context, name, "eight888").await);
         assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+        assert_eq!(context.task_manager.get_group(task).unwrap(), group);
         drop(settings);
 
-        context
-            .task_manager
-            .set_user(task, UserIdentifier::ROOT)
-            .unwrap();
+        restore_root(context, task);
         let mut other_after = alloc::vec::Vec::new();
         xila::virtual_file_system::File::read_from_path(
             context.virtual_file_system,
@@ -454,10 +478,7 @@ pub(crate) mod tests {
         graphics: &'static graphics::Manager,
     ) {
         let task = context.task_manager.get_current_task_identifier().await;
-        context
-            .task_manager
-            .set_user(task, UserIdentifier::ROOT)
-            .unwrap();
+        restore_root(context, task);
         let file_system = context.virtual_file_system;
         let authentication_context = xila::authentication::Context {
             virtual_file_system: file_system,
@@ -481,7 +502,7 @@ pub(crate) mod tests {
             .mount_character_device(task, record, StalledDevice)
             .await
             .unwrap();
-        context.task_manager.set_user(task, user).unwrap();
+        let group = take_identity(context, task, user);
         let mut settings = Settings::new(context).await.unwrap();
         {
             let _guard = graphics.lock().await;
@@ -505,23 +526,51 @@ pub(crate) mod tests {
                 );
                 // Only the short-lived task of the change is root.
                 assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+                assert_eq!(context.task_manager.get_group(task).unwrap(), group);
                 xila::task::yield_now().await;
             }
             // Leaving the block cancels the wait of Settings.
         }
         drop(settings);
         assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+        assert_eq!(context.task_manager.get_group(task).unwrap(), group);
 
-        // Let the root task end, then restore the record.
-        critical_section::with(|section| RELEASE.borrow(section).set(true));
-        WAITER.wake();
+        // The root task still holds the check of the password.
+        let start =
+            || shell_authentication::Attempt::start(user, context.time_manager.monotonic_now());
         for _ in 0..32 {
+            assert!(matches!(start(), Err(shell_authentication::Refusal::Busy)));
             xila::task::yield_now().await;
         }
-        context
-            .task_manager
-            .set_user(task, UserIdentifier::ROOT)
-            .unwrap();
+
+        // Let the root task end.
+        critical_section::with(|section| RELEASE.borrow(section).set(true));
+        WAITER.wake();
+        let mut attempt = start();
+        for _ in 0..1024 {
+            if attempt.is_ok() {
+                break;
+            }
+            xila::task::yield_now().await;
+            attempt = start();
+        }
+
+        // The interrupted check counts: two more failures reach the limit.
+        for _ in 0..2 {
+            let Ok(admitted) = attempt else {
+                panic!("the check of the root task must end and count one time");
+            };
+            admitted.record_failure(context.time_manager.monotonic_now());
+            drop(admitted);
+            attempt = start();
+        }
+        assert!(matches!(
+            attempt,
+            Err(shell_authentication::Refusal::LockedOut(_))
+        ));
+
+        // Restore the record.
+        restore_root(context, task);
         file_system.unmount(record, false).await.unwrap();
         file_system.rename(task, &backup, &record).await.unwrap();
         shell_authentication::reset_for_tests();
