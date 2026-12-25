@@ -208,15 +208,20 @@ async fn long_press_renames_transfers_and_deletes() {
         screen.dialog(0).await;
         wait_for(vfs, task, "/test/note", true).await;
 
-        // A long press that arrives before the name field opens closes the field.
+        // The browser drops a long press that arrives before the name field opens. The
+        // field stays open until the user cancels it.
         screen.long_press(ITEM).await;
         screen.wait_dialog(None).await;
         screen.long_press(FOLDER).await;
         screen.dialog(0).await;
+        screen.bar().await;
         for _ in 0..20 {
             sleep().await;
         }
+        assert!(screen.bar_visible().await);
+        screen.send(BAR, 0, lv_event_code_t_LV_EVENT_CLICKED).await;
         assert!(!screen.bar_visible().await);
+        wait_for(vfs, task, "/test/note", true).await;
 
         // A cancelled deletion keeps the file. A confirmed one removes it.
         screen.long_press(ITEM).await;
