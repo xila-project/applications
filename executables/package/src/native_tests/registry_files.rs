@@ -221,7 +221,8 @@ async fn older_local_registry_files_are_refused() {
 async fn an_oversized_local_signature_is_refused() {
     let device = Device::new().await;
     let mut registry = Registry::mount(&device).await;
-    let release = Fixture::native("1.0.0", &signer(1));
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
     registry.publish(&[&release]);
     copy(&device, &registry).await;
     let local = format!("{FILES}/{ROOT_PATH}{SIGNATURE_SUFFIX}");
