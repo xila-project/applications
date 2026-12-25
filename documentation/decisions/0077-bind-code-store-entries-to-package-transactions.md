@@ -24,8 +24,8 @@ after a failure, the installer reconciles the store:
 
 1. Take the package lock. Stop if the package journal is still open.
 2. Clear the index. Stop if the board could not open its store: each program runs from its file.
-3. Resolve each claim. If the origin of the package no longer has the archive digest of the claim,
-   retire the image, then delete the claim.
+3. Find the live claims: the origin of the package still has the archive digest of the claim, and the
+   stored image has the digest of the claim. Retire each other active image. Then delete the other claims.
 4. For each installed package with an authenticated key, select the images that exist. Prepare a
    missing one from the sealed bundle: reserve, read the file, compare it with the digest in the
    signed manifest, prepare, write, verify the flash, write the claim, activate.
@@ -45,11 +45,16 @@ the generation. A rename publishes it.
 | 70 | 96 or less | Package name |
 
 The signed manifest gives the original digest, the length and the path of that file. Each format
-keeps the first two fields, so a firmware with another format can retire the image.
+keeps the first two fields and changes the format number.
 
-The claim comes before the activation, and the retirement comes before the deletion of the claim.
-Each active image thus has a claim while the file system and the store have the same history. The
-installer must be the only writer of the partition.
+The installer must be the only writer of the partition. It can then retire an image that no live claim
+names, without knowing its history. This rule covers a damaged image, another format, a claim that
+cannot be read, a new root file system beside an old store, and a retired image that a damaged bank of
+the store returns. Only one claim of a program is live. A wrong retirement costs one preparation,
+because the file stays. If a running program holds the extent or the memory is short, the program also
+uses its file until a later command. Thus only a missing image or a different digest shows that an image
+is wrong. After another error of the store, the claim stays live, and the runner checks the image again.
+An error of the file system can still retire a correct image.
 
 A module above a limit of `ImageIndex::limits` stays in its file:
 
@@ -75,22 +80,18 @@ After a failure the program runs from its file. The installer writes one warning
 the program and the error. The next command that changes packages tries again. The preparation comes
 before the first erase, so a refused module costs no flash.
 
-After a lost activation another image can use the same generation number. The installer thus
-compares the digest before it retires.
+After a lost activation another image can use the same generation number. The installer compares the
+digest too, so the claim is not live. `Store::next_active` and `Store::retire(generation, digest)` of
+Core give the active images and check the digest of the record.
 
-Limits until Applications uses a Core with `Store::retire(generation, digest)`: the present function
-does not compare the digest, so the installer first acquires the image, which hashes its bytes.
-A damaged image fails this check. It is never selected, and the installer prepares another one, but
-its extent and its claim stay until the store is erased. A claim that cannot be read or has an
-unknown digest suite also stays. Without a claim, an active image is never found: a new root file
-system beside an old store loses the claims, and a damaged bank of the store can return a retired
-image. Core must first list its active images. No board can use the feature before that.
+After a firmware update with smaller limits, an image above them keeps its extent until its package
+changes.
 
 ## Impact on the design priorities
 
-On `thumbv7em-none-eabihf`, a firmware that already has the runner and the store reader pays 9408 bytes
-of flash for the installation (465072 to 474480) and no static RAM. With the feature off, the size
-does not change (289144 bytes for the command alone).
+On `thumbv7em-none-eabihf`, a firmware that already has the runner and the store reader pays 10352 bytes
+of flash for the installation (469928 to 480280) and no static RAM. With the feature off, the size
+does not change.
 
 The preparation needs heap for the module and for the structures of its validation, which
 0075 lists. It does not need the interpreter stack or the linear memory of the guest. The installer

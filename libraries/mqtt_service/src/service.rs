@@ -115,7 +115,7 @@ impl<'a> Session<'a> {
                 None => return Ok(()),
                 Some(Event::Message(message)) => (self.on_message)(&message),
                 Some(Event::Disconnected { error }) => return Err(reason(error, true)),
-                Some(Event::Connected { .. }) => {}
+                Some(Event::Connected { .. } | Event::Completed { .. }) => {}
             }
         }
     }

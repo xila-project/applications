@@ -49,3 +49,7 @@ debug = true
 
 [patch.crates-io]
 littlefs2-sys = { git = "https://github.com/xila-project/core", branch = "main" }
+# Temporary: one silent host stops the address requests for all hosts in smoltcp 0.14.0.
+# This is the entry of Core, which Cargo does not read from there. Remove it with the
+# entry of Core (Core decision 0422).
+smoltcp = { git = "https://github.com/smoltcp-rs/smoltcp", rev = "278d3b404d3737c8a145637eba73a162c9244eb5" }

@@ -1,6 +1,6 @@
 //! Installed WebAssembly modules in the code store, also after each power cut.
 use super::{
-    recovery::{UpgradeDisk, mount},
+    recovery::{UpgradeDisk, mount, on_disk},
     *,
 };
 use crate::images::{Image, ImageIndex, Limits, hash};
@@ -13,6 +13,8 @@ use xila::{
 
 const ARCHIVE: &str = "/temporary/image.xpk";
 const CLAIMS: &str = "/configuration/system/packages/images";
+/// A second package.
+const OTHER: &str = "example.xila.other";
 const PROGRAM_PATH: &str = "executables/hello.wasm";
 const BLOCK: u32 = 4096;
 /// The position of the store in the recorded writes, behind the disk.
@@ -102,7 +104,8 @@ impl ImageIndex for Index {
     }
 
     fn select(&self, image: Image<'_>) {
-        assert_eq!((image.package, image.path), (NAME, PROGRAM_PATH));
+        assert!([NAME, OTHER].contains(&image.package));
+        assert_eq!(image.path, PROGRAM_PATH);
         let selection = (image.generation, image.original, image.stored);
         self.selected.borrow_mut().push(selection);
     }
@@ -367,40 +370,73 @@ async fn refused_programs_stay_in_their_file() {
 }
 
 #[task::test]
-async fn claims_retire_only_their_own_image() {
+async fn an_image_without_a_live_claim_retires() {
     let mut device = Device::new().await;
+    // One extent: a new image needs the retirement of the old one.
     let index = Index::open(None, &erased(1));
     supply(&device, "1.0.0", FIRST).await;
     index.run(&mut device, INSTALL).await;
-    let generation = index.check(FIRST);
-
-    // A firmware with another preparation retires the image and makes its own.
-    let claim = format!("{CLAIMS}/{generation}");
-    let mut bytes = read(&device, &claim).await;
-    bytes[33] += 1;
-    write(device.vfs, device.task, &claim, &bytes).await;
-    index.run(&mut device, RECOVER).await;
-    assert_ne!(index.check(FIRST), generation);
-
-    // The activation of the claim was lost, and another image got its number.
-    let index = Index::open(None, &erased(2));
-    let other = [7; 32];
-    let mut writer = index.store.reserve(32).unwrap();
-    writer.write(&other).unwrap();
-    let number = writer.verify(digest(&other)).unwrap().activate().unwrap();
-    bytes[33] -= 1;
-    let claim = format!("{CLAIMS}/{number}");
-    write(device.vfs, device.task, &claim, &bytes).await;
-    index.run(&mut device, RECOVER).await;
-    assert_ne!(index.check(FIRST), number);
+    // The digest suite, the stored digest, the format, the archive and the package of
+    // the claim. Then the claim is lost, as with a new root file system.
+    for change in [Some(0), Some(1), Some(33), Some(38), Some(70), None] {
+        let generation = index.check(FIRST);
+        let claim = format!("{CLAIMS}/{generation}");
+        if let Some(position) = change {
+            let mut bytes = read(&device, &claim).await;
+            bytes[position] ^= 1;
+            write(device.vfs, device.task, &claim, &bytes).await;
+        } else {
+            let path = Path::from_str(&claim);
+            device.vfs.remove(device.task, path).await.unwrap();
+        }
+        index.run(&mut device, RECOVER).await;
+        assert_ne!(index.check(FIRST), generation, "{change:?}");
+        assert!(!on_disk(&device, &claim).await);
+    }
     index.run(&mut device, REMOVE).await;
-    let other = index.store.acquire(number, digest(&other), Check::Always);
-    assert!(other.is_ok());
+    assert_eq!(index.store.next_active(0), Ok(None));
 
-    // A damaged image is not used. Its extent stays until the store compares digests
-    // without the bytes (decision 0077).
+    // An image that is busy for a short time is not wrong. Each program keeps its image.
+    let index = Index::open(None, &erased(2));
+    index.run(&mut device, INSTALL).await;
+    let generation = index.check(FIRST);
+    let key = signer(1);
+    let mut other = Fixture::webassembly("1.0.0", &key);
+    (other.name, other.program_bytes) = (OTHER, SECOND);
+    write(device.vfs, device.task, ARCHIVE, &other.archive()).await;
+    index.run(&mut device, INSTALL).await;
+    let selected = index.selected.borrow().clone();
+    assert_eq!(selected.len(), 2);
+    let image = prepared(FIRST);
+    let acquire = |_| {
+        index
+            .store
+            .acquire(generation, digest(&image), Check::FirstUse)
+    };
+    let leases: Vec<_> = (0..u8::MAX).map(acquire).collect();
+    index.run(&mut device, RECOVER).await;
+    assert_eq!(*index.selected.borrow(), selected);
+    drop(leases);
+    index.run(&mut device, &["remove", OTHER]).await;
+    assert_eq!(index.check(FIRST), generation);
+    supply(&device, "1.0.0", FIRST).await;
+
+    // Two claims of one program.
+    let claim = read(&device, &format!("{CLAIMS}/{generation}")).await;
+    let mut writer = index.store.reserve(image.len() as u32).unwrap();
+    writer.write(&image).unwrap();
+    let verified = writer.verify(digest(&image)).unwrap();
+    let other = format!("{CLAIMS}/{}", verified.activate().unwrap());
+    write(device.vfs, device.task, &other, &claim).await;
+    index.run(&mut device, RECOVER).await;
+    let kept = index.check(FIRST);
+    assert_eq!(index.store.next_active(0).unwrap().unwrap().0, kept);
+    assert_eq!(index.store.next_active(kept), Ok(None));
+    index.run(&mut device, REMOVE).await;
+
+    // A damaged image.
     let disk = UpgradeDisk::new();
-    let mut flash = erased(2);
+    let mut flash = erased(1);
     let index = Index::open(Some(disk), &flash);
     *disk.recorded.lock().unwrap() = Some(Vec::new());
     index.run(&mut device, INSTALL).await;
@@ -410,4 +446,27 @@ async fn claims_retire_only_their_own_image() {
     let index = Index::open(None, &flash);
     index.run(&mut device, RECOVER).await;
     assert_ne!(index.check(FIRST), generation);
+}
+
+#[task::test]
+async fn a_withdrawn_version_changes_no_image() {
+    let mut device = Device::new().await;
+    let index = Index::open(None, &erased(2));
+    let key = signer(1);
+    let mut old = Fixture::webassembly("1.0.0", &key);
+    old.program_bytes = FIRST;
+    let mut new = Fixture::webassembly("2.0.0", &key);
+    new.program_bytes = SECOND;
+    let mut registry = Registry::mount(&device).await;
+    registry.withdrawn = vec![(NAME, "2.0.0")];
+    registry.publish(&[&old, &new]);
+    index.run(&mut device, &["install", NAME]).await;
+    let generation = index.check(FIRST);
+
+    let arguments = ["upgrade".into(), format!("{NAME}@2.0.0")];
+    let refused = crate::run(&mut device.standard, &arguments, index).await;
+    let error = refused.unwrap_err();
+    assert!(error.contains(WITHDRAWAL_REASON), "{error}");
+    assert_eq!(index.check(FIRST), generation);
+    assert_eq!(index.store.next_active(generation), Ok(None));
 }

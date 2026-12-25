@@ -51,7 +51,7 @@
 extern crate std;
 
 use super::device_file::set_waiting;
-use mqtt_frames::{Command, DEVICE_PATH, Error, EventReader};
+use mqtt_frames::{Command, DEVICE_PATH, Error, EventReader, NO_IDENTIFIER};
 pub use mqtt_frames::{
     Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, Message, Protocol, Quality,
 };
@@ -108,13 +108,17 @@ impl Client {
     /// quality of a message to `maximum_quality`.
     pub fn subscribe(&mut self, filter: &str, maximum_quality: Quality) -> io::Result<()> {
         self.send(&Command::Subscribe {
+            identifier: NO_IDENTIFIER,
             filter,
             maximum_quality,
         })
     }
 
     pub fn unsubscribe(&mut self, filter: &str) -> io::Result<()> {
-        self.send(&Command::Unsubscribe { filter })
+        self.send(&Command::Unsubscribe {
+            identifier: NO_IDENTIFIER,
+            filter,
+        })
     }
 
     /// Publishes a message. With `retain`, the broker keeps it for later
@@ -127,6 +131,7 @@ impl Client {
         retain: bool,
     ) -> io::Result<()> {
         self.send(&Command::Publish {
+            identifier: NO_IDENTIFIER,
             topic,
             payload,
             quality,
