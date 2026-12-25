@@ -11,6 +11,8 @@ use wasm_response::json::push_string;
 pub const AVAILABILITY: &str = "availability";
 pub const AVAILABLE: &str = "available";
 pub const UNAVAILABLE: &str = "unavailable";
+/// The payload that makes Home Assistant show an unknown state.
+pub const UNKNOWN: &str = "None";
 
 pub fn availability(configuration: &Configuration, device: &Device) -> String {
     format!(

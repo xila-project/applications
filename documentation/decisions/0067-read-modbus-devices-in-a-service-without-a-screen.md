@@ -19,6 +19,7 @@ Energy meters, heating systems and inverters give their values over Modbus. Home
 - One request reads neighbouring registers. It never reads an address that the configuration does not name, because a device can refuse the complete request for one such address. After such a refusal, the service reads these registers one at a time.
 - One task reads the devices one after the other. A connection and an answer have a limit of 3 seconds. A device ends its turn after 1 second, and continues with the register that waits longest. After a failure, the delay before the next attempt doubles from 1 second to 60 seconds.
 - A value goes out when it changes, and at the latest after the longest period. The broker does not retain it, so a subscriber never gets an old value as a new one. The availability and the discovery messages are retained.
+- After a failed read, the service publishes `None` as the value. Home Assistant then shows an unknown state, not the last value.
 - The MQTT device of Core has no last will. The discovery message therefore has an expiry time of two times the longest period.
 - The unique identifier in Home Assistant comes from the topic prefix and the names. A name has no `-`, which joins them, so two registers cannot get the same identifier.
 - The package tools accept a package with services and without a shortcut. The list `SERVICES` holds such packages. Continuous integration builds, signs with a throwaway key and verifies them. No release publishes them.
@@ -45,6 +46,7 @@ Energy meters, heating systems and inverters give their values over Modbus. Home
 - A silent device delays the others by 3 seconds for each attempt. A slow device delays them by at most its turn of 1 second and one request, which can take 3 seconds for a new connection and 3 seconds for the answer.
 - The broker keeps `available` after the Xila device loses its power. A subscriber other than Home Assistant must look at the age of the values.
 - A new configuration needs a restart of the service.
+- The service has no check of its own for a lost network. It has no upper limit for the time until it connects again.
 - The service is not tested on a board. The boards do not mount the devices yet ([Platforms #519](https://github.com/xila-project/platforms/issues/519)) and do not start services yet ([Platforms #554](https://github.com/xila-project/platforms/issues/554)).
 
 ## References
