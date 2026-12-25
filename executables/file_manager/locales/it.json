@@ -1,7 +1,7 @@
 {
   "actions": {
     "cancelled": "Azione annullata",
-    "cancelled_copy": "L'origine è invariata. La copia incompleta è stata rimossa.",
+    "cancelled_copy": "L’origine è invariata. La copia incompleta è stata rimossa.",
     "cancelled_deletion": "Gli elementi già eliminati restano eliminati.",
     "choose_destination": "Scegli un’azione e poi una cartella di destinazione.",
     "confirm_delete": "Eliminare definitivamente questo elemento e il suo contenuto?",
