@@ -34,6 +34,9 @@ pub struct Series {
     pub last: Option<f64>,
     /// Chart points, oldest first; empty for value panels.
     pub points: Vec<f32>,
+    /// Times of the first and of the last value that is not null, in
+    /// milliseconds.
+    pub span: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -41,6 +44,9 @@ pub struct PanelData {
     pub series: Vec<Series>,
     /// Series left out because the panel already shows the most it can.
     pub more: usize,
+    /// First and last time of all frames, in milliseconds. It includes the
+    /// times that have no value.
+    pub window: Option<(f64, f64)>,
     /// Error Grafana reported for the query.
     pub error: Option<String>,
 }
@@ -152,6 +158,41 @@ impl Downsampler {
     }
 }
 
+/// Puts `points`, which cover `span`, at their time in `window`. `slots` are
+/// the chart points, evenly spaced over `window`. The points are assumed to be
+/// evenly spaced over `span`: the slots between two points are interpolated.
+/// Without a time, the points cover the whole window.
+pub fn spread(
+    points: &[f32],
+    span: Option<(f64, f64)>,
+    window: (f64, f64),
+    slots: &mut [Option<f32>],
+) {
+    slots.fill(None);
+    let (Some(last), Some(end)) = (points.len().checked_sub(1), slots.len().checked_sub(1)) else {
+        return;
+    };
+    let width = window.1 - window.0;
+    let slot = |time: f64| {
+        if width > 0.0 {
+            (((time - window.0) / width * end as f64 + 0.5) as usize).min(end)
+        } else {
+            end
+        }
+    };
+    let (from, to) = span.map_or((0, end), |(first, last)| (slot(first), slot(last)));
+    if from >= to {
+        slots[to] = Some(points[last]);
+        return;
+    }
+    for (offset, value) in slots[from..=to].iter_mut().enumerate() {
+        let position = offset as f32 * last as f32 / (to - from) as f32;
+        let index = position as usize;
+        let next = points[(index + 1).min(last)];
+        *value = Some(points[index] + (next - points[index]) * (position - index as f32));
+    }
+}
+
 /// What the schema says about a column.
 struct Field {
     time: bool,
@@ -210,6 +251,7 @@ fn parse_field<S: Source>(json: &mut Reader<S>) -> Result<Field> {
 
 fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind) -> Result<()> {
     let mut fields: Option<Vec<Field>> = None;
+    let mut span: Option<(f64, f64)> = None;
     json.object(|json, key| match key {
         "schema" => json.object(|json, key| {
             if key == "fields" {
@@ -235,7 +277,19 @@ fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind
                 let time = field.map_or(column == 0, |field| field.time);
                 column += 1;
                 if time {
-                    return json.skip();
+                    json.array(|json| {
+                        if let Some(time) = json.optional_number()? {
+                            span = Some((span.map_or(time, |span| span.0), time));
+                        }
+                        Ok(())
+                    })?;
+                    if let Some((from, to)) = span {
+                        data.window =
+                            Some(data.window.map_or((from, to), |window| {
+                                (window.0.min(from), window.1.max(to))
+                            }));
+                    }
+                    return Ok(());
                 }
                 let capacity = match kind {
                     Kind::Value => 0,
@@ -243,18 +297,29 @@ fn parse_frame<S: Source>(json: &mut Reader<S>, data: &mut PanelData, kind: Kind
                 };
                 let mut points = Downsampler::new(capacity);
                 let mut last = None;
+                let mut rows = 0usize;
+                // The first and the last row that have a value.
+                let mut present: Option<(usize, usize)> = None;
                 json.array(|json| {
                     if let Some(value) = json.optional_number()? {
                         last = Some(value);
                         points.push(value);
+                        present = Some((present.map_or(rows, |present| present.0), rows));
                     }
+                    rows += 1;
                     Ok(())
                 })?;
+                // The times of a frame are assumed to be evenly spaced.
+                let span = span.zip(present).map(|((from, to), (first, end))| {
+                    let step = (to - from) / (rows.max(2) - 1) as f64;
+                    (from + first as f64 * step, from + end as f64 * step)
+                });
                 data.add(
                     Series {
                         name: field.map(|field| field.name.clone()).unwrap_or_default(),
                         last,
                         points: points.finish(),
+                        span,
                     },
                     kind,
                 );
@@ -322,6 +387,30 @@ mod tests {
             &mut data,
         )?;
         Ok(data)
+    }
+
+    #[test]
+    fn null_values_at_the_ends_narrow_the_span_but_not_the_window() {
+        let data = parse_text(
+            r#"{"results":{"P0":{"frames":[{"data":{"values":[
+                [10,20,30,40,50],[null,1,2,null,null]]}}]}}}"#,
+            &[Kind::Chart],
+        )
+        .unwrap();
+        assert_eq!(data[0].series[0].span, Some((20.0, 30.0)));
+        assert_eq!(data[0].window, Some((10.0, 50.0)));
+    }
+
+    #[test]
+    fn points_show_at_their_time() {
+        let mut slots = [None; 5];
+        spread(&[0.0, 4.0], Some((10.0, 30.0)), (10.0, 30.0), &mut slots);
+        assert_eq!(slots, [0.0, 1.0, 2.0, 3.0, 4.0].map(Some));
+        // A series that starts later covers the right part only.
+        spread(&[1.0, 2.0], Some((20.0, 30.0)), (10.0, 30.0), &mut slots);
+        assert_eq!(slots, [None, None, Some(1.0), Some(1.5), Some(2.0)]);
+        spread(&[7.0], Some((10.0, 10.0)), (10.0, 10.0), &mut slots);
+        assert_eq!(slots, [None, None, None, None, Some(7.0)]);
     }
 
     #[test]
