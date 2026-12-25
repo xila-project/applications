@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 rmodbus = { version = "0.13.0", default-features = false, features = ["alloc"] }
+wasm_response = { workspace = true }
 
 [lib]
 name = "modbus_mqtt"
