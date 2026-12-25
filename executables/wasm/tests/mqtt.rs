@@ -14,7 +14,12 @@ mod network_guest;
 use core::time::Duration;
 use embassy_futures::select::{Either, select};
 use mqtt_broker::{Broker, DISCONNECT, RETAIN, publication};
-use xila::task;
+use std::sync::Mutex;
+use xila::{
+    executable::ExecutableContext,
+    task,
+    time::{Manager, MonotonicClock},
+};
 
 testing_support::instantiate_global_allocator!();
 
@@ -139,6 +144,65 @@ async fn a_service_reports_a_refused_subscription_and_repeats_a_lost_value() {
         broker.accept_session(PORT).await;
         assert_eq!(broker.accept_subscription().await, (b"a/set".to_vec(), 1));
         assert_eq!(broker.unconfirmed_publication().await.1, value);
+        broker.close().await;
+
+        let mut broker = Broker::listen(context, PORT).await;
+        broker.accept_session(PORT).await;
+        broker.accept_subscription().await;
+        assert_eq!(broker.confirm_publication().await, value);
+        broker.close().await;
+    };
+    network_guest::run_until(standard, &["service", &PORT.to_string()], server).await;
+}
+
+/// The clock of the system, with an offset that the test can increase.
+struct TestClock {
+    manager: &'static Manager<'static>,
+    offset: Mutex<Duration>,
+}
+
+impl MonotonicClock for TestClock {
+    fn now(&self) -> Duration {
+        self.manager.monotonic_now() + *self.offset.lock().unwrap()
+    }
+}
+
+/// The broker takes a value and stays connected, but does not confirm the value.
+#[task::test]
+async fn a_service_ends_a_session_without_a_confirmation_after_30_seconds() {
+    const PORT: u16 = 51307;
+    let (mut standard, task) = network_guest::prepare("xila-wasm-mqtt-guest").await;
+    let old = standard.context;
+    let clock: &'static TestClock = Box::leak(Box::new(TestClock {
+        manager: old.time_manager,
+        offset: Mutex::default(),
+    }));
+    let time = Box::leak(Box::new(Manager::with_clock(clock)));
+    let mut context = ExecutableContext::new(
+        old.task_manager,
+        old.users_manager,
+        old.virtual_file_system,
+        time,
+    );
+    context.network_manager = old.network_manager;
+    let context: &'static ExecutableContext = Box::leak(Box::new(context));
+    standard.context = context;
+    mqtt_broker::mount(context, task).await;
+    let mut errors = network_guest::read_errors(&mut standard).await;
+    let mut broker = Broker::listen(context, PORT).await;
+    let server = async {
+        broker.accept_session(PORT).await;
+        broker.accept_subscription().await;
+        let (_, value) = broker.unconfirmed_publication().await;
+        *clock.offset.lock().unwrap() = Duration::from_secs(25);
+        let wait = task::sleep(Duration::from_millis(300));
+        assert!(matches!(
+            select(broker.packet(), wait).await,
+            Either::Second(())
+        ));
+        *clock.offset.lock().unwrap() = Duration::from_secs(31);
+        assert_eq!(broker.packet().await, DISCONNECT);
+        network_guest::expect_error(&mut errors, "timed out").await;
         broker.close().await;
 
         let mut broker = Broker::listen(context, PORT).await;
