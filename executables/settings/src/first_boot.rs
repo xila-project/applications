@@ -372,8 +372,11 @@ async fn find_station(
         if entry.name == "." || entry.name == ".." {
             continue;
         }
-        let mut file = tabs::network::open_interface(file_system, &entry.name).await?;
-        if let Some(capabilities) = station_capabilities(&mut file).await? {
+        // A broken interface must not hide a good one.
+        let Ok(mut file) = tabs::network::open_interface(file_system, &entry.name).await else {
+            continue;
+        };
+        if let Ok(Some(capabilities)) = station_capabilities(&mut file).await {
             return Ok(Some((file, capabilities)));
         }
     }

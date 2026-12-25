@@ -45,9 +45,9 @@ Setup: measured on 2026-12-25 at base `0ac5124` with a probe that links the grap
 | Check of the login | 3,296 | 1,240 |
 | Start of the desktop | 3,296 | 1,192 |
 | Read of the shortcuts | 3,296 | 864 |
-| Save of the time zone in the assistant | 3,296 | 816 |
+| Save of the time zone in the assistant | 3,296 | 824 |
 
-- RAM: the static RAM stays at 1,284 bytes. The stack frame of the main poll function decreases from 4,680 to 3,712 bytes on the WT32-SC01 Plus. The sort of the shortcuts had one more frame of 2,008 bytes, which is gone. The table does not include the headers of the allocator or the widgets.
+- RAM: the static RAM stays at 1,284 bytes. The stack frame of the main poll function decreases from 4,680 to 3,712 bytes on the WT32-SC01 Plus. The sort of the shortcuts had one more frame of 2,008 bytes, which is gone. The table does not include the headers of the allocator, the widgets, or the heap blocks of the login, the desk, the home view, the assistant and the launched application. This decision does not change them.
 - CPU time: one more allocation for each step, and one each 30 seconds for the status bar. Time was not measured.
 - Security and stability: no check changes. The assistant holds the graphics lock for all queued events instead of one event at a time. It does not wait while it holds the lock. An allocation that fails still stops the system, but it can now occur at a step, for example at the launch of an application. Before, the shell reserved the memory of all steps at its start.
 
