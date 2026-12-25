@@ -1,8 +1,8 @@
 //! One-shot conversion of a Grafana dashboard (`GET /api/dashboards/uid/<uid>`)
 //! into panels.
 //!
-//! - stat, gauge and bargauge panels become value panels, timeseries panels
-//!   become charts over the dashboard's time range (at most a day); rows are
+//! - stat, gauge and bargauge panels become value panels, the last ones with
+//!   bars between their minimum and maximum, timeseries panels become charts over the dashboard's time range (at most a day); rows are
 //!   walked, collapsed ones included, and every other type is skipped;
 //! - each panel keeps its title, first visible target's expression, unit,
 //!   decimals and first two threshold steps (as warning and critical);
@@ -14,7 +14,7 @@
 //! The response is streamed: only the kept panels are held in memory.
 
 use crate::configuration::{
-    DEFAULT_RANGE_SECONDS, Imported, Kind, MAXIMUM_EXPRESSION_LENGTH, MAXIMUM_PANELS,
+    Bars, DEFAULT_RANGE_SECONDS, Imported, Kind, MAXIMUM_EXPRESSION_LENGTH, MAXIMUM_PANELS,
     MAXIMUM_RANGE_SECONDS, MAXIMUM_TITLE_LENGTH, Panel,
 };
 use crate::error::{Error, Result};
@@ -41,6 +41,8 @@ struct RawPanel {
     unit: Option<String>,
     decimals: Option<f64>,
     thresholds: Vec<f64>,
+    minimum: Option<f64>,
+    maximum: Option<f64>,
 }
 
 /// Panels read so far, with the number skipped.
@@ -93,6 +95,10 @@ impl Collected {
             critical: raw.thresholds.get(1).copied(),
             kind: Some(kind),
             range_seconds: None,
+            bars: (raw.kind == "bargauge").then_some(Bars {
+                minimum: raw.minimum,
+                maximum: raw.maximum,
+            }),
         };
         self.panels.push((panel, kind));
     }
@@ -132,6 +138,8 @@ fn parse_defaults<S: Source>(json: &mut Reader<S>, raw: &mut RawPanel) -> Result
         match key {
             "unit" => raw.unit = json.optional_string(32)?,
             "decimals" => raw.decimals = json.optional_number()?,
+            "min" => raw.minimum = json.optional_number()?,
+            "max" => raw.maximum = json.optional_number()?,
             "thresholds" if json.kind()? == JsonKind::Object => json.object(|json, key| {
                 if key != "steps" || json.kind()? != JsonKind::Array {
                     return json.skip();
@@ -560,6 +568,13 @@ mod tests {
 
         // Panels of the collapsed row are kept, with their units.
         assert_eq!(imported.panels[4].unit(), Unit::Bytes);
+        // Only the bar gauge has bars.
+        let bars: Vec<Option<Bars>> = imported.panels.iter().map(|panel| panel.bars).collect();
+        let bar_gauge = Bars {
+            minimum: Some(0.0),
+            maximum: Some(1e11),
+        };
+        assert_eq!(bars, [None, None, None, None, Some(bar_gauge), None]);
         assert_eq!(imported.panels[5].unit(), Unit::Celsius);
         assert_eq!(imported.panels[5].kind(), Kind::Value);
         assert_eq!(

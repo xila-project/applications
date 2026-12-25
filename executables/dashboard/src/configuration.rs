@@ -34,6 +34,33 @@ pub enum Kind {
     Chart,
 }
 
+/// Horizontal bars for the values of a panel, one per series.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Bars {
+    /// Value at the empty end of a bar.
+    pub minimum: Option<f64>,
+    /// Value at the full end of a bar.
+    pub maximum: Option<f64>,
+}
+
+impl Bars {
+    /// Values at the empty and the full end for the `values` that a panel
+    /// shows. Without a set limit, the empty end is 0, or the lowest value
+    /// when it is negative. The full end is 100 % for a ratio, else the highest
+    /// value.
+    pub fn limits(&self, unit: Unit, values: impl Iterator<Item = f64>) -> (f64, f64) {
+        let (low, high) = values.fold((0.0_f64, 0.0_f64), |(low, high), value| {
+            (low.min(value), high.max(value))
+        });
+        let full = match unit {
+            Unit::Percent => 100.0,
+            Unit::Fraction => 1.0,
+            _ => high,
+        };
+        (self.minimum.unwrap_or(low), self.maximum.unwrap_or(full))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Panel {
     /// Stable key of an imported panel (its Grafana id), used to hide it.
@@ -49,6 +76,8 @@ pub struct Panel {
     pub kind: Option<Kind>,
     /// Chart range in seconds.
     pub range_seconds: Option<u32>,
+    /// Shows the values of a value panel as bars.
+    pub bars: Option<Bars>,
 }
 
 impl Panel {
@@ -63,6 +92,7 @@ impl Panel {
             critical: None,
             kind: None,
             range_seconds: None,
+            bars: None,
         }
     }
 

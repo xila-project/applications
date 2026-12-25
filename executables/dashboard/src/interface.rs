@@ -9,7 +9,7 @@ use std::{
 use dashboard::{
     configuration::{Configuration, Kind, Panel},
     error::Error,
-    format::{format_value, level},
+    format::{BAR_STEPS, bar_length, format_value, level},
     grafana,
     model::Reload,
     net::device::Devices,
@@ -52,11 +52,45 @@ fn connection(configuration: &Configuration) -> Configuration {
     }
 }
 
-/// A label pair for one series of a value panel with several series.
+/// One series of a value panel with several series or with bars.
 struct Row {
     container: ObjectHandle,
     name: ObjectHandle,
     value: ObjectHandle,
+    bar: Option<ObjectHandle>,
+}
+
+impl Row {
+    /// A label pair, and below it a bar when the panel shows bars.
+    unsafe fn new(parent: ObjectHandle, bars: bool) -> wasm::Result<Self> {
+        unsafe {
+            let container = flex(parent, FlexFlow::RowWrap)?;
+            if bars {
+                object_set_padding(container, 2)?;
+            } else {
+                object_set_height(container, 36)?;
+            }
+            let name = label(container, "", FONT_MEDIUM)?;
+            object_set_width(name, 0)?;
+            object_set_flex_grow(name, 1)?;
+            let value = label(container, "", FONT_MEDIUM)?;
+            let bar = if bars {
+                // It takes the whole width, so it wraps below the labels.
+                let bar = bar_create(container)?;
+                object_set_size(bar, percentage(100)?, 6)?;
+                range_set_range(bar, 0, BAR_STEPS)?;
+                Some(bar)
+            } else {
+                None
+            };
+            Ok(Self {
+                container,
+                name,
+                value,
+                bar,
+            })
+        }
+    }
 }
 
 struct Chart {
@@ -68,7 +102,7 @@ struct Chart {
 
 struct Tile {
     value: ObjectHandle,
-    /// Holds a row per series when a value panel has several.
+    /// Holds a row per series when a value panel has several or shows bars.
     rows_container: ObjectHandle,
     rows: Vec<Row>,
     chart: Option<Chart>,
@@ -435,6 +469,26 @@ impl Interface {
         Ok(())
     }
 
+    /// Sets the length of a bar, in the color of the threshold that the
+    /// value reaches. Without thresholds, the theme colors the bar.
+    unsafe fn set_bar(
+        bar: ObjectHandle,
+        value: Option<f64>,
+        panel: &Panel,
+        minimum: f64,
+        maximum: f64,
+    ) -> wasm::Result<()> {
+        unsafe {
+            let length = value.map_or(0, |value| bar_length(value, minimum, maximum));
+            range_set_value(bar, length, false)?;
+            let color = value.and_then(|value| level(value, panel.warning, panel.critical).color());
+            if let Some(color) = color {
+                object_set_background(bar, color, 255, PART_INDICATOR)?;
+            }
+        }
+        Ok(())
+    }
+
     unsafe fn update_tile(&mut self, index: usize, data: &PanelData) -> wasm::Result<()> {
         let panel = self.panels[index].clone();
         let tile = &mut self.tiles[index];
@@ -448,27 +502,27 @@ impl Interface {
                 footer.push_str(t!("tile.no_data"));
             }
             match &tile.chart {
-                None if data.series.len() > 1 => {
+                None if data.series.len() > 1
+                    || (panel.bars.is_some() && !data.series.is_empty()) =>
+                {
                     set_hidden(tile.value, true)?;
                     while tile.rows.len() < data.series.len() {
-                        let container = flex(tile.rows_container, FlexFlow::Row)?;
-                        object_set_height(container, 36)?;
-                        let name = label(container, "", FONT_MEDIUM)?;
-                        object_set_width(name, 0)?;
-                        object_set_flex_grow(name, 1)?;
-                        let value = label(container, "", FONT_MEDIUM)?;
-                        tile.rows.push(Row {
-                            container,
-                            name,
-                            value,
-                        });
+                        let row = Row::new(tile.rows_container, panel.bars.is_some())?;
+                        tile.rows.push(row);
                     }
+                    let limits = panel.bars.map(|bars| {
+                        let values = data.series.iter().filter_map(|series| series.last);
+                        bars.limits(panel.unit(), values)
+                    });
                     for (position, row) in tile.rows.iter().enumerate() {
                         let series = data.series.get(position);
                         set_hidden(row.container, series.is_none())?;
                         if let Some(series) = series {
                             set_text(row.name, &series.name)?;
                             Self::set_value(row.value, series.last, &panel)?;
+                            if let (Some(bar), Some((minimum, maximum))) = (row.bar, limits) {
+                                Self::set_bar(bar, series.last, &panel, minimum, maximum)?;
+                            }
                         }
                     }
                 }

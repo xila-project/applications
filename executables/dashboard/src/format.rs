@@ -192,6 +192,20 @@ pub fn format_value(value: f64, unit: Unit, decimals: Option<u8>) -> String {
     }
 }
 
+/// Length of a full bar.
+pub const BAR_STEPS: i32 = 1_000;
+
+/// Length of the bar of `value`, from 0 at `minimum` to [`BAR_STEPS`] at
+/// `maximum`. It is 0 when the limits enclose no value.
+pub fn bar_length(value: f64, minimum: f64, maximum: f64) -> i32 {
+    if maximum > minimum {
+        let fraction = (value - minimum) / (maximum - minimum);
+        (fraction.clamp(0.0, 1.0) * f64::from(BAR_STEPS)) as i32
+    } else {
+        0
+    }
+}
+
 /// How a value compares with its panel's thresholds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -299,6 +313,15 @@ mod tests {
         assert_eq!(Unit::from_grafana("short"), Unit::None);
         assert_eq!(Unit::from_grafana("reqps"), Unit::None);
         assert_eq!(Unit::ALL[Unit::Celsius.index()], Unit::Celsius);
+    }
+
+    #[test]
+    fn bars_scale_to_their_limits() {
+        assert_eq!(bar_length(25.0, 0.0, 100.0), 250);
+        assert_eq!(bar_length(-5.0, -10.0, 10.0), 250);
+        assert_eq!(bar_length(150.0, 0.0, 100.0), BAR_STEPS);
+        assert_eq!(bar_length(-1.0, 0.0, 100.0), 0);
+        assert_eq!(bar_length(1.0, 1.0, 1.0), 0);
     }
 
     #[test]
