@@ -514,24 +514,28 @@ async fn a_broker_that_returns_gets_all_again() {
             with_meter(meter.serve(&[7]), async {
                 expect_availability(&mut broker, "available").await;
                 expect_value(&mut broker, "a", "7").await;
-                broker.close().await;
+                broker.end().await;
 
                 // The broker refuses the credentials.
-                let mut broker = Broker::listen(context, port).await;
+                broker = Broker::listen(context, port).await;
                 broker.accept(port).await;
                 broker.send(&[0x20, 2, 0, 5]).await;
                 let refusal = "check the user name, the password and the client identifier";
                 network_guest::expect_error(&mut errors, refusal).await;
-                broker.close().await;
+                broker.end().await;
 
-                let mut broker = Broker::listen(context, port).await;
+                broker = Broker::listen(context, port).await;
                 broker.accept_session(port).await;
                 assert_eq!(publication(&mut broker).await, discovery);
                 expect_availability(&mut broker, "available").await;
                 // The broker loses the value before it confirms it.
                 let (_, packet) = broker.unconfirmed_publication().await;
                 assert_eq!(parse(&packet).1, "7");
+            })
+            .await;
 
+            // The value changes, and the next session gets only the last one.
+            with_meter(meter.serve(&[8]), async {
                 // This session was short, so the delay still grows: 4 seconds.
                 broker.close().await;
                 let mut broker = Broker::listen(context, port).await;
@@ -540,7 +544,7 @@ async fn a_broker_that_returns_gets_all_again() {
                 assert!(start.elapsed() >= Duration::from_secs(3));
                 assert_eq!(publication(&mut broker).await, discovery);
                 expect_availability(&mut broker, "available").await;
-                expect_value(&mut broker, "a", "7").await;
+                expect_value(&mut broker, "a", "8").await;
             })
             .await;
         },
