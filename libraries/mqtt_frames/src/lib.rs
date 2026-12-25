@@ -14,9 +14,13 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use device::mqtt::{
     ABI_VERSION, COMMAND_CONNECT, COMMAND_DISCONNECT, COMMAND_PUBLISH, COMMAND_SUBSCRIBE,
-    COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_TLS, EVENT_CONNECTED, EVENT_DISCONNECTED,
-    EVENT_MESSAGE, HEADER_SIZE, PROTOCOL_3_1_1, PROTOCOL_5, PUBLISH_QUALITY_MASK, PUBLISH_RETAIN,
+    COMMAND_UNSUBSCRIBE, CONNECT_CLEAN_SESSION, CONNECT_TLS, EVENT_COMPLETED, EVENT_CONNECTED,
+    EVENT_DISCONNECTED, EVENT_MESSAGE, HEADER_SIZE, PROTOCOL_3_1_1, PROTOCOL_5,
+    PUBLISH_QUALITY_MASK, PUBLISH_RETAIN,
 };
+
+/// The identifier of a command that needs no [`Event::Completed`].
+pub use device::mqtt::NO_IDENTIFIER;
 
 /// The device node. Each opening is one session with one broker.
 pub const DEVICE_PATH: &str = "/devices/network/mqtt_client";
@@ -99,17 +103,22 @@ impl<'a> Connect<'a> {
     }
 }
 
+/// The program selects each `identifier`. The device returns it in
+/// [`Event::Completed`], and does not check that it is unique.
 #[derive(Clone, Copy)]
 pub enum Command<'a> {
     Connect(Connect<'a>),
     Subscribe {
+        identifier: u16,
         filter: &'a str,
         maximum_quality: Quality,
     },
     Unsubscribe {
+        identifier: u16,
         filter: &'a str,
     },
     Publish {
+        identifier: u16,
         topic: &'a str,
         payload: &'a [u8],
         quality: Quality,
@@ -161,14 +170,23 @@ impl Command<'_> {
                 )
             }
             Self::Subscribe {
+                identifier,
                 filter,
                 maximum_quality,
             } => frame(
                 COMMAND_SUBSCRIBE,
-                &[&[maximum_quality as u8], filter.as_bytes()],
+                &[
+                    &identifier.to_le_bytes(),
+                    &[maximum_quality as u8],
+                    filter.as_bytes(),
+                ],
             ),
-            Self::Unsubscribe { filter } => frame(COMMAND_UNSUBSCRIBE, &[filter.as_bytes()]),
+            Self::Unsubscribe { identifier, filter } => frame(
+                COMMAND_UNSUBSCRIBE,
+                &[&identifier.to_le_bytes(), filter.as_bytes()],
+            ),
             Self::Publish {
+                identifier,
                 topic,
                 payload,
                 quality,
@@ -179,6 +197,7 @@ impl Command<'_> {
                 frame(
                     COMMAND_PUBLISH,
                     &[
+                        &identifier.to_le_bytes(),
                         &[quality as u8 | retain],
                         &length.to_le_bytes(),
                         topic.as_bytes(),
@@ -230,6 +249,11 @@ pub enum Event<'a> {
         session_resumed: bool,
     },
     Message(Message<'a>),
+    /// The broker accepted the command with this identifier. A publication with
+    /// [`Quality::AtMostOnce`] is complete when the client sent it.
+    Completed {
+        identifier: u16,
+    },
     /// The session ended. This is the last event.
     Disconnected {
         /// The number of the I/O error kind of Core, or `None` after a
@@ -307,6 +331,9 @@ impl EventReader {
                     retained: flags & PUBLISH_RETAIN != 0,
                 }))
             }
+            (EVENT_COMPLETED, &[low, high]) => Ok(Event::Completed {
+                identifier: u16::from_le_bytes([low, high]),
+            }),
             (EVENT_DISCONNECTED, &[low, high]) => Ok(Event::Disconnected {
                 error: NonZeroU16::new(u16::from_le_bytes([low, high])),
             }),
@@ -340,19 +367,26 @@ mod tests {
         assert_eq!(Command::Connect(connect).encode().unwrap(), expected);
         assert_eq!(
             Command::Subscribe {
+                identifier: 0x0102,
                 filter: "a/#",
                 maximum_quality: Quality::ExactlyOnce
             }
             .encode()
             .unwrap(),
-            b"\x02\x04\x00\x02a/#"
+            b"\x02\x06\x00\x02\x01\x02a/#"
         );
         assert_eq!(
-            Command::Unsubscribe { filter: "a/#" }.encode().unwrap(),
-            b"\x03\x03\x00a/#"
+            Command::Unsubscribe {
+                identifier: NO_IDENTIFIER,
+                filter: "a/#"
+            }
+            .encode()
+            .unwrap(),
+            b"\x03\x05\x00\x00\x00a/#"
         );
         assert_eq!(
             Command::Publish {
+                identifier: 7,
                 topic: "a/b",
                 payload: b"xy",
                 quality: Quality::AtLeastOnce,
@@ -360,7 +394,7 @@ mod tests {
             }
             .encode()
             .unwrap(),
-            b"\x04\x08\x00\x05\x03\x00a/bxy"
+            b"\x04\x0a\x00\x07\x00\x05\x03\x00a/bxy"
         );
         assert_eq!(Command::Disconnect.encode().unwrap(), [0x05, 0, 0]);
     }
@@ -374,8 +408,9 @@ mod tests {
         );
         assert_eq!(
             Command::Publish {
+                identifier: NO_IDENTIFIER,
                 topic: "a",
-                payload: &vec![0; 65_532],
+                payload: &vec![0; 65_530],
                 quality: Quality::AtMostOnce,
                 retain: false
             }
@@ -404,7 +439,7 @@ mod tests {
 
     #[test]
     fn events_are_read_with_reads_of_any_length() {
-        let bytes = b"\x81\x01\x00\x01\x82\x08\x00\x05\x03\x00a/bhi\x82\x04\x00\x00\x01\x00t\x83\x02\x00\x00\x00\x83\x02\x00\x07\x00";
+        let bytes = b"\x81\x01\x00\x01\x82\x08\x00\x05\x03\x00a/bhi\x82\x04\x00\x00\x01\x00t\x84\x02\x00\x02\x01\x83\x02\x00\x00\x00\x83\x02\x00\x07\x00";
         for chunk in 1..=bytes.len() {
             let mut count = 0;
             read(bytes, chunk, |index, event| {
@@ -425,14 +460,15 @@ mod tests {
                         quality: Quality::AtMostOnce,
                         retained: false,
                     }),
-                    3 => Event::Disconnected { error: None },
+                    3 => Event::Completed { identifier: 0x0102 },
+                    4 => Event::Disconnected { error: None },
                     _ => Event::Disconnected {
                         error: NonZeroU16::new(7),
                     },
                 };
                 assert_eq!(event, Ok(expected), "reads of {chunk} bytes");
             });
-            assert_eq!(count, 5);
+            assert_eq!(count, 6);
         }
     }
 
@@ -443,6 +479,7 @@ mod tests {
             &b"\x90\x00\x00"[..],
             b"\x81\x02\x00\x00\x00",
             b"\x83\x00\x00",
+            b"\x84\x01\x00\x01",
             // The topic is longer than the body, is not UTF-8, or the quality is 3.
             b"\x82\x04\x00\x00\x02\x00a",
             b"\x82\x04\x00\x00\x01\x00\xff",

@@ -11,7 +11,8 @@ use core::{fmt, pin::pin};
 use embassy_futures::select::{Either, select};
 use getargs_derive::GetArgs;
 use mqtt_frames::{
-    Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, DEVICE_PATH, Event, EventReader, Quality,
+    Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, DEVICE_PATH, Event, EventReader,
+    NO_IDENTIFIER, Quality,
 };
 use xila::{
     file_system::AccessFlags, internationalization::t, io_error::Kind, virtual_file_system::File,
@@ -126,6 +127,7 @@ impl UserCommand for MqttCommand {
                 if arguments.count.is_none() && quality != Quality::ExactlyOnce =>
             {
                 Command::Publish {
+                    identifier: NO_IDENTIFIER,
                     topic: arguments.topic,
                     payload: message.unwrap_or_default().as_bytes(),
                     quality,
@@ -133,6 +135,7 @@ impl UserCommand for MqttCommand {
                 }
             }
             ("subscribe", Some(maximum_quality), None) if !arguments.retain => Command::Subscribe {
+                identifier: NO_IDENTIFIER,
                 filter: arguments.topic,
                 maximum_quality,
             },
@@ -332,6 +335,7 @@ async fn subscribe<C: CommandContext>(
                 context.write_out_line(message.payload).await?;
                 count = count.map(|count| count - 1);
             }
+            Event::Completed { .. } => {}
             Event::Disconnected { .. } => return Ok(()),
         }
     }
