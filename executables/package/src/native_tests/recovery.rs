@@ -293,7 +293,7 @@ impl UpgradeTest {
     }
 }
 
-async fn on_disk(device: &Device, path: &str) -> bool {
+pub(super) async fn on_disk(device: &Device, path: &str) -> bool {
     transaction::VirtualStorage::new(device.vfs, device.task)
         .exists(path)
         .await

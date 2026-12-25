@@ -31,7 +31,7 @@ const DIGEST_END: usize = 33;
 const HEADER: usize = 70;
 const CLAIM_LIMIT: usize = HEADER + 96;
 
-/// A checked image of an installed program, for the lookup of the runner.
+/// The image of an installed program, for the lookup of the runner, which checks it.
 pub struct Image<'a> {
     pub package: &'a str,
     /// The path of the program in the bundle.
@@ -118,10 +118,19 @@ pub(crate) async fn reconcile(
         index,
         store,
     };
-    let mut live = Vec::new();
-    for name in claims {
-        let _ = images.resolve(&name, &mut live).await;
-        xila::task::yield_now().await;
+    let Some(live) = images.live_claims(&claims).await else {
+        xila::log::warning!("No memory for the claims of the code store");
+        return None;
+    };
+    match images.retire_others(&live).await {
+        Ok(()) => {
+            for name in &claims {
+                if !live.iter().any(|claim| name.parse() == Ok(claim.0)) {
+                    let _ = images.storage.remove(&format!("{DIRECTORY}/{name}")).await;
+                }
+            }
+        }
+        Err(error) => xila::log::warning!("The code store keeps unused images: {error:?}"),
     }
     for package in install::list(vfs, task).await.ok()? {
         let _ = images.fill(&package, &live).await;
@@ -130,46 +139,60 @@ pub(crate) async fn reconcile(
 }
 
 impl Images<'_> {
-    /// Keep the image of a claim that an installed package selects. Retire another
-    /// one, then delete its claim. When the owner is uncertain, keep both.
-    async fn resolve(&mut self, name: &str, live: &mut Vec<Claim>) -> Option<()> {
-        let path = format!("{DIRECTORY}/{name}");
-        if let Ok(generation) = name.parse() {
-            let bytes = self.storage.read(&path, CLAIM_LIMIT).await.ok()??;
-            let stored = Digest::decode(*bytes.first()?, bytes.get(1..DIGEST_END)?).ok()?;
-            // A lost activation leaves its number to another image, so the number alone
-            // does not prove the ownership.
-            match self
-                .store
-                .acquire(generation, stored, Check::FirstUse)
-                .map(drop)
+    /// The first claim of each installed program whose image is not wrong. `None` is a
+    /// failed allocation.
+    async fn live_claims(&mut self, names: &[String]) -> Option<Vec<Claim>> {
+        let mut live: Vec<Claim> = Vec::new();
+        live.try_reserve_exact(names.len()).ok()?;
+        for name in names {
+            if let Some(claim) = self.current_claim(name).await
+                && live
+                    .iter()
+                    .all(|other| other.2[DIGEST_END..] != claim.2[DIGEST_END..])
             {
-                Ok(()) => {
-                    if self.is_selected(&bytes).await? {
-                        live.try_reserve(1).ok()?;
-                        live.push((generation, stored, bytes));
-                        return Some(());
-                    }
-                    self.store.retire(generation).ok()?;
+                match self.store.acquire(claim.0, claim.1, Check::FirstUse) {
+                    Err(Error::Missing | Error::Digest) => {}
+                    // Another error can pass. The runner checks the image again.
+                    _ => live.push(claim),
                 }
-                Err(Error::Missing) => {}
-                Err(_) => return None,
             }
+            xila::task::yield_now().await;
         }
-        self.storage.remove(&path).await.ok()
+        Some(live)
     }
 
-    /// Whether the installed package still has the archive of a claim. `None` is a failure.
-    async fn is_selected(&mut self, claim: &[u8]) -> Option<bool> {
-        if claim.get(DIGEST_END) != Some(&FORMAT) {
-            return Some(false);
-        }
-        let package = core::str::from_utf8(claim.get(HEADER..)?).ok()?;
-        if !valid_identifier(package) {
+    /// The claim `name`, if the installed package still has its archive.
+    async fn current_claim(&mut self, name: &str) -> Option<Claim> {
+        let generation = name.parse().ok()?;
+        let path = format!("{DIRECTORY}/{name}");
+        let bytes = self.storage.read(&path, CLAIM_LIMIT).await.ok()??;
+        let stored = Digest::decode(*bytes.first()?, bytes.get(1..DIGEST_END)?).ok()?;
+        let package = core::str::from_utf8(bytes.get(HEADER..)?).ok()?;
+        if bytes[DIGEST_END] != FORMAT || !valid_identifier(package) {
             return None;
         }
         let (archive, _) = self.archive(package).await.ok()?;
-        Some(archive.is_some_and(|archive| archive == claim[HEADER - 32..HEADER]))
+        if archive? != bytes[HEADER - 32..HEADER] {
+            return None;
+        }
+        Some((generation, stored, bytes))
+    }
+
+    /// Retire each image without a live claim. The installer is the only writer of the
+    /// store, so no other owner can need it.
+    async fn retire_others(&self, live: &[Claim]) -> Result<(), Error> {
+        let mut generation = 0;
+        while let Some((next, stored)) = self.store.next_active(generation)? {
+            generation = next;
+            if !live
+                .iter()
+                .any(|claim| (claim.0, claim.1) == (next, stored))
+            {
+                self.store.retire(next, stored)?;
+                xila::task::yield_now().await;
+            }
+        }
+        Ok(())
     }
 
     /// The digest of the installed archive if a key authenticated it, and its version.
@@ -279,12 +302,12 @@ impl Images<'_> {
         let verified = writer.verify(stored).map_err(text)?;
         let generation = verified.generation();
         let path = format!("{DIRECTORY}/{generation}");
-        // Never replace a claim whose owner is uncertain.
+        // The deletion of an old claim failed.
         if self.storage.exists(&path).await? {
             return Err("an old claim has its number".into());
         }
         let claim = [&[SUITE], &digest[..], owner].concat();
-        // The claim comes first: an active image without one would never retire.
+        // The claim comes first, so that a cut does not cost another preparation.
         self.storage.write(PENDING, &claim).await?;
         self.storage.rename(PENDING, &path).await?;
         verified.activate().map_err(text)?;
