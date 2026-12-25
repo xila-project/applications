@@ -135,6 +135,7 @@ members = [
   "executables/shell/graphical",
   "libraries/key_names",
   "libraries/mqtt_frames",
+  "libraries/mqtt_service",
   "libraries/network_retry",
   "libraries/shell_authentication",
   "libraries/task_metrics",

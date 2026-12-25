@@ -1,0 +1,21 @@
+[package]
+name = "xila-mqtt-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "The common part of the services that publish values over MQTT."
+
+[lints]
+workspace = true
+
+[dependencies]
+io_error = { workspace = true }
+wasm_response = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm = { workspace = true, features = ["memory_32", "mqtt"] }
+
+[lib]
+name = "mqtt_service"
