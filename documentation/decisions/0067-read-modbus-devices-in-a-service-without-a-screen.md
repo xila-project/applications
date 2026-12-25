@@ -29,7 +29,7 @@ Energy meters, heating systems and inverters give their values over Modbus. Home
 - Flash memory: zero in the firmware. The released module has 104,480 bytes (2026-12-24). `rmodbus` adds 437 bytes to the module, compared with hand-written frames.
 - RAM: 68 KiB of guest memory at most, with a stack of 16 KiB. The limits are 8 devices and 32 registers, and 64 bytes for a host or an address. In the released module, one device with 8 registers needs 42,807 bytes, and the longest accepted file needs 56,547 bytes (2026-12-24). The same files need 53,345 and 67,086 bytes in a build with panic messages. A test runs the longest file. 8 devices that answer at the same time are not measured. One connection stays open for each device.
 - CPU time: one wake-up each second for the MQTT events, and 100 each second while the service waits for an answer.
-- Security and stability: each length in an answer is checked before its use. The service cannot write to a device. It runs as the user of its package, not as root (decision 0064).
+- Security and stability: each length in an answer is checked before its use. The service cannot write to a device. It runs as the user of its package ([Core decision 0410](https://github.com/xila-project/core/blob/main/documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)). Its service file has the network right `connect`, which the TCP client needs.
 - Maintainability: the protocol code comes from `rmodbus`. The service adds the configuration, the groups and the sessions.
 
 ## Alternatives that were rejected

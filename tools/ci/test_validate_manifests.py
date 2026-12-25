@@ -81,11 +81,13 @@ def write_service_fixture(root: Path) -> tuple[Path, Path]:
             {
                 "executable": "/applications/executables/wasm",
                 "arguments": [f"@bundle/executables/{application}.wasm"],
+                "network": ["connect"],
             }
         ),
         encoding="utf-8",
     )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["capabilities"] = ["network.connect"]
     del manifest["presentation"]["icon"]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     return manifest_path, service
@@ -104,6 +106,20 @@ class ValidateManifestsTests(unittest.TestCase):
             service.write_text(text)
             service.rename(service.with_name("main.old.json"))
             with self.assertRaisesRegex(SystemExit, "invalid service filename"):
+                validate_manifests.validate_application(root, "modbus_mqtt")
+
+    def test_the_network_rights_match_the_reviewed_capabilities(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest_path, service = write_service_fixture(root)
+            text = service.read_text()
+            for rights in ("[]", '["connect", "listen"]'):
+                service.write_text(text.replace('["connect"]', rights))
+                with self.assertRaisesRegex(SystemExit, "network rights"):
+                    validate_manifests.validate_application(root, "modbus_mqtt")
+            service.write_text(text)
+            manifest_path.write_text(manifest_path.read_text().replace('["network.connect"]', "[]"))
+            with self.assertRaisesRegex(SystemExit, "capability request"):
                 validate_manifests.validate_application(root, "modbus_mqtt")
 
     def test_only_a_listed_package_has_services(self):

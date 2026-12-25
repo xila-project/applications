@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
-  "capabilities": [],
+  "capabilities": ["network.connect"],
   "metadata": {
     "summary": "Publishes the registers of Modbus TCP devices over MQTT, as a service without a screen.",
     "license": "Apache-2.0",

@@ -19,6 +19,8 @@ SERVICES = ("modbus_mqtt",)
 SCHEMA = "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
 SOURCE_PREFIX = "https://github.com/xila-project/applications/tree/main/executables/"
 SHORTCUT_SCHEMA = "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json"
+# The reviewed capabilities. A network right of a service needs one.
+CAPABILITIES = {"modbus_mqtt": ["network.connect"]}
 ALLOWED_MANIFEST_KEYS = {
     "$schema",
     "format_version",
@@ -147,7 +149,7 @@ def validate_application(root: Path, application: str, sync: bool = False) -> li
     validate_catalog_metadata(application, metadata.get("metadata"), crate_license(root, cargo, application))
     if not is_valid_xila_version(metadata.get("xila_version")):
         raise SystemExit(f"invalid xila_version for {application}")
-    if metadata.get("capabilities") != []:
+    if metadata.get("capabilities") != CAPABILITIES.get(application, []):
         raise SystemExit(f"review package capability request for {application}")
     directory = root / "executables" / application / "shortcuts"
     shortcuts = sorted(directory.iterdir()) if directory.exists() else []
@@ -187,6 +189,10 @@ def validate_services(root: Path, application: str) -> list[Path]:
             or service.get("arguments", [])[:1] != [f"@bundle/executables/{application}.wasm"]
         ):
             raise SystemExit(f"service must run its own bundle entrypoint for {application}")
+        # The installer refuses a right that the manifest does not declare, and
+        # Core refuses a device without the right.
+        if [f"network.{right}" for right in service.get("network", [])] != CAPABILITIES.get(application, []):
+            raise SystemExit(f"the network rights of the service differ from the reviewed capabilities for {application}")
     return services
 
 

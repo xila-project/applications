@@ -1,4 +1,5 @@
 {
   "executable": "/applications/executables/wasm",
-  "arguments": ["@bundle/executables/modbus_mqtt.wasm"]
+  "arguments": ["@bundle/executables/modbus_mqtt.wasm"],
+  "network": ["connect"]
 }

@@ -25,8 +25,8 @@ xila-package bundle archive target/modbus-mqtt-bundle modbus-mqtt.xpk
 
 Keep `package.seed` secret. Copy `modbus-mqtt.xpk` and `package.pub` to the
 directory `/temporary` of the device. The command needs a path with a `/`,
-because it reads a word without `/` as the name of a package. The service runs as
-root, so the administrator must approve it:
+because it reads a word without `/` as the name of a package. The service
+starts at each boot without a login, so the administrator must approve it:
 
 ```sh
 sudo package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.pub --allow-services
@@ -34,9 +34,9 @@ sudo package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.
 
 Restart the device. The service starts, creates its configuration directory and
 ends, because it has no configuration. Write the configuration to
-`/users/root/applications/dev.xila.modbus-mqtt/configuration/configuration.json`.
-Only root can read this directory, because the file can hold the password of the
-broker. Then restart the device again.
+`/users/service.dev.xila.modbus-mqtt/applications/dev.xila.modbus-mqtt/configuration/configuration.json`.
+Only root and the user of the service can read this directory, because the file
+can hold the password of the broker. Then restart the device again.
 
 ## Configuration
 
