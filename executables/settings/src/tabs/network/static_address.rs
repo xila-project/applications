@@ -208,7 +208,7 @@ async fn apply(file: &mut File<'_>, request: Request) -> xila::io_error::Result<
 /// The widgets of the page. The panel that holds them deletes them.
 pub(super) struct AddressPanel {
     mode: *mut lvgl::lv_obj_t,
-    fields: [*mut lvgl::lv_obj_t; 3],
+    pub(super) fields: [*mut lvgl::lv_obj_t; 3],
     apply: *mut lvgl::lv_obj_t,
     dhcp: *mut lvgl::lv_obj_t,
     status: *mut lvgl::lv_obj_t,
