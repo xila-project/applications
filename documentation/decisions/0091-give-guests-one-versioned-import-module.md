@@ -35,6 +35,13 @@ The first argument of `task_metrics` is the version of the records that the
 guest reads. The host writes that layout, or returns status 5 and writes
 nothing.
 
+A later minor version can append fields to the graphics `AbiInformation`. A host
+with a longer `AbiInformation` writes the part that fits the buffer of the guest,
+from 16 bytes, and gives the full size in `required` and in `size`. It does not
+return `BufferTooSmall` for a buffer of 16 bytes or more. The guest accepts the
+larger size. Core states the same rule in its decision 0440
+(https://github.com/xila-project/core/issues/1543).
+
 `fd_control` accepts only the commands of a list. It refuses all others with
 `ENOTSUP`, before it checks the rights and before the device gets the command.
 The list holds the commands that the guests of this repository and the guest
