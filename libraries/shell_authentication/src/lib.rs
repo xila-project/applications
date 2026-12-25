@@ -18,7 +18,7 @@ const INACTIVE_LIMIT: Duration = Duration::from_secs(10 * 60);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Account {
     Registered(UserIdentifier),
-    Unknown(u64),
+    Unknown(u32),
 }
 
 impl Account {
@@ -27,32 +27,43 @@ impl Account {
         // A collision can only share the retry limit of two unknown names.
         let mut hasher = fnv::FnvHasher::default();
         hasher.write(name.as_bytes());
-        Self::Unknown(hasher.finish())
+        Self::Unknown(hasher.finish() as u32)
     }
 }
 
 struct Entry {
     account: Account,
-    last_failure: Duration,
+    /// In seconds of the monotonic clock.
+    last_failure: u32,
     failures: u8,
     active: bool,
 }
+
+// The table stays on the heap for as long as an account has failures.
+const _: () = assert!(size_of::<Option<Entry>>() == 16);
 
 impl Entry {
     fn new(account: Account) -> Self {
         Self {
             account,
-            last_failure: Duration::ZERO,
+            last_failure: 0,
             failures: 0,
             active: false,
         }
+    }
+
+    fn last_failure(&self) -> Duration {
+        Duration::from_secs(self.last_failure.into())
     }
 
     fn delay(&self, now: Duration) -> Option<Duration> {
         let doublings = self.failures.checked_sub(FAILURES_BEFORE_DELAY)?;
         let factor = 1_u32.checked_shl(u32::from(doublings)).unwrap_or(u32::MAX);
         let delay = FIRST_DELAY.saturating_mul(factor).min(MAXIMUM_DELAY);
-        let remaining = self.last_failure.saturating_add(delay).saturating_sub(now);
+        let remaining = self
+            .last_failure()
+            .saturating_add(delay)
+            .saturating_sub(now);
         (!remaining.is_zero()).then_some(remaining)
     }
 }
@@ -78,7 +89,7 @@ impl Limiter {
     fn admit(&mut self, account: Account, now: Duration) -> Result<usize, Refusal> {
         for entry in &mut self.entries {
             if entry.as_ref().is_some_and(|entry| {
-                !entry.active && now.saturating_sub(entry.last_failure) >= INACTIVE_LIMIT
+                !entry.active && now.saturating_sub(entry.last_failure()) >= INACTIVE_LIMIT
             }) {
                 *entry = None;
             }
@@ -93,10 +104,21 @@ impl Limiter {
         } else if let Some(index) = self.entries.iter().position(Option::is_none) {
             self.entries[index] = Some(Entry::new(account));
             index
+        } else if self.entries.len() == MAXIMUM_ENTRIES {
+            // An unknown name has no password to find, so its count gives way.
+            // If not, invented names could refuse the login of each account.
+            let (_, index) = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter_map(|(index, entry)| Some((entry.as_ref()?, index)))
+                .filter(|(entry, _)| !entry.active && matches!(entry.account, Account::Unknown(_)))
+                .map(|(entry, index)| (entry.last_failure, index))
+                .min()
+                .ok_or(Refusal::Busy)?;
+            self.entries[index] = Some(Entry::new(account));
+            index
         } else {
-            if self.entries.len() == MAXIMUM_ENTRIES {
-                return Err(Refusal::Busy);
-            }
             self.entries
                 .try_reserve_exact(1)
                 .map_err(|_| Refusal::Busy)?;
@@ -121,7 +143,7 @@ impl Limiter {
     fn record_failure(&mut self, index: usize, now: Duration) {
         let entry = self.entry(index);
         entry.failures = entry.failures.saturating_add(1);
-        entry.last_failure = now;
+        entry.last_failure = now.as_secs() as u32;
     }
 
     fn record_success(&mut self, index: usize) {
