@@ -146,15 +146,7 @@ fn export_initializer(engine: &Engine, source: &mut Vec<u8>) -> Result<Option<St
             }
         }
     }
-    // A module chooses these numbers, so one pass must find a free one (#766).
-    // There are fewer numbers than source bytes, so `number` cannot wrap.
-    occupied.sort_unstable();
-    let mut number = 0;
-    for used in occupied {
-        if used == number {
-            number += 1;
-        }
-    }
+    let number = first_free_number(&mut occupied);
     let name = format!("{PREFIX}{number}");
     let mut entry = Vec::new();
     entry.push(name.len() as u8);
@@ -179,6 +171,29 @@ fn export_initializer(engine: &Engine, source: &mut Vec<u8>) -> Result<Option<St
     drop(source.splice(entries_end..entries_end, entry));
     drop(source.splice(header_range, header));
     Ok(Some(name))
+}
+
+/// Return the smallest number that `numbers` does not contain. A module
+/// chooses these numbers, so the search is linear (#766). A sort costs more
+/// flash memory.
+fn first_free_number(numbers: &mut [u32]) -> usize {
+    // Move each number below the length to the index of the same value.
+    // Each swap puts one more number at its index.
+    for index in 0..numbers.len() {
+        loop {
+            let number = numbers[index];
+            let target = number as usize;
+            if target >= numbers.len() || numbers[target] == number {
+                break;
+            }
+            numbers.swap(index, target);
+        }
+    }
+    numbers
+        .iter()
+        .enumerate()
+        .position(|(index, &number)| number as usize != index)
+        .unwrap_or(numbers.len())
 }
 
 fn parser_error(error: wasmparser::BinaryReaderError) -> Error {
@@ -355,7 +370,8 @@ mod tests {
     fn initializer_takes_the_first_free_number() {
         let engine = Engine::new(&engine_configuration(Translation::Eager));
         // Every number below 5000 except 4321, from the highest. `01` is
-        // another name for the number of `1`.
+        // another name for the number of `1`. Two numbers are far above the
+        // count of exports.
         let exports: String = (0..5000)
             .rev()
             .filter(|&number| number != 4321)
@@ -363,7 +379,9 @@ mod tests {
             .collect();
         let mut source = wat::parse_str(format!(
             r#"(module (func $start) (start $start) {exports}
-                (export "\00xila.initializer.01" (func $start)))"#
+                (export "\00xila.initializer.01" (func $start))
+                (export "\00xila.initializer.9000" (func $start))
+                (export "\00xila.initializer.4294967295" (func $start)))"#
         ))
         .unwrap();
         let name = export_initializer(&engine, &mut source).unwrap().unwrap();
