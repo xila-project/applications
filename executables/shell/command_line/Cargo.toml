@@ -25,6 +25,7 @@ xila_http = { workspace = true, optional = true }
 mqtt_frames = { workspace = true, optional = true }
 getargs = { version = "0.5", default-features = false }
 getargs-derive = { workspace = true }
+miniserde = { workspace = true, optional = true }
 
 [features]
 terminal-interrupt = ["xila/terminal_interrupt"]
@@ -88,7 +89,7 @@ time-zone-command = ["xila/time_zone"]
 # The `wifi` command: scan, join, show and forget a Wi-Fi network from the
 # Shell. It needs the `network` feature and a Wi-Fi interface at run time.
 # Boards with little flash or without a radio leave it out.
-wifi-command = ["network", "dep:device"]
+wifi-command = ["network", "dep:device", "dep:miniserde"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 shell_authentication = { workspace = true, features = ["test-harness"] }

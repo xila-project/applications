@@ -4,7 +4,7 @@
 //! The command drives the bounded control commands of the Wi-Fi interface in
 //! `/devices/network` (Core decision record 0028). It stores nothing itself:
 //! a driver that keeps the connection profile (the Espressif driver writes
-//! `/configuration/system/wifi`, owner root, mode 600) saves it after a
+//! `/configuration/system/wifi.json`, owner root, mode 600) saves it after a
 //! connection succeeds. `connect` and `forget` change the system network, so
 //! run them in a root shell. Open it with
 //! `sudo /applications/executables/command_line_shell`. `scan` and `status`
@@ -42,10 +42,10 @@ use crate::{
     sudo::{Password, PasswordReadError, read_hidden_line},
 };
 
-/// Where a driver keeps the saved network: the network name on the first line.
-const PROFILE_PATH: &str = "/configuration/system/wifi";
-/// The longest network name is 32 bytes. Two more bytes hold a CRLF line end.
-const NAME_LINE_CAPACITY: usize = 34;
+/// Where the Espressif driver keeps the saved network, as a JSON object.
+const PROFILE_PATH: &str = "/configuration/system/wifi.json";
+/// Largest profile file that the Espressif driver accepts.
+const PROFILE_CAPACITY: usize = 512;
 const MAXIMUM_PASSWORD_BYTES: usize = 64;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Active scans take a few seconds on a radio that scans every channel.
@@ -673,17 +673,23 @@ async fn forget<C: CommandContext>(
 }
 
 async fn profile_matches(file: &mut File<'_>, name: &[u8]) -> Result<bool, Kind> {
-    let mut line = [0; NAME_LINE_CAPACITY];
-    for index in 0..line.len() {
-        if file.read(&mut line[index..=index]).await? == 0 {
-            break;
-        }
-        if line[index] == b'\n' {
-            let saved = &line[..index];
-            return Ok(saved.strip_suffix(b"\r").unwrap_or(saved) == name);
+    #[derive(miniserde::Deserialize)]
+    struct Profile {
+        ssid: String,
+    }
+    // The file holds the password, and `Password` erases its bytes when it is
+    // dropped, also after a read error.
+    let mut contents = Password::with_capacity(PROFILE_CAPACITY);
+    let mut byte = [0; 1];
+    while file.read(&mut byte).await? != 0 {
+        if !contents.push(byte[0]) {
+            return Ok(false);
         }
     }
-    Ok(false)
+    let profile = contents
+        .as_str()
+        .and_then(|text| miniserde::json::from_str::<Profile>(text).ok());
+    Ok(profile.is_some_and(|profile| profile.ssid.as_bytes() == name))
 }
 
 fn is_unsupported(error: Kind) -> bool {

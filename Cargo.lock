@@ -2431,6 +2431,7 @@ dependencies = [
  "embedded-i18n",
  "getargs",
  "getargs-derive",
+ "miniserde",
  "xila",
  "xila-authentication",
  "xila-device",
