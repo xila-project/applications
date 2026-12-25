@@ -21,6 +21,11 @@ token.
 - **Tiles:** three per row (two on narrow windows). A *value* panel shows its
   last value in big text, coloured by its thresholds; when its query returns
   several series, the first three show with their label values and "+N more".
+  A value panel with bars shows a horizontal bar for each of these series, in
+  the color of the threshold that the value reaches. A bar goes from the
+  minimum to the maximum of the panel. Without a minimum, it starts at 0, or
+  at the lowest value when that is negative. Without a maximum, it ends at
+  100 % for a ratio, else at the highest value shown.
   A *chart* panel spans two columns and shows the last value of its top
   series, a line chart of up to three series (those with the highest last
   value) and the minimum and maximum shown. Each sample shows at its time
@@ -39,8 +44,9 @@ Panels come from one of two sources:
 - **A dashboard.** When a dashboard uid is set, the application fetches
   `GET /api/dashboards/uid/<uid>` at every start (one request, 10 to 50 KB,
   parsed as a stream and dropped) and converts its panels:
-  - stat, gauge and bargauge panels become value panels, and timeseries
-    panels become charts over the dashboard's time range (at most 24 hours);
+  - stat, gauge and bargauge panels become value panels, the bargauge ones
+    with bars, and timeseries panels become charts over the dashboard's time
+    range (at most 24 hours);
     panels inside collapsed rows are included; table, pie chart, logs, text
     and other panels are skipped, and the settings say how many;
   - each panel keeps its title, the expression of its first visible target,
@@ -138,7 +144,9 @@ A hand-written configuration only needs the connection and the panels:
 ```
 
 Units are `none`, `percent`, `fraction`, `bytes`, `bytes_per_second`,
-`seconds` and `celsius`; kinds are `value` (the default) and `chart`.
+`seconds` and `celsius`; kinds are `value` (the default) and `chart`. A value
+panel shows bars when it has `"bars": {}`, with an optional `minimum` and
+`maximum` inside. The settings do not edit these fields.
 Without `dashboard`, the `panels` list shows. Manual expressions must use
 explicit windows such as `[5m]`: only imported panels have Grafana's interval
 macros replaced.

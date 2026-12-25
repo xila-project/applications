@@ -679,6 +679,10 @@ impl Settings {
                 critical,
                 kind: Some(kind),
                 range_seconds: (kind == Kind::Chart).then_some(range),
+                // The editor does not show the bars: a value panel keeps them.
+                bars: previous
+                    .and_then(|panel| panel.bars)
+                    .filter(|_| kind == Kind::Value),
             };
             Ok(panel.validate().map(|()| panel))
         }
