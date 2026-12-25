@@ -1286,6 +1286,7 @@ impl ExecutableTrait for TerminalProbe {
 }
 
 #[cfg(feature = "terminal-interrupt")]
+#[allow(clippy::disallowed_types, reason = "host-only test")]
 static WAITS_FOR_INTERRUPT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
