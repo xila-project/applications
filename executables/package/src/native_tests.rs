@@ -1590,6 +1590,54 @@ async fn write_rotation(
     write(device.vfs, device.task, &path, &signature).await;
 }
 
+#[cfg(feature = "discard-developer-key")]
+#[task::test]
+async fn a_developer_key_is_discarded_only_for_the_named_package() {
+    let mut device = Device::new().await;
+    let (first, second) = (signer(1), signer(2));
+    device
+        .install(
+            "install",
+            &Fixture::native("1.0.0", &first).archive(),
+            KEY_PATH,
+        )
+        .await
+        .unwrap();
+    let path = format!("/temporary/{NAME}.xpk");
+    let other = Fixture::native("2.0.0", &second).archive();
+    write(device.vfs, device.task, &path, &other).await;
+    let upgrade = [
+        "upgrade",
+        &path,
+        "--allow-untrusted",
+        "--discard-developer-key",
+    ];
+
+    let (succeeded, _, errors) =
+        output(&device, &[&upgrade[..], &["example.xila.other"]].concat()).await;
+    assert!(!succeeded);
+    assert!(errors.contains("names another package"), "{errors}");
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.package_key, Some(pin(1, &first)));
+
+    let (succeeded, text, errors) = output(&device, &[&upgrade[..], &[NAME]].concat()).await;
+    assert!(succeeded, "{errors}");
+    let old = xila_package_manager::trust::fingerprint(&public_key(&first));
+    assert!(
+        text.contains(&format!("Old key fingerprint: {old}")),
+        "{text}"
+    );
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    let origin = repository::origin(device.vfs, device.task, NAME)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin.package_key, None);
+}
+
 #[task::test]
 async fn a_developer_key_stays_pinned_across_local_upgrades() {
     let mut device = Device::new().await;

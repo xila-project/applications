@@ -185,6 +185,9 @@ pub struct Session {
     /// The administrator accepts the services of the package.
     #[cfg(feature = "package-services")]
     pub allow_services: bool,
+    /// The package whose pinned developer key the administrator discards.
+    #[cfg(feature = "discard-developer-key")]
+    pub discarded_key_package: Option<String>,
     /// Lines about services that the command did not print yet.
     #[cfg(feature = "package-services")]
     pub report: Vec<String>,
@@ -202,6 +205,8 @@ pub async fn begin(
         recovery: Recovery::default(),
         #[cfg(feature = "package-services")]
         allow_services: false,
+        #[cfg(feature = "discard-developer-key")]
+        discarded_key_package: None,
         #[cfg(feature = "package-services")]
         report: Vec::new(),
     };

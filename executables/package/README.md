@@ -63,6 +63,22 @@ that the previous key signed, with its signature at `PATH.sig`
 `--allow-untrusted` cannot upgrade a pinned package. To replace the pin, run
 `package remove` and install again. That keeps the user data.
 
+The `discard-developer-key` Cargo feature replaces a pinned package in one
+transaction. It is off by default. Use it when the developer lost the key.
+
+```text
+sudo package upgrade /temporary/clock-0.4.0.xpk --allow-untrusted --discard-developer-key dev.xila.clock
+```
+
+The option names the package that loses its pin. The command refuses an archive
+of another package. It does not authenticate the publisher of the new archive,
+and the new installation pins no key. The command shows the fingerprint of the
+old key only after the replacement, as a record. Nothing ties the new archive to
+the installed package. Before you run the command, get the SHA-256 of the
+archive from the developer another way and compare it. To pin a key again, give
+`--public-key` with the next version. The option does not apply to a package
+from a repository, to `--all` or with `--allow-downgrade`. See decision 0073.
+
 The installer records a first developer key as generation 1, because the key
 file has no generation. So it refuses the records of a key that rotated before
 its first installation on this device.
@@ -419,3 +435,4 @@ The application must be explicitly registered in each native platform's
 - [0026. Require root for package and time zone changes](../../documentation/decisions/0026-require-root-for-system-changes.md)
 - [0043. Install native packages with the rules of WebAssembly packages](../../documentation/decisions/0043-install-native-packages-like-webassembly-packages.md)
 - [0064. Install package services only on approval](../../documentation/decisions/0064-install-package-services-on-approval.md)
+- [0073. Discard a pinned developer key only for a named package](../../documentation/decisions/0073-discard-a-developer-key-only-for-a-named-package.md)

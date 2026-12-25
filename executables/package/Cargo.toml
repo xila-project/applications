@@ -10,6 +10,9 @@ description = "Native, CLI-only Xila package installer (verified once at install
 workspace = true
 
 [features]
+# `upgrade --discard-developer-key`: replace a local installation that pins a
+# developer key with an archive that is not authenticated.
+discard-developer-key = []
 package-updates = []
 # Install the services of a package: programs that start at each boot as root.
 package-services = ["xila/services"]
