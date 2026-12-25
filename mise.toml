@@ -16,40 +16,7 @@ run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-cl
 [tasks."build:applications"]
 description = "Build and size-optimize the WASI application artifacts"
 tools."aqua:WebAssembly/binaryen" = "{{ vars.binaryen_version }}"
-run = """
-set -eu
-# Released guests carry a standard library built for size and trap on panic without
-# a message (documentation/decisions/0036). The options are unstable, so only this
-# command sets RUSTC_BOOTSTRAP for the pinned compiler. It needs the rust-src
-# component. RUSTFLAGS replaces any inherited flags, so that every machine builds
-# the same modules. For a guest with panic messages, run Cargo without them.
-RUSTC_BOOTSTRAP=1 \\
-RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort" \\
-cargo build --locked --target wasm32-wasip1 --profile release-wasm \\
-  -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size \\
-  -p xila-calculator -p xila-clock -p xila-weather -p xila-pixel-painter -p xila-tile-merge -p xila-serpent -p xila-text-editor -p xila-synth -p xila-digits -p xila-story-writer -p xila-dashboard -p xila-home-assistant -p xila-shortcuts -p xila-hardware-lab -p xila-modbus-mqtt -p xila-sensor-node
-# The enabled proposals are exactly those the host accepts: keep them in sync with
-# executables/wasm/src/host/engine.rs, so the optimizer can neither reject a guest nor
-# emit an instruction the engine refuses. Everything else stays off.
-for application in calculator clock weather pixel_painter tile_merge serpent text_editor synth digits story_writer dashboard home_assistant shortcuts hardware_lab modbus_mqtt sensor_node; do
-  module="target/wasm32-wasip1/release-wasm/$application.wasm"
-  wasm-opt -Oz \
-    --strip-debug \
-    --strip-dwarf \
-    --strip-producers \
-    --enable-mutable-globals \
-    --enable-sign-ext \
-    --enable-nontrapping-float-to-int \
-    --enable-multivalue \
-    --enable-bulk-memory \
-    --enable-reference-types \
-    --enable-tail-call \
-    --enable-extended-const \
-    --enable-custom-page-sizes \
-    "$module" -o "$module.optimized"
-  mv "$module.optimized" "$module"
-done
-"""
+run = "bash tools/build_applications.sh xila-calculator xila-clock xila-weather xila-pixel-painter xila-tile-merge xila-serpent xila-text-editor xila-synth xila-digits xila-story-writer xila-dashboard xila-home-assistant xila-shortcuts xila-hardware-lab xila-modbus-mqtt xila-sensor-node"
 
 [tasks."build:inventory"]
 description = "Write the component inventory (CycloneDX) of each built WASI application"

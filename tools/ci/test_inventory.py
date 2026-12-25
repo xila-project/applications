@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import re
 import tempfile
 import tomllib
 import unittest
@@ -92,15 +91,15 @@ class Packages(unittest.TestCase):
 
     def test_selects_the_applications_of_the_build(self):
         tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-        built = re.findall(r"-p (\S+)", tasks["build:applications"]["run"])
+        script, *built = tasks["build:applications"]["run"].split()[1:]
         manifests = inventory.validate_manifests
         self.assertEqual(
             built, [inventory.package_name(name) for name in manifests.APPS + manifests.SERVICES],
         )
         self.assertIn(
             f"-Zbuild-std={','.join(inventory.LIBRARY_PACKAGES)} "
-            f"-Zbuild-std-features={inventory.LIBRARY_FEATURES} ",
-            tasks["build:applications"]["run"],
+            f"-Zbuild-std-features={inventory.LIBRARY_FEATURES}\n",
+            (ROOT / script).read_text(),
         )
 
     def test_names_the_packages_of_the_standard_library(self):
