@@ -333,9 +333,12 @@ launcher can execute them. A shortcut can name the file, for example
 `@bundle/executables/hello`. The files of a Wasm package stay at `0444`.
 
 The launcher runs the file through a registered native loader. The platform
-must register it (`native-dev` of Core). Core plans to execute native code in
-place from flash ([Core #689](https://github.com/xila-project/core/issues/689)),
-and the payload format can change then.
+must register it and enable `native-executables` of Core. This feature starts
+only the programs of installed packages
+([Core decision 0409](https://github.com/xila-project/core/blob/main/documentation/decisions/0409-start-installed-native-programs.md)).
+Core plans to execute native code in place from flash
+([Core #689](https://github.com/xila-project/core/issues/689)), and the payload
+format can change then.
 
 The host tests build archives with the package manager's writer for the target
 of the test host, install, upgrade and remove them, and check the refusals.
