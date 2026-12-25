@@ -4,8 +4,8 @@
 `modules` runs after `mise run build:applications`. Cargo resolves the packages
 of that build, and cargo-cyclonedx describes them. The script writes
 APPLICATION.cdx.json beside each module. `release` runs when an archive is
-signed. It checks the module and adds the digest of the archive
-(documentation/decisions/0085).
+signed. It checks the files and the references of the document, and adds the
+digest of the archive (documentation/decisions/0085).
 """
 
 import argparse
@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +27,10 @@ import validate_manifests  # noqa: E402
 REPOSITORY = "https://github.com/xila-project/applications"
 TARGET = "wasm32-wasip1"
 MODULES = Path("target") / TARGET / "release-wasm"
+# The standard library of `mise run build:applications` (`-Zbuild-std`).
+LIBRARY = "rust-standard-library"
+LIBRARY_PACKAGES = ("std", "panic_abort")
+LIBRARY_FEATURES = "optimize_for_size"
 # Basename of the files that cargo-cyclonedx writes next to every workspace
 # manifest.
 TEMPORARY_NAME = ".xila-inventory"
@@ -38,6 +43,10 @@ TREE_LINE = re.compile(
 
 def package_name(application):
     return "xila-" + application.replace("_", "-")
+
+
+def bundle_name(application):
+    return "dev.xila." + application.replace("_", "-")
 
 
 def commit_of(source):
@@ -124,13 +133,51 @@ def check_native_code(sources, directories):
             )
 
 
-def standard_library(version_output):
-    """The component of the Rust standard library, from `rustc -vV`."""
+def standard_library(version_output, tree, vendor):
+    """The components of the Rust standard library and their dependencies.
+
+    The first component is the library, from `rustc -vV`. The others are the
+    packages of other projects in it: `tree` is the `cargo tree` of the library
+    and `vendor` holds their sources. A module can also contain its own copy of
+    such a package, so the references have a prefix.
+    """
+    _, sources, edges = parse_tree(tree)
+    packages = {
+        key: vendor / f"{key[0]}-{key[1]}" for key, source in sources.items() if source is None
+    }
+    check_native_code(dict.fromkeys(packages), packages)
+    references = {key: f"{LIBRARY}/{package_reference(key)}" for key in sorted(packages)}
+    components, dependencies = [library_component(version_output)], [
+        {"ref": LIBRARY, "dependsOn": list(references.values())},
+    ]
+    for key, reference in references.items():
+        name, version, _ = key
+        package = tomllib.loads((packages[key] / "Cargo.toml").read_text())["package"]
+        checksum = json.loads((packages[key] / ".cargo-checksum.json").read_text())["package"]
+        components.append({
+            "type": "library",
+            "bom-ref": reference,
+            "name": name,
+            "version": version,
+            "description": "Part of the Rust standard library",
+            "hashes": [{"alg": "SHA-256", "content": checksum}],
+            # Old manifests write `/` for `OR`.
+            "licenses": [{"expression": package["license"].replace("/", " OR ")}],
+            "purl": f"pkg:cargo/{name}@{version}",
+        })
+        dependencies.append({
+            "ref": reference,
+            "dependsOn": [references[other] for other in sorted(edges[key] & packages.keys())],
+        })
+    return components, dependencies
+
+
+def library_component(version_output):
     fields = dict(line.split(": ", 1) for line in version_output.splitlines() if ": " in line)
     return {
         "type": "library",
-        "bom-ref": "rust-standard-library",
-        "name": "rust-standard-library",
+        "bom-ref": LIBRARY,
+        "name": LIBRARY,
         "version": fields["release"],
         "description": "std and panic_abort, built with the module, and the wasi-libc of the target",
         "purl": f"pkg:github/rust-lang/rust@{fields['commit-hash']}",
@@ -162,9 +209,10 @@ def package_reference(key):
 def compose(application, commit, timestamp, tools, root, components, edges, library, files):
     """The CycloneDX document of an application bundle.
 
-    `components` holds the descriptions of the packages of the module by key.
+    `components` holds the descriptions of the packages of the module by key,
+    and `library` the result of `standard_library`.
     """
-    name = "dev.xila." + application.replace("_", "-")
+    name = bundle_name(application)
     listed, dependencies = [], []
     for key in sorted(components):
         component = {**components[key], "bom-ref": package_reference(key)}
@@ -176,6 +224,11 @@ def compose(application, commit, timestamp, tools, root, components, edges, libr
         component.pop("scope", None)
         # The build targets of a package, with local paths.
         component.pop("components", None)
+        # A reader does not need the email addresses of the authors.
+        if "authors" in component:
+            component["authors"] = [
+                {"name": author["name"]} for author in component["authors"] if "name" in author
+            ]
         listed.append(component)
         dependencies.append({
             "ref": component["bom-ref"],
@@ -202,21 +255,43 @@ def compose(application, commit, timestamp, tools, root, components, edges, libr
                 "components": files,
             },
         },
-        "components": [*listed, library],
+        "components": [*listed, *library[0]],
         "dependencies": [
-            {"ref": subject, "dependsOn": [package_reference(root), library["bom-ref"]]},
+            {"ref": subject, "dependsOn": [package_reference(root), LIBRARY]},
             *dependencies,
+            *library[1],
         ],
     }
 
 
-def for_release(document, module, archive):
-    """The inventory of a signed archive: the document with the archive digest."""
+def check_references(document, application):
+    """Refuse a document that lost a component or a dependency."""
     subject = document["metadata"]["component"]
-    if subject["components"][0]["hashes"] != sha256(module):
-        raise ValueError(f"the inventory of {subject['name']} describes another module")
-    if archive.name != f"{subject['name']}-{subject['version']}-{TARGET}.xpk":
+    dependencies = {item["ref"]: item["dependsOn"] for item in document["dependencies"]}
+    package = package_reference((package_name(application), subject["version"], ""))
+    if dependencies.get(subject["bom-ref"]) != [package, LIBRARY]:
+        raise ValueError(f"the inventory of {subject['name']} does not name its package")
+    listed = {item["bom-ref"] for item in document["components"]}
+    unknown = listed ^ (dependencies.keys() - {subject["bom-ref"]})
+    unknown |= {name for names in dependencies.values() for name in names} - listed
+    if unknown:
+        raise ValueError(f"the inventory of {subject['name']} is not complete: {sorted(unknown)}")
+
+
+def for_release(document, root, module, archive):
+    """The inventory of a signed archive: the document with the archive digest.
+
+    `root` has the data files of the applications.
+    """
+    application = module.stem
+    subject = document["metadata"]["component"]
+    if archive.name != f"{bundle_name(application)}-{subject['version']}-{TARGET}.xpk":
         raise ValueError(f"the inventory of {subject['name']} describes another archive")
+    if subject["name"] != bundle_name(application) or (
+        subject["components"] != bundle_files(root, application, module)
+    ):
+        raise ValueError(f"the inventory of {subject['name']} describes other files")
+    check_references(document, application)
     subject["hashes"] = sha256(archive)
     return document
 
@@ -269,7 +344,20 @@ def write_modules(directory):
          for item in metadata["packages"] if item["id"] in members], environment,
     )
     components = select_components(sources.keys(), documents)
-    library = standard_library(run(["rustc", "-vV"]))
+    sources_of_library = Path(
+        run(["rustc", "--print", "sysroot"]).strip(), "lib/rustlib/src/rust/library",
+    )
+    # The library has unstable features of Cargo, as `-Zbuild-std` has.
+    library_tree = run(
+        ["cargo", "tree", "--locked", "--manifest-path", str(sources_of_library / "Cargo.toml"),
+         "--target", TARGET, "--edges", "normal,no-proc-macro", "--prefix", "depth",
+         "--format", "{p}|{f}", "--no-default-features", "--features", LIBRARY_FEATURES,
+         *(word for name in LIBRARY_PACKAGES for word in ("--package", name))],
+        environment | {"RUSTC_BOOTSTRAP": "1"},
+    )
+    library = standard_library(
+        run(["rustc", "-vV"]), library_tree, sources_of_library / "vendor",
+    )
     commit = run(["git", "rev-parse", "HEAD"]).strip()
     timestamp = run(["git", "show", "-s", "--format=%cI", "HEAD"]).strip()
     for application in applications:
@@ -299,7 +387,8 @@ def main():
             write_modules(arguments.directory)
         else:
             document = for_release(
-                json.loads(arguments.inventory.read_text()), arguments.module, arguments.archive,
+                json.loads(arguments.inventory.read_text()), ROOT, arguments.module,
+                arguments.archive,
             )
             output = arguments.archive.with_suffix(".cdx.json")
             output.write_text(json.dumps(document, indent=2) + "\n")

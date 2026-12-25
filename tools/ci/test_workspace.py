@@ -230,9 +230,16 @@ class ApplicationPolicy(unittest.TestCase):
             # The digest of the empty module and of the empty archive.
             digest = [{'alg': 'SHA-256', 'content': hashlib.sha256().hexdigest()}]
             (directory / 'clock.wasm').touch()
-            (directory / 'clock.cdx.json').write_text(json.dumps({'metadata': {'component': {
-                'name': 'dev.xila.clock', 'version': '1.0.0', 'components': [{'hashes': digest}],
-            }}}))
+            name, package, library = 'executables/clock.wasm', 'cargo:xila-clock@1.0.0', 'rust-standard-library'
+            (directory / 'clock.cdx.json').write_text(json.dumps({
+                'metadata': {'component': {
+                    'bom-ref': 'clock', 'name': 'dev.xila.clock', 'version': '1.0.0', 'components': [
+                        {'type': 'file', 'bom-ref': f'file:{name}', 'name': name, 'hashes': digest}],
+                }},
+                'components': [{'bom-ref': package}, {'bom-ref': library}],
+                'dependencies': [{'ref': 'clock', 'dependsOn': [package, library]},
+                                 {'ref': package, 'dependsOn': []}, {'ref': library, 'dependsOn': []}],
+            }))
             commit = '0' * 40
             result = subprocess.run(
                 ['bash', 'tools/ci/verify_package.sh'], text=True, capture_output=True, cwd=ROOT,
