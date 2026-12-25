@@ -13,9 +13,14 @@ import unicodedata
 
 ROOT = Path(__file__).resolve().parent.parent
 APPS = ("calculator", "clock", "weather", "pixel_painter", "tile_merge", "serpent", "text_editor", "synth", "digits", "story_writer", "dashboard", "home_assistant", "shortcuts", "hardware_lab")
+# Packages with services and without a shortcut. Continuous integration builds
+# and checks them, but no release publishes them yet.
+SERVICES = ("modbus_mqtt",)
 SCHEMA = "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
 SOURCE_PREFIX = "https://github.com/xila-project/applications/tree/main/executables/"
 SHORTCUT_SCHEMA = "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json"
+# The reviewed capabilities. A network right of a service needs one.
+CAPABILITIES = {"modbus_mqtt": ["network.connect"]}
 ALLOWED_MANIFEST_KEYS = {
     "$schema",
     "format_version",
@@ -121,7 +126,7 @@ def validate_catalog_metadata(application: str, metadata: object, expected_licen
 
 
 def validate_application(root: Path, application: str, sync: bool = False) -> list[Path]:
-    """Validate one application's packaging manifest and graphical Shell shortcut."""
+    """Validate one application's packaging manifest, graphical Shell shortcuts and services."""
     cargo = tomllib.loads((root / "executables" / application / "Cargo.toml").read_text(encoding="utf-8"))
     manifest_file = root / "packaging" / f"{application}.json"
     metadata = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -144,7 +149,7 @@ def validate_application(root: Path, application: str, sync: bool = False) -> li
     validate_catalog_metadata(application, metadata.get("metadata"), crate_license(root, cargo, application))
     if not is_valid_xila_version(metadata.get("xila_version")):
         raise SystemExit(f"invalid xila_version for {application}")
-    if metadata.get("capabilities") != []:
+    if metadata.get("capabilities") != CAPABILITIES.get(application, []):
         raise SystemExit(f"review package capability request for {application}")
     directory = root / "executables" / application / "shortcuts"
     shortcuts = sorted(directory.iterdir()) if directory.exists() else []
@@ -162,7 +167,33 @@ def validate_application(root: Path, application: str, sync: bool = False) -> li
         names.add(path.name.lower())
         validate_shortcut(path, application)
     validate_presentation(root, application, metadata.get("presentation"), shortcuts)
-    return shortcuts
+    return shortcuts + validate_services(root, application)
+
+
+def validate_services(root: Path, application: str) -> list[Path]:
+    """Require that each service of a package runs the program of this package.
+
+    xila-package checks the format of the files when it builds the package.
+    """
+    directory = root / "executables" / application / "services"
+    services = sorted(directory.iterdir()) if directory.exists() else []
+    if bool(services) != (application in SERVICES):
+        raise SystemExit(f"only the packages in SERVICES have services: {application}")
+    for path in services:
+        # The installer refuses a name with a period (decision record 0064).
+        if directory.is_symlink() or path.is_symlink() or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.json", path.name):
+            raise SystemExit(f"invalid service filename for {application}: {path.name}")
+        service = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            service.get("executable") != "/applications/executables/wasm"
+            or service.get("arguments", [])[:1] != [f"@bundle/executables/{application}.wasm"]
+        ):
+            raise SystemExit(f"service must run its own bundle entrypoint for {application}")
+        # The installer refuses a right that the manifest does not declare, and
+        # Core refuses a device without the right.
+        if [f"network.{right}" for right in service.get("network", [])] != CAPABILITIES.get(application, []):
+            raise SystemExit(f"the network rights of the service differ from the reviewed capabilities for {application}")
+    return services
 
 
 def validate_presentation(root: Path, application: str, presentation: object, shortcuts: list[Path]) -> None:
@@ -175,8 +206,10 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
     directory. An absolute image URL could change after the release.
     """
     directory = root / "executables" / application
-    if not isinstance(presentation, dict) or presentation.keys() != {"readme", "icon"}:
-        raise SystemExit(f"presentation must name the readme and the icon for {application}")
+    # A package without a shortcut has no icon.
+    expected = {"readme"} if application in SERVICES else {"readme", "icon"}
+    if not isinstance(presentation, dict) or presentation.keys() != expected:
+        raise SystemExit(f"presentation must name the {' and the '.join(sorted(expected, reverse=True))} for {application}")
     if presentation["readme"] != "README.md":
         raise SystemExit(f"presentation readme must be README.md for {application}")
     readme = directory / "README.md"
@@ -189,8 +222,10 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise SystemExit(f"README.md must be UTF-8 for {application}") from None
-    icon = presentation["icon"]
-    if not isinstance(icon, str) or not icon.startswith("shortcuts/") or directory / icon not in shortcuts:
+    icon = presentation.get("icon")
+    if "icon" in expected and (
+        not isinstance(icon, str) or not icon.startswith("shortcuts/") or directory / icon not in shortcuts
+    ):
         raise SystemExit(f"presentation icon must name a shortcut of {application}")
     if README_HTML_IMAGE.search(text):
         raise SystemExit(f"README image must use Markdown, not HTML, for {application}")
@@ -259,7 +294,7 @@ def validate_shortcut(shortcut_file: Path, application: str) -> None:
 
 def validate_all(root: Path = ROOT, sync: bool = False) -> None:
     """Validate every official WASI application manifest and shortcut."""
-    for application in APPS:
+    for application in APPS + SERVICES:
         validate_application(root, application, sync=sync)
 
 
@@ -270,7 +305,7 @@ def main(arguments: list[str] | None = None) -> None:
         raise SystemExit("usage: validate_manifests.py [--sync]")
     validate_all(ROOT, sync=sync)
     print(
-        f"All {len(APPS)} version 3 package manifests and application-owned graphical Shell shortcuts "
+        f"All {len(APPS + SERVICES)} version 3 package manifests, graphical Shell shortcuts and services "
         "match Cargo identities, versions, Xila version declarations and entrypoints."
     )
 

@@ -7,6 +7,53 @@ no shortcut.
 
 The service only reads. It has no function that writes to a Modbus device.
 
+## Installation
+
+No release contains this package yet. Build it from the source code. You need
+this repository, [mise](https://mise.jdx.dev) and the command `xila-package` of
+[package_manager](https://github.com/xila-project/package_manager). Run in the
+root of the repository:
+
+```sh
+mise run build:applications
+CI_APPLICATION=modbus_mqtt CI_WASM_DIRECTORY=target/wasm32-wasip1/release-wasm \
+  CI_PACKAGE_STAGING=target/modbus-mqtt mise -E ci run ci:stage-package
+xila-package key generate package.seed package.pub
+xila-package bundle build target/modbus-mqtt target/modbus-mqtt-bundle --signing-key package.seed
+xila-package bundle archive target/modbus-mqtt-bundle modbus-mqtt.xpk
+```
+
+Keep `package.seed` secret. Copy `modbus-mqtt.xpk` and `package.pub` to the
+directory `/temporary` of the device. The command needs a path with a `/`,
+because it reads a word without `/` as the name of a package. The service
+starts at each boot without a login, so the administrator must approve it:
+
+```sh
+sudo package install /temporary/modbus-mqtt.xpk --public-key /temporary/package.pub --allow-services
+```
+
+Without `--allow-services`, the command changes nothing. It shows the program,
+the network right `connect`, the home and the network clients of the service.
+After the installation, open a shell as root with `sudo command_line_shell`, and
+run `reboot`. The service starts, creates its configuration directory and ends,
+because it has no configuration. Xila starts it 6 times, and it writes the same
+message each time.
+
+Only root and the user of the service can read this directory, because the file
+can hold the password of the broker. Copy `configuration.json` to `/temporary`
+on the device. Xila empties `/temporary` at each start, so copy the file after
+the restart. Then open a shell as root again, and run:
+
+```sh
+cp /temporary/configuration.json /users/service.dev.xila.modbus-mqtt/applications/dev.xila.modbus-mqtt/configuration/configuration.json
+rm /temporary/configuration.json
+reboot
+```
+
+The user of the service can read the copy that `cp` makes. A file that you push
+directly to this directory with the mode `0600` belongs to root, and the service
+cannot read it.
+
 ## Configuration
 
 ```json
@@ -115,11 +162,13 @@ command `mqtt` needs the Cargo feature `mqtt-command` of the shell.
 - **The broker does not answer, or closes the session.** The service connects
   again with the same delays. The delay starts again at 1 second only after a
   session of 60 seconds. It reads no device while it has no broker.
-- **The network is lost.** The service has no check of its own. A command that
-  finds no room for 30 seconds ends the session. A service with few values does
-  not reach this limit, so there is no upper limit for the time until it
-  connects again. Home Assistant shows the values as unavailable after two times
-  the longest period.
+- **The network is lost.** The MQTT device of Xila ends the session when the
+  network gives no answer for 90 seconds. A command that finds no room for 30
+  seconds ends it earlier. Then the service connects again. Home Assistant shows
+  the values as unavailable after two times the longest period.
+- **The broker hangs, but the network answers.** While the service publishes
+  often, nothing ends the session
+  ([core#1465](https://github.com/xila-project/core/issues/1465)).
 
 A device can refuse a request with an exception:
 
@@ -141,10 +190,9 @@ number of Xila, for example `0x0402` when nothing listens on the port, and
 
 - This package is not tested on a board, and not with a real Modbus device. The
   tests use a simulated device and a small broker on a computer.
-- The boards do not yet mount the devices that the service needs
-  ([platforms#519](https://github.com/xila-project/platforms/issues/519)) and do
-  not yet start services
-  ([platforms#554](https://github.com/xila-project/platforms/issues/554)).
+- The firmware needs the Cargo features `services`, `mqtt` and
+  `tcp_client_device`, and an installer with the feature `package-services`. No
+  board image has all of them yet.
 - Modbus TCP only. Modbus RTU waits for an RS-485 driver
   ([platforms#11](https://github.com/xila-project/platforms/issues/11)).
 - No write to a Modbus device.
@@ -161,8 +209,8 @@ number of Xila, for example `0x0402` when nothing listens on the port, and
   The gateway must accept that number of connections.
 - Modbus TCP has no encryption and no password. Use it on a network that you
   trust.
-- The MQTT device of Xila has no last will, so the broker keeps `available` when
-  the Xila device loses its power. Home Assistant uses the expiry time of the
+- The service sets no last will, so the broker keeps `available` when the Xila
+  device loses its power. Home Assistant uses the expiry time of the
   discovery message instead.
 - The page with the values does not exist yet
   ([applications#635](https://github.com/xila-project/applications/issues/635)).

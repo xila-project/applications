@@ -70,7 +70,68 @@ def write_fixture(
     return manifest_path, shortcut
 
 
+def write_service_fixture(root: Path) -> tuple[Path, Path]:
+    """Write a minimal valid package with a service and without a shortcut under root."""
+    application = "modbus_mqtt"
+    manifest_path, shortcut = write_fixture(root, application)
+    service = root / "executables" / application / "services/main.json"
+    shortcut.parent.rename(service.parent)
+    service.write_text(
+        json.dumps(
+            {
+                "executable": "/applications/executables/wasm",
+                "arguments": [f"@bundle/executables/{application}.wasm"],
+                "network": ["connect"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["capabilities"] = ["network.connect"]
+    del manifest["presentation"]["icon"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path, service
+
+
 class ValidateManifestsTests(unittest.TestCase):
+    def test_service_needs_its_own_entrypoint_and_a_name_without_a_period(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, service = write_service_fixture(root)
+            self.assertEqual(validate_manifests.validate_application(root, "modbus_mqtt"), [service])
+            text = service.read_text()
+            service.write_text(text.replace("modbus_mqtt.wasm", "clock.wasm"))
+            with self.assertRaisesRegex(SystemExit, "own bundle entrypoint"):
+                validate_manifests.validate_application(root, "modbus_mqtt")
+            service.write_text(text)
+            service.rename(service.with_name("main.old.json"))
+            with self.assertRaisesRegex(SystemExit, "invalid service filename"):
+                validate_manifests.validate_application(root, "modbus_mqtt")
+
+    def test_the_network_rights_match_the_reviewed_capabilities(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest_path, service = write_service_fixture(root)
+            text = service.read_text()
+            for rights in ("[]", '["connect", "listen"]'):
+                service.write_text(text.replace('["connect"]', rights))
+                with self.assertRaisesRegex(SystemExit, "network rights"):
+                    validate_manifests.validate_application(root, "modbus_mqtt")
+            service.write_text(text)
+            manifest_path.write_text(manifest_path.read_text().replace('["network.connect"]', "[]"))
+            with self.assertRaisesRegex(SystemExit, "capability request"):
+                validate_manifests.validate_application(root, "modbus_mqtt")
+
+    def test_only_a_listed_package_has_services(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, shortcut = write_fixture(root)
+            (shortcut.parent.parent / "services").mkdir()
+            validate_manifests.validate_application(root, "clock")
+            (shortcut.parent.parent / "services/main.json").write_text("{}")
+            with self.assertRaisesRegex(SystemExit, "only the packages in SERVICES"):
+                validate_manifests.validate_application(root, "clock")
+
     def test_repository_manifests_pass_validation(self):
         validate_manifests.validate_all(ROOT)
 

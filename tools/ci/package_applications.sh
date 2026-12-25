@@ -21,7 +21,7 @@ if [[ "$applications" == all ]]; then
     echo "::error::a job that signs with a secret packages one application, not all"
     exit 1
   fi
-  applications="$(python3 -c 'import sys; sys.path.insert(0, "tools"); import validate_manifests; print(*validate_manifests.APPS)')"
+  applications="$(python3 -c 'import sys; sys.path.insert(0, "tools"); import validate_manifests; print(*validate_manifests.APPS + validate_manifests.SERVICES)')"
 fi
 
 failed=()
