@@ -127,3 +127,89 @@ async fn host_call_applies_task_metrics_policy() {
         assert_eq!(result, 0);
     }
 }
+
+#[cfg(feature = "task_metrics")]
+#[task::test]
+async fn cancellation_discards_a_suspended_task_metrics_call() {
+    let standard = testing::initialize(false, false).await;
+    let context = standard.context;
+    let task = context.task_manager.get_current_task_identifier().await;
+    // Wait out the board limit left by another test in the same process.
+    task::Manager::sleep(std::time::Duration::from_millis(60)).await;
+    let mut config = Config::default();
+    config.consume_fuel(true);
+    #[cfg(feature = "memory_64")]
+    config.wasm_memory64(true);
+    let engine = Engine::new(&config);
+    let mut linker = Linker::new(&engine);
+    add_task_metrics_to_linker(&mut linker).unwrap();
+    let entered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let entered_by_guest = entered.clone();
+    linker
+        .func_wrap("test", "enter", move || {
+            entered_by_guest.store(true, std::sync::atomic::Ordering::Release);
+        })
+        .unwrap();
+    let (word, memory_type) = if cfg!(feature = "memory_64") {
+        ("i64", "i64")
+    } else {
+        ("i32", "")
+    };
+    let wasm = wat::parse_str(format!(
+        r#"(module
+            (import "test" "enter" (func $enter))
+            (import "host" "xila_task_metrics"
+                (func $metrics (param {word} {word} {word} {word} {word}) (result i32)))
+            (memory (export "memory") {memory_type} 1)
+            (func (export "_start")
+                call $enter
+                {word}.const 8 {word}.const 32 {word}.const 1 {word}.const 96 {word}.const 1
+                call $metrics
+                drop
+                unreachable))"#,
+    ))
+    .unwrap();
+    let module = Module::new(&engine, &wasm[..]).unwrap();
+    let mut store = Store::new(
+        &engine,
+        GlobalStore {
+            resource_limits: Default::default(),
+            control: Default::default(),
+            context,
+            pending: None,
+            task_metrics: wasm::TaskMetricsState::default(),
+            #[cfg(feature = "graphics")]
+            graphics: wasm::graphics::GraphicsState::new(context.graphics_manager),
+            wasi: WasiContext {
+                files: Default::default(),
+                next_fd: 3,
+                arguments: vec![],
+                environment: vec![],
+                task,
+                prestats: Default::default(),
+                exit_code: None,
+            },
+        },
+    );
+    store.set_fuel(10_000).unwrap();
+    let instance = linker.instantiate_and_start(&mut store, &module).unwrap();
+    let memory = instance.get_memory(&store, "memory").unwrap();
+    memory.data_mut(&mut store).fill(0xaa);
+    let control = store.data().control.clone();
+    let (stopper, _) = context
+        .task_manager
+        .spawn(task, "Cancel task metrics", None, move |_| async move {
+            while !entered.load(std::sync::atomic::Ordering::Acquire) {
+                task::yield_now().await;
+            }
+            control.request_stop();
+        })
+        .await
+        .unwrap();
+    let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
+    let result = run(&mut store, start, NonZeroU32::new(10_000).unwrap()).await;
+    stopper.join().await;
+    assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
+    assert!(store.data().pending.is_none());
+    assert!(memory.data(&store)[..192].iter().all(|&byte| byte == 0xaa));
+}

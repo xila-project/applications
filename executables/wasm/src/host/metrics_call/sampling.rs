@@ -133,6 +133,12 @@ impl Default for Sampler {
     }
 }
 
+/// Returns the board-wide sampler state shared by all guests.
+fn sampler() -> &'static Mutex<CriticalSectionRawMutex, Sampler> {
+    static SAMPLER: OnceLock<Mutex<CriticalSectionRawMutex, Sampler>> = OnceLock::new();
+    SAMPLER.get_or_init(|| Mutex::new(Sampler::default()))
+}
+
 /// A sample buffer of `length` empty records, or `None` if the heap cannot hold
 /// it. It lives for one call.
 fn buffer<T: Default>(length: usize) -> Option<Vec<T>> {
@@ -167,10 +173,23 @@ impl Request {
             task_capacity,
         )
         .ok_or(STATUS_INVALID_MEMORY)?;
-        if Instant::now() < state.next_sample {
+        let Ok(sampler) = sampler().try_lock() else {
+            return Err(STATUS_BUSY);
+        };
+        request.check_rate_limit(&sampler, state, Instant::now())
+    }
+
+    /// Rejects calls within either the per-guest interval or the board-wide interval.
+    fn check_rate_limit(
+        self,
+        sampler: &Sampler,
+        state: &TaskMetricsState,
+        now: Instant,
+    ) -> Result<Self, i32> {
+        if now < state.next_sample || now < sampler.next_attempt {
             return Err(STATUS_BUSY);
         }
-        Ok(request)
+        Ok(self)
     }
 
     /// Checks every output range, so that a bad one fails before any work.
@@ -226,9 +245,7 @@ impl Request {
             return STATUS_INVALID_MEMORY;
         }
         // The mutex does not hold a critical section during sampling.
-        static SAMPLER: OnceLock<Mutex<CriticalSectionRawMutex, Sampler>> = OnceLock::new();
-        let sampler = SAMPLER.get_or_init(|| Mutex::new(Sampler::default()));
-        let Ok(mut sampler) = sampler.try_lock() else {
+        let Ok(mut sampler) = sampler().try_lock() else {
             return STATUS_BUSY;
         };
         self.sample(
@@ -449,6 +466,35 @@ mod tests {
         assert_eq!((half(&bytes, 16), half(&bytes, 20)), (2, 2));
         assert_eq!(word(&bytes, 96), 30);
         assert_eq!(bytes[128..], [0xaa; 64]);
+    }
+
+    #[test]
+    fn start_rejects_guest_and_board_limits_before_suspension() {
+        let mut bytes = [0xaa; 192];
+        let memory = GuestMemory::new(&mut bytes);
+        let request = Request::prepare(&memory, HEADER, EXECUTORS, 1, TASKS, 1).unwrap();
+        let mut sampler = Sampler::default();
+        let mut state = TaskMetricsState::default();
+        let now = Instant::from_millis(100);
+        assert!(request.check_rate_limit(&sampler, &state, now).is_ok());
+
+        sampler.next_attempt = now + BOARD_INTERVAL;
+        assert_eq!(
+            request.check_rate_limit(&sampler, &state, now).err(),
+            Some(STATUS_BUSY)
+        );
+        assert!(
+            request
+                .check_rate_limit(&sampler, &state, now + BOARD_INTERVAL)
+                .is_ok()
+        );
+
+        sampler.next_attempt = Instant::MIN;
+        state.next_sample = now + Duration::from_millis(10);
+        assert_eq!(
+            request.check_rate_limit(&sampler, &state, now).err(),
+            Some(STATUS_BUSY)
+        );
     }
 
     #[test]
