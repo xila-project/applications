@@ -65,6 +65,8 @@ pub(crate) mod wifi;
 mod word_count;
 
 use crate::Result;
+#[cfg(feature = "account-commands")]
+use crate::accounts;
 use alloc::{borrow::ToOwned, boxed::Box};
 use core::{
     fmt,
@@ -222,6 +224,9 @@ pub enum UserCommandKind {
     RealTimeClock,
     /// Handled by `Shell::run_arguments` before built-ins; listed for `help`.
     Sudo,
+    /// Handled by `Shell::run_arguments`, as `Sudo`.
+    #[cfg(feature = "account-commands")]
+    Account(accounts::Command),
 }
 
 /// Names and help text shared by command resolution and `help`.
@@ -409,10 +414,28 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::Uptime,
         uptime::UptimeArguments::HELP,
     ),
+    #[cfg(feature = "account-commands")]
+    (
+        "passwd",
+        UserCommandKind::Account(accounts::Command::Password),
+        accounts::PasswordArguments::HELP,
+    ),
+    #[cfg(feature = "account-commands")]
+    (
+        "id",
+        UserCommandKind::Account(accounts::Command::Identity),
+        accounts::IdentityArguments::HELP,
+    ),
+    #[cfg(feature = "account-commands")]
+    (
+        "groups",
+        UserCommandKind::Account(accounts::Command::Groups),
+        accounts::GroupsArguments::HELP,
+    ),
     (
         "sudo",
         UserCommandKind::Sudo,
-        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone built-in is supported when enabled. WebAssembly guests do not run under sudo.",
+        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone and account built-ins are supported when enabled. WebAssembly guests do not run under sudo.",
     ),
 ];
 
@@ -545,6 +568,8 @@ where
         // `sudo` reads a password from the Shell's own input, so the Shell runs
         // it before resolving built-ins and it never reaches this dispatch.
         UserCommandKind::Sudo => Box::pin(ready(Err(crate::Error::SudoUsage))),
+        #[cfg(feature = "account-commands")]
+        UserCommandKind::Account(_) => Box::pin(ready(Err(crate::Error::CommandNotFound))),
     }
 }
 

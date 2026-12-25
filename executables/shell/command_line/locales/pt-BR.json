@@ -1,4 +1,12 @@
 {
+  "accounts": {
+    "current_password": "Senha atual: ",
+    "password_changed": "Senha alterada.",
+    "errors": {
+      "name_required": "Informe o nome da conta: passwd NAME.",
+      "root_required": "{arg0} requer root. Use sudo {arg0}."
+    }
+  },
   "authentication": {
     "prompts": {
       "confirm_password": "Confirme a nova senha: ",

@@ -10,9 +10,10 @@
 //!   as a failure before the password is checked and is cleared only by a
 //!   success, and consecutive failures lock the caller out for a growing delay.
 //! - An external command is a direct entry of [`SECURE_PATH`]. The only supported
-//!   built-in is `time_zone`. The command runs in its own task
-//!   with the target identity and a fixed, minimal environment that does not
-//!   depend on the caller's, plus the system `TZ` of the root task. The Shell's own task never changes identity.
+//!   built-ins are `time_zone` and the account commands. The command runs in its
+//!   own task with the target identity and a fixed, minimal environment that does
+//!   not depend on the caller's, plus the system `TZ` of the root task. The
+//!   Shell's own task never changes identity.
 //! - WebAssembly guests never run under `sudo`: Core marks the command's task
 //!   and every task it starts as running with a granted identity
 //!   (`task::Manager::is_identity_granted`), a mark nothing clears, and the
@@ -23,6 +24,7 @@
 use crate::{
     Error, Result, Shell,
     commands::{execute::start_executable, resolve_user_command},
+    execution::write_all,
     resolver::{self, resolve},
 };
 use alloc::{
@@ -116,6 +118,8 @@ enum Command {
     External(PathOwned),
     #[cfg(feature = "time-zone-command")]
     TimeZone,
+    #[cfg(feature = "account-commands")]
+    Account(crate::accounts::Command),
 }
 
 /// Result of one `sudo` attempt, as written to the system log.
@@ -230,7 +234,7 @@ impl Password {
         Self(Vec::with_capacity(capacity))
     }
 
-    #[cfg(feature = "wifi-command")]
+    #[cfg(any(feature = "wifi-command", feature = "account-commands"))]
     pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -244,7 +248,7 @@ impl Password {
         true
     }
 
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         core::str::from_utf8(&self.0).ok()
     }
 }
@@ -409,6 +413,14 @@ impl Shell {
                 }
                 Command::TimeZone
             }
+            #[cfg(feature = "account-commands")]
+            Some(crate::commands::UserCommandKind::Account(kind)) => {
+                if let Err(error) = crate::accounts::check(kind, command, target, true) {
+                    audit(Outcome::InvalidUsage);
+                    return Err(error);
+                }
+                Command::Account(kind)
+            }
             Some(_) => {
                 audit(Outcome::BuiltIn);
                 return Err(Error::SudoBuiltIn(name.clone()));
@@ -442,48 +454,13 @@ impl Shell {
 
         // - Authentication of the caller (root already has every right).
         if caller != UserIdentifier::ROOT {
-            let attempt = match Attempt::start(caller, context.time_manager.monotonic_now()) {
-                Ok(attempt) => attempt,
-                Err(Refusal::LockedOut(remaining)) => {
-                    audit(Outcome::LockedOut(remaining));
-                    // Rounded up, so that waiting that long is always enough.
-                    let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
-                    return Err(Error::SudoLockedOut(seconds));
-                }
-                Err(Refusal::Busy) => {
-                    audit(Outcome::Busy);
-                    return Err(Error::SudoBusy);
-                }
-            };
-
-            let mut password = Password::new();
-            if let Err(error) = self.read_sudo_password(&caller_name, &mut password).await {
-                audit(match error {
-                    Error::SudoEchoNotSuppressed(_) => Outcome::EchoNotSuppressed,
-                    Error::SudoPasswordTooLong => Outcome::PasswordTooLong,
-                    _ => Outcome::Aborted,
-                });
+            let prompt = t!("sudo.prompts.password", arg0 = caller_name.as_str()).to_string();
+            if let Err((outcome, error)) = self
+                .authenticate_caller(caller, &caller_name, &prompt)
+                .await
+            {
+                audit(outcome);
                 return Err(error);
-            }
-
-            // Counted before the check, and cleared only by a success.
-            attempt.record_failure(context.time_manager.monotonic_now());
-            match self.verify_password(caller_name.clone(), password).await {
-                Verification::Accepted(identifier) if identifier == caller => {
-                    attempt.record_success();
-                }
-                Verification::Rejected(error @ authentication::Error::InvalidPassword) => {
-                    audit(Outcome::WrongPassword);
-                    return Err(Error::AuthenticationFailed(error));
-                }
-                Verification::Rejected(error) => {
-                    audit(Outcome::AuthenticationError);
-                    return Err(Error::AuthenticationFailed(error));
-                }
-                Verification::Accepted(_) | Verification::Failed => {
-                    audit(Outcome::AuthenticationError);
-                    return Err(Error::FailedToExecuteCommand);
-                }
             }
         }
 
@@ -527,6 +504,14 @@ impl Shell {
                     return Err(error);
                 }
             },
+            #[cfg(feature = "account-commands")]
+            Command::Account(kind) => {
+                if let Err(error) = self.run_account_command(kind, command, target).await {
+                    audit(Outcome::Completed(error.command_status()));
+                    return Err(error);
+                }
+                0
+            }
             Command::External(path) => {
                 let standard = self
                     .standard
@@ -555,20 +540,71 @@ impl Shell {
         Ok(status)
     }
 
-    /// Prompt for the password of `caller_name` and read it into `password`.
+    /// Ask the user `caller` for their own password with `prompt` and check it.
+    ///
+    /// The retry limit is shared with every other password check of the user.
+    /// The error comes with the outcome for the audit log of `sudo`.
+    pub(crate) async fn authenticate_caller(
+        &mut self,
+        caller: UserIdentifier,
+        caller_name: &str,
+        prompt: &str,
+    ) -> core::result::Result<(), (Outcome, Error<'static>)> {
+        let time_manager = self.context.time_manager;
+        let attempt = match Attempt::start(caller, time_manager.monotonic_now()) {
+            Ok(attempt) => attempt,
+            Err(Refusal::LockedOut(remaining)) => {
+                // Rounded up, so that waiting that long is always enough.
+                let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+                return Err((Outcome::LockedOut(remaining), Error::SudoLockedOut(seconds)));
+            }
+            Err(Refusal::Busy) => return Err((Outcome::Busy, Error::SudoBusy)),
+        };
+
+        let mut password = Password::new();
+        if let Err(error) = self.read_password(prompt, &mut password).await {
+            let outcome = match error {
+                Error::SudoEchoNotSuppressed(_) => Outcome::EchoNotSuppressed,
+                Error::SudoPasswordTooLong => Outcome::PasswordTooLong,
+                _ => Outcome::Aborted,
+            };
+            return Err((outcome, error));
+        }
+
+        // Counted before the check, and cleared only by a success.
+        attempt.record_failure(time_manager.monotonic_now());
+        match self.verify_password(caller_name.into(), password).await {
+            Verification::Accepted(identifier) if identifier == caller => {
+                attempt.record_success();
+                Ok(())
+            }
+            Verification::Rejected(error @ authentication::Error::InvalidPassword) => {
+                Err((Outcome::WrongPassword, Error::AuthenticationFailed(error)))
+            }
+            Verification::Rejected(error) => Err((
+                Outcome::AuthenticationError,
+                Error::AuthenticationFailed(error),
+            )),
+            Verification::Accepted(_) | Verification::Failed => {
+                Err((Outcome::AuthenticationError, Error::FailedToExecuteCommand))
+            }
+        }
+    }
+
+    /// Write `prompt` and read a password into `password`.
     ///
     /// Standard input must be a terminal whose echo can be turned off: the
     /// attributes are read back after the change, and the prompt is written
     /// only once echo is known to be off. Anything else (a pipe, a file, a
     /// console without terminal attributes) is refused before the prompt.
     /// The previous attributes are restored whatever the outcome.
-    async fn read_sudo_password(
+    pub(crate) async fn read_password(
         &mut self,
-        caller_name: &str,
+        prompt: &str,
         password: &mut Password,
     ) -> Result<()> {
         let saved = self.suppress_echo().await?;
-        let result = self.read_hidden_line(caller_name, password).await;
+        let result = self.read_hidden_line(prompt, password).await;
         if saved.is_echo_enabled() {
             self.restore_terminal_attributes(saved).await;
         }
@@ -606,13 +642,8 @@ impl Shell {
     /// that none of it reaches the Shell's command reader, and refused. If a
     /// read fails, the rest of the line cannot be discarded, so the Shell
     /// stops instead of reading it as a command once echo is back on.
-    async fn read_hidden_line(&mut self, caller_name: &str, password: &mut Password) -> Result<()> {
-        crate::OutputBuffer::default()
-            .write(
-                self.standard.out(),
-                format_args!("{}", t!("sudo.prompts.password", arg0 = caller_name)),
-            )
-            .await?;
+    async fn read_hidden_line(&mut self, prompt: &str, password: &mut Password) -> Result<()> {
+        write_all(self.standard.out(), prompt.as_bytes()).await?;
         let _ = self.standard.out().flush().await;
 
         match read_hidden_line(&mut self.standard, self.task, password, false).await {

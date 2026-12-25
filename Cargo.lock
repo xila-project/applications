@@ -2432,6 +2432,7 @@ dependencies = [
  "getargs",
  "getargs-derive",
  "xila",
+ "xila-authentication",
  "xila-device",
  "xila-drivers-core",
  "xila-drivers-peripherals",

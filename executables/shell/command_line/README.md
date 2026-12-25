@@ -387,9 +387,9 @@ is added to the `sudo` group and the Shell starts its session after creation.
   `sudo` uses its fixed directory regardless of the caller's environment or
   working directory. If the loader cannot start the command, `sudo` returns
   126.
-- `time_zone` is the only supported built-in. It runs in its own task with the
-  target identity and needs root to write the setting. The Shell refuses other
-  built-ins before the password prompt.
+- `time_zone` and the [account commands](#accounts) are the only supported
+  built-ins. A change runs in its own task and needs root. The Shell refuses
+  other built-ins before the password prompt.
 - The command runs in its own task with the target user and its primary group.
   Its environment is fixed: `User` and `HOME` from the target's account, `Host`
   set to `xila`, `PATH` set to `/applications/executables`, `Sudo_user` set to
@@ -404,6 +404,28 @@ is added to the `sudo` group and the Shell starts its session after creation.
 - Every attempt is logged with the caller, the target user, the command and
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
+
+## Accounts
+
+The default `account-commands` Cargo feature adds commands with the names and the
+common options of Linux. Boards with little flash leave it out.
+
+| Command | Function | Root |
+|---|---|---|
+| `passwd` | Change your password. It first asks for the current one. | No |
+| `passwd NAME` | Give an account a new password. This also enables its login. | Yes |
+| `passwd -l NAME` | Disable the login of an account and discard its password | Yes |
+| `passwd -S NAME` | Print the state: `P` (password), `NP` (no password) or `L` (login disabled) | Yes |
+| `id [-u\|-g\|-G] [-n] [NAME]` | Print the user and group identifiers of an account | No |
+| `groups [NAME]` | Print the groups of an account | No |
+
+Use `sudo` for a command that needs root, for example `sudo passwd alice`. No
+option takes a password. The Shell asks for it as `sudo` does: only on a terminal
+that can turn echo off. The current password has the retry limit of `sudo` and
+of the login. The Shell checks the options, the right and the names before it
+asks. A change that started runs to its end, also after Control+C.
+
+See [0089](../../../documentation/decisions/0089-manage-accounts-with-linux-commands-in-the-shell.md).
 
 ## Wi-Fi
 

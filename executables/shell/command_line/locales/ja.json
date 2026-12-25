@@ -1,4 +1,12 @@
 {
+  "accounts": {
+    "current_password": "現在のパスワード: ",
+    "password_changed": "パスワードを変更しました。",
+    "errors": {
+      "name_required": "アカウント名を指定してください: passwd NAME",
+      "root_required": "{arg0} には root 権限が必要です。sudo {arg0} を使用してください。"
+    }
+  },
   "authentication": {
     "prompts": {
       "confirm_password": "新しいパスワードの確認: ",

@@ -452,15 +452,24 @@ impl Shell {
             .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
             .ok();
         let paths = search_path.as_ref().map_or("", |path| path.get_value());
-        let result = if let Some(command) = resolve_user_command(name) {
-            let mut options = getargs::Options::new(arguments[1..].iter().map(String::as_str));
-            let mut context = ShellCommandContext::new(self);
-            dispatch_user_command(command, &mut context, &mut options, paths)
-                .await
-                .map(|()| 0)
-        } else {
-            self.execute(arguments.iter().map(String::as_str), paths)
-                .await
+        let result = match resolve_user_command(name) {
+            #[cfg(feature = "account-commands")]
+            Some(crate::commands::UserCommandKind::Account(command)) => {
+                Box::pin(self.account_command(command, arguments))
+                    .await
+                    .map(|()| 0)
+            }
+            Some(command) => {
+                let mut options = getargs::Options::new(arguments[1..].iter().map(String::as_str));
+                let mut context = ShellCommandContext::new(self);
+                dispatch_user_command(command, &mut context, &mut options, paths)
+                    .await
+                    .map(|()| 0)
+            }
+            None => {
+                self.execute(arguments.iter().map(String::as_str), paths)
+                    .await
+            }
         };
         match result {
             Ok(status) => status,

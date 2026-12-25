@@ -17,6 +17,8 @@ use xila::{
     task::TaskIdentifier,
     virtual_file_system::File,
 };
+#[cfg(feature = "account-commands")]
+mod accounts;
 mod commands;
 #[cfg(feature = "completion")]
 mod completion;

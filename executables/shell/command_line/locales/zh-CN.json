@@ -1,4 +1,12 @@
 {
+  "accounts": {
+    "current_password": "当前密码：",
+    "password_changed": "密码已更改。",
+    "errors": {
+      "name_required": "请提供账户名称：passwd NAME。",
+      "root_required": "{arg0} 需要 root 权限。请使用 sudo {arg0}。"
+    }
+  },
   "authentication": {
     "prompts": {
       "confirm_password": "确认新密码：",

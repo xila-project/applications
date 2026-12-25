@@ -10,6 +10,9 @@ workspace = true
 
 [dependencies]
 shell_authentication = { workspace = true }
+authentication = { workspace = true, optional = true, features = [
+  "user_management",
+] }
 base64 = { version = "0.22", default-features = false, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
@@ -35,7 +38,11 @@ default = [
   "completion",
   "process-control",
   "file-utilities",
+  "account-commands",
 ]
+# The passwd, id and groups commands. They link the account management of Core.
+# Boards with little flash leave them out.
+account-commands = ["dep:authentication"]
 process-control = ["xila/process_control"]
 # These three features are off with default-features = false unless the
 # target enables them.
