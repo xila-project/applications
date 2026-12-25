@@ -11,7 +11,7 @@ use xila::{
 };
 
 const RUNNER: &str = "/applications/executables/wasm";
-const GUEST: &str = "/guest.wasm";
+pub const GUEST: &str = "/guest.wasm";
 
 /// Prepares an environment with the runner and the guest of `package`. The
 /// caller mounts the network and its devices.

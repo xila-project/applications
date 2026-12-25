@@ -118,6 +118,13 @@ device = { workspace = true }
 # The Hardware Lab test mounts mock GPIO lines.
 drivers_peripherals = { workspace = true, features = ["gpio"] }
 peripherals = { workspace = true, features = ["gpio", "mock"] }
+# The tests of the services install signed packages.
+package_application = { package = "xila-package-application", path = "../package", features = [
+  "package-services",
+] }
+xila-package-writer = { git = "https://github.com/xila-project/package_manager", branch = "main" }
+ed25519-dalek = { version = "3.0", default-features = false }
+little_fs = { workspace = true }
 wat = "1"
 serde_json = "1"
 critical-section = { workspace = true, features = ["std"] }
