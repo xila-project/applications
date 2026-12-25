@@ -1,12 +1,12 @@
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use wasmi::{Linker, Store, StoreLimitsBuilder, TypedResumableCall};
 use xila::file_system::Path;
 
 use super::{
-    CallStatus, Engine, EngineSettings, GuestLaunch, LaunchOptions, Result, Translation, execution,
-    linear_memory,
+    CallStatus, Engine, EngineSettings, GuestLaunch, LaunchOptions, Result, Translation, admission,
+    execution, linear_memory,
     store::GlobalStore,
     wasi::{self, DirectoryVariant, WasiContext},
 };
@@ -29,7 +29,6 @@ pub struct Module {
     engine: wasmi::Engine,
     module: Option<wasmi::Module>,
     memory_plan: Option<linear_memory::MemoryPlan>,
-    initializer: Option<String>,
 }
 
 pub struct Instance {
@@ -37,30 +36,16 @@ pub struct Instance {
     store: Store<GlobalStore>,
     // Drop the instance and store before the linked backing.
     _memory_buffer: Option<linear_memory::MemoryBuffer>,
-    initializer: Option<String>,
-    initializing: bool,
     instruction_limit: NonZeroU32,
 }
 
 impl Instance {
     #[inline(never)]
-    fn start(&mut self, name: &str) -> Result<TypedResumableCall<()>> {
-        let function = self.instance.get_typed_func::<(), ()>(&self.store, name)?;
+    fn start(&mut self) -> Result<TypedResumableCall<()>> {
+        let function = self
+            .instance
+            .get_typed_func::<(), ()>(&self.store, "_start")?;
         execution::start_call(&mut self.store, function, (), self.instruction_limit)
-    }
-
-    #[inline(never)]
-    fn advance(
-        &mut self,
-        call: TypedResumableCall<()>,
-    ) -> Result<CallStatus<TypedResumableCall<()>>> {
-        let status = execution::classify_call(&self.store, call)?;
-        if self.initializing && matches!(status, CallStatus::Complete(())) {
-            self.initializing = false;
-            let call = self.start("_start")?;
-            return execution::classify_call(&self.store, call);
-        }
-        Ok(status)
     }
 }
 
@@ -98,7 +83,8 @@ impl Engine for WasmiEngine {
         source: Vec<u8>,
         options: LaunchOptions,
     ) -> Result<Module> {
-        let (module, memory_plan, initializer) = linear_memory::compile(
+        admission::check(&source, options, cfg!(feature = "memory_64"))?;
+        let (module, memory_plan) = linear_memory::compile(
             engine,
             source,
             options.memory_growth_allowance,
@@ -108,7 +94,6 @@ impl Engine for WasmiEngine {
             engine: engine.clone(),
             module: Some(module),
             memory_plan,
-            initializer,
         })
     }
 
@@ -130,10 +115,8 @@ impl Engine for WasmiEngine {
         &self,
         instance: &mut Self::Instance<'module, 'runtime>,
     ) -> Result<CallStatus<Self::Continuation>> {
-        let initializer = instance.initializer.take();
-        instance.initializing = initializer.is_some();
-        let call = instance.start(initializer.as_deref().unwrap_or("_start"))?;
-        instance.advance(call)
+        let call = instance.start()?;
+        execution::classify_call(&instance.store, call)
     }
 
     async fn resume<'module, 'runtime: 'module>(
@@ -143,7 +126,7 @@ impl Engine for WasmiEngine {
     ) -> Result<CallStatus<Self::Continuation>> {
         let call =
             execution::resume_call(&mut instance.store, call, instance.instruction_limit).await?;
-        instance.advance(call)
+        execution::classify_call(&instance.store, call)
     }
 }
 
@@ -208,8 +191,6 @@ fn build_instance(
         instance,
         store,
         _memory_buffer: memory_buffer,
-        initializer: module.initializer.take(),
-        initializing: false,
         instruction_limit: settings.instruction_limit,
     })
 }
