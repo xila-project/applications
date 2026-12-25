@@ -257,28 +257,31 @@ impl Files<'_> {
         buffer: &mut [u8],
         created: &mut bool,
     ) -> Result<()> {
-        let mut input = self
-            .0
-            .open_with_lookup(&source, AccessFlags::Read.into(), self.1, false)
-            .await?;
-        if input.get_statistics().await?.kind != Kind::File {
-            return Err(io_error::Kind::Unsupported);
-        }
-        let mut output = self
-            .0
-            .open_with_permissions(
-                &destination,
-                Flags::new(
-                    AccessFlags::Write,
-                    Some(CreateFlags::CREATE_EXCLUSIVE),
-                    None,
-                ),
-                self.1,
-                permissions,
-            )
-            .await?;
-        // A block, not an `async fn`: its future would hold the two files two times.
-        let mut result = async {
+        let mut opened = false;
+        // The block holds the two files and closes them when it ends. The future of the removal
+        // is large, and it then shares its memory with the files.
+        let result: Result<()> = async {
+            let mut input = self
+                .0
+                .open_with_lookup(&source, AccessFlags::Read.into(), self.1, false)
+                .await?;
+            if input.get_statistics().await?.kind != Kind::File {
+                return Err(io_error::Kind::Unsupported);
+            }
+            let mut output = self
+                .0
+                .open_with_permissions(
+                    &destination,
+                    Flags::new(
+                        AccessFlags::Write,
+                        Some(CreateFlags::CREATE_EXCLUSIVE),
+                        None,
+                    ),
+                    self.1,
+                    permissions,
+                )
+                .await?;
+            opened = true;
             loop {
                 self.2.step().await?;
                 let size = input.read(buffer).await?;
@@ -294,23 +297,14 @@ impl Files<'_> {
                     remaining = &remaining[written..];
                 }
             }
-            output.flush().await
+            output.flush().await?;
+            output.close(self.0).await?;
+            input.close(self.0).await
         }
         .await;
-        // A part of a file must not look complete: close the destination, then remove it. When
-        // the removal fails, the caller removes the tree again and reports what remains.
-        if result.is_ok() {
-            result = output.close(self.0).await;
-        } else {
-            drop(output);
-        }
-        // Both files leave the future here: the future of the removal is large.
-        if result.is_ok() {
-            result = input.close(self.0).await;
-        } else {
-            drop(input);
-        }
-        if result.is_err() && self.0.remove(self.1, destination).await.is_err() {
+        // A part of a file must not look complete. When the removal fails, the caller removes
+        // the tree again and reports what remains.
+        if result.is_err() && opened && self.0.remove(self.1, destination).await.is_err() {
             *created = true;
         }
         result
