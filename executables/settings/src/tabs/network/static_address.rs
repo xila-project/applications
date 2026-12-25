@@ -464,18 +464,25 @@ impl AddressPanel {
     /// holds the graphics lock.
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn assert_results_are_visible(&mut self) {
-        let assert_visible = |object| unsafe {
+        let assert_visible = |object, name| unsafe {
             let [mut area, mut page] = [lvgl::lv_area_t::default(); 2];
             lvgl::lv_obj_get_coords(object, &mut area);
             lvgl::lv_obj_get_coords(lvgl::lv_obj_get_parent(object), &mut page);
-            assert!(area.y1 >= page.y1 && area.y2 <= page.y2 && area.y1 < area.y2);
+            let display = lvgl::lv_display_get_default();
+            assert!(
+                area.y1 >= page.y1 && area.y2 <= page.y2 && area.y1 < area.y2,
+                "{name}, {}x{} at {}: {area:?} in {page:?}",
+                lvgl::lv_display_get_horizontal_resolution(display),
+                lvgl::lv_display_get_vertical_resolution(display),
+                lvgl::lv_display_get_dpi(display),
+            );
         };
         unsafe { lvgl::lv_textarea_set_text(self.fields[0], c"router".as_ptr()) };
         self.handle_event(&Event::new(EventKind::Clicked, self.apply, None));
         assert_eq!(self.request, None);
-        assert_visible(self.status);
+        assert_visible(self.status, "status");
         unsafe { self.show_result(c"") };
-        assert_visible(self.mode);
+        assert_visible(self.mode, "mode");
     }
 }
 

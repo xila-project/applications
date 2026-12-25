@@ -19,9 +19,10 @@ use xila_network_retry::read_when_free;
 
 /// The height that the tab bar and the page keep in a low window, for example
 /// above the on-screen keyboard, in density-independent pixels. The panel then
-/// scrolls. Below 117, a part of a field is hidden. Above 121, the panel does
-/// not fit under the status bar of the shell on a display of 320 by 240.
-const SHORTEST_TABVIEW: i32 = 120;
+/// scrolls. A lower value can hide a part of a field. Above 120, the panel does
+/// not fit under the status bar of the shell on a display of 320 by 240, when the
+/// fonts have capital letters with accents and so higher lines.
+const SHORTEST_TABVIEW: i32 = 118;
 
 /// The values under each heading of the General tab, each one NUL-terminated.
 type GeneralValues = [Vec<String>; 4];
@@ -291,6 +292,10 @@ impl InterfacePanel {
         if page.is_null() {
             return Err(Error::FailedToCreateObject);
         }
+        // The padding of the theme is larger. In a low window, it hides a part
+        // of a result with three lines.
+        // SAFETY: as above, and `page` is live.
+        unsafe { crate::tabs::setup_page(page) };
         Ok(page)
     }
 
