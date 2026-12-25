@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "Azione annullata",
+    "cancelled_copy": "L’origine è invariata. La copia incompleta è stata rimossa.",
+    "cancelled_deletion": "Gli elementi già eliminati restano eliminati.",
     "choose_destination": "Scegli un’azione e poi una cartella di destinazione.",
     "confirm_delete": "Eliminare definitivamente questo elemento e il suo contenuto?",
     "copy": "Copia",
     "copy_remains": "Copia non riuscita. Una parte rimane nella destinazione.",
+    "copying": "Copia in corso…",
     "delete": "Elimina",
+    "deleting": "Eliminazione in corso…",
     "failed": "Operazione sul file non riuscita",
     "move": "Sposta",
+    "moving": "Spostamento in corso…",
     "new_name": "Nuovo nome",
+    "removing_copy": "Rimozione della copia incompleta…",
     "rename": "Rinomina",
     "source_remains": "La copia è completa, ma l’origine non è stata rimossa del tutto.",
     "transfer": "Trasferisci"

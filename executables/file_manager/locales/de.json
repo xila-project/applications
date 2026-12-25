@@ -1,13 +1,20 @@
 {
   "actions": {
+    "cancelled": "Aktion abgebrochen",
+    "cancelled_copy": "Die Quelle ist unverändert. Die unvollständige Kopie wurde entfernt.",
+    "cancelled_deletion": "Bereits gelöschte Elemente bleiben gelöscht.",
     "choose_destination": "Wählen Sie eine Aktion und dann einen Zielordner.",
     "confirm_delete": "Dieses Element und seinen Inhalt endgültig löschen?",
     "copy": "Kopieren",
     "copy_remains": "Das Kopieren ist fehlgeschlagen. Ein Teil bleibt am Ziel zurück.",
+    "copying": "Wird kopiert…",
     "delete": "Löschen",
+    "deleting": "Wird gelöscht…",
     "failed": "Dateiaktion fehlgeschlagen",
     "move": "Verschieben",
+    "moving": "Wird verschoben…",
     "new_name": "Neuer Name",
+    "removing_copy": "Unvollständige Kopie wird entfernt…",
     "rename": "Umbenennen",
     "source_remains": "Die Kopie ist vollständig, aber die Quelle wurde nicht vollständig entfernt.",
     "transfer": "Übertragen"

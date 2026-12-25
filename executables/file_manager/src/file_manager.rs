@@ -85,7 +85,10 @@ impl FileManager {
         }
         #[cfg(feature = "file-actions")]
         self.handle_action().await;
-        self.wait_for_window_event().await;
+        // An action can take the close request from the queue. No event then follows it.
+        if self.running {
+            self.wait_for_window_event().await;
+        }
         self.running
     }
 
