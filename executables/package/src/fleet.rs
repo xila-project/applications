@@ -22,7 +22,7 @@ use xila::{
 };
 use xila_package_manager::{
     fleet::{Fleet, MAX_LIST_FILE_BYTES},
-    installation::{Mode, Storage},
+    installation::{self, Mode, Storage},
     trust,
 };
 use xila_package_manifest::{
@@ -31,17 +31,97 @@ use xila_package_manifest::{
     fleet_list_path, fleet_rotation_path,
 };
 
+#[cfg(feature = "package-services")]
+use crate::services;
+
 use crate::{
-    http, repository,
-    transaction::{LAYOUT, Session},
+    http, install, repository,
+    transaction::{LAYOUT, Session, VirtualStorage},
     write_error_line, write_line,
 };
+#[cfg(feature = "package-services")]
+use portable_atomic::{AtomicBool, Ordering};
 
 pub const CONFIGURATION: &str = "/configuration/system/packages/fleet.json";
 pub const LIST: &str = "/configuration/system/packages/fleet.list";
 /// The value of the `Authorization` header for the fleet source.
 pub const CREDENTIAL: &str = "/configuration/system/packages/fleet.credential";
 const MAX_CREDENTIAL_BYTES: usize = 1024;
+
+/// The last accepted list of the fleet of this device, or `None` without a fleet.
+pub async fn list(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Option<FleetList>, String> {
+    let Some(configuration) = configuration(vfs, task).await? else {
+        return Ok(None);
+    };
+    saved_list(vfs, task, &configuration).await.map(Some)
+}
+
+/// Whether the list selects the version of `package`.
+pub fn selects(list: &Option<FleetList>, package: &str) -> bool {
+    list.as_ref()
+        .is_some_and(|list| list.packages().any(|selected| selected.name == package))
+}
+
+/// What a person does with a package.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Change {
+    Install,
+    /// From an archive that no repository authenticates.
+    InstallLocal,
+    Remove,
+}
+
+/// Say what the next check does with the change of `package` by a person.
+pub async fn warn(
+    standard: &mut Standard<'static>,
+    task: TaskIdentifier,
+    package: &str,
+    change: Change,
+) {
+    let list = list(standard.context.virtual_file_system, task).await;
+    let list = list.unwrap_or_default();
+    let effect = if selects(&list, package) {
+        if change == Change::InstallLocal {
+            "selects it, but no check can replace a package from a local archive; while it \
+             stays, the list removes no package"
+        } else {
+            "selects it; the next check restores its version"
+        }
+    } else if change != Change::Remove
+        && list.is_some_and(|list| list.remove.iter().any(|name| name == package))
+    {
+        "removes it; the next check removes it"
+    } else {
+        return;
+    };
+    let line = format!("package: warning: {package}: the fleet list {effect}");
+    write_error_line(standard, &line).await;
+}
+
+/// [`warn`] for the package of `archive`. The installation reports an archive
+/// that is not readable.
+pub async fn warn_archive(
+    standard: &mut Standard<'static>,
+    task: TaskIdentifier,
+    archive: &str,
+    change: Change,
+) {
+    let vfs = standard.context.virtual_file_system;
+    let name = install::read_manifest(vfs, task, archive)
+        .await
+        .map(|manifest| manifest.name().to_string());
+    if let Ok(name) = name {
+        warn(standard, task, &name, change).await;
+    }
+}
+
+/// Whether the device runs an older version of a service than the installed
+/// one. A service continues with its program until a restart of the device.
+#[cfg(feature = "package-services")]
+static RESTART_NEEDED: AtomicBool = AtomicBool::new(false);
 
 const NO_LIST: &str = "the fleet has no saved list; run `sudo package fleet apply`";
 const NO_FLEET: &str = "This device is in no fleet.";
@@ -244,6 +324,8 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
             if origin.as_ref().is_some_and(same) {
                 continue;
             }
+            #[cfg(feature = "package-services")]
+            let had_services = services::has(&mut session.storage, name).await;
             let installed = match &repository {
                 Ok(repository) => {
                     let mode = if !session.storage.exists(&LAYOUT.bundle(name)).await? {
@@ -287,6 +369,10 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
             match result {
                 Ok(line) => {
                     check.changed = true;
+                    #[cfg(feature = "package-services")]
+                    if had_services || services::has(&mut session.storage, name).await {
+                        RESTART_NEEDED.store(true, Ordering::Relaxed);
+                    }
                     write_line(standard, &line).await?;
                 }
                 Err(problem) => {
@@ -304,7 +390,49 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
             }
         }
     }
+    // The device must not lose a function whose replacement failed.
+    if check.failures != 0 {
+        return Ok(check);
+    }
+    for name in &list.remove {
+        continue_before(context, task, name)?;
+        if !session.storage.exists(&LAYOUT.bundle(name)).await? {
+            continue;
+        }
+        #[cfg(feature = "package-services")]
+        if services::has(&mut session.storage, name).await {
+            RESTART_NEEDED.store(true, Ordering::Relaxed);
+        }
+        remove(session, vfs, task, name).await?;
+        let line = format!("Removed {name}; its user data is kept.");
+        write_line(standard, &line).await?;
+        check.changed = true;
+    }
     Ok(check)
+}
+
+/// Remove `name` and its services. `package remove` has its own copy of these
+/// steps: one function for the two adds flash memory to a board without `fleet`.
+async fn remove(
+    session: &mut Session,
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    name: &str,
+) -> Result<(), String> {
+    // The removal deletes the origin, so it does not have to be valid.
+    if repository::origin(vfs, task, name).await.is_err() {
+        session.storage.ignored_record = Some(LAYOUT.origin(name));
+    }
+    #[cfg(feature = "package-services")]
+    services::prepare(&mut session.storage, name, "", &[]).await?;
+    let removed = installation::remove(&mut session.storage, &LAYOUT, name).await;
+    // After a failure, the next recovery finishes or restores the services.
+    #[cfg(feature = "package-services")]
+    let finished = services::finish(&mut session.storage, name).await;
+    removed.map_err(|problem| format!("cannot remove {name}: {problem}"))?;
+    #[cfg(feature = "package-services")]
+    finished?;
+    Ok(())
 }
 
 async fn save(
@@ -356,6 +484,16 @@ pub async fn status(standard: &mut Standard<'static>, task: TaskIdentifier) -> R
         let current = origin.is_some_and(|origin| origin.archive_sha256 == package.archive_sha256);
         let state = if current { "installed" } else { "pending" };
         text += &format!("\n{}\t{}\t{state}", package.name, package.version);
+    }
+    let mut storage = VirtualStorage::new(vfs, task);
+    for name in &list.remove {
+        if storage.exists(&LAYOUT.bundle(name)).await? {
+            text += &format!("\n{name}\tto remove");
+        }
+    }
+    #[cfg(feature = "package-services")]
+    if RESTART_NEEDED.load(Ordering::Relaxed) {
+        text += "\nrestart-needed: a service still runs its previous program.";
     }
     write_line(standard, &text).await
 }

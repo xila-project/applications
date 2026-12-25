@@ -148,7 +148,13 @@ pub async fn count_upgrades(context: &'static ExecutableContext) -> Result<usize
     let mut repositories = Repositories::default();
     let mut count = 0;
     let mut failure = None;
+    #[cfg(feature = "fleet")]
+    let fleet = crate::fleet::list(vfs, task).await.unwrap_or_default();
     for name in names {
+        #[cfg(feature = "fleet")]
+        if crate::fleet::selects(&fleet, &name) {
+            continue;
+        }
         match repositories.update(context, task, &name, None).await {
             Ok(Status::Available(_)) => count += 1,
             Ok(_) => {}

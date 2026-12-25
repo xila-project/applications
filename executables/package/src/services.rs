@@ -60,6 +60,13 @@ fn is_owned(name: &str, package: &str) -> bool {
         .is_some_and(|(owner, _)| owner == package)
 }
 
+/// Whether a service of `package` is installed.
+#[cfg(feature = "fleet")]
+pub async fn has(storage: &mut VirtualStorage, package: &str) -> bool {
+    let names = storage.list(DIRECTORY.as_str()).await;
+    names.is_ok_and(|names| names.iter().any(|name| is_owned(name, package)))
+}
+
 /// The network right that a manifest declares with `capability`.
 pub fn network_right(capability: &str) -> Option<NetworkRights> {
     let name = capability.strip_prefix("network.")?;

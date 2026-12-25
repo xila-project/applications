@@ -444,6 +444,8 @@ The device verifies `fleet.list` with the key of `fleet.json` at each check:
 another list with the same version. Then it installs, upgrades or downgrades each
 package whose archive is not the one of the list. A check without a difference is
 one request, and it writes nothing. A package that is not in the list stays.
+If no package failed, `apply` then removes the packages that the list names for
+removal, from each source.
 
 The command needs the repository of each registry of the list, with the same
 address. A refused package keeps its installed version, and the command continues
@@ -455,7 +457,8 @@ A package with services needs the approval in `fleet.json`. An upgrade also keep
 approval that root gave to the same services with `--allow-services`.
 
 A package that comes from another source, or whose key does not continue the installed
-one, stays refused.
+one, stays refused. The owner then publishes a list that removes the package, and after
+it a list that installs it.
 
 The command installs with the same code as `install` and `upgrade`. For each package
 that differs from the list, it reads the root, the index and the registry entry again,
@@ -468,11 +471,22 @@ request.
 When another key signed the list, the command follows the records in `rotations/`
 from the saved key. It saves a new key only with an accepted list of this key.
 
-The command does not yet remove the packages that the list names for removal. It does not
-restart the device. `package upgrade --all` can change a package of the list, and the next
-`apply` restores the version of the list.
-
 `status` uses no network. It compares the saved list with the installed packages.
+It also shows `restart-needed` when a service runs a program that is not installed
+any more. The command does not restart the device. `package list` marks each package of
+the list with `fleet`.
+
+`upgrade --all` and the count of upgrades skip the packages of the list. The
+command stops if the device has a fleet without a usable saved list.
+
+`install`, `upgrade` and `remove` of one package still work. They give a warning before
+the change:
+
+- If the list selects the package, the next check restores its version. A package from a
+  local archive with `--public-key` or `--allow-untrusted` is the exception: a check cannot
+  replace it, fails, and then removes no package. Remove this package to follow the list.
+- If the list removes the package, the next check removes it, also if it comes
+  from a local archive.
 
 [Decision 0082](../../documentation/decisions/0082-follow-a-fleet-list-in-the-package-installer.md)
 gives the files and the reasons.
