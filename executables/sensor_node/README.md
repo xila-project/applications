@@ -74,7 +74,7 @@ open the console before the start.
   },
   "name": "garage",
   "inputs": [
-    { "name": "door", "label": "Garage door", "line": "pin4", "pull": "up", "inverted": true, "class": "door" }
+    { "name": "door", "label": "Garage door", "line": "pin4", "pull": "up", "class": "door" }
   ],
   "outputs": [
     { "name": "light", "label": "Garage light", "line": "pin5" },
@@ -111,6 +111,9 @@ depend on the board.
 | `temperatures[].bus` | `one_wire0` | The name of the node in `/devices/one_wire`. |
 | `temperatures[].address` | the only sensor of the bus | The 16 digits of the address. They start with `28`. |
 | `temperatures[].period` | 30 | The time between two measurements, in seconds. |
+
+For the class `door`, `ON` means open. A contact that connects the line to ground
+while the door is closed needs `"pull": "up"` and no `inverted`.
 
 A name has letters, digits and `_`, and at most 32 characters. The name
 `availability` is not available for an entry.
