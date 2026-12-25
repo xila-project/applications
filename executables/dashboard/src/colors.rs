@@ -3,8 +3,9 @@
 //! light and the dark theme, so each one keeps a contrast of at least 3:1
 //! (WCAG, graphics and large text) with both backgrounds.
 
-/// Series of a chart, in order: blue 600, orange 800 and purple 400.
-pub const SERIES: [u32; 3] = [0x1E88E5, 0xEF6C00, 0xAB47BC];
+/// Series of a chart, in order: blue 600, brown 400 and purple 400. No series has
+/// the color of a threshold level.
+pub const SERIES: [u32; 3] = [0x1E88E5, 0x8D6E63, 0xAB47BC];
 /// Green 700.
 pub const SUCCESS: u32 = 0x388E3C;
 /// Orange 800.
