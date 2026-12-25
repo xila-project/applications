@@ -5,6 +5,12 @@ The probe links the entry point of one executable for
 `release-embedded` profile. It excludes the board and its drivers. The binary
 is only measured, never run.
 
+The probe installs a console logger, as a firmware does. Without a logger, the
+linker removes each log call and its message. The sizes thus include the log
+calls and messages that the probe reaches. They do not include the console
+driver of a board. Sizes from a probe without the logger do not compare with
+these.
+
 ```sh
 rustup target add thumbv7em-none-eabihf
 mise run size:probe graphical_shell
