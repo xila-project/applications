@@ -62,3 +62,16 @@ pub async fn run(
         .await
         .0
 }
+
+/// Runs a guest that has no end, until `server` ends.
+#[allow(dead_code, reason = "only the test of a service uses it")]
+pub async fn run_until(
+    standard: Standard<'static>,
+    guest_arguments: &[&str],
+    server: impl Future<Output = ()>,
+) {
+    let guest = run_guest(standard, guest_arguments);
+    if let Either::First(status) = with_limit(select(guest, server)).await {
+        panic!("the guest ended with the status {status}");
+    }
+}
