@@ -47,14 +47,14 @@ feature of Core.
 
 | Command | Effect |
 |---|---|
-| `mqtt publish HOST TOPIC [MESSAGE]` | Sends one message, then ends the session. |
+| `mqtt publish HOST TOPIC [MESSAGE]` | Sends one message, waits for its result, then ends the session. |
 | `mqtt subscribe HOST FILTER` | Prints the topic and the payload of each message. Press Enter to stop. |
 
 | Option | Effect |
 |---|---|
 | `-p`, `--port` | Selects the port. The default is 1883, or 8883 with `--tls`. |
 | `-s`, `--tls` | Connects with Transport Layer Security. |
-| `-q`, `--quality` | Selects the quality of service: 0 or 1 for `publish`, 0 to 2 for `subscribe`. The default is 0. |
+| `-q`, `--quality` | Selects the quality of service, 0 to 2. The default is 0. |
 | `-r`, `--retain` | Asks the broker to keep the message (`publish` only). |
 | `-c`, `--count` | Stops after this number of messages (`subscribe` only). |
 | `-i`, `--identifier` | Selects the client identifier. By default, the broker selects one. |
@@ -63,11 +63,13 @@ feature of Core.
 
 There is no option for the password itself, because arguments appear in the
 history and in task listings. The command prints a payload without a change,
-as `cat` does. `publish` succeeds when the device sent the message. With quality
-1, it does not report the acknowledgement of the broker
-([Core issue 1276](https://github.com/xila-project/core/issues/1276)). For the
-same reason, it refuses quality 2: the session would end before the handshake,
-and the broker could drop the message.
+as `cat` does.
+
+With quality 1 or 2, `publish` succeeds only when the broker confirmed the
+message. With quality 0, it succeeds when the device sent the message, and the
+broker can still lose it. When the session ends before that, `publish` fails, and
+the broker can have the message or not. When the broker refuses the filter,
+`subscribe` fails with a message about the rights of the user.
 
 ## Interactive editing
 

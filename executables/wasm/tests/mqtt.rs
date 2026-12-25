@@ -11,6 +11,8 @@ mod mqtt_broker;
 #[path = "support/network_guest.rs"]
 mod network_guest;
 
+use core::time::Duration;
+use embassy_futures::select::{Either, select};
 use mqtt_broker::{Broker, DISCONNECT, RETAIN, publication};
 use xila::task;
 
@@ -78,4 +80,72 @@ async fn a_guest_sees_the_end_of_a_refused_session() {
         broker.close().await;
     })
     .await;
+}
+
+#[task::test]
+async fn a_guest_waits_for_the_results_of_its_commands() {
+    const PORT: u16 = 51304;
+    run("results", PORT, async |mut broker| {
+        broker.accept_session(PORT).await;
+        assert_eq!(
+            broker.confirm_publication().await,
+            publication(0, "state", b"1")
+        );
+        let ([high, low], packet) = broker.unconfirmed_publication().await;
+        assert_eq!(packet, publication(0, "state", b"2"));
+        // The guest ends the session only after the result.
+        let wait = task::sleep(Duration::from_millis(100));
+        assert!(matches!(
+            select(broker.packet(), wait).await,
+            Either::Second(())
+        ));
+        broker.send(&[0x40, 2, high, low]).await;
+        assert_eq!(broker.packet().await, DISCONNECT);
+        broker.close().await;
+    })
+    .await;
+}
+
+#[task::test]
+async fn a_guest_gets_no_result_from_a_lost_session() {
+    const PORT: u16 = 51305;
+    run("lost", PORT, async |mut broker| {
+        broker.accept_session(PORT).await;
+        broker.unconfirmed_publication().await;
+        broker.close().await;
+    })
+    .await;
+}
+
+/// The guest runs `mqtt_service`, the common part of the services.
+#[task::test]
+async fn a_service_reports_a_refused_subscription_and_repeats_a_lost_value() {
+    const PORT: u16 = 51306;
+    let (mut standard, task) = network_guest::prepare("xila-wasm-mqtt-guest").await;
+    let context = standard.context;
+    mqtt_broker::mount(context, task).await;
+    let mut errors = network_guest::read_errors(&mut standard).await;
+    let mut broker = Broker::listen(context, PORT).await;
+    let value = publication(0, "a/state", b"ON");
+    let server = async {
+        broker.accept_session(PORT).await;
+        broker.refuse_subscription().await;
+        let refusal = "the broker refused the subscription: check the rights";
+        network_guest::expect_error(&mut errors, refusal).await;
+        broker.close().await;
+
+        // The broker takes the value, but fails before it confirms it.
+        let mut broker = Broker::listen(context, PORT).await;
+        broker.accept_session(PORT).await;
+        assert_eq!(broker.accept_subscription().await, (b"a/set".to_vec(), 1));
+        assert_eq!(broker.unconfirmed_publication().await.1, value);
+        broker.close().await;
+
+        let mut broker = Broker::listen(context, PORT).await;
+        broker.accept_session(PORT).await;
+        broker.accept_subscription().await;
+        assert_eq!(broker.confirm_publication().await, value);
+        broker.close().await;
+    };
+    network_guest::run_until(standard, &["service", &PORT.to_string()], server).await;
 }

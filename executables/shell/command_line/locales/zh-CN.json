@@ -195,7 +195,8 @@
       "device": "无法打开 MQTT 设备：{arg0}",
       "password_file": "无法读取密码文件：{arg0}",
       "session": "MQTT 会话失败：{arg0}",
-      "usage": "用法：mqtt publish 主机 主题 [消息] 或 mqtt subscribe 主机 过滤器。publish 的服务质量为 0 或 1，subscribe 为 0 到 2。"
+      "subscription": "代理拒绝了订阅。请检查用户的权限。",
+      "usage": "用法：mqtt publish 主机 主题 [消息] 或 mqtt subscribe 主机 过滤器。服务质量为 0 到 2。"
     }
   },
   "wifi": {

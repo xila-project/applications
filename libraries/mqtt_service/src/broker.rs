@@ -20,21 +20,30 @@ pub fn next_delay(previous: Duration, session: Duration) -> Duration {
     (2 * previous).clamp(FIRST_DELAY, LONGEST_DELAY)
 }
 
+/// What a session did when it ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Connect,
+    Subscribe,
+    Serve,
+}
+
 /// Explains the number of the last event of a session to a person who can
 /// correct the network, the broker or the configuration.
-pub fn reason(error: Option<NonZeroU16>, was_connected: bool) -> String {
+pub fn reason(error: Option<NonZeroU16>, step: Step) -> String {
     let number = error.map_or(0, NonZeroU16::get);
     let Ok(kind) = Kind::try_from(number) else {
         return format!("the session ended with the error {number:#06x}");
     };
     match kind {
-        Kind::ProtocolError if was_connected => {
-            "the broker refused a topic: check the rights of the user"
-        }
-        Kind::ProtocolError => {
-            "the broker refused the session: check the user name, the password and the client \
-             identifier"
-        }
+        Kind::ProtocolError => match step {
+            Step::Connect => {
+                "the broker refused the session: check the user name, the password and the client \
+                 identifier"
+            }
+            Step::Subscribe => "the broker refused the subscription: check the rights of the user",
+            Step::Serve => "the broker refused a topic: check the rights of the user",
+        },
         Kind::ConnectionRefused => "no broker listens on this port",
         Kind::NameNotResolved | Kind::ResolverTemporaryFailure | Kind::ResolverFailure => {
             "the network does not know this host name"
@@ -70,12 +79,12 @@ mod tests {
 
     #[test]
     fn a_reason_says_what_to_check() {
-        let reason =
-            |kind: Kind, was_connected| super::reason(NonZeroU16::new(kind.id()), was_connected);
-        assert!(reason(Kind::ProtocolError, false).contains("check the user name"));
-        assert!(reason(Kind::ProtocolError, true).contains("refused a topic"));
-        assert_eq!(reason(Kind::TimedOut, false), "no answer");
-        assert!(reason(Kind::OutOfMemory, false).ends_with("the error 0x0106"));
-        assert!(super::reason(None, true).ends_with("the error 0x0000"));
+        let reason = |kind: Kind, step| super::reason(NonZeroU16::new(kind.id()), step);
+        assert!(reason(Kind::ProtocolError, Step::Connect).contains("check the user name"));
+        assert!(reason(Kind::ProtocolError, Step::Subscribe).contains("refused the subscription"));
+        assert!(reason(Kind::ProtocolError, Step::Serve).contains("refused a topic"));
+        assert_eq!(reason(Kind::TimedOut, Step::Connect), "no answer");
+        assert!(reason(Kind::OutOfMemory, Step::Connect).ends_with("the error 0x0106"));
+        assert!(super::reason(None, Step::Serve).ends_with("the error 0x0000"));
     }
 }

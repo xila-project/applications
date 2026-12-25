@@ -18,7 +18,7 @@ mod service_installation;
 mod installation;
 
 use embassy_futures::select::{Either, select};
-use mqtt_broker::{Broker, PUBLISH, RETAIN, loopback};
+use mqtt_broker::{Broker, RETAIN, loopback};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -26,7 +26,6 @@ use std::{
 };
 use xila::{
     executable::{ExecutableContext, Standard},
-    file_system::StateFlags,
     network::{Port, TcpSocket, tcp_client::TcpClientDevice},
     task::{self, TaskIdentifier},
     virtual_file_system::File,
@@ -150,12 +149,7 @@ async fn run_text(
     )
     .await
     .unwrap();
-    let pipe = File::create_unnamed_pipe(context.virtual_file_system, 4096, StateFlags::empty());
-    let (errors, writer) = pipe.await.unwrap();
-    core::mem::replace(&mut standard.standard_error, writer)
-        .close(context.virtual_file_system)
-        .await
-        .unwrap();
+    let errors = network_guest::read_errors(&mut standard).await;
     // The device listens before the service starts, so no connection is refused.
     let device = Meter::listen(context, port + 1).await;
     let mut broker = Broker::listen(context, port).await;
@@ -185,10 +179,12 @@ async fn run(
     .await;
 }
 
-/// Reads one publication: the topic, the payload and the retain flag.
+/// Reads and confirms one publication: the topic, the payload and the retain flag.
 async fn publication(broker: &mut Broker) -> (String, String, bool) {
-    let packet = broker.packet().await;
-    assert_eq!(packet[0] & !RETAIN, PUBLISH);
+    parse(&broker.confirm_publication().await)
+}
+
+fn parse(packet: &[u8]) -> (String, String, bool) {
     let start = 1
         + packet[1..]
             .iter()
@@ -500,17 +496,6 @@ async fn the_largest_configuration_fits_in_the_memory_of_the_guest() {
     .await;
 }
 
-/// Reads the standard error of the service until it contains `text`.
-async fn expect_error(errors: &mut File<'static>, text: &str) {
-    let mut messages = Vec::new();
-    while !String::from_utf8_lossy(&messages).contains(text) {
-        let mut buffer = [0; 256];
-        let count = errors.read(&mut buffer).await.unwrap();
-        assert_ne!(count, 0, "the service closed its standard error");
-        messages.extend_from_slice(&buffer[..count]);
-    }
-}
-
 #[task::test]
 async fn a_broker_that_returns_gets_all_again() {
     let port = 51331;
@@ -536,14 +521,16 @@ async fn a_broker_that_returns_gets_all_again() {
                 broker.accept(port).await;
                 broker.send(&[0x20, 2, 0, 5]).await;
                 let refusal = "check the user name, the password and the client identifier";
-                expect_error(&mut errors, refusal).await;
+                network_guest::expect_error(&mut errors, refusal).await;
                 broker.close().await;
 
                 let mut broker = Broker::listen(context, port).await;
                 broker.accept_session(port).await;
                 assert_eq!(publication(&mut broker).await, discovery);
                 expect_availability(&mut broker, "available").await;
-                expect_value(&mut broker, "a", "7").await;
+                // The broker loses the value before it confirms it.
+                let (_, packet) = broker.unconfirmed_publication().await;
+                assert_eq!(parse(&packet).1, "7");
 
                 // This session was short, so the delay still grows: 4 seconds.
                 broker.close().await;
@@ -551,6 +538,9 @@ async fn a_broker_that_returns_gets_all_again() {
                 let start = Instant::now();
                 broker.accept_session(port).await;
                 assert!(start.elapsed() >= Duration::from_secs(3));
+                assert_eq!(publication(&mut broker).await, discovery);
+                expect_availability(&mut broker, "available").await;
+                expect_value(&mut broker, "a", "7").await;
             })
             .await;
         },

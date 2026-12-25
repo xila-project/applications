@@ -241,6 +241,11 @@ effect. Read the event, which is ready, then send the command again.
 | `wait_event` | Until an event arrives. The host suspends the guest. |
 | `wait_event_for` | Until an event arrives or the limit passes. It polls 20 times each second. |
 
+A command that `Client::send` takes with an identifier has a result: the event
+`Completed` with this identifier, when the broker accepted the command. A session
+that ends has no more results. Send the commands without a result again in the
+next session.
+
 A guest without a window can run as a service. It must read its events, so that
 the session can send its keep-alive packets.
 

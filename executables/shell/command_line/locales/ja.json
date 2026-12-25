@@ -195,7 +195,8 @@
       "device": "MQTT デバイスを開けません: {arg0}",
       "password_file": "パスワードファイルを読み取れません: {arg0}",
       "session": "MQTT セッションが失敗しました: {arg0}",
-      "usage": "使い方: mqtt publish ホスト トピック [メッセージ]、mqtt subscribe ホスト フィルター。品質は publish では 0 または 1、subscribe では 0 から 2 です"
+      "subscription": "ブローカーが購読を拒否しました。ユーザーの権限を確認してください",
+      "usage": "使い方: mqtt publish ホスト トピック [メッセージ]、mqtt subscribe ホスト フィルター。品質は 0 から 2 です"
     }
   },
   "wifi": {

@@ -198,7 +198,8 @@
       "device": "Le périphérique MQTT ne s’ouvre pas : {arg0}",
       "password_file": "Impossible de lire le fichier du mot de passe : {arg0}",
       "session": "La session MQTT a échoué : {arg0}",
-      "usage": "Usage : mqtt publish HÔTE SUJET [MESSAGE] ou mqtt subscribe HÔTE FILTRE. La qualité est 0 ou 1 pour publish, et de 0 à 2 pour subscribe."
+      "subscription": "Le broker a refusé l’abonnement. Vérifiez les droits de l’utilisateur.",
+      "usage": "Usage : mqtt publish HÔTE SUJET [MESSAGE] ou mqtt subscribe HÔTE FILTRE. La qualité est de 0 à 2."
     }
   },
   "wifi": {

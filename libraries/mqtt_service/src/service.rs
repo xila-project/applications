@@ -1,7 +1,7 @@
 //! The configuration file and the sessions of a running service.
 
 use crate::{
-    broker::{next_delay, reason},
+    broker::{Step, next_delay, reason},
     configuration::{self, Broker},
 };
 use std::{
@@ -15,7 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 pub use wasm::mqtt::Message;
-use wasm::mqtt::{Client, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, Quality};
+use wasm::mqtt::{
+    Client, Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, NO_IDENTIFIER, Quality,
+};
 use wasm_response::json::Source;
 
 /// The bytes of the configuration file.
@@ -62,15 +64,24 @@ pub type Result<T> = core::result::Result<T, String>;
 
 /// The keep-alive time of a session, in seconds. The MQTT device ends the session
 /// when the network gives no answer for 1.5 times this time, so after 12 seconds
-/// (xila-project/core#1463). It finds a broker that hangs only when the service
-/// publishes nothing for some seconds (xila-project/core#1465).
+/// (xila-project/core#1463).
 const KEEP_ALIVE: u16 = 8;
+
+/// The identifiers of the commands with a result. With the results, the client
+/// finds a broker that hangs (30 seconds). The publications need no different
+/// identifiers: a session that loses one result ends, and the next one publishes
+/// all the values again.
+const SUBSCRIPTION: u16 = 1;
+const PUBLICATION: u16 = 2;
+/// The time between two looks at the events, during a subscription.
+const SUBSCRIPTION_INTERVAL: Duration = Duration::from_millis(50);
 
 /// A session that the broker accepted. `on_message` gets each message as soon
 /// as a call reads it.
 pub struct Session<'a> {
     client: Client,
     on_message: &'a dyn Fn(&Message<'_>),
+    step: Step,
 }
 
 impl<'a> Session<'a> {
@@ -99,9 +110,13 @@ impl<'a> Session<'a> {
         if let Event::Disconnected { error } =
             client.wait_event().map_err(|error| error.to_string())?
         {
-            return Err(reason(error, false));
+            return Err(reason(error, Step::Connect));
         }
-        Ok(Self { client, on_message })
+        Ok(Self {
+            client,
+            on_message,
+            step: Step::Serve,
+        })
     }
 
     /// Reads the events that are ready. Call it at least each second.
@@ -114,15 +129,18 @@ impl<'a> Session<'a> {
             {
                 None => return Ok(()),
                 Some(Event::Message(message)) => (self.on_message)(&message),
-                Some(Event::Disconnected { error }) => return Err(reason(error, true)),
+                Some(Event::Disconnected { error }) => return Err(reason(error, self.step)),
+                Some(Event::Completed {
+                    identifier: SUBSCRIPTION,
+                }) => self.step = Step::Serve,
                 Some(Event::Connected { .. } | Event::Completed { .. }) => {}
             }
         }
     }
 
     /// Sends a command, and reads the events that would block it.
-    fn send(&mut self, mut command: impl FnMut(&mut Client) -> io::Result<()>) -> Result<()> {
-        while let Err(error) = command(&mut self.client) {
+    fn send(&mut self, command: &Command<'_>) -> Result<()> {
+        while let Err(error) = self.client.send(command) {
             // The last event has the reason when the session ended.
             self.receive()?;
             if error.kind() != ErrorKind::WouldBlock {
@@ -132,15 +150,45 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// Asks for the messages that `filter` selects.
+    /// Asks for the messages that `filter` selects, and waits until the broker
+    /// accepts it.
     pub fn subscribe(&mut self, filter: &str) -> Result<()> {
-        self.send(|client| client.subscribe(filter, Quality::AtLeastOnce))
+        self.step = Step::Subscribe;
+        self.send(&Command::Subscribe {
+            identifier: SUBSCRIPTION,
+            filter,
+            maximum_quality: Quality::AtLeastOnce,
+        })?;
+        loop {
+            self.receive()?;
+            if self.step == Step::Serve {
+                return Ok(());
+            }
+            sleep(SUBSCRIPTION_INTERVAL);
+        }
     }
 
-    /// Publishes without an acknowledgement, because a new session sends all
-    /// the values again.
+    /// Publishes a value, without a wait for its confirmation. The session ends
+    /// when the broker does not confirm it. Thus the service must publish all its
+    /// last values at the start of each session.
+    ///
+    /// A retained message has no confirmation. A part of the transmit buffer of the
+    /// device is not available for messages that wait, so a long discovery message
+    /// would not fit there. The confirmation of a later value shows that the broker
+    /// has it, so publish a value after the retained messages.
     pub fn publish(&mut self, topic: &str, payload: &str, retain: bool) -> Result<()> {
-        self.send(|client| client.publish(topic, payload.as_bytes(), Quality::AtMostOnce, retain))
+        let (identifier, quality) = if retain {
+            (NO_IDENTIFIER, Quality::AtMostOnce)
+        } else {
+            (PUBLICATION, Quality::AtLeastOnce)
+        };
+        self.send(&Command::Publish {
+            identifier,
+            topic,
+            payload: payload.as_bytes(),
+            quality,
+            retain,
+        })
     }
 }
 

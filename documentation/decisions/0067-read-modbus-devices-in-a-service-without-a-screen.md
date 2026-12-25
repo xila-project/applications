@@ -1,6 +1,6 @@
 # 0067. Read Modbus devices in a service without a screen
 
-- Status: Proposed
+- Status: Proposed. Decision [0081](0081-confirm-the-values-of-the-mqtt-services.md) adds the confirmation of the values.
 - Date: 2026-12-24
 - Source: Recorded ([Issue 635](https://github.com/xila-project/applications/issues/635))
 - Crates: xila-modbus-mqtt
@@ -46,7 +46,7 @@ Energy meters, heating systems and inverters give their values over Modbus. Home
 - A silent device delays the others by 3 seconds for each attempt. A slow device delays them by at most its turn of 1 second and one request, which can take 3 seconds for a new connection and 3 seconds for the answer.
 - The broker keeps `available` after the Xila device loses its power. A subscriber other than Home Assistant must look at the age of the values.
 - A new configuration needs a restart of the service.
-- The MQTT device ends the session after 90 seconds without an answer of the network. The service has no check of its own, so it does not find a broker that hangs while it publishes often ([Core #1465](https://github.com/xila-project/core/issues/1465)).
+- The MQTT device ends the session after 90 seconds without an answer of the network.
 - The service is not tested on a board. No board image has an installer with the Cargo feature `package-services` yet.
 
 ## References

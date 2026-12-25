@@ -128,6 +128,16 @@ pub enum Command<'a> {
 }
 
 impl Command<'_> {
+    /// The identifier that the program selected.
+    pub const fn identifier(&self) -> u16 {
+        match *self {
+            Self::Subscribe { identifier, .. }
+            | Self::Unsubscribe { identifier, .. }
+            | Self::Publish { identifier, .. } => identifier,
+            Self::Connect(_) | Self::Disconnect => NO_IDENTIFIER,
+        }
+    }
+
     /// Builds the frame. The caller gives it to the device in one write.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         match *self {

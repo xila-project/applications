@@ -198,7 +198,8 @@
       "device": "Das MQTT-Gerät lässt sich nicht öffnen: {arg0}",
       "password_file": "Die Passwortdatei kann nicht gelesen werden: {arg0}",
       "session": "Die MQTT-Sitzung ist fehlgeschlagen: {arg0}",
-      "usage": "Verwendung: mqtt publish HOST THEMA [NACHRICHT] oder mqtt subscribe HOST FILTER. Die Qualität ist 0 oder 1 für publish und 0 bis 2 für subscribe."
+      "subscription": "Der Broker hat das Abonnement abgelehnt. Prüfen Sie die Rechte des Benutzers.",
+      "usage": "Verwendung: mqtt publish HOST THEMA [NACHRICHT] oder mqtt subscribe HOST FILTER. Die Qualität ist 0 bis 2."
     }
   },
   "wifi": {

@@ -198,7 +198,8 @@
       "device": "Il dispositivo MQTT non si apre: {arg0}",
       "password_file": "Impossibile leggere il file della password: {arg0}",
       "session": "La sessione MQTT non è riuscita: {arg0}",
-      "usage": "Uso: mqtt publish HOST ARGOMENTO [MESSAGGIO] o mqtt subscribe HOST FILTRO. La qualità è 0 o 1 per publish e da 0 a 2 per subscribe."
+      "subscription": "Il broker ha rifiutato la sottoscrizione. Controlla i permessi dell’utente.",
+      "usage": "Uso: mqtt publish HOST ARGOMENTO [MESSAGGIO] o mqtt subscribe HOST FILTRO. La qualità è da 0 a 2."
     }
   },
   "wifi": {

@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wasm::{
-    mqtt::{Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, Quality},
+    mqtt::{Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, NO_IDENTIFIER, Quality},
     tcp,
 };
 use wasm_response::json::Source;
@@ -30,6 +30,9 @@ const LONGEST_DELAY: Duration = Duration::from_secs(60);
 /// After this time, a device ends its turn, so a slow one does not stop the
 /// others.
 const TURN_LIMIT: Duration = Duration::from_secs(1);
+/// The identifier of the publication of a value. The values need no different ones, because
+/// a session that loses one result ends.
+const PUBLICATION: u16 = 1;
 const BROKER_LIMIT: Duration = Duration::from_secs(30);
 /// The number of the error `ProtocolError` of Core. A broker that refuses a
 /// session gives it.
@@ -138,7 +141,8 @@ impl Broker {
     }
 
     /// Reads the events that are ready. The session gives no message, because
-    /// this service has no subscription.
+    /// this service has no subscription. It fails when publications wait and the
+    /// broker confirms none for 30 seconds.
     fn receive(&mut self) -> io::Result<()> {
         while let Some(event) = self.0.poll_event()? {
             if let Event::Disconnected { error } = event {
@@ -150,17 +154,29 @@ impl Broker {
         Ok(())
     }
 
+    /// Publishes a value with a confirmation, or a retained message without one.
+    /// A part of the transmit buffer of the device is not available for messages
+    /// that wait, so a long discovery message would not fit there. The
+    /// confirmation of a later value shows that the broker has it.
     fn publish(&mut self, topic: &str, payload: &str, retain: bool) -> io::Result<()> {
-        // The new session sends all again after an error, so a message needs
-        // no acknowledgement.
-        while let Err(error) =
-            self.0
-                .publish(topic, payload.as_bytes(), Quality::AtMostOnce, retain)
-        {
+        let (identifier, quality) = if retain {
+            (NO_IDENTIFIER, Quality::AtMostOnce)
+        } else {
+            (PUBLICATION, Quality::AtLeastOnce)
+        };
+        let command = Command::Publish {
+            identifier,
+            topic,
+            payload: payload.as_bytes(),
+            quality,
+            retain,
+        };
+        while let Err(error) = self.0.send(&command) {
+            // The last event has the reason when the session ended.
+            self.receive()?;
             if error.kind() != ErrorKind::WouldBlock {
                 return Err(error);
             }
-            self.receive()?;
         }
         Ok(())
     }
@@ -193,7 +209,9 @@ struct State {
     /// The time of the next read.
     next: Instant,
     /// The last publication in this session: the bits of the value, or `None`
-    /// after a failed read, and the time.
+    /// after a failed read, and the time. It counts only while the session
+    /// lasts. A session without a confirmation ends, and the next one publishes
+    /// the value again.
     published: Option<(Option<u32>, Instant)>,
     /// The device refused a group with this register, so read it alone.
     is_alone: bool,

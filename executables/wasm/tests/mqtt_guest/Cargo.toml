@@ -10,6 +10,7 @@ publish = false
 workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+mqtt_service = { workspace = true }
 wasm = { workspace = true, features = ["memory_32", "mqtt"] }
 
 [[bin]]

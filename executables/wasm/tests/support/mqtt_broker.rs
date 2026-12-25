@@ -73,6 +73,47 @@ impl Broker {
         (body[4..].to_vec(), quality)
     }
 
+    /// Refuses a subscription. The device then ends the session.
+    pub async fn refuse_subscription(&mut self) {
+        let packet = self.packet().await;
+        assert_eq!(packet[0], 0x82);
+        let start = body_start(&packet);
+        self.send(&[0x90, 3, packet[start], packet[start + 1], 0x80])
+            .await;
+    }
+
+    /// Reads a publication with a quality above 0. Returns its packet
+    /// identifier, and the same publication with quality 0.
+    pub async fn unconfirmed_publication(&mut self) -> ([u8; 2], Vec<u8>) {
+        let (identifier, publication) = self.publication().await;
+        (identifier.expect("a quality above 0"), publication)
+    }
+
+    async fn publication(&mut self) -> (Option<[u8; 2]>, Vec<u8>) {
+        let packet = self.packet().await;
+        if packet[0] & !RETAIN == PUBLISH {
+            return (None, packet);
+        }
+        assert!(matches!(packet[0] & !RETAIN, 0x32 | 0x34), "{packet:?}");
+        let body = &packet[body_start(&packet)..];
+        let length = usize::from(u16::from_be_bytes([body[0], body[1]]));
+        let (topic, rest) = body[2..].split_at(length);
+        let topic = core::str::from_utf8(topic).unwrap();
+        let answer = publication(packet[0] & RETAIN, topic, &rest[2..]);
+        (Some([rest[0], rest[1]]), answer)
+    }
+
+    /// Reads a publication, and confirms it when its quality is 1. Returns the
+    /// same publication with quality 0.
+    #[allow(dead_code, reason = "the shell tests do not use it")]
+    pub async fn confirm_publication(&mut self) -> Vec<u8> {
+        let (identifier, publication) = self.publication().await;
+        if let Some([high, low]) = identifier {
+            self.send(&[0x40, 2, high, low]).await;
+        }
+        publication
+    }
+
     /// Reads one control packet with its fixed header.
     pub async fn packet(&mut self) -> Vec<u8> {
         let mut packet = vec![0; 2];
@@ -102,6 +143,11 @@ impl Broker {
     }
 
     pub async fn close(mut self) {
+        self.end().await;
+    }
+
+    /// Ends the connection.
+    pub async fn end(&mut self) {
         self.0.close_forced().await;
     }
 }

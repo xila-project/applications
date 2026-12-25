@@ -204,7 +204,8 @@
       "device": "Nie można otworzyć urządzenia MQTT: {arg0}",
       "password_file": "Nie można odczytać pliku hasła: {arg0}",
       "session": "Sesja MQTT nie powiodła się: {arg0}",
-      "usage": "Użycie: mqtt publish HOST TEMAT [WIADOMOŚĆ] lub mqtt subscribe HOST FILTR. Jakość to 0 lub 1 dla publish oraz od 0 do 2 dla subscribe."
+      "subscription": "Broker odrzucił subskrypcję. Sprawdź uprawnienia użytkownika.",
+      "usage": "Użycie: mqtt publish HOST TEMAT [WIADOMOŚĆ] lub mqtt subscribe HOST FILTR. Jakość to od 0 do 2."
     }
   },
   "wifi": {
