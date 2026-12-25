@@ -10,8 +10,8 @@ use xila::task::{
 };
 use xila_task_metrics::{
     EXECUTOR_RECORD_LIMIT, ExecutorRecord, IDLE_UNMEASURED, NO_EXECUTOR, RECORD_VERSION,
-    STATUS_BUSY, STATUS_INVALID_MEMORY, STATUS_SUCCESS, STATUS_UNAVAILABLE, SnapshotHeader,
-    TASK_RECORD_LIMIT, TaskRecord,
+    STATUS_BUSY, STATUS_INVALID_MEMORY, STATUS_SUCCESS, STATUS_UNAVAILABLE,
+    STATUS_UNSUPPORTED_VERSION, SnapshotHeader, TASK_RECORD_LIMIT, TaskRecord,
 };
 
 use crate::host::{
@@ -157,13 +157,18 @@ pub struct Request {
 }
 
 impl Request {
-    /// Starts a call with the five parameters of the import. `Err` is the status
+    /// Starts a call with the parameters of the import: the record version that
+    /// the guest reads, then the header and the two buffers. `Err` is the status
     /// of a call that ends at once: the guest does not stop for it.
     pub(crate) fn start(
         state: &TaskMetricsState,
         memory: &GuestMemory<'_>,
+        record_version: u32,
         [header, executors, executor_capacity, tasks, task_capacity]: [WasmUsize; 5],
     ) -> Result<Self, i32> {
+        if u64::from(record_version) != RECORD_VERSION {
+            return Err(STATUS_UNSUPPORTED_VERSION);
+        }
         let request = Self::prepare(
             memory,
             header,

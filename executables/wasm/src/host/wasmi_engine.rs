@@ -1,8 +1,8 @@
 use alloc::{string::String, vec::Vec};
 use core::num::NonZeroU32;
 
-use wasmi::{Caller, Linker, Store, StoreLimitsBuilder, TypedResumableCall};
-use xila::{file_system::Path, log};
+use wasmi::{Linker, Store, StoreLimitsBuilder, TypedResumableCall};
+use xila::file_system::Path;
 
 use super::{
     CallStatus, Engine, EngineSettings, GuestLaunch, LaunchOptions, Result, Translation, execution,
@@ -196,18 +196,6 @@ fn build_instance(
     super::add_task_metrics_to_linker(&mut linker)?;
     #[cfg(feature = "graphics")]
     super::graphics::wasmi::add_to_linker(&mut linker)?;
-
-    linker.func_wrap(
-        "host",
-        "hello",
-        |caller: Caller<'_, GlobalStore>, param: i32| {
-            log::information!(
-                "Hello from WebAssembly! Got {} from WebAssembly and my host state is: {}",
-                param,
-                caller.data()
-            );
-        },
-    )?;
 
     if let Some(memory_buffer) = memory_buffer.as_mut() {
         // SAFETY: This links the buffer once. The store and linker are

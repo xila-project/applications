@@ -27,9 +27,13 @@ _Static_assert(offsetof(XilaTaskMetricsTaskRecord, reserved) == 12, "reserved fi
 _Static_assert(offsetof(XilaTaskMetricsTaskRecord, generation) == 16, "task generation offset");
 _Static_assert(offsetof(XilaTaskMetricsTaskRecord, executor) == 24, "task executor offset");
 
+/* The record version of this header. Pass it to the call. A host that cannot
+ * write this version returns STATUS_UNSUPPORTED_VERSION (5). */
+#define XILA_TASK_METRICS_RECORD_VERSION 1
+
 #if defined(__wasm__)
-__attribute__((import_module("host"), import_name("xila_task_metrics")))
+__attribute__((import_module("xila_v1"), import_name("task_metrics")))
 #endif
-int32_t xila_task_metrics(XilaTaskMetricsSnapshotHeader *header,
+int32_t xila_task_metrics(uint32_t record_version, XilaTaskMetricsSnapshotHeader *header,
                           XilaTaskMetricsExecutorRecord *executors, size_t executor_capacity,
                           XilaTaskMetricsTaskRecord *tasks, size_t task_capacity);

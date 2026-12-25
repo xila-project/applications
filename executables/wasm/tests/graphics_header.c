@@ -8,5 +8,5 @@ _Static_assert(sizeof(XilaGraphicsObjectHandle) == 4, "graphics handle size");
 int32_t read_task_metrics(XilaTaskMetricsSnapshotHeader *header,
                           XilaTaskMetricsExecutorRecord *executors,
                           XilaTaskMetricsTaskRecord *tasks) {
-    return xila_task_metrics(header, executors, 1, tasks, 1);
+    return xila_task_metrics(XILA_TASK_METRICS_RECORD_VERSION, header, executors, 1, tasks, 1);
 }

@@ -1,5 +1,7 @@
+use core::num::NonZeroU32;
 use embassy_time::Instant;
-use wamr_rust_sdk::interpreter::{Arguments, Caller, Instance};
+
+use wamr_rust_sdk::interpreter::{Arguments, Call, Caller, Error, Instance};
 use xila::graphics::{
     GraphicsGuard, Manager,
     call::{self, LinearMemory},
@@ -16,7 +18,6 @@ use crate::host::{
 pub(super) struct State {
     native: GraphicsState,
     pub pending: Option<Pending>,
-    completed: Option<(GraphicsCall, i32)>,
 }
 
 pub(super) enum Pending {
@@ -29,7 +30,6 @@ impl State {
         Self {
             native: GraphicsState::new(manager),
             pending: None,
-            completed: None,
         }
     }
 }
@@ -46,13 +46,6 @@ pub(super) fn call(mut caller: Caller<'_, HostState>, arguments: Arguments<'_>) 
     let Some((state, bytes)) = caller.data_and_memory() else {
         return GraphicsError::InvalidMemory as i32;
     };
-    if let Some((completed, result)) = state.graphics.completed.take() {
-        return if completed == call {
-            result
-        } else {
-            GraphicsError::InvalidValue as i32
-        };
-    }
     if call.function == Function::AbiInformation.id() {
         return call::execute(
             &mut state.graphics.native,
@@ -85,7 +78,8 @@ pub(super) fn call(mut caller: Caller<'_, HostState>, arguments: Arguments<'_>) 
         Pending::Lock(call)
     });
     caller.suspend();
-    crate::GRAPHICS_RETRY
+    // A placeholder. The resume replaces it with the status.
+    0
 }
 
 fn execute_locked(
@@ -106,24 +100,24 @@ fn execute_locked(
     )
 }
 
-pub(super) async fn complete_pending(
+/// Completes a suspended call, then resumes the guest with its status.
+pub(super) async fn resume(
     instance: &mut Instance<'_, '_, HostState>,
     pending: Pending,
-) -> Result<()> {
+    budget: NonZeroU32,
+) -> Result<core::result::Result<Call, Error>> {
     let state = instance.data();
     let manager = state.graphics.native.manager().unwrap();
-    let (call, result) = match pending {
+    let status = match pending {
         Pending::Lock(call) => {
             let mut guard = wait_for_operation(state.stop(), manager.lock()).await?;
-            let result = instance
+            instance
                 .data_and_memory()
                 .map_or(GraphicsError::InvalidMemory as i32, |(state, bytes)| {
                     execute_locked(&mut guard, state, bytes, call)
-                });
-            (call, result)
+                })
         }
-        Pending::WindowEvent(call, deadline) => (
-            call,
+        Pending::WindowEvent(call, deadline) => {
             wait_for_window_event(
                 state.stop(),
                 manager,
@@ -131,9 +125,9 @@ pub(super) async fn complete_pending(
                 &native_call(call),
                 deadline,
             )
-            .await?,
-        ),
+            .await?
+        }
     };
-    instance.data_mut().graphics.completed = Some((call, result));
-    Ok(())
+    instance.data().stop().check()?;
+    Ok(instance.resume_with_result(status, budget))
 }

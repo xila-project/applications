@@ -39,8 +39,9 @@ pub enum Error {
 ///
 /// Each buffer receives the smallest of its length, the header count and its
 /// record limit ([`EXECUTOR_RECORD_LIMIT`] or [`TASK_RECORD_LIMIT`]). Tasks appear
-/// in identifier order. Empty buffers are valid. On success the header gives
-/// the record version. Check it before interpreting the records.
+/// in identifier order. Empty buffers are valid. The call asks for the records
+/// of [`RECORD_VERSION`]. A host that cannot write this version refuses the
+/// call with [`Error::Host`].
 ///
 /// The default minimum interval is one second per guest. The board limits
 /// total sampling attempts across guests. On [`Error::Busy`] or any other
@@ -49,9 +50,11 @@ pub fn read(
     executors: &mut [ExecutorRecord],
     tasks: &mut [TaskRecord],
 ) -> Result<SnapshotHeader, Error> {
-    #[link(wasm_import_module = "host")]
+    #[link(wasm_import_module = "xila_v1")]
     unsafe extern "C" {
+        #[link_name = "task_metrics"]
         fn xila_task_metrics(
+            record_version: u32,
             header: *mut SnapshotHeader,
             executors: *mut ExecutorRecord,
             executor_capacity: usize,
@@ -66,6 +69,7 @@ pub fn read(
     // every byte pattern that the host writes is a valid value.
     let status = unsafe {
         xila_task_metrics(
+            RECORD_VERSION as u32,
             &mut header,
             executors.as_mut_ptr(),
             executors.len(),

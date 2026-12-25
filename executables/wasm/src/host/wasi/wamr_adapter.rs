@@ -33,6 +33,7 @@ pub(crate) static IMPORTS: &[Module] = &[
     crate::host::wamr::HOST_MODULE,
     super::environment::WAMR_MODULE,
     super::file::WAMR_MODULE,
+    super::control::WAMR_MODULE,
     super::time::WAMR_MODULE,
     super::random::WAMR_MODULE,
     super::process::WAMR_MODULE,

@@ -4,12 +4,12 @@
 //!
 //! - **Guest API (`guest` / `default_guest` features, target `wasm32-wasip1`)**:
 //!   The `#![no_std]` guest interface linked by Xila WebAssembly applications.
-//!   It re-exports `fd_control` for custom VFS descriptor control commands
-//!   over `wasi_snapshot_preview1` and, when the `graphics` feature is enabled,
+//!   It provides `fd_control` for VFS descriptor control commands and, when the `graphics` feature is enabled,
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
-//!   functions backed by the `host.xila_graphics_call_retry` import, along with
+//!   functions backed by the graphics import, along with
 //!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `mqtt` and `tcp`
-//!   features add clients of the MQTT and TCP devices.
+//!   features add clients of the MQTT and TCP devices. All Xila imports are in
+//!   the module `xila_v1`.
 //! - **Host runtime (`engine_wasmi` and `engine_wamr` features)**:
 //!   The WebAssembly runner (`WasmExecutable`), WASI Preview 1 host imports,
 //!   guest memory translation, and host-side graphics call dispatch.
@@ -65,13 +65,3 @@ mod guest;
 
 #[cfg(feature = "guest")]
 pub use guest::*;
-
-// The retry ABI uses a negative status outside the Core graphics error range.
-#[cfg(all(
-    feature = "graphics",
-    any(
-        feature = "guest",
-        all(feature = "engine_wamr", not(target_arch = "wasm32"))
-    )
-))]
-const GRAPHICS_RETRY: i32 = -1;

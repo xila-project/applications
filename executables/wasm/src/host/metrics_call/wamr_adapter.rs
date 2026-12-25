@@ -26,16 +26,17 @@ pub(crate) struct State {
 }
 
 pub(crate) fn call(mut caller: Caller<'_, HostState>, arguments: Arguments<'_>) -> i32 {
-    // The signature of the import gives five `i32`, so the reads cannot fail.
-    let arguments = core::array::from_fn(|index| {
-        WasmUsize::from(arguments.i32(index).unwrap_or_default() as u32)
-    });
+    // The signature of the import gives six `i32`, so the reads cannot fail.
+    let argument = |index| arguments.i32(index).unwrap_or_default() as u32;
+    let record_version = argument(0);
+    let arguments = core::array::from_fn(|index| WasmUsize::from(argument(index + 1)));
     let Some((state, bytes)) = caller.data_and_memory() else {
         return STATUS_INVALID_MEMORY;
     };
     let request = match Request::start(
         &state.task_metrics.native,
         &GuestMemory::new(bytes),
+        record_version,
         arguments,
     ) {
         Ok(request) => request,

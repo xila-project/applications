@@ -80,13 +80,13 @@ async fn a_failed_allocation_returns_busy_and_writes_nothing() {
     add_task_metrics_to_linker(&mut linker).unwrap();
     let wasm = wat::parse_str(format!(
         r#"(module
-            (import "host" "xila_task_metrics"
-                (func $metrics (param i32 i32 i32 i32 i32) (result i32)))
+            (import "xila_v1" "task_metrics"
+                (func $metrics (param i32 i32 i32 i32 i32 i32) (result i32)))
             (memory (export "memory") 1)
             (func (export "_start")
                 (i32.store (i32.const 0)
                     (call $metrics
-                        (i32.const 32) (i32.const 64) (i32.const 4)
+                        (i32.const 1) (i32.const 32) (i32.const 64) (i32.const 4)
                         (i32.const 256) (i32.const {TASK_CAPACITY})))))"#
     ))
     .unwrap();

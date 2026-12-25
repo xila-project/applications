@@ -1,4 +1,4 @@
-//! The `host.xila_task_metrics` import: task and executor activity for guests.
+//! The `xila_v1.task_metrics` import: task and executor activity for guests.
 //!
 //! The guest passes a header and two record buffers in its own memory. The host
 //! writes the fixed-size records of `xila_task_metrics` in little-endian order.

@@ -8,6 +8,7 @@ use crate::host::{store::GlobalStore, translation::WasmUsize};
 #[cfg(feature = "task_metrics")]
 fn call(
     mut caller: Caller<'_, GlobalStore>,
+    record_version: u32,
     header: WasmUsize,
     executors: WasmUsize,
     executor_capacity: WasmUsize,
@@ -27,6 +28,7 @@ fn call(
     let request = match Request::start(
         &data.task_metrics,
         &GuestMemory::new(bytes),
+        record_version,
         [header, executors, executor_capacity, tasks, task_capacity],
     ) {
         Ok(request) => request,
@@ -39,6 +41,7 @@ fn call(
 #[cfg(not(feature = "task_metrics"))]
 fn call(
     _: Caller<'_, GlobalStore>,
+    _: u32,
     _: WasmUsize,
     _: WasmUsize,
     _: WasmUsize,
@@ -53,6 +56,6 @@ fn call(
 pub fn add_task_metrics_to_linker(
     linker: &mut Linker<GlobalStore>,
 ) -> crate::host::error::Result<()> {
-    linker.func_wrap("host", "xila_task_metrics", call)?;
+    linker.func_wrap("xila_v1", "task_metrics", call)?;
     Ok(())
 }
