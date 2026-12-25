@@ -259,19 +259,29 @@ off by default. Without it, the installer refuses a package that has files
 also needs the service supervisor of Core (`xila/services`), which defines the
 [service files](https://github.com/xila-project/core/tree/main/subsystems/services#service-files).
 
-**A service starts at each boot and runs as root**
-([Core #1304](https://github.com/xila-project/core/issues/1304)). So it gives a
-package full control of the device. The installer refuses a package with
-services. For each service, it shows the program, the arguments and the network
-rights. The rights do not apply to a WebAssembly program. For a WebAssembly
-service, the installer therefore shows `all network clients of the device`. To
-accept the services, add `--allow-services`.
+A service starts at each boot without a login. The services of one package have
+their own user, which is not root, and the home
+`/users/service.<package identifier>` ([Core decision 0410](https://github.com/xila-project/core/blob/main/documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)).
+**A native program can still take full control of the device**, because Xila has
+no memory protection. The installer refuses a package with services. For each
+service, it shows the program, the arguments and the network rights of the
+service file. To accept the services, add `--allow-services`.
+
+Each service, native or WebAssembly, can use the HTTP, HTTPS and MQTT clients of
+the device, also without a network right. If one service has the right `connect`,
+all the services of the package can use the TCP client. The installer shows
+these clients. It shows a warning if a service does not start with the
+WebAssembly runtime.
 
 - A newer version keeps the approval if the origin pins a package key and the
   version has only services that are installed, with the same or fewer network
   rights. The program and the arguments of a service can change. A new service,
   a new network right and `--allow-downgrade` need the option again.
   `package upgrade --all` does not accept the option.
+- An upgrade and a removal keep the home. To delete the data, delete the files of
+  the user in `/data/shared` first, then the home. If a later version or another
+  package with this identifier has services, they get the data that stayed. The
+  installer shows this.
 - A change that fails gives back the service files that were there before it. It
   does not enable another service of the installed version.
 - An upgrade writes a service file again, also after an edit. A file that the
@@ -323,9 +333,12 @@ launcher can execute them. A shortcut can name the file, for example
 `@bundle/executables/hello`. The files of a Wasm package stay at `0444`.
 
 The launcher runs the file through a registered native loader. The platform
-must register it (`native-dev` of Core). Core plans to execute native code in
-place from flash ([Core #689](https://github.com/xila-project/core/issues/689)),
-and the payload format can change then.
+must register it and enable `native-executables` of Core. This feature starts
+only the programs of installed packages
+([Core decision 0409](https://github.com/xila-project/core/blob/main/documentation/decisions/0409-start-installed-native-programs.md)).
+Core plans to execute native code in place from flash
+([Core #689](https://github.com/xila-project/core/issues/689)), and the payload
+format can change then.
 
 The host tests build archives with the package manager's writer for the target
 of the test host, install, upgrade and remove them, and check the refusals.

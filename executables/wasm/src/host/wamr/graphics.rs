@@ -8,7 +8,7 @@ use xila::graphics::{
 use super::State as HostState;
 use crate::host::{
     error::Result,
-    graphics::{Function, GraphicsCall, GraphicsError, GraphicsState, native_call},
+    graphics::{self, Function, GraphicsCall, GraphicsError, GraphicsState, native_call},
     operations::{wait_for_operation, wait_for_window_event, window_deadline},
     translation::WasmUsize,
 };
@@ -98,13 +98,12 @@ fn execute_locked(
         .graphics
         .native
         .set_file_system(state.context.virtual_file_system, state.task);
-    call::execute_locked(
+    graphics::execute_locked(
         guard,
         &mut state.graphics.native,
         &mut LinearMemory::new(bytes, u32::BITS),
-        &native_call(call),
+        call,
     )
-    .map_or_else(|error| error as i32, |()| 0)
 }
 
 pub(super) async fn complete_pending(

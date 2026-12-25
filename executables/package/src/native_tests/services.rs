@@ -9,6 +9,7 @@ mod supervisor;
 
 const ARCHIVE: &str = "/temporary/package.xpk";
 const ALLOWED: &str = "--allow-services";
+const KEPT: &str = "earlier installation left in /users/service.example.xila.native";
 
 const SENSOR: (&str, &str) = (
     "services/sensor.json",
@@ -69,6 +70,16 @@ async fn run(device: &Device, archive: &[u8], words: &[&str]) -> Result<String, 
     if succeeded { Ok(output) } else { Err(errors) }
 }
 
+/// Make the home of the services, as the supervisor does at the first start.
+async fn make_home(device: &Device) {
+    let home = format!("/users/service.{NAME}");
+    device
+        .vfs
+        .create_directory(device.task, &home.as_str())
+        .await
+        .unwrap();
+}
+
 const INSTALL: [&str; 4] = ["install", ARCHIVE, "--public-key", KEY_PATH];
 const UPGRADE: [&str; 4] = ["upgrade", ARCHIVE, "--public-key", KEY_PATH];
 
@@ -84,40 +95,64 @@ async fn a_service_needs_the_approval_of_the_administrator() {
 
     let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
     let sensor = r#"
-  "example.xila.native.sensor": "/applications/bundles/example.xila.native/executables/hello" ["/applications/bundles/example.xila.native/resources/a", "@bundle"], network: none
+  "example.xila.native.sensor": "/applications/bundles/example.xila.native/executables/hello" ["/applications/bundles/example.xila.native/resources/a", "@bundle"], network rights: none
 "#;
-    let logger = "\n  \"example.xila.native.logger\": \"/logger\" [], network: none\n";
-    for part in ["run as root", sensor, logger, ALLOWED] {
+    let logger = "\n  \"example.xila.native.logger\": \"/logger\" [], network rights: none\n";
+    let user = "as a user of their own with the home /users/service.example.xila.native";
+    let clients = "can use the HTTP, HTTPS and MQTT clients of the device.\n";
+    let native = "A native program can take full control of the device.";
+    for part in [user, sensor, logger, clients, native, ALLOWED] {
         assert!(problem.contains(part), "{problem}");
     }
     assert!(device.is_clean().await);
     assert_eq!(installed(&device).await, []);
 
     let output = run(&device, &archive, &allowed(INSTALL)).await.unwrap();
-    assert!(output.contains("boot and run as root"), "{output}");
+    assert!(output.contains(user), "{output}");
     assert!(output.contains(sensor.trim_end()), "{output}");
     assert_eq!(installed(&device).await, expected(&[SENSOR, LOGGER]));
     run(&device, &[], &["remove", NAME]).await.unwrap();
     assert_eq!(installed(&device).await, []);
+
+    // The supervisor makes the home at the first start, and a removal keeps it.
+    assert!(!output.contains(KEPT), "{output}");
+    make_home(&device).await;
+    let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
+    let output = run(&device, &archive, &allowed(INSTALL)).await.unwrap();
+    for text in [problem, output] {
+        assert!(text.contains(KEPT), "{text}");
+    }
 }
 
+/// The rights belong to the user of the package, so one service gives the TCP
+/// client to all of them.
 #[task::test]
-async fn a_webassembly_service_is_shown_with_all_network_clients() {
+async fn the_network_clients_and_the_control_of_a_package_are_shown() {
     let device = Device::new().await;
-    let runtime = (
-        LOGGER.0,
-        r#"{"executable":"/applications/executables/wasm"}"#,
-    );
-    let module = (CLEANER.0, r#"{"executable":"/a.wasm"}"#);
-    let archive = fixture("1.0.0", &signer(1), &[runtime, module]).archive();
-    let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
-    assert_eq!(
-        problem
-            .matches("network: all network clients of the device")
-            .count(),
-        2,
-        "{problem}"
-    );
+    let runtime = "/applications/executables/wasm";
+    let native = "native program can take full control";
+    for (first, second, right, clients, is_native) in [
+        (runtime, runtime, "", "HTTPS and MQTT clients", false),
+        (
+            runtime,
+            runtime,
+            r#""connect""#,
+            "MQTT and TCP clients",
+            false,
+        ),
+        // The name of a file does not show its format.
+        (runtime, "/a.wasm", "", "HTTPS and MQTT clients", true),
+    ] {
+        let first = format!(r#"{{"executable":"{first}"}}"#);
+        let second = format!(r#"{{"executable":"{second}","network":[{right}]}}"#);
+        let (developer, services) = (signer(1), [(LOGGER.0, &*first), (CLEANER.0, &*second)]);
+        let mut fixture = fixture("1.0.0", &developer, &services);
+        fixture.capabilities = &["network.connect"];
+        let archive = fixture.archive();
+        let problem = run(&device, &archive, &INSTALL).await.unwrap_err();
+        assert!(problem.contains(clients), "{problem}");
+        assert_eq!(problem.contains(native), is_native, "{problem}");
+    }
 }
 
 #[task::test]
@@ -144,7 +179,7 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
 
     // A new service or a new right needs the option again. The message shows
     // it, and a control character does not reach the terminal.
-    let line = r#"logger": "/a" ["\u{1b}[2J"], network: connect listen"#;
+    let line = r#"logger": "/a" ["\u{1b}[2J"], network rights: connect listen"#;
     for (services, shown) in [
         (&[SENSOR, connect, CLEANER][..], r#"cleaner": "/cleaner" ["#),
         (&[SENSOR, more], line),
@@ -159,15 +194,16 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
     run(&device, &archive, &allowed(UPGRADE)).await.unwrap();
     assert_eq!(installed(&device).await, expected(&[SENSOR, more]));
 
-    // The same services with fewer rights, then fewer services.
+    // The same services with fewer rights, then fewer services. The home that
+    // the supervisor made has the data of these services.
+    make_home(&device).await;
     for (number, services) in [
         ("3.0.0", &[SENSOR, connect][..]),
         ("4.0.0", &[SENSOR, NEW_LOGGER]),
         ("5.0.0", &[NEW_LOGGER]),
     ] {
-        run(&device, &version(number, services), &UPGRADE)
-            .await
-            .unwrap();
+        let output = run(&device, &version(number, services), &UPGRADE).await;
+        assert!(!output.unwrap().contains(KEPT));
         assert_eq!(installed(&device).await, expected(services));
     }
 
@@ -190,6 +226,8 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
     let archive = version("7.0.0", &[NEW_LOGGER]);
     let problem = run(&device, &archive, &UPGRADE).await.unwrap_err();
     assert!(problem.contains(ALLOWED), "{problem}");
+    // The data can come from another publisher, before version 6.0.0.
+    assert!(problem.contains(KEPT), "{problem}");
     assert_eq!(device.installed_version().await.as_deref(), Some("6.0.0"));
 }
 

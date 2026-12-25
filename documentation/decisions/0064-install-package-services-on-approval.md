@@ -4,20 +4,20 @@
 - Date: 2026-12-24
 - Source: Recorded ([Issue 539](https://github.com/xila-project/applications/issues/539))
 - Crates: xila-package-application
-- Review trigger: Core runs a service with its own identity ([Core #1304](https://github.com/xila-project/core/issues/1304)), Core starts services from the bundles, or a device needs more than 8 services
+- Review trigger: Core starts services from the bundles, or a device needs more than 8 services
 
 ## Context
 
-Core starts the services of `/system/services/<name>.json` at boot and restarts them by policy (Core decision 0381). The supervisor accepts only files and programs that root alone can write. A service runs as root.
+Core starts the services of `/system/services/<name>.json` at boot and restarts them by policy (Core decision 0381). The supervisor accepts only files and programs that root alone can write. The services of one package run as one user, which is not root ([Core decision 0410](https://github.com/xila-project/core/blob/main/documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)).
 
-A package can ship `services/<name>.json`, but nothing copies these files. The installer runs as root and writes files that root alone can write. So a copy gives each package with a service full control of the device at each boot. An application starts only when a user starts it, with the rights of that user.
+A package can ship `services/<name>.json`, but nothing copies these files. The installer runs as root and writes files that root alone can write. So a copy gives each package with a service a program that starts at each boot, with the network rights of the service file and the devices that all users can open. A native program can also take full control, because Xila has no memory protection. An application starts only when a user starts it, with the rights of that user.
 
 The installer changes a bundle in a journaled transaction (decision 0012). A service file is outside the bundle. A power cut can come between both changes. The recovery is not automatic at boot ([Issue 453](https://github.com/xila-project/applications/issues/453)), but the supervisor is.
 
 ## Decision
 
 - The Cargo feature `package-services` contains all the code. It is off by default.
-- The installer refuses a package with services, unless the administrator gives `--allow-services`. The message says that the services run as root. For each service, it shows the program, the arguments and the network rights, with escaped control characters. The rights do not apply to a WebAssembly program ([Core decision 0224](https://github.com/xila-project/core/blob/main/documentation/decisions/0224-deny-network-access-unless-a-launch-grants-it.md)). For a WebAssembly service, the message therefore shows all network clients of the device. A new installation always needs the option.
+- The installer refuses a package with services, unless the administrator gives `--allow-services`. The message shows the home of their user, and the data that an earlier installation left there. This is the case if the home exists and no service of the package is installed: after a removal, and after a version without services. For each service, it shows the program, the arguments and the network rights, with escaped control characters. The rights belong to the user of the package, so the message shows the network clients of the device one time for all the services. Each service, native or WebAssembly, can use the HTTP, HTTPS and MQTT clients without a right. The TCP client needs the right `connect` in one service file of the package. The message also says that a native program can take full control of the device. Each program other than the WebAssembly runtime counts as native, because Core finds the format in the first bytes of a file and not in its name. A new installation always needs the option.
 - An upgrade keeps the approval if the installed origin pins a package key, and if each service of the new version is installed with the same or more network rights. The activation then requires a newer version from the same key or from a rotation that this key signed. A new service, a new network right and a downgrade need the option again.
 - Without the feature, the installer refuses a package with services. The package would install, but it would not work.
 - `package upgrade --all` cannot give the approval.
@@ -34,22 +34,22 @@ The installer changes a bundle in a journaled transaction (decision 0012). A ser
 
 ## Impact on the design priorities
 
-- Flash memory: 13,648 bytes more with the feature than without it (size probe, `thumbv7em-none-eabihf`, 2026-12-24). This includes the service file parser of Core, which a board with the supervisor already links. With the feature off, the refusal of a package with services adds 152 bytes. The comparison of an upgrade with the installed services uses 648 bytes.
+- Flash memory: 15,392 bytes more with the feature than without it (size probe, `thumbv7em-none-eabihf`, 2026-12-25). This includes the service file parser of Core, which a board with the supervisor already links. On 2026-12-24, before the text about the user of the services, the difference was 13,648 bytes. Of these, the comparison of an upgrade with the installed services used 648 bytes. With the feature off, the refusal of a package with services added 152 bytes.
 - RAM: no static RAM. The installer holds the service files of one package, at most 4 KiB, during an installation. It checks the number of files before it reads the first one.
 - CPU time: two directory reads for each command that changes packages.
-- Security and stability: no package gets a program that runs as root without the approval of the administrator. After a power cut, no service starts that differs from the installed version. The supervisor keeps each service in its own task, so a failed service does not stop another one.
+- Security and stability: no package gets a program that starts at each boot without the approval of the administrator. After a power cut, no service starts that differs from the installed version. The supervisor keeps each service in its own task, so a failed service does not stop another one.
 - Maintainability: the format and the limits come from Core. The transactions of package_manager do not change.
 
 ## Alternatives that were rejected
 
-- Install the services of each signed package. The signature proves the publisher. It does not show that the administrator wants a program with the rights of root.
+- Install the services of each signed package. The signature proves the publisher. It does not show that the administrator wants a program that starts at each boot.
 - Install the package without its services, with a warning. A package without a screen then does nothing, and the reason is visible only one time.
 - Ask a question on the terminal. A script and a device without a keyboard cannot answer it.
 - Ask for the option at each upgrade. `package upgrade --all` could then never update a package with a service, so corrections would not reach a device without a screen.
 - Compare also the program and the arguments. A new version of a program can do all that a new argument can do, so this gives no protection.
 - Ignore the service files without the feature. The package then installs and does not work.
 - Write the services of the installed bundle after a failed change. This gives services to a version that nobody approved.
-- Restrict the program of a service to the bundle. A service that runs as root can write another service file, so this restriction gives no protection.
+- Restrict the program of a service to the bundle. The runtime of a WebAssembly service is outside the bundle.
 - Do the service steps in the transactions of package_manager. One journal would then cover both changes, but each user of that library would get two more storage operations. The marker gives the same result.
 - Write the new service files after the bundle change only. After a power cut, the supervisor could then start the service of a removed version.
 
@@ -59,7 +59,7 @@ The installer changes a bundle in a journaled transaction (decision 0012). A ser
 - A failed upgrade leaves the approved services of the installed version.
 - To approve the services of a version that is already installed, remove the package and install it again.
 - A firmware without the feature does not know the installed service files. If it removes or upgrades a package, the files stay.
-- The option gives the approval for the rights of root. It becomes weaker when Core gives a service its own identity.
+- A removal keeps the home of the services, as it keeps the data of the users.
 
 ## References
 

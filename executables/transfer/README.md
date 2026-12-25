@@ -5,7 +5,7 @@ It is off by default. A board must enable the feature and mount
 `TransferExecutable` at `/applications/executables/transfer` to offer the
 command.
 
-The responder uses version 2 of the Xila console protocol and advertises the
+The responder uses version 3 of the Xila console protocol and advertises the
 file transfer service. Log in to the device console before starting
 `xila device` from the host.
 Run `sudo transfer enable` on the device to allow sessions. The command creates
@@ -26,17 +26,28 @@ to the shell. The host discards the incomplete download. During a directory
 list, the responder checks before each entry and stops in the same way.
 
 The responder reserves the `.transfer` suffix for staging. It writes each
-upload to an exclusive temporary file in the destination directory. After
-the size and SHA-256 digest checks pass, Core replaces the destination in one
-rename. When root replaces the file of another user, the responder keeps the
-owner. Every directory of the path must then belong to root and allow writes
-only by root or the root group, without a symbolic link. The responder refuses
-the upload before the data when this is not true. If a reset leaves a staging entry behind, verify that no session is
-writing to that destination. Remove the entry with `rm /path/to/file.transfer`
-in the device shell, then retry the upload.
+upload to an exclusive temporary file in the destination directory. Before the
+first data, it sets the permission bits of the temporary file. It uses the bits
+of the host, at most `0o777`. Without them, it keeps the bits of an existing
+file and uses `0o644` for a new file. It never sets the set-user-identifier,
+set-group-identifier or sticky bit. If it cannot set the bits, it refuses the
+upload and removes the temporary file. After the size and SHA-256 digest checks
+pass, Core replaces the destination in one rename. When root replaces the file
+of another user, the responder keeps the owner. Every directory of the path
+must then belong to root and allow writes only by root or the root group,
+without a symbolic link. The responder refuses the upload before the data when
+this is not true. If a reset leaves a staging entry behind, verify that no
+session is writing to that destination. Remove the entry with `rm
+/path/to/file.transfer` in the device shell, then retry the upload.
+
+`xila device push` sends the bits of the local file only for a new destination,
+or with `--mode`. An existing file therefore keeps its bits, and a program that
+you pull and push back stays executable.
 
 See [decision record 0031](../../documentation/decisions/0031-recover-interrupted-device-transfers.md)
-for the recovery policy.
+for the recovery policy and
+[decision record 0069](../../documentation/decisions/0069-take-the-file-mode-from-the-transfer-host.md)
+for the permission bits.
 
 ## Console debugging
 

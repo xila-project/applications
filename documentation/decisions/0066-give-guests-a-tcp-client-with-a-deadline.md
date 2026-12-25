@@ -24,7 +24,7 @@ Core has a TCP client behind the device `/devices/network/tcp_client` (Core deci
 - Flash memory: the host runtime needs no new import and no new code. The client is in the module of a guest that uses it. The device of Core is necessary, and it adds 13,028 bytes to the firmware (Core decision 0399).
 - RAM: the client holds a descriptor and a time. The connection uses about 2.5 KiB in Core. After the drop, Core keeps this memory until the server closes its side, for at most 15 seconds. Core does not limit the number of connections, so a guest must wait before it connects again.
 - CPU time: 100 attempts each second while the guest waits for an answer. None while it connects.
-- Security and stability: the device decides which user can connect. The guest API adds no right. The network rights of a service do not limit a WebAssembly guest: a service runs as root and can open the device.
+- Security and stability: the device decides which user can connect. The guest API adds no right. A WebAssembly service can open the device only if a service of its package has the network right `connect` ([Core decision 0410](https://github.com/xila-project/core/blob/main/documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)).
 - Maintainability: about 160 lines, without a protocol.
 
 ## Alternatives that were rejected

@@ -48,13 +48,28 @@ pub(super) fn complete_call(
     let (bytes, data) = memory.data_and_store_mut(store.as_context_mut());
     data.graphics
         .set_file_system(data.context.virtual_file_system, data.wasi.task);
-    call::execute_locked(
+    execute_locked(
         guard,
         &mut data.graphics,
         &mut LinearMemory::new(bytes, WasmUsize::BITS),
-        &native_call(call),
+        call,
     )
-    .map_or_else(|error| error as i32, |()| 0)
+}
+
+/// Check the call and run it under the graphics lock that the caller holds.
+pub(super) fn execute_locked(
+    guard: &mut xila::graphics::GraphicsGuard<'_>,
+    state: &mut GraphicsState,
+    memory: &mut LinearMemory<'_>,
+    call: GraphicsCall,
+) -> i32 {
+    let call = native_call(call);
+    call::prepare(memory, &call)
+        .and_then(|prepared| match prepared {
+            Some(prepared) => call::execute_locked(guard, state, memory, prepared),
+            None => Ok(()),
+        })
+        .map_or_else(|error| error as i32, |()| 0)
 }
 
 pub(super) fn native_call(call: GraphicsCall) -> Call {

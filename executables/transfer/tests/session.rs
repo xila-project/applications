@@ -21,7 +21,7 @@ use console_protocol::{
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
     ExecutableContext, ExecutableTrait, Launch, MainFuture, Standard, execute, execute_with,
-    mount_executables,
+    is_execute_allowed, mount_executables,
 };
 use file_system::{
     AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations,
@@ -303,6 +303,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteBegin {
             path: "/transfer-test/guest",
             size: 0,
+            mode: None,
         },
         Message::Remove {
             path: "/transfer-test",
@@ -344,6 +345,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
     let begin = Message::WriteBegin {
         path: target.as_str(),
         size: 0,
+        mode: None,
     };
     let flags = Flags::new(
         AccessFlags::Write,
@@ -392,6 +394,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteBegin {
             path: "/transfer-test/file.bin",
             size: content.len() as u64,
+            mode: None,
         },
         Message::WriteData {
             data: &content[..512],
@@ -416,6 +419,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteBegin {
             path: "/transfer-test/file.bin",
             size: 1,
+            mode: None,
         },
         Message::WriteData { data: b"x" },
         Message::WriteEnd { digest: [0; 32] },
@@ -426,6 +430,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteBegin {
             path: "/transfer-test/../escaped",
             size: 0,
+            mode: None,
         },
         Message::Run {
             path: "..",
@@ -525,6 +530,7 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         Message::WriteBegin {
             path: target.as_str(),
             size: 2,
+            mode: None,
         },
         Message::WriteData { data: b"x" },
     ]);
@@ -574,7 +580,7 @@ async fn the_switch_rejects_an_untrusted_owner_or_mode() {
 }
 
 #[task::test]
-async fn replacement_preserves_permissions_and_ownership() {
+async fn a_write_applies_or_preserves_permissions_and_keeps_the_owner() {
     let (context, task) = initialize().await;
     let file_system = context.virtual_file_system;
     assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
@@ -582,11 +588,17 @@ async fn replacement_preserves_permissions_and_ownership() {
     let group = GroupIdentifier::new(264);
     let data = b"replacement";
     let digest = Sha256::digest(data).into();
-    for (name, old_mode, new_mode) in [
-        ("private", Some(0o600), 0o600),
-        ("program", Some(0o755), 0o755),
-        ("special", Some(0o7755), 0o755),
-        ("new", None, 0o644),
+    // Name, mode of the existing file, mode from the host, expected mode.
+    for (name, old_mode, given_mode, new_mode) in [
+        ("private", Some(0o600), None, 0o600),
+        // A host that replaces a program sends no mode: it stays executable.
+        ("program", Some(0o755), None, 0o755),
+        ("special", Some(0o7755), None, 0o755),
+        ("new", None, None, 0o644),
+        ("new-program", None, Some(0o755), 0o755),
+        ("new-read-only", None, Some(0o444), 0o444),
+        ("replaced-program", Some(0o600), Some(0o755), 0o755),
+        ("replaced-special", Some(0o7755), Some(0o700), 0o700),
     ] {
         let path = format!("/transfer-test/{name}");
         if let Some(mode) = old_mode {
@@ -613,6 +625,7 @@ async fn replacement_preserves_permissions_and_ownership() {
             Message::WriteBegin {
                 path: &path,
                 size: data.len() as u64,
+                mode: given_mode,
             },
             Message::WriteData { data },
             Message::WriteEnd { digest },
@@ -643,7 +656,13 @@ async fn replacement_preserves_permissions_and_ownership() {
             (UserIdentifier::ROOT, GroupIdentifier::ROOT)
         };
         assert_eq!((statistics.user, statistics.group), ownership);
-        assert_eq!(statistics.permissions.as_u16(), new_mode);
+        assert_eq!(statistics.permissions.as_u16(), new_mode, "{name}");
+        // The same rule as `execute` uses.
+        assert_eq!(
+            is_execute_allowed(context.users_manager, &statistics, statistics.user).await,
+            new_mode & 0o100 != 0,
+            "{name}"
+        );
     }
 }
 
@@ -679,6 +698,7 @@ async fn root_keeps_the_target_when_the_staging_path_cannot_be_chowned_safely() 
         Message::WriteBegin {
             path: target,
             size: 0,
+            mode: None,
         },
         Message::WriteEnd {
             digest: Sha256::digest([]).into(),
@@ -736,6 +756,7 @@ async fn root_refuses_to_keep_the_owner_through_a_symbolic_link_before_the_data(
         Message::WriteBegin {
             path: "/transfer-test/link/owned",
             size: 1,
+            mode: None,
         },
         Message::End,
     ]);
@@ -759,6 +780,17 @@ async fn root_refuses_to_keep_the_owner_through_a_symbolic_link_before_the_data(
 
 #[task::test]
 async fn the_staging_file_has_the_mode_of_the_target_before_the_data() {
+    assert_eq!(staged_mode(None).await, 0o600);
+}
+
+#[task::test]
+async fn the_staging_file_has_the_mode_of_the_host_before_the_data() {
+    assert_eq!(staged_mode(Some(0o750)).await, 0o750);
+}
+
+/// Start a write over a file of mode 0o600 and return the mode of the staging
+/// file before the host sends data.
+async fn staged_mode(mode: Option<u16>) -> u16 {
     let (context, task) = initialize().await;
     let file_system = context.virtual_file_system;
     assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
@@ -775,6 +807,7 @@ async fn the_staging_file_has_the_mode_of_the_target_before_the_data() {
     console.0.lock().unwrap().input = frames(&[Message::WriteBegin {
         path: target,
         size: 1,
+        mode,
     }])
     .into();
     let console_path = "/transfer-test/open-console";
@@ -816,7 +849,6 @@ async fn the_staging_file_has_the_mode_of_the_target_before_the_data() {
         .await
         .unwrap();
     assert_eq!(staged.size, 0);
-    assert_eq!(staged.permissions.as_u16(), 0o600);
 
     console
         .0
@@ -825,6 +857,7 @@ async fn the_staging_file_has_the_mode_of_the_target_before_the_data() {
         .input
         .extend(frames(&[Message::End]));
     assert_eq!(handle.join().await, 0);
+    staged.permissions.as_u16()
 }
 
 /// A console that stays open: it has no result while it has no input, so that
@@ -970,6 +1003,7 @@ async fn long_staging_recovery_commands_fit_in_console_output() {
         Message::WriteBegin {
             path: &path,
             size: 0,
+            mode: None,
         },
         Message::End,
     ]);
@@ -1271,6 +1305,7 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
         Message::WriteBegin {
             path,
             size: data.len() as u64,
+            mode: None,
         },
         Message::WriteData { data: &data },
         Message::WriteEnd {
@@ -1287,6 +1322,7 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
         Message::WriteBegin {
             path: interrupted,
             size: 1,
+            mode: None,
         },
     ]);
     input.push(3);

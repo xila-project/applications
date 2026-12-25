@@ -435,7 +435,7 @@ impl Session<'_> {
                 Ok(result) => return result,
                 Err(failure) => Err(failure),
             },
-            Message::WriteBegin { path, size } => self.write_begin(path, size).await,
+            Message::WriteBegin { path, size, mode } => self.write_begin(path, size, mode).await,
             Message::WriteData { data } => self.write_data(data).await,
             Message::WriteEnd { digest } => self.write_end(digest).await,
             Message::Remove { path } => self.remove(path).await,
@@ -577,7 +577,12 @@ impl Session<'_> {
         result
     }
 
-    async fn write_begin(&mut self, path: &str, size: u64) -> Result<Result<(), String>, Failure> {
+    async fn write_begin(
+        &mut self,
+        path: &str,
+        size: u64,
+        mode: Option<u16>,
+    ) -> Result<Result<(), String>, Failure> {
         self.require_privilege()?;
         let target = absolute(path)?;
         let Some(name) = target.get_file_name() else {
@@ -650,7 +655,7 @@ impl Session<'_> {
             written: 0,
             hasher: Sha256::new(),
         });
-        if let Err(failure) = self.prepare_staging_file(target, path).await {
+        if let Err(failure) = self.prepare_staging_file(mode, target, path).await {
             self.abort_write().await;
             return Err(failure);
         }
@@ -659,15 +664,19 @@ impl Session<'_> {
 
     async fn prepare_staging_file(
         &mut self,
+        mode: Option<u16>,
         target: Option<Statistics>,
         path: &str,
     ) -> Result<(), Failure> {
         let metadata = |error| failure(t!("errors.temporary_metadata"), error);
         let write = self.write.as_mut().unwrap();
-        let mode = target
-            .as_ref()
-            .map_or(0o644, |target| target.permissions.as_u16() & 0o777);
-        set_permissions(&mut write.file, Permissions::from_octal(mode).unwrap())
+        // Without a mode from the host, a replacement keeps the bits of the target.
+        let mode = mode
+            .or_else(|| target.as_ref().map(|target| target.permissions.as_u16()))
+            .unwrap_or(0o644);
+        // Never set the set-user-identifier, set-group-identifier or sticky bit.
+        let permissions = Permissions::from_octal(mode & 0o777).unwrap();
+        set_permissions(&mut write.file, permissions)
             .await
             .map_err(metadata)?;
         let Some(target) = target else {
