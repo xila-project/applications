@@ -318,7 +318,7 @@ mod tests {
         let mut instance = module
             .instantiate((), NonZeroU32::new(12288).unwrap(), 0)
             .unwrap();
-        store.retire(generation).unwrap();
+        store.retire(generation, prepared).unwrap();
         assert!(current().acquire(original, image.len()).is_none());
         assert!(matches!(store.reserve(length), Err(Error::Full)));
         assert_eq!(
