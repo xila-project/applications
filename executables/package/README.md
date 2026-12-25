@@ -188,6 +188,22 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+## Optional flash code store
+
+The `prepare-webassembly-with-wamr` feature is off by default. It writes the WebAssembly modules of
+installed packages to the code store of Core, prepared for the classic interpreter of WAMR. A running
+guest then keeps no copy of its module in RAM. The crate then has no `PackageExecutable`: the board
+gives its `images::ImageIndex` to `main`, on the thread that owns the store:
+
+1. Open a store that only the installer writes. Start with an empty index. Without a store, return `None`.
+2. Return the source limit of the runner and the space for one package in `ImageIndex::limits`.
+3. Run `package recover` before the first launch. It also prepares missing images.
+4. In the lookup of the runner, build a `CodeStoreEntry` with `CodeStoreEntry::FORMAT` from the
+   image that has the requested original digest.
+
+[Decision 0077](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
+gives the record, the recovery rules and the limits. The installed file is always usable.
+
 ## Return to an older version
 
 `package upgrade --allow-downgrade` also accepts a version that is older than
@@ -467,3 +483,4 @@ The application must be explicitly registered in each native platform's
 - [0043. Install native packages with the rules of WebAssembly packages](../../documentation/decisions/0043-install-native-packages-like-webassembly-packages.md)
 - [0064. Install package services only on approval](../../documentation/decisions/0064-install-package-services-on-approval.md)
 - [0073. Discard a pinned developer key only for a named package](../../documentation/decisions/0073-discard-a-developer-key-only-for-a-named-package.md)
+- [0077. Bind code store entries to package transactions](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)

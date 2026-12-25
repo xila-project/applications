@@ -90,6 +90,18 @@ impl DirectBaseOperations for UpgradeDisk {
         self.memory.write(context, bytes, position)
     }
 
+    /// The file system clears a block with this call. The default makes one write for
+    /// each byte, which multiplies the cuts without a new state for the file system.
+    fn write_pattern(
+        &self,
+        context: &mut Context<'_>,
+        pattern: &[u8],
+        count: usize,
+        position: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        self.write(context, &pattern.repeat(count), position)
+    }
+
     fn control(
         &self,
         context: &mut Context<'_>,

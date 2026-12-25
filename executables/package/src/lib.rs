@@ -9,6 +9,8 @@ mod cli;
 #[cfg(all(test, target_os = "linux"))]
 mod heap_probe;
 mod http;
+#[cfg(feature = "prepare-webassembly-with-wamr")]
+pub mod images;
 mod information;
 mod install;
 #[cfg(all(test, target_os = "linux"))]
@@ -20,7 +22,6 @@ mod services;
 mod transaction;
 
 use alloc::{
-    boxed::Box,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -28,16 +29,20 @@ use alloc::{
 use core::num::NonZeroUsize;
 #[cfg(feature = "package-updates")]
 pub use repository::updates::{CheckError, count_upgrades};
-use xila::executable::{self, ExecutableTrait, Standard};
+use xila::executable::Standard;
 use xila::task::TaskIdentifier;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
 use xila_package_manifest::{Origin, SemanticVersion};
 
+/// The command without a code store. With `prepare-webassembly-with-wamr`, a board
+/// implements `ExecutableTrait` itself and gives its image index to [`main`].
+#[cfg(not(feature = "prepare-webassembly-with-wamr"))]
 pub struct PackageExecutable;
 
-impl ExecutableTrait for PackageExecutable {
-    fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(main(standard, arguments))
+#[cfg(not(feature = "prepare-webassembly-with-wamr"))]
+impl xila::executable::ExecutableTrait for PackageExecutable {
+    fn main(standard: Standard<'static>, arguments: Vec<String>) -> xila::executable::MainFuture {
+        alloc::boxed::Box::pin(main(standard, arguments))
     }
 }
 
@@ -715,7 +720,11 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
     }
 }
 
-async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(), String> {
+async fn run(
+    standard: &mut Standard<'static>,
+    arguments: &[String],
+    #[cfg(feature = "prepare-webassembly-with-wamr")] index: &dyn images::ImageIndex,
+) -> Result<(), String> {
     let command = match cli::parse(arguments) {
         Ok(command) => command,
         Err(error) if error.is_help() || error.is_version() => {
@@ -792,7 +801,11 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
         }
         command => {
             privilege::require_root(standard.context, task)?;
-            change(standard, command).await?;
+            let changed = change(standard, command).await;
+            // Also after a failure, which can leave a completed or recovered change.
+            #[cfg(feature = "prepare-webassembly-with-wamr")]
+            let _ = images::reconcile(vfs, task, index).await;
+            changed?;
         }
     }
     standard.out().flush().await.map_err(|e| e.to_string())?;
@@ -800,11 +813,20 @@ async fn run(standard: &mut Standard<'static>, arguments: &[String]) -> Result<(
 }
 
 /// The native command uses the Xila VFS exclusively, never the host OS.
+///
+/// With `prepare-webassembly-with-wamr`, run it on the thread that owns the store.
 pub async fn main(
     mut standard: Standard<'static>,
     arguments: Vec<String>,
+    #[cfg(feature = "prepare-webassembly-with-wamr")] index: &'static dyn images::ImageIndex,
 ) -> Result<(), NonZeroUsize> {
-    if let Err(problem) = run(&mut standard, &arguments).await {
+    let result = run(
+        &mut standard,
+        &arguments,
+        #[cfg(feature = "prepare-webassembly-with-wamr")]
+        index,
+    );
+    if let Err(problem) = result.await {
         write_error_line(&mut standard, &format!("package: {problem}")).await;
         let _ = standard.error().flush().await;
         return Err(NonZeroUsize::new(1).unwrap());

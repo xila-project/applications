@@ -21,8 +21,8 @@ Enable `code_store` only with WAMR classic. The board supplies a lookup
 function on the store owner thread. The runner checks the installed
 manifest, the protected path, the open file and the source limit first.
 The lookup uses the original digest in that manifest. A protected
-installation record binds this digest to the prepared digest, format,
-length and generation. Never take the expected digest from the store
+installation record binds this digest to the prepared digest, format
+and generation. Never take the expected digest from the store
 itself. The runner compares the original digest and format. `Store::inspect` checks
 the prepared digest and supplies the address for data reads. The owner
 immediately acquires the long-lived lease with that cached check and
@@ -53,44 +53,17 @@ does not read the file contents and cannot detect a change of those
 contents that preserves the file size. Developer files always use RAM.
 Wasmi still edits a copy. Both engines keep their existing launch limits.
 
-## Proposed installation transaction
+## Installation
 
-Keep the sealed file for recovery and for boards without a store. Populate
-the store during installation under the package lock. A first launch would
-need write access, block on erases and race package removal. Give each
-installed executable its own generation. Do not share ownership of a
-generation across packages with identical bytes.
+Keep the sealed file for recovery and for boards without a store. Give each
+installed executable its own generation. Do not share a generation between
+packages with identical bytes. [0077](0077-bind-code-store-entries-to-package-transactions.md)
+gives the steps, the record and the recovery after a power cut.
 
-1. Verify the original executable against the installed manifest. Prepare
-   a writable copy. Keep the sealed file unchanged. Compute the digest of
-   the prepared bytes and write them to a reservation in program units.
-   Yield between erase blocks. Check the stored length and prepared digest
-   with `Writer::verify`. If RAM or the store is full, install only the
-   file. Discard a failed preparation. Keep every live extent in place.
-2. Before activation, persist the pending generation, both digests with
-   their algorithm identifiers, format, length, package, executable and
-   previous generation in the protected package transaction. Activate
-   the extent. Publish its selection with the sealed bundle. A missing
-   selection means use the file.
-3. On update, keep the old selection until the replacement commits.
-   On removal, withdraw the selection with the package. Record retirement
-   before discarding the old reference. Retire only generations owned by
-   this transaction. Core prevents reuse until the last lease drops.
-4. After a power cut, recover the package transaction before enabling
-   lookups. Keep the generation selected by the recovered bundle. Check
-   the generation and prepared digest together before retiring an unselected
-   candidate. A lost activation can allow reuse of the generation number.
-   If ownership is uncertain, disable the entry and keep the extent until
-   reconciliation. Retry pending retirement before deleting its record.
-   A reservation that never activated needs no store cleanup.
-
-This requires durable changes in the package manager and coordination
-with the board that owns the store. The current package journal cannot
-record these steps. This change implements the reader only. For Wasmi,
-installation must also validate the original module, rewrite its memory
-and start sections, and bind the derived digest, rewrite version, memory
-plan and initializer to the verified original. A digest of the original
-file cannot authorize a different byte sequence.
+For Wasmi, an installation must also validate the original module, rewrite its
+memory and start sections, and bind the derived digest, rewrite version, memory
+plan and initializer to the verified original. A digest of the original file
+cannot authorize a different byte sequence.
 
 ## Impact on the design priorities
 
@@ -180,7 +153,7 @@ A first launch would require write access and an erase in the launch path.
 
 ## Consequences
 
-The board must install and protect the record and keep the original file.
+The installer must protect the record and keep the original file.
 Every guest on a board with this feature uses the read-only classic
 interpreter, including developer files and file fallbacks. The synthetic
 loops took 1.26 to 1.65 times the stock time. The interpreter charges one

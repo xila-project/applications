@@ -195,7 +195,20 @@ pub(crate) async fn write(
 /// Run `package` with `words` as root, as the shell does after `sudo`.
 async fn package(standard: &mut Standard<'static>, words: &[&str]) -> Result<(), String> {
     let arguments: Vec<String> = words.iter().map(|word| word.to_string()).collect();
-    crate::run(standard, &arguments).await
+    run(standard, &arguments).await
+}
+
+pub(crate) async fn run(
+    standard: &mut Standard<'static>,
+    arguments: &[String],
+) -> Result<(), String> {
+    crate::run(
+        standard,
+        arguments,
+        #[cfg(feature = "prepare-webassembly-with-wamr")]
+        store::Index::blank(),
+    )
+    .await
 }
 
 /// Run a command with its standard output and error in files. Return whether
@@ -216,7 +229,14 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
     let [input, output, errors] = files.try_into().ok().unwrap();
     let standard = Standard::new(device.standard.context, input, output, errors);
     let arguments = words.iter().map(|word| word.to_string()).collect();
-    let succeeded = crate::main(standard, arguments).await.is_ok();
+    let succeeded = crate::main(
+        standard,
+        arguments,
+        #[cfg(feature = "prepare-webassembly-with-wamr")]
+        store::Index::blank(),
+    )
+    .await
+    .is_ok();
     let mut texts = Vec::new();
     for path in &PATHS[1..] {
         let mut bytes = Vec::new();
@@ -850,6 +870,8 @@ mod downgrade;
 mod recovery;
 #[cfg(feature = "package-services")]
 mod services;
+#[cfg(feature = "prepare-webassembly-with-wamr")]
+mod store;
 mod unreadable_records;
 #[cfg(feature = "package-updates")]
 mod updates;
@@ -1914,7 +1936,7 @@ async fn measure_installation_heap() {
     let arguments = [String::from("install"), path];
 
     let start = heap_probe::start();
-    crate::run(&mut device.standard, &arguments).await.unwrap();
+    run(&mut device.standard, &arguments).await.unwrap();
     let peaks = heap_probe::peaks(start);
 
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));

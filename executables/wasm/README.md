@@ -748,8 +748,8 @@ requirements of `CodeStoreEntry::new`. The lease stays live until WAMR unloads
 the module. Keep the protected executable file in the bundle. The runner
 checks its metadata on a hit and reads and verifies the file on a miss.
 
-No board supplies the lookup yet. [Decision 0075](../../documentation/decisions/0075-run-wasm-modules-from-the-code-store.md)
-describes the package transaction that must populate the store.
+No board supplies the lookup yet. [Decision 0077](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
+describes how the package installer fills the store.
 
 ### Update the WAMR forks
 
