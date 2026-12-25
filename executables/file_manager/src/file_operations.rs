@@ -5,7 +5,7 @@ use xila::{
     file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Size},
     io_error::{self, Result},
     task::TaskIdentifier,
-    virtual_file_system::{File, VirtualFileSystem},
+    virtual_file_system::VirtualFileSystem,
 };
 
 use crate::Error;
@@ -264,7 +264,7 @@ impl Files<'_> {
         if input.get_statistics().await?.kind != Kind::File {
             return Err(io_error::Kind::Unsupported);
         }
-        let output = self
+        let mut output = self
             .0
             .open_with_permissions(
                 &destination,
@@ -277,39 +277,40 @@ impl Files<'_> {
                 permissions,
             )
             .await?;
-        let result = self.copy_content(input, output, buffer).await;
-        // A part of a file must not look complete. The files are closed here. When the removal
-        // fails, the caller removes the tree again and reports what remains.
+        // A block, not an `async fn`: its future would hold the two files two times.
+        let mut result = async {
+            loop {
+                self.2.step().await?;
+                let size = input.read(buffer).await?;
+                if size == 0 {
+                    break;
+                }
+                let mut remaining = &buffer[..size];
+                while !remaining.is_empty() {
+                    let written = output.write(remaining).await?;
+                    if written == 0 {
+                        return Err(io_error::Kind::WriteZero);
+                    }
+                    remaining = &remaining[written..];
+                }
+            }
+            output.flush().await
+        }
+        .await;
+        // A part of a file must not look complete: close the destination, then remove it. When
+        // the removal fails, the caller removes the tree again and reports what remains.
+        if result.is_ok() {
+            result = output.close(self.0).await;
+        } else {
+            drop(output);
+        }
+        if result.is_ok() {
+            result = input.close(self.0).await;
+        }
         if result.is_err() && self.0.remove(self.1, destination).await.is_err() {
             *created = true;
         }
         result
-    }
-
-    async fn copy_content(
-        &self,
-        mut input: File<'_>,
-        mut output: File<'_>,
-        buffer: &mut [u8],
-    ) -> Result<()> {
-        loop {
-            self.2.step().await?;
-            let size = input.read(buffer).await?;
-            if size == 0 {
-                break;
-            }
-            let mut remaining = &buffer[..size];
-            while !remaining.is_empty() {
-                let written = output.write(remaining).await?;
-                if written == 0 {
-                    return Err(io_error::Kind::WriteZero);
-                }
-                remaining = &remaining[written..];
-            }
-        }
-        output.flush().await?;
-        output.close(self.0).await?;
-        input.close(self.0).await
     }
 }
 
@@ -321,7 +322,7 @@ mod tests {
     use super::*;
     use embassy_futures::select::{Either, select};
     use xila::file_system::MemoryDevice;
-    use xila::task;
+    use xila::{task, virtual_file_system::File};
 
     #[task::test]
     async fn copies_moves_and_removes_nested_entries() {
