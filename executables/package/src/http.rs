@@ -32,12 +32,21 @@ const _: () = assert!(CHUNK <= HEAD_BUFFER);
 /// Receives the response body in chunks.
 pub trait Sink {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), String>;
+
+    /// The value of the `Authorization` header of the request.
+    #[cfg(feature = "fleet")]
+    fn authorization(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Collects a body of at most `limit` bytes.
 pub struct Memory {
     pub bytes: Vec<u8>,
     limit: usize,
+    /// The value of the `Authorization` header of the request.
+    #[cfg(feature = "fleet")]
+    authorization: Option<String>,
 }
 
 impl Memory {
@@ -45,6 +54,8 @@ impl Memory {
         Self {
             bytes: Vec::new(),
             limit,
+            #[cfg(feature = "fleet")]
+            authorization: None,
         }
     }
 }
@@ -56,6 +67,11 @@ impl Sink for Memory {
         }
         self.bytes.extend_from_slice(bytes);
         Ok(())
+    }
+
+    #[cfg(feature = "fleet")]
+    fn authorization(&self) -> Option<&str> {
+        self.authorization.as_deref()
     }
 }
 
@@ -125,7 +141,16 @@ async fn exchange(
     .await
     .map_err(|e| format!("cannot open {HTTPS_CLIENT}: {e}"))?;
     let result = async {
-        let request = request(&parsed);
+        #[allow(unused_mut)]
+        let mut request = request(&parsed);
+        #[cfg(feature = "fleet")]
+        if let Some(authorization) = sink.authorization() {
+            // Before the empty line that ends the head.
+            request.truncate(request.len() - 2);
+            request.push_str("Authorization: ");
+            request.push_str(authorization);
+            request.push_str("\r\n\r\n");
+        }
         let mut written = 0;
         while written < request.len() {
             let count = device
@@ -227,6 +252,25 @@ pub async fn get_bytes(
     let mut memory = Memory::new(limit);
     get(vfs, task, url, &mut memory).await?;
     Ok(memory.bytes)
+}
+
+/// GET a document of at most `limit` bytes, with an optional `Authorization`
+/// header. A redirect is refused, because it can send this header to another
+/// server.
+#[cfg(feature = "fleet")]
+pub async fn get_private(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    url: &str,
+    authorization: Option<String>,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
+    let mut memory = Memory::new(limit);
+    memory.authorization = authorization;
+    match exchange(vfs, task, url, &mut memory).await? {
+        Outcome::Done => Ok(memory.bytes),
+        Outcome::Redirect(_) => Err(format!("refusing the redirect of {url}")),
+    }
 }
 
 #[cfg(test)]

@@ -4,13 +4,17 @@
 //! The key selects packages. It authorizes nothing: an installation still needs
 //! the root key of a configured repository, the entry and the package key.
 //!
-//! Two files hold the state of the device. `xila-package fleet device` writes
+//! Three files hold the state of the device. `xila-package fleet device` writes
 //! [`CONFIGURATION`] and the first [`LIST`] on a computer, and root or the
 //! storage image puts them here. Without [`CONFIGURATION`], the device is in no
 //! fleet. [`LIST`] is the last accepted list with its signature. It is also the
 //! limit that refuses an older list. Decision record 0082 gives the reasons.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use xila::{
     executable::{ExecutableContext, Standard},
     task::TaskIdentifier,
@@ -34,6 +38,9 @@ use crate::{
 
 pub const CONFIGURATION: &str = "/configuration/system/packages/fleet.json";
 pub const LIST: &str = "/configuration/system/packages/fleet.list";
+/// The value of the `Authorization` header for the fleet source.
+pub const CREDENTIAL: &str = "/configuration/system/packages/fleet.credential";
+const MAX_CREDENTIAL_BYTES: usize = 1024;
 
 const NO_LIST: &str = "the fleet has no saved list; run `sudo package fleet apply`";
 const NO_FLEET: &str = "This device is in no fleet.";
@@ -60,7 +67,27 @@ fn fleet(configuration: &FleetConfiguration) -> Fleet<'_> {
     }
 }
 
-/// Download `path` from the fleet source. Nothing verifies the file here.
+/// The value of the `Authorization` header in [`CREDENTIAL`]. No message
+/// contains it.
+async fn credential(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Option<String>, String> {
+    let Some(bytes) = repository::read_file(vfs, task, CREDENTIAL, MAX_CREDENTIAL_BYTES).await?
+    else {
+        return Ok(None);
+    };
+    let value = String::from_utf8(bytes).unwrap_or_default();
+    let value = value.trim_end();
+    // Another character could add a header to the request.
+    if value.is_empty() || !value.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+        return Err(format!("{CREDENTIAL} has no valid header value"));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// Download `path` from the fleet source, with the credential of the device.
+/// Nothing verifies the file here.
 async fn download(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
@@ -69,7 +96,8 @@ async fn download(
     limit: usize,
 ) -> Result<Vec<u8>, String> {
     let url = format!("{}/{path}", configuration.address);
-    http::get_bytes(vfs, task, &url, limit).await
+    let credential = credential(vfs, task).await?;
+    http::get_private(vfs, task, &url, credential, limit).await
 }
 
 /// Read the list of the fleet source and make it the saved list. A check without

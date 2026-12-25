@@ -1,6 +1,6 @@
 //! A fleet source on the test server, and the commands of a device of the fleet.
 use super::*;
-use crate::fleet::{CONFIGURATION, LIST, configuration, saved_list};
+use crate::fleet::{CONFIGURATION, CREDENTIAL, LIST, configuration, saved_list};
 use xila_package_manifest::{
     FLEET_FORMAT_VERSION, FLEET_LIST_DOMAIN, FLEET_LIST_FORMAT_VERSION, FleetConfiguration,
     FleetList, FleetPackage, FleetRegistry, encode_fleet_configuration, encode_fleet_list,
@@ -152,6 +152,39 @@ async fn a_list_of_another_fleet_or_group_is_refused() {
         assert!(problem.contains("rejected"), "{problem}");
         assert_eq!(read(&device, LIST).await, Some(file(&valid)));
     }
+}
+
+#[task::test]
+async fn the_credential_stays_with_the_fleet_source() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    publish(&registry, &list(2, &[&release]));
+    write(device.vfs, device.task, CREDENTIAL, b"Bearer secret\n").await;
+    registry.pages.lock().unwrap().requests = 0;
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+    {
+        let pages = registry.pages.lock().unwrap();
+        // The registry got requests for the package, without the credential.
+        assert_eq!((pages.index_requests, pages.archive_requests), (1, 1));
+        let expected = (format!("{SOURCE}{LIST_PATH}"), "Bearer secret".into());
+        assert_eq!(pages.authorized, [expected]);
+    }
+    let (_, text, _) = output(&device, STATUS).await;
+    assert!(!text.contains("secret"));
+
+    // A redirect could send the credential to another server.
+    publish(&registry, &list(3, &[]));
+    registry.pages.lock().unwrap().redirected = Some(LIST_PATH);
+    let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+    assert!(problem.contains("refusing the redirect"), "{problem}");
+    assert!(!problem.contains("secret"));
+    write(device.vfs, device.task, CREDENTIAL, b"a\r\nHost: b").await;
+    let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+    assert!(problem.contains("no valid header value"), "{problem}");
+    assert_eq!(saved_version(&device).await, 2);
 }
 
 #[task::test]

@@ -547,6 +547,12 @@ struct Pages {
     /// The task to stop at the next request of an archive.
     terminate: Option<(&'static task::Manager, TaskIdentifier)>,
     interrupt: bool,
+    /// The URL of each request with an `Authorization` header, and its value.
+    #[cfg(feature = "fleet")]
+    authorized: Vec<(String, String)>,
+    /// The path that answers with a redirect to another server.
+    #[cfg(feature = "fleet")]
+    redirected: Option<&'static str>,
 }
 
 /// The HTTPS client device, backed by `Pages`: every request written starts
@@ -595,6 +601,14 @@ impl DirectBaseOperations for Client {
         pages.body.clear();
         pages.requests += 1;
         pages.interrupt = pages.disconnect.as_deref() == Some(path);
+        #[cfg(feature = "fleet")]
+        if let Some(value) = request
+            .lines()
+            .find_map(|line| line.strip_prefix("Authorization: "))
+        {
+            let url = format!("https://{host}{path}");
+            pages.authorized.push((url, value.into()));
+        }
         if path.strip_prefix('/') == Some(INDEX_PATH) {
             pages.index_requests += 1;
         }
@@ -613,6 +627,11 @@ impl DirectBaseOperations for Client {
             }
             None => b"HTTP/1.1 404 Not Found\r\n\r\n",
         });
+        #[cfg(feature = "fleet")]
+        if pages.redirected == Some(path) {
+            pages.body.clear();
+            pages.head = Some(b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\n\r\n");
+        }
         pages.offset = 0;
         Poll::Ready(Ok(buffer.len()))
     }
