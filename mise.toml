@@ -61,8 +61,9 @@ cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb88
 # installer without `package-services`.
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused
-# The workspace run enables debugging. This run covers file transfer without it.
-cargo nextest run --locked -p xila-transfer-application --features development_transfer
+# The workspace run enables debugging. This run covers file transfer without it, and Control+C
+# during a program.
+cargo nextest run --locked -p xila-transfer-application --features development_transfer,terminal-interrupt
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 # The workspace run has one keyboard layout. This run covers the choice of the layout
 # and the number of upgrades.

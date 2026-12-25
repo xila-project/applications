@@ -25,6 +25,15 @@ frames. When it sees Control+C, it closes the source file and returns control
 to the shell. The host discards the incomplete download. During a directory
 list, the responder checks before each entry and stops in the same way.
 
+With the optional `terminal-interrupt` Cargo feature, Control+C also stops a
+program that `xila device run` started. The console gives the interrupt to the
+program and to the responder. The responder sends the exit status of the
+program and ends the session. The board must also enable `terminal-interrupt`
+in its console driver and in the shell. Interrupts are cooperative: a program
+that does not check for them, or that selects raw input, continues to run and
+keeps the console. Without the feature, Control+C has no effect until the
+program exits.
+
 The responder reserves the `.transfer` suffix for staging. It writes each
 upload to an exclusive temporary file in the destination directory. Before the
 first data, it sets the permission bits of the temporary file. It uses the bits

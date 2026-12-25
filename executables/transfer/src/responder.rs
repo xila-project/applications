@@ -22,7 +22,7 @@ use core::{
 };
 use embassy_time::with_deadline;
 use embedded_i18n::t;
-use executable::Standard;
+use executable::{Launch, Standard};
 use file_system::{
     AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Statistics,
     character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
@@ -451,6 +451,17 @@ impl Session<'_> {
             Ok(Ok(())) => {}
             Ok(Err(error)) => return Err(error),
             Err(failure) => self.send_failure(failure).await?,
+        }
+        // The terminal gives Control+C to the program and to this task. The host
+        // sends it one time only, so it must also end the session.
+        #[cfg(feature = "terminal-interrupt")]
+        if self
+            .standard
+            .context
+            .task_manager
+            .termination_requested(self.task)
+        {
+            return Ok(Flow::End);
         }
         Ok(Flow::Continue)
     }
@@ -895,8 +906,18 @@ impl Session<'_> {
         if let Err(error) = self.restore_terminal().await {
             return Ok(Err(error));
         }
-        let started =
-            executable::execute(self.standard.context, path, arguments, standard, None).await;
+        let launch = Launch::default();
+        #[cfg(feature = "terminal-interrupt")]
+        let launch = launch.with_parent_interrupts();
+        let started = executable::execute_with(
+            self.standard.context,
+            path,
+            arguments,
+            standard,
+            None,
+            launch,
+        )
+        .await;
         let status = match started {
             Ok(handle) => {
                 let acknowledged = self.send(&Message::Done).await;

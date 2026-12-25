@@ -1285,6 +1285,129 @@ impl ExecutableTrait for TerminalProbe {
     }
 }
 
+#[cfg(feature = "terminal-interrupt")]
+static WAITS_FOR_INTERRUPT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Runs until its own task receives an interrupt.
+#[cfg(feature = "terminal-interrupt")]
+struct WaitForInterrupt;
+
+#[cfg(feature = "terminal-interrupt")]
+impl ExecutableTrait for WaitForInterrupt {
+    fn main(standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            let tasks = standard.context.task_manager;
+            let task = tasks.get_current_task_identifier().await;
+            WAITS_FOR_INTERRUPT.store(true, std::sync::atomic::Ordering::Relaxed);
+            while !tasks.termination_requested(task) {
+                task::sleep(core::time::Duration::from_millis(1)).await;
+            }
+            Err(core::num::NonZeroUsize::new(130).unwrap())
+        })
+    }
+}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn control_c_stops_a_running_program_and_ends_the_session() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    let tasks = context.task_manager;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    mount_executables!(
+        context,
+        file_system,
+        task,
+        &[(&"/applications/executables/wait", WaitForInterrupt)]
+    )
+    .await
+    .unwrap();
+    let input = frames(&[
+        Message::Run {
+            path: "wait",
+            arguments: "",
+        },
+        // The session ends, so the responder does not answer this request.
+        Message::Statistics {
+            path: "/transfer-test",
+        },
+    ]);
+    File::write_to_path(file_system, task, "/input", &input)
+        .await
+        .unwrap();
+    let flags = Flags::new(
+        AccessFlags::READ_WRITE,
+        Some(CreateFlags::CREATE_TRUNCATE),
+        None,
+    );
+    let mut output = File::open(file_system, task, "/output", flags)
+        .await
+        .unwrap();
+    let standard = Standard::new(
+        context,
+        File::open(file_system, task, "/input", AccessFlags::Read.into())
+            .await
+            .unwrap(),
+        output.duplicate().await.unwrap(),
+        File::open(file_system, task, "/errors", flags)
+            .await
+            .unwrap(),
+    );
+    // This task has the role of the shell that the console selected.
+    let session = execute_with(
+        context,
+        "/applications/executables/transfer",
+        vec!["serve".into()],
+        standard,
+        None,
+        Launch::default().with_parent_interrupts(),
+    )
+    .await
+    .unwrap();
+    let interrupt = async {
+        while !WAITS_FOR_INTERRUPT.load(std::sync::atomic::Ordering::Relaxed) {
+            task::yield_now().await;
+        }
+        let generation = tasks.authority(task).unwrap().generation();
+        core::future::poll_fn(|context| Poll::Ready(tasks.foreground_task(context, generation)))
+            .await
+            .unwrap()
+            .interrupt()
+            .unwrap();
+    };
+    let result = select(
+        join(session.join(), interrupt),
+        task::Manager::sleep(core::time::Duration::from_secs(5)),
+    )
+    .await;
+    assert!(
+        matches!(result, Either::First((0, ()))),
+        "the program or the session did not stop"
+    );
+
+    output.set_position(&Position::Start(0)).await.unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes, 256).await.unwrap();
+    assert_eq!(
+        responses(&bytes),
+        [
+            Response::Welcome {
+                privileged: true,
+                debugging: false,
+            },
+            Response::Done,
+            Response::Exited(-130),
+        ]
+    );
+    output.close(file_system).await.unwrap();
+}
+
 #[task::test]
 async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
     let (context, task) = initialize().await;
