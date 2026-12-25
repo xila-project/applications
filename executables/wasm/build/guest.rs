@@ -16,10 +16,15 @@ pub fn generate(output_path: &Path, registry: &GraphicsRegistry<'_>, bindings: &
     std::fs::write(&types_path, guest::TYPES_SOURCE).expect("failed to write guest types");
 
     // Core's safety comments also name the native transport.
-    let functions = guest::rust_functions(&calls).to_string().replace(
-        "Pointers must be valid for the call, and the call must run in a native process.",
-        "Pointers must be valid for the call.",
+    const NATIVE_SAFETY: &str =
+        "Pointers must be valid for the call, and the call must run in a native process.";
+    const WASM_SAFETY: &str = "Pointers must be valid for the call.";
+    let functions = guest::rust_functions(&calls).to_string();
+    assert!(
+        functions.contains(NATIVE_SAFETY),
+        "Core safety comment wording changed; update NATIVE_SAFETY in build/guest.rs"
     );
+    let functions = functions.replace(NATIVE_SAFETY, WASM_SAFETY);
     write_generated_rust(
         &output_path.join("functions.generated.rs"),
         format!("use crate::prelude::*; use super::prelude::call; {functions}"),
