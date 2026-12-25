@@ -2,8 +2,9 @@
 //! into panels.
 //!
 //! - stat, gauge and bargauge panels become value panels, the last ones with
-//!   bars between their minimum and maximum, timeseries panels become charts over the dashboard's time range (at most a day); rows are
-//!   walked, collapsed ones included, and every other type is skipped;
+//!   bars between their minimum and maximum, timeseries panels become charts
+//!   over the dashboard's time range (at most a day); rows are walked,
+//!   collapsed ones included, and every other type is skipped;
 //! - each panel keeps its title, first visible target's expression, unit,
 //!   decimals and first two threshold steps (as warning and critical);
 //! - template variables take their current value (`All` becomes the
@@ -96,8 +97,8 @@ impl Collected {
             kind: Some(kind),
             range_seconds: None,
             bars: (raw.kind == "bargauge").then_some(Bars {
-                minimum: raw.minimum,
-                maximum: raw.maximum,
+                minimum: raw.minimum.filter(|value| value.is_finite()),
+                maximum: raw.maximum.filter(|value| value.is_finite()),
             }),
         };
         self.panels.push((panel, kind));
@@ -581,6 +582,20 @@ mod tests {
             imported.panels[5].expression,
             "max(node_hwmon_temp_celsius{host=~\".*\"})"
         );
+    }
+
+    #[test]
+    fn bar_limits_that_are_not_finite_are_left_out() {
+        let text = r#"{"dashboard": {"title": "T", "panels": [{"type": "bargauge", "id": 1,
+            "title": "P", "fieldConfig": {"defaults": {"min": -1e999, "max": 1e999}},
+            "targets": [{"expr": "up"}]}]}}"#;
+        let imported =
+            parse_dashboard(&mut Reader::new(SliceSource::new(text.as_bytes())), "x").unwrap();
+        let bars = Bars {
+            minimum: None,
+            maximum: None,
+        };
+        assert_eq!(imported.panels[0].bars, Some(bars));
     }
 
     #[test]
