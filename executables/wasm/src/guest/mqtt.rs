@@ -156,7 +156,8 @@ impl Client {
     }
 
     /// Waits for the results of the commands with an identifier, then ends the
-    /// session. Messages that arrive meanwhile are dropped.
+    /// session. Messages that arrive meanwhile are dropped. The wait has no limit
+    /// when the broker answers the keep-alive packets but confirms no command.
     pub fn finish(mut self) -> io::Result<()> {
         while self.unanswered != 0 {
             if let Event::Disconnected { .. } = self.wait_event()? {

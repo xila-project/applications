@@ -39,7 +39,7 @@ The MQTT device of Core returns an event for each command that has an identifier
 
 - A broker can get a value two times, in two sessions.
 - A broker that needs more than 30 seconds for each confirmation gets a new session each time.
-- The device holds one result. While a service reads another device and takes no events, the next values wait, for the Modbus service at most 3 seconds for each step of a device that does not answer.
+- The device holds one result. While a service reads another device, it takes no events, and the next values wait. With a slow broker, a value of the Modbus service can thus wait about 6 seconds behind a device that does not answer: 3 seconds for the connection and 3 seconds for the answer.
 - At most eight values wait for their confirmation. A slow connection to the broker thus limits the number of values for each second.
 - A broker with MQTT 3.1.1 cannot refuse a publication. It closes the session or confirms a value that it drops.
 

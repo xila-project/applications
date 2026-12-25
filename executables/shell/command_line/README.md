@@ -50,6 +50,9 @@ feature of Core.
 | `mqtt publish HOST TOPIC [MESSAGE]` | Sends one message, waits for its result, then ends the session. |
 | `mqtt subscribe HOST FILTER` | Prints the topic and the payload of each message. Press Enter to stop. |
 
+With a quality above 0, `mqtt publish` waits without a limit when the broker
+answers the keep-alive packets but does not confirm the message.
+
 | Option | Effect |
 |---|---|
 | `-p`, `--port` | Selects the port. The default is 1883, or 8883 with `--tls`. |
