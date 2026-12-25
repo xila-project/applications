@@ -23,6 +23,9 @@ development_transfer = [
   "dep:users",
   "dep:virtual_file_system",
 ]
+# Control+C from the host stops a program that the session runs. The board must
+# also enable `terminal-interrupt` in its console driver and in the shell.
+terminal-interrupt = ["executable?/terminal_interrupt"]
 # Screen capture and input injection in a transfer session, for a root or
 # `sudo` user with a second marker file. Off by default.
 development_debugging = [

@@ -26,6 +26,7 @@ mise run size:probe shell,shell/mqtt-command
 mise run size:probe activity
 mise run size:probe activity,activity/process-control
 mise run size:probe transfer    # the `transfer` command
+mise run size:probe transfer,transfer/terminal-interrupt
 mise run size:probe transfer,graphics  # the same, in a firmware with graphics
 mise run size:probe transfer_debugging # with console debugging and graphics
 ```

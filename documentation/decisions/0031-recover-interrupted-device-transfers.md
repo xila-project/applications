@@ -3,7 +3,8 @@
 - Date: 2026-12-07
 - Status: Accepted (mode rule superseded by 0069)
 - Issues: [Tools #30](https://github.com/xila-project/tools/issues/30),
-  [Core #1127](https://github.com/xila-project/core/issues/1127) (item 4)
+  [Core #1127](https://github.com/xila-project/core/issues/1127) (item 4),
+  [Applications #375](https://github.com/xila-project/applications/issues/375)
 
 ## Context
 
@@ -50,6 +51,17 @@ data frame or the final digest. The check reads available input without
 waiting. On interruption, the responder closes the file and ends the
 session without sending the final digest ([Applications #552](https://github.com/xila-project/applications/issues/552)).
 
+With the Cargo feature `terminal-interrupt`, the responder starts a program
+with the terminal interrupts of its parent, as the shell does
+([0063](0063-select-the-interactive-shell-for-terminal-interrupts.md)). The
+terminal is in canonical mode while the program runs, so the console driver
+finds Control+C and interrupts the program and the responder. The responder
+sends the exit status, then ends the session. The host sends Control+C one
+time and expects the shell, as during a download. The protocol does not
+change. The feature is off by default. A time limit in the `Run` request was
+rejected, because it stops a correct program that needs more time (25 December
+2026).
+
 ## Consequences
 
 An operator can recover after a reset without discarding the previous
@@ -68,7 +80,6 @@ can return longer names.
   [Core #1132](https://github.com/xila-project/core/issues/1132) tracks a file
   mode field for uploads.
 - `run` waits for the program to exit before it resumes the transfer session.
-  Control+C cannot interrupt that program through the transfer protocol.
-  A program that never exits holds the console.
-  [Applications #375](https://github.com/xila-project/applications/issues/375)
-  tracks interruption.
+  Without `terminal-interrupt`, Control+C cannot interrupt that program. With
+  it, interrupts are cooperative. A program that ignores them or selects raw
+  input holds the console until it exits.
