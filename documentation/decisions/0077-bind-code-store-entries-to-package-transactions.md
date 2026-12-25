@@ -72,7 +72,8 @@ The installed file is usable after each cut. The next reconciliation completes t
   one retires.
 - A cut in an activation or a retirement: the store has its old or its new state.
 - A claim without an image: the installer deletes it.
-- An extent without a record or an incomplete `.new` file: the next preparation replaces it.
+- An extent without a record: the next preparation replaces it.
+- An incomplete `.new` file: the installer deletes it, as a claim without an image.
 
 ### Failures
 

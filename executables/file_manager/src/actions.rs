@@ -69,8 +69,6 @@ impl FileManager {
                     Some(BrowseAction::Name(Some(name))) => {
                         files.rename(path, &name).await.map_err(Into::into)
                     }
-                    // A long press before the name field opened. Close the field.
-                    Some(BrowseAction::Entry(_)) => return self.close_name_field().await,
                     _ => return Ok(()),
                 }
             }
@@ -195,19 +193,6 @@ impl FileManager {
                 Ok(())
             });
         }
-    }
-
-    async fn close_name_field(&mut self) -> Result<()> {
-        self.graphics_manager
-            .with_lvgl(|lvgl| {
-                // SAFETY: the graphics lock protects the browser. The owned
-                // directory survives the reset.
-                let browser = unsafe { self.browser.as_ref() };
-                let directory = String::from(unsafe { browser.directory() }.unwrap_or("/"));
-                unsafe { browser.reset(lvgl, FileBrowserMode::Browse, &directory) }
-            })
-            .await?;
-        Ok(())
     }
 
     fn files<'a>(&self, progress: &'a Progress) -> Files<'a> {
