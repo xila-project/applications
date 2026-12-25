@@ -36,5 +36,5 @@ Differences from Linux:
 ## Impact on the design priorities
 
 - RAM: no static data. The state of a command exists only while it runs.
-- Flash memory: not measured yet. The upper limit for the Core operations is 48,190 bytes of code and 1,882 bytes of constants ([Core 1091](https://github.com/xila-project/core/issues/1091)). Each board crate decides if it enables the feature. Without it, the shell has no code for these commands.
+- Flash memory: 45,960 bytes for the nine commands in a shell without its other default features. `passwd`, `id` and `groups` take 19,008 of these bytes. Measured on 25 December 2026 for `thumbv7em-none-eabihf` with `tools/size_probe`. Each board crate decides if it enables the feature. Without it, the shell has no code for these commands.
 - Security: a password is never in the arguments, the environment or the log. `sudo` logs the caller and the command.
