@@ -5,7 +5,7 @@
 - Source: Recorded ([Applications #489](https://github.com/xila-project/applications/issues/489), [Core #689](https://github.com/xila-project/core/issues/689))
 - Crates: `xila-package-application`
 - Related: [0075](0075-run-wasm-modules-from-the-code-store.md), [Core 0400](https://github.com/xila-project/core/blob/main/documentation/decisions/0400-store-immutable-images.md)
-- Review trigger: A second writer needs the partition, the store receives native programs, or a board cannot keep the sealed file.
+- Review trigger: A second writer needs the partition, or a board cannot keep the sealed file.
 
 ## Context
 
@@ -16,8 +16,8 @@ together.
 ## Decision
 
 The feature `prepare-webassembly-with-wamr` of `xila-package-application` fills the store. It is
-off by default. With it, `main` needs the image index of the board and `PackageExecutable` does not
-exist, so a board cannot change packages without its index.
+off by default. With it or with `stored-native-programs`, `main` needs the image index of the board and
+`PackageExecutable` does not exist, so a board cannot change packages without its index.
 
 The package transaction does not know the store. After each command that changes packages, also
 after a failure, the installer reconciles the store:
@@ -68,7 +68,8 @@ A module above a limit of `ImageIndex::limits` stays in its file:
 
 The bundle of a native program can have a record in place of the ELF file
 ([Core 0427](https://github.com/xila-project/core/blob/main/documentation/decisions/0427-start-installed-programs-from-store-records.md)).
-The store then has the only copy of the program, so a wrong retirement costs an installation. The feature
+[Record 0090](0090-install-native-programs-in-the-code-store.md) describes the installation. The store then
+has the only copy of the program, so a wrong retirement costs an installation. The feature
 `stored-native-programs` keeps each active image whose generation and digest are in a record. It does not
 need `prepare-webassembly-with-wamr`: both features enable `code-store`, the common part with the
 retirement and the rule for the journal. A native image has no claim. These rules apply:
@@ -128,8 +129,6 @@ erases, but not in the hash or the preparation of one module.
   during the preparation leaves the package without an image.
 - A second journal. A claim is enough, because the origin already selects the version.
 - Prepare at the first launch. The runner would need write access and could stop other tasks during an erase.
-- Native programs. The installation must first relocate the image to its extent
-  ([Core 0401](https://github.com/xila-project/core/blob/main/documentation/decisions/0401-run-native-images-from-the-code-store.md)).
 
 ## Consequences
 

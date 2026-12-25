@@ -44,6 +44,7 @@ The installer takes the target of native packages from the target of its own bui
 - The installed file is a copy of the archive payload. If the payload format changes for execution in place ([Core issue 689](https://github.com/xila-project/core/issues/689)), the installer must change with it.
 - Launching still needs a platform that registers the native loader (`native-dev` of Core).
 - A native package that requests capabilities is refused like a Wasm package.
+- Changed on 2026-12-26: a build that writes native programs to the code store refuses `--allow-untrusted` for a native package. [Record 0090](0090-install-native-programs-in-the-code-store.md) gives the reason.
 
 ## References
 

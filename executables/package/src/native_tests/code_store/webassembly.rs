@@ -1,6 +1,6 @@
 //! Installed WebAssembly modules in the code store, also after each power cut.
 use super::*;
-use crate::{code_store::hash, native_tests::recovery::on_disk};
+use crate::native_tests::recovery::on_disk;
 use xila::code_store::Check;
 
 #[cfg(feature = "stored-native-programs")]
@@ -21,10 +21,6 @@ fn prepared(module: &[u8]) -> Vec<u8> {
     let mut bytes = module.to_vec();
     bytes[module.len() - 2] = 0xc5;
     bytes
-}
-
-fn digest(bytes: &[u8]) -> Digest {
-    Digest::decode(1, &hash(bytes).unwrap()).unwrap()
 }
 
 impl Index {

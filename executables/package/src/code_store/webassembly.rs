@@ -1,6 +1,6 @@
 //! WebAssembly modules in the code store, prepared for reading in place.
 //! See decision 0077 and Applications #489.
-use super::{ImageIndex, Images, text};
+use super::{BLOCK, ImageIndex, Images, SUITE, text};
 use crate::{install, repository, transaction::LAYOUT};
 use alloc::{format, string::String, vec::Vec};
 use wamr_rust_sdk::interpreter::Runtime;
@@ -15,11 +15,7 @@ use xila_package_verification::Sha256Verifier;
 
 const DIRECTORY: &str = "/configuration/system/packages/images";
 const PENDING: &str = "/configuration/system/packages/images/.new";
-/// The size of an extent is a multiple of this, and a write erases at most this.
-const BLOCK: usize = 4096;
 
-/// Suite 1 of the store: SHA-256.
-const SUITE: u8 = 1;
 /// The result of `Runtime::prepare_binary`: `CodeStoreEntry::FORMAT` of the runner.
 const FORMAT: u8 = 1;
 // The fields of a claim are in decision 0077. An image whose claim has another format has
@@ -269,7 +265,7 @@ impl Images {
     }
 }
 
-pub(crate) fn hash(bytes: &[u8]) -> Option<[u8; 32]> {
+fn hash(bytes: &[u8]) -> Option<[u8; 32]> {
     let mut hash = Sha256Verifier::new();
     hash.update(bytes).ok()?;
     hash.finalize().ok()

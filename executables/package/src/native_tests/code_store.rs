@@ -16,6 +16,8 @@ use xila::{
     little_fs, virtual_file_system,
 };
 
+#[cfg(feature = "stored-native-programs")]
+mod native;
 #[cfg(feature = "prepare-webassembly-with-wamr")]
 mod webassembly;
 
@@ -31,10 +33,17 @@ const FLASH: Size = 1 << 24;
 /// The start of an extent that the installer must not read.
 static UNREAD: AtomicU32 = AtomicU32::new(u32::MAX);
 
+fn digest(bytes: &[u8]) -> Digest {
+    let mut hasher = Sha256Verifier::new();
+    hasher.update(bytes).unwrap();
+    Digest::decode(1, &hasher.finalize().unwrap()).unwrap()
+}
+
 /// NOR flash that records its writes together with those of the disk.
 struct Flash {
     disk: Option<&'static UpgradeDisk>,
-    bytes: Vec<u8>,
+    /// Aligned as a block, because the images run at their address here.
+    bytes: &'static mut [u8],
 }
 
 impl Flash {
@@ -75,7 +84,7 @@ impl Backend for Flash {
         Ok(&self.bytes[offset as usize..][..length as usize])
     }
     fn execution_address(&self, offset: u32) -> Result<usize, Error> {
-        Ok(offset as usize)
+        Ok(self.bytes.as_ptr().addr() + offset as usize)
     }
 }
 
@@ -115,13 +124,16 @@ impl ImageIndex for Index {
 
 impl Index {
     fn open(disk: Option<&'static UpgradeDisk>, bytes: &[u8]) -> &'static Self {
-        let bytes = bytes.to_vec();
+        let space = vec![0; bytes.len() + BLOCK as usize].leak();
+        let start = space.as_ptr().align_offset(BLOCK as usize);
+        let space = &mut space[start..][..bytes.len()];
+        space.copy_from_slice(bytes);
         let layout = Layout {
             identifier: 9,
             start: 0,
             end: bytes.len() as u32,
         };
-        let flash = Box::leak(Box::new(Flash { disk, bytes }));
+        let flash = Box::leak(Box::new(Flash { disk, bytes: space }));
         Box::leak(Box::new(Self {
             store: Box::leak(Box::new(Store::open(flash, layout).unwrap())),
             is_open: Cell::new(true),

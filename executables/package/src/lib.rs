@@ -611,7 +611,11 @@ const fn upgrade_mode(allow_downgrade: bool) -> Mode {
 }
 
 /// Run a command that changes packages or repositories as root.
-async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> Result<(), String> {
+async fn change(
+    standard: &mut Standard<'static>,
+    command: cli::Command<'_>,
+    #[cfg(feature = "stored-native-programs")] index: &'static dyn code_store::ImageIndex,
+) -> Result<(), String> {
     let vfs = standard.context.virtual_file_system;
     let task = standard
         .context
@@ -623,6 +627,10 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
         return repository_command(standard, command).await;
     }
     let mut session = transaction::begin(vfs, task).await?;
+    #[cfg(feature = "stored-native-programs")]
+    {
+        session.index = Some(index);
+    }
     if let Some(line) = transaction::describe(&session.recovery) {
         write_line(standard, &line).await?;
     }
@@ -731,7 +739,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
 async fn run(
     standard: &mut Standard<'static>,
     arguments: &[String],
-    #[cfg(feature = "code-store")] index: &dyn code_store::ImageIndex,
+    #[cfg(feature = "code-store")] index: &'static dyn code_store::ImageIndex,
 ) -> Result<(), String> {
     let command = match cli::parse(arguments) {
         Ok(command) => command,
@@ -809,7 +817,13 @@ async fn run(
         }
         command => {
             privilege::require_root(standard.context, task)?;
-            let changed = change(standard, command).await;
+            let changed = change(
+                standard,
+                command,
+                #[cfg(feature = "stored-native-programs")]
+                index,
+            )
+            .await;
             // Also after a failure, which can leave a completed or recovered change.
             #[cfg(feature = "code-store")]
             let _ = code_store::reconcile(vfs, task, index).await;

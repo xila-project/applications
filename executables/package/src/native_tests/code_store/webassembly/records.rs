@@ -1,8 +1,14 @@
 //! The images of installed native programs, which only the records in the bundles name.
 use super::*;
-use crate::code_store::{STEPS_TO_FAILURE, reconcile};
+use crate::{
+    code_store::{STEPS_TO_FAILURE, reconcile},
+    native_tests::code_store::native::{self, activate, active},
+};
 use core::fmt;
-use xila::log::{self, Level, LoggerTrait};
+use xila::{
+    log::{self, Level, LoggerTrait},
+    native_loader::StoredRecord,
+};
 
 const BUNDLE_PROGRAM: &str = "executables/hello";
 const IMAGE: &[u8] = b"a relocated native image";
@@ -25,32 +31,19 @@ impl LoggerTrait for Warnings {
 }
 
 fn record(generation: u32, image: &[u8]) -> Vec<u8> {
-    let generation = &generation.to_le_bytes()[..];
-    [b"\x7fXCS\x01", generation, &[1], &hash(image).unwrap()].concat()
+    let digest = digest(image);
+    StoredRecord { generation, digest }.encode().to_vec()
 }
 
 fn path(package: &str, file: &str) -> String {
     format!("{}/{file}", LAYOUT.bundle(package))
 }
 
-/// Write `image` to the store without a claim, as the installation of a program does.
-fn activate(index: &Index, image: &[u8]) -> u32 {
-    let mut writer = index.store.reserve(image.len() as u32).unwrap();
-    writer.write(image).unwrap();
-    let verified = writer.verify(digest(image)).unwrap();
-    verified.activate().unwrap()
-}
-
-fn active(index: &Index) -> Vec<u32> {
-    let mut generations = Vec::new();
-    while let Some((next, _)) = index
-        .store
-        .next_active(generations.last().copied().unwrap_or(0))
-        .unwrap()
-    {
-        generations.push(next);
-    }
-    generations
+async fn webassembly_package(device: &Device) {
+    let key = signer(1);
+    let mut other = Fixture::webassembly("1.0.0", &key);
+    (other.name, other.program_bytes) = (OTHER, FIRST);
+    write(device.vfs, device.task, ARCHIVE, &other.archive()).await;
 }
 
 /// A native package (`NAME`) with its image in the first extent, and a WebAssembly
@@ -59,18 +52,17 @@ async fn install() -> (Device, &'static Index, u32, u32) {
     log::initialize(&WARNINGS).unwrap();
     let mut device = Device::new().await;
     let index = Index::open(None, &erased(6));
-    let key = signer(1);
-    let native = Fixture::native("1.0.0", &key).archive();
-    write(device.vfs, device.task, ARCHIVE, &native).await;
+    native::supply(&device, "1.0.0", &native::elf(1)).await;
     index.run(&mut device, INSTALL).await;
+    // These tests do not need a program that starts.
+    let (installed, stored) = index.store.next_active(0).unwrap().unwrap();
+    index.store.retire(installed, stored).unwrap();
     let generation = activate(index, IMAGE);
     let program = path(NAME, BUNDLE_PROGRAM);
     let bytes = record(generation, IMAGE);
     write(device.vfs, device.task, &program, &bytes).await;
     assert_eq!(device.mode(BUNDLE_PROGRAM).await, PROGRAM_MODE);
-    let mut other = Fixture::webassembly("1.0.0", &key);
-    (other.name, other.program_bytes) = (OTHER, FIRST);
-    write(device.vfs, device.task, ARCHIVE, &other.archive()).await;
+    webassembly_package(&device).await;
     index.run(&mut device, INSTALL).await;
     let module = index.check(FIRST);
     assert_eq!(active(index), [generation, module]);
@@ -166,13 +158,7 @@ async fn the_image_of_a_removed_package_retires() {
     let reserve = |blocks| index.store.reserve(blocks * BLOCK).map(drop);
     assert_eq!(reserve(5), Err(Error::Full));
     drop(lease.unwrap());
-    let unused = activate(index, UNUSED);
-    index
-        .store
-        .inspect(unused, digest(UNUSED), |_, address| {
-            assert_eq!(address, 2 * BLOCK as usize)
-        })
-        .unwrap();
+    assert_eq!(index.store.reserve(1).unwrap().offset(), 2 * BLOCK);
 }
 
 #[task::test]
@@ -226,69 +212,6 @@ async fn nothing_retires_while_the_journal_is_open() {
     assert_eq!(active(index), [generation, module]);
 }
 
-/// The device loses power after each write of an upgrade. The new bundle gets its record
-/// before the recovery, because the installer does not write records yet.
-#[task::test]
-async fn an_interrupted_upgrade_keeps_the_image_of_the_selected_version() {
-    let standard = testing::initialize(false, false).await;
-    let disk = UpgradeDisk::new();
-    let mut device = format_disk(&standard, disk).await;
-    let mut flash = erased(2);
-    let index = Index::open(Some(disk), &flash);
-    *disk.recorded.lock().unwrap() = Some(Vec::new());
-    let key = signer(1);
-    let archive = Fixture::native("1.0.0", &key).archive();
-    write(device.vfs, device.task, ARCHIVE, &archive).await;
-    index.run(&mut device, INSTALL).await;
-    let (old, new) = (activate(index, IMAGE), activate(index, UNUSED));
-    let old_record = record(old, IMAGE);
-    let program = path(NAME, BUNDLE_PROGRAM);
-    write(device.vfs, device.task, &program, &old_record).await;
-    let archive = Fixture::native("2.0.0", &key).archive();
-    write(device.vfs, device.task, ARCHIVE, &archive).await;
-    replay_flash(disk, &mut flash);
-    let mut image = disk.image();
-    index.run(&mut device, UPGRADE).await;
-    let writes = disk.recorded.lock().unwrap().take().unwrap();
-    let mut found = std::collections::BTreeSet::new();
-    for (position, bytes) in writes.iter().filter(|(position, _)| *position < FLASH) {
-        image[*position as usize..][..bytes.len()].copy_from_slice(bytes);
-        disk.restore(&image);
-        let filesystem = little_fs::FileSystem::new(disk, options()).unwrap();
-        let mut device = mount(&standard, filesystem).await;
-        let index = Index::open(None, &flash);
-        let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
-        let is_open = storage.exists(transaction::JOURNAL).await.unwrap();
-        for name in storage.list(install::INSTALLED_ROOT).await.unwrap() {
-            let program = path(&name, BUNDLE_PROGRAM);
-            // The cut can leave a file of the staging directory without its attributes.
-            let Ok(Some(bytes)) = storage.read(&program, 512).await else {
-                continue;
-            };
-            if bytes != old_record {
-                write(device.vfs, device.task, &program, &record(new, UNUSED)).await;
-            }
-            for prefix in [".incoming-", ".previous-"] {
-                if is_open && name.starts_with(prefix) {
-                    found.insert(prefix.to_string());
-                }
-            }
-        }
-        if is_open {
-            let result = reconcile(device.vfs, device.task, index).await;
-            assert_eq!(result, None);
-            assert_eq!(active(index), [old, new]);
-        }
-        index.run(&mut device, RECOVER).await;
-        let version = device.installed_version().await.unwrap();
-        let kept = if version == "1.0.0" { old } else { new };
-        assert_eq!(active(index), [kept], "{version}");
-        found.insert(version);
-    }
-    let found: Vec<_> = found.iter().map(String::as_str).collect();
-    assert_eq!(found, [".incoming-", ".previous-", "1.0.0", "2.0.0"]);
-}
-
 #[task::test]
 async fn a_damaged_manifest_keeps_the_image() {
     let (mut device, index, generation, module) = install().await;
@@ -304,18 +227,24 @@ async fn an_archive_with_a_record_is_refused() {
     let installed = read(&device, &path(NAME, BUNDLE_PROGRAM)).await;
     let key = signer(1);
     let bytes = record(generation, IMAGE);
-    let mut program = Fixture::native("2.0.0", &key);
-    program.program_bytes = &bytes;
+    let program = native::elf(2);
+    let mut record = Fixture::native("2.0.0", &key);
+    record.program_bytes = &bytes;
     let mut resource = Fixture::native("2.0.0", &key);
+    resource.program_bytes = &program;
     resource.services = &[("resources/record", "\x7fXCS")];
     let mut webassembly = Fixture::webassembly("2.0.0", &key);
     (webassembly.name, webassembly.program_bytes) = (OTHER, &bytes);
-    for fixture in [&program, &resource, &webassembly] {
+    for (fixture, expected) in [
+        (&record, "cannot run from the code store"),
+        (&resource, "record of the code store"),
+        (&webassembly, "record of the code store"),
+    ] {
         write(device.vfs, device.task, ARCHIVE, &fixture.archive()).await;
         let arguments: Vec<_> = UPGRADE.iter().map(|word| word.to_string()).collect();
         let refused = crate::run(&mut device.standard, &arguments, index).await;
         let error = refused.unwrap_err();
-        assert!(error.contains("record of the code store"), "{error}");
+        assert!(error.contains(expected), "{error}");
         assert_eq!(active(index), [generation, module]);
         assert_eq!(index.check(FIRST), module);
         assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
@@ -330,9 +259,31 @@ async fn an_archive_with_a_record_is_refused() {
     let text = format!("{:512}\x7fXCS", "");
     let services = [("resources/record", text.as_str())];
     let mut accepted = Fixture::native("2.0.0", &key);
+    accepted.program_bytes = &program;
     accepted.services = &services;
     write(device.vfs, device.task, ARCHIVE, &accepted.archive()).await;
     index.run(&mut device, UPGRADE).await;
-    // The new bundle has an ELF file and no record.
-    assert_eq!(active(index), [module]);
+    let [kept, new] = active(index)[..] else {
+        panic!("not two images");
+    };
+    assert_eq!(kept, module);
+    assert!(new > module);
+}
+
+/// The prepared modules are copies, so they give their space to a native program.
+#[task::test]
+async fn a_native_program_replaces_a_prepared_module() {
+    let mut device = Device::new().await;
+    let index = Index::open(None, &erased(2));
+    webassembly_package(&device).await;
+    index.run(&mut device, INSTALL).await;
+    index.check(FIRST);
+    native::supply(&device, "1.0.0", &native::elf(1)).await;
+    index.run(&mut device, INSTALL).await;
+    let generation = native::check(index, &device, BUNDLE_PROGRAM, 1).await;
+    assert_eq!(active(index), [generation]);
+    assert!(index.is_empty());
+    assert_eq!(read(&device, &path(OTHER, PROGRAM_PATH)).await, FIRST);
+    index.run(&mut device, REMOVE).await;
+    index.check(FIRST);
 }
