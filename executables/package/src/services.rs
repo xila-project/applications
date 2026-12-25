@@ -118,8 +118,8 @@ async fn read(
 /// The service files of the verified package in `staging`, if this device can
 /// run them and the administrator approved them.
 ///
-/// A service starts without a login and can use the network and the devices, so
-/// a package gets one only with `--allow-services`.
+/// A service starts without a login and can use the devices and, with the right
+/// `connect`, the network. So a package gets one only with `--allow-services`.
 /// A newer version keeps the approval if the pinned package key ties both
 /// versions to one publisher, and if each service is installed with the same or
 /// more network rights. `newer` tells that a key verified the new version, and
