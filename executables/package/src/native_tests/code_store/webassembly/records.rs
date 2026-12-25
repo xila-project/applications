@@ -1,20 +1,12 @@
 //! The images of installed native programs, which only the records in the bundles name.
 use super::*;
-use crate::images::{STEPS_TO_FAILURE, reconcile};
+use crate::code_store::{STEPS_TO_FAILURE, reconcile};
 use core::fmt;
-use portable_atomic::AtomicU32;
 use xila::log::{self, Level, LoggerTrait};
 
 const BUNDLE_PROGRAM: &str = "executables/hello";
 const IMAGE: &[u8] = b"a relocated native image";
 const UNUSED: &[u8] = b"an image without an owner";
-
-/// The start of an extent that the installer must not read.
-static UNREAD: AtomicU32 = AtomicU32::new(u32::MAX);
-
-pub(super) fn is_unread(offset: u32, length: u32) -> bool {
-    (offset..offset + length).contains(&UNREAD.load(Ordering::Relaxed))
-}
 
 /// Keeps the warnings. Each test has its own process.
 struct Warnings(Mutex<Vec<String>>);
