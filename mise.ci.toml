@@ -108,6 +108,7 @@ cargo clippy --locked -p xila-wasm --all-targets --no-default-features --feature
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics,task_metrics -- -D warnings
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
 cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
+cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr -- -D warnings
 """
 
 [tasks."ci:test-wamr"]
@@ -120,6 +121,7 @@ cargo nextest run --locked -p xila-wasm --no-default-features --features engine_
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
 cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,code_store,graphics
+cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr native_tests::store
 # The task metrics import is optional. Run it on both interpreters.
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics

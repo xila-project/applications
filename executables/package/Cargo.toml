@@ -10,6 +10,9 @@ description = "Native, CLI-only Xila package installer (verified once at install
 workspace = true
 
 [features]
+# Put the WebAssembly modules of installed packages in the code store, prepared for
+# the classic interpreter of WAMR (decision 0077).
+prepare-webassembly-with-wamr = ["xila/code_store", "dep:wamr-rust-sdk"]
 # `upgrade --discard-developer-key`: replace a local installation that pins a
 # developer key with an archive that is not authenticated.
 discard-developer-key = []
@@ -22,6 +25,9 @@ slh-dsa-sha2-128s = [
 ]
 
 [dependencies]
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-25-read-only-binary", optional = true, features = [
+  "read_only_binary",
+] }
 miniserde = { workspace = true }
 embedded-i18n = { workspace = true }
 xila = { workspace = true, default-features = true }

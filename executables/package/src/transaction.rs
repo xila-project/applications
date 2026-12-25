@@ -258,6 +258,7 @@ pub fn describe(recovery: &Recovery) -> Option<String> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::native_tests::run;
     use xila::task;
     use xila::{file_system::Permissions, users::UserIdentifier};
     use xila_package_manager::installation::{Activated, Mode, Outcome};
@@ -365,12 +366,12 @@ mod tests {
                 .iter()
                 .map(|word| String::from(*word))
                 .collect::<Vec<_>>();
-            let error = crate::run(&mut standard, &arguments).await.unwrap_err();
+            let error = run(&mut standard, &arguments).await.unwrap_err();
             assert!(error.contains("sudo package"), "{command:?}: {error}");
             assert_eq!(tasks.get_user(task).unwrap(), user);
         }
         let arguments = ["repository", "list"].map(String::from);
-        crate::run(&mut standard, &arguments).await.unwrap();
+        run(&mut standard, &arguments).await.unwrap();
         tasks.set_user(task, UserIdentifier::ROOT).unwrap();
 
         File::write_to_path(vfs, task, Path::from_str(DATA), b"{\"alarm\":7}")
@@ -470,7 +471,7 @@ mod tests {
         // Removal deletes the sealed bundle and its origin, never user data.
         drop(session);
         let arguments = ["remove", NAME].map(String::from);
-        crate::run(&mut standard, &arguments).await.unwrap();
+        run(&mut standard, &arguments).await.unwrap();
         let mut session = begin(vfs, task).await.unwrap();
         assert!(!session.storage.exists(&LAYOUT.bundle(NAME)).await.unwrap());
         assert!(

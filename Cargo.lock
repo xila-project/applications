@@ -2915,6 +2915,7 @@ dependencies = [
  "miniserde",
  "portable-atomic",
  "tar-no-std",
+ "wamr-rust-sdk",
  "xila",
  "xila-package-manager",
  "xila-package-manifest",
