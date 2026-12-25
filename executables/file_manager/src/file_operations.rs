@@ -304,8 +304,11 @@ impl Files<'_> {
         } else {
             drop(output);
         }
+        // Both files leave the future here: the future of the removal is large.
         if result.is_ok() {
             result = input.close(self.0).await;
+        } else {
+            drop(input);
         }
         if result.is_err() && self.0.remove(self.1, destination).await.is_err() {
             *created = true;
