@@ -46,7 +46,8 @@ and exclude readers while a flash command closes the mapping.
 
 A missing, busy, stale, corrupt or unmappable entry uses the normal file
 read. If admission or loading fails for a mapped image, release its lease
-and retry once through the file. The runner checks the file against the original digest, then
+and retry once through the file. Write one warning, because each such launch
+costs the size of the module in RAM. The runner checks the file against the original digest, then
 prepares its RAM copy. Both paths use the same read-only loader. A hit
 does not read the file contents and cannot detect a change of those
 contents that preserves the file size. Developer files always use RAM.

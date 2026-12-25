@@ -494,6 +494,7 @@ async fn main_inner<E: Engine>(
             #[cfg(feature = "code_store")]
             ModuleBytes::Stored(module) => {
                 let Ok(prepared) = engine.prepare_stored(module, options, settings) else {
+                    super::code_store::warn_refused(path);
                     continue;
                 };
                 prepared
@@ -504,7 +505,10 @@ async fn main_inner<E: Engine>(
             // Drop the lease before opening and verifying the file again.
             // Never retry after instantiation can have caused side effects.
             #[cfg(feature = "code_store")]
-            Err(_) if stored => continue,
+            Err(_) if stored => {
+                super::code_store::warn_refused(path);
+                continue;
+            }
             Err(error) => return Err(error),
         };
 

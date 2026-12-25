@@ -71,6 +71,12 @@ impl CodeStoreEntry {
     }
 }
 
+/// Without this line, a damaged image costs its size in RAM at each launch in silence.
+#[cold]
+pub(super) fn warn_refused(path: &str) {
+    xila::log::warning!("The stored image of {path} is refused. Its file is used.");
+}
+
 /// A module pins its immutable extent until the interpreter unloads it.
 pub struct StoredModule {
     address: *const u8,
