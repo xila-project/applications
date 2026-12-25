@@ -9,6 +9,7 @@ use xila::virtual_file_system::File;
 
 use crate::error::{Error, Result};
 
+const WEBASSEMBLY_RUNNER: &str = "/applications/executables/wasm";
 const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
 
 pub const SHORTCUT_PATH: &Path = Path::from_str("/configuration/shared/applications/shortcuts");
@@ -107,7 +108,17 @@ impl Shortcut {
 
     /// Resolve bundle-relative executable/asset arguments against the
     /// bundle root.
+    ///
+    /// A package starts its own programs only, directly or as the first argument
+    /// of the WebAssembly runner. Another program, or an option of the runner,
+    /// could do more than the manifest of the package permits.
     pub fn resolve_bundle_paths(&mut self, bundle: &Path) -> Result<()> {
+        let owns = |value: &String| value.starts_with("@bundle/");
+        if !owns(&self.command)
+            && !(self.command == WEBASSEMBLY_RUNNER && self.arguments.first().is_some_and(owns))
+        {
+            return Err(Error::FailedToGetShortcutFilePath);
+        }
         fn resolve(value: &str, bundle: &Path) -> Result<String> {
             let Some(relative) = value.strip_prefix("@bundle/") else {
                 return Ok(value.to_string());
@@ -296,6 +307,29 @@ mod shortcut_tests {
                 shortcut.arguments,
                 alloc::vec![alloc::format!("{path}/executables/{executable}.wasm")]
             );
+        }
+    }
+
+    #[test]
+    fn a_bundle_shortcut_starts_only_a_program_of_its_bundle() {
+        let program = "@bundle/executables/a.wasm";
+        for (accepted, command, arguments) in [
+            (true, WEBASSEMBLY_RUNNER, &[program, "--", "/any"][..]),
+            (true, "@bundle/executables/native", &[]),
+            (false, WEBASSEMBLY_RUNNER, &[]),
+            (false, WEBASSEMBLY_RUNNER, &["--developer-mode", program]),
+            (false, WEBASSEMBLY_RUNNER, &["/temporary/a.wasm", program]),
+            (
+                false,
+                "/applications/executables/command_line_shell",
+                &[program],
+            ),
+        ] {
+            let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
+            shortcut.command = command.into();
+            shortcut.arguments = arguments.iter().map(ToString::to_string).collect();
+            let resolved = shortcut.resolve_bundle_paths(Path::from_str("/applications/bundles/a"));
+            assert_eq!(resolved.is_ok(), accepted, "{command} {arguments:?}");
         }
     }
 
