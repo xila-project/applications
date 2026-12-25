@@ -52,14 +52,7 @@ fn generate_c(
                 quote! { #name: #ty }
             })
             .collect();
-        let words = call.inputs.iter().map(|input| {
-            let name = &input.name;
-            match input.word {
-                guest::Word::Bytes => quote! { as_usize(#name) },
-                guest::Word::Number if input.ty == syn::parse_quote!(usize) => quote! { #name },
-                guest::Word::Number => quote! { #name as usize },
-            }
-        });
+        let words = call.words();
         let result = match &call.output {
             Some(ty) => {
                 parameters.push(quote! { __result_pointer: *mut #ty });
@@ -128,6 +121,7 @@ fn generate_c(
                     target,
                     "-ffreestanding",
                     "-std=c11",
+                    "-pedantic",
                     "-Werror",
                     "-fsyntax-only",
                     "-I",
