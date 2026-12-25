@@ -68,13 +68,15 @@ pub type Result<T> = core::result::Result<T, String>;
 const KEEP_ALIVE: u16 = 8;
 
 /// The identifiers of the commands with a result. With the results, the client
-/// finds a broker that hangs (30 seconds). The publications need no different
-/// identifiers: a session that loses one result ends, and the next one publishes
-/// all the values again.
+/// finds a broker that hangs: the session ends when commands wait and no result
+/// arrives for 30 seconds. The publications have the same identifier. So a wrong
+/// broker that omits one confirmation, but sends the later ones, is not found.
 const SUBSCRIPTION: u16 = 1;
 const PUBLICATION: u16 = 2;
-/// The time between two looks at the events, during a subscription.
-const SUBSCRIPTION_INTERVAL: Duration = Duration::from_millis(50);
+/// The time between two looks at the events while a result is missing.
+const RESULT_INTERVAL: Duration = Duration::from_millis(50);
+/// The longest wait for the last event of a session that ended.
+const END_LIMIT: Duration = Duration::from_secs(1);
 
 /// A session that the broker accepted. `on_message` gets each message as soon
 /// as a call reads it.
@@ -121,10 +123,15 @@ impl<'a> Session<'a> {
 
     /// Reads the events that are ready. Call it at least each second.
     pub fn receive(&mut self) -> Result<()> {
+        self.receive_for(Duration::ZERO)
+    }
+
+    /// Reads events until none arrives for `limit`.
+    fn receive_for(&mut self, limit: Duration) -> Result<()> {
         loop {
             match self
                 .client
-                .poll_event()
+                .wait_event_for(limit)
                 .map_err(|error| error.to_string())?
             {
                 None => return Ok(()),
@@ -141,8 +148,10 @@ impl<'a> Session<'a> {
     /// Sends a command, and reads the events that would block it.
     fn send(&mut self, command: &Command<'_>) -> Result<()> {
         while let Err(error) = self.client.send(command) {
-            // The last event has the reason when the session ended.
-            self.receive()?;
+            // The last event has the reason when the session ended. It arrives
+            // after the event that the device holds.
+            let has_ended = error.kind() == ErrorKind::BrokenPipe;
+            self.receive_for(if has_ended { END_LIMIT } else { Duration::ZERO })?;
             if error.kind() != ErrorKind::WouldBlock {
                 return Err(error.to_string());
             }
@@ -164,13 +173,23 @@ impl<'a> Session<'a> {
             if self.step == Step::Serve {
                 return Ok(());
             }
-            sleep(SUBSCRIPTION_INTERVAL);
+            sleep(RESULT_INTERVAL);
         }
     }
 
+    /// Sleeps for `duration`, or for a shorter time while a result is missing.
+    /// The next command waits until the service reads the result.
+    pub fn sleep(&self, duration: Duration) {
+        sleep(if self.client.waits_for_results() {
+            duration.min(RESULT_INTERVAL)
+        } else {
+            duration
+        });
+    }
+
     /// Publishes a value, without a wait for its confirmation. The session ends
-    /// when the broker does not confirm it. Thus the service must publish all its
-    /// last values at the start of each session.
+    /// when values wait and the broker confirms none for 30 seconds. Thus the
+    /// service must publish all its last values at the start of each session.
     ///
     /// A retained message has no confirmation. A part of the transmit buffer of the
     /// device is not available for messages that wait, so a long discovery message

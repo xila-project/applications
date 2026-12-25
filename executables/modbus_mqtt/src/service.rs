@@ -30,8 +30,8 @@ const LONGEST_DELAY: Duration = Duration::from_secs(60);
 /// After this time, a device ends its turn, so a slow one does not stop the
 /// others.
 const TURN_LIMIT: Duration = Duration::from_secs(1);
-/// The identifier of the publication of a value. The values need no different ones, because
-/// a session that loses one result ends.
+/// The identifier of the publication of a value. All the values have the same one. So a wrong
+/// broker that omits one confirmation, but sends the later ones, is not found.
 const PUBLICATION: u16 = 1;
 const BROKER_LIMIT: Duration = Duration::from_secs(30);
 /// The number of the error `ProtocolError` of Core. A broker that refuses a
@@ -39,6 +39,11 @@ const BROKER_LIMIT: Duration = Duration::from_secs(30);
 const PROTOCOL_ERROR: u16 = 0x0414;
 /// The longest sleep. The session needs a reader for its events.
 const EVENT_INTERVAL: Duration = Duration::from_secs(1);
+/// The longest sleep while a result is missing. The next publication waits until the service
+/// reads the result.
+const RESULT_INTERVAL: Duration = Duration::from_millis(50);
+/// The longest wait for the last event of a session that ended.
+const END_LIMIT: Duration = Duration::from_secs(1);
 
 struct FileSource(io::Bytes<BufReader<File>>);
 
@@ -144,7 +149,12 @@ impl Broker {
     /// this service has no subscription. It fails when publications wait and the
     /// broker confirms none for 30 seconds.
     fn receive(&mut self) -> io::Result<()> {
-        while let Some(event) = self.0.poll_event()? {
+        self.receive_for(Duration::ZERO)
+    }
+
+    /// Reads events until none arrives for `limit`.
+    fn receive_for(&mut self, limit: Duration) -> io::Result<()> {
+        while let Some(event) = self.0.wait_event_for(limit)? {
             if let Event::Disconnected { error } = event {
                 let number = error.map_or(0, NonZeroU16::get);
                 let problem = format!("the session ended (error 0x{number:04x})");
@@ -172,8 +182,10 @@ impl Broker {
             retain,
         };
         while let Err(error) = self.0.send(&command) {
-            // The last event has the reason when the session ended.
-            self.receive()?;
+            // The last event has the reason when the session ended. It arrives after the event
+            // that the device holds.
+            let has_ended = error.kind() == ErrorKind::BrokenPipe;
+            self.receive_for(if has_ended { END_LIMIT } else { Duration::ZERO })?;
             if error.kind() != ErrorKind::WouldBlock {
                 return Err(error);
             }
@@ -200,6 +212,9 @@ fn serve(
             broker.receive()?;
             next = next.min(device.next());
         }
+        if broker.0.waits_for_results() {
+            next = next.min(Instant::now() + RESULT_INTERVAL);
+        }
         sleep(next.saturating_duration_since(Instant::now()));
     }
 }
@@ -210,8 +225,7 @@ struct State {
     next: Instant,
     /// The last publication in this session: the bits of the value, or `None`
     /// after a failed read, and the time. It counts only while the session
-    /// lasts. A session without a confirmation ends, and the next one publishes
-    /// the value again.
+    /// lasts: the next session publishes the value again.
     published: Option<(Option<u32>, Instant)>,
     /// The device refused a group with this register, so read it alone.
     is_alone: bool,

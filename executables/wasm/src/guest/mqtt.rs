@@ -46,7 +46,8 @@
 //! Send it again in a new session.
 //!
 //! When commands wait and no result arrives for 30 seconds, the calls that do
-//! not suspend the guest fail with [`ErrorKind::TimedOut`].
+//! not suspend the guest fail with [`ErrorKind::TimedOut`]. The result of another
+//! command starts this time again.
 //!
 //! # Limits
 //!
@@ -178,6 +179,13 @@ impl Client {
                 };
             }
         }
+    }
+
+    /// Whether a command with an identifier waits for its result. The device
+    /// holds one result, and takes no command before the guest reads it. So read
+    /// the events often while this is true.
+    pub fn waits_for_results(&self) -> bool {
+        self.unanswered != 0
     }
 
     /// Returns an event that is ready, or `None`. It does not wait.
