@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Verify the package with xila-package, write the SHA-256 sidecar and the
-# presentation document that releases attach, and report the digest.
+# Verify the package with xila-package, write the SHA-256 sidecar, the
+# presentation document and the component inventory that releases attach, and
+# report the digest.
 #
 # Environment: CI_PACKAGE_DIRECTORY (the package output directory),
 # CI_PACKAGE_MANIFEST (the developer manifest, packaging/<application>.json),
+# CI_WASM_DIRECTORY (the modules and their inventories),
 # XILA_PACKAGE_EXECUTABLE (the package builder),
 # GITHUB_REPOSITORY and GITHUB_SHA (the released commit, which the
 # presentation document pins), GITHUB_STEP_SUMMARY (optional).
@@ -54,6 +56,11 @@ application="$(basename "$manifest" .json)"
 "$executable" presentation build "$manifest" "executables/$application" \
   "https://raw.githubusercontent.com/${GITHUB_REPOSITORY:?}/${GITHUB_SHA:?}/executables/$application/" \
   "${archive%.xpk}.presentation.json"
+
+# The job that built the module wrote its inventory. Add the archive digest.
+python3 tools/ci/inventory.py release \
+  --inventory "${CI_WASM_DIRECTORY:?}/$application.cdx.json" \
+  --module "$CI_WASM_DIRECTORY/$application.wasm" --archive "$archive"
 echo "Verified $(basename "$archive") (SHA-256 $digest)"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {

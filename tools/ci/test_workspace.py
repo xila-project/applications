@@ -1,4 +1,5 @@
 """Application package identity, guest feature and publication policy checks."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -209,7 +210,7 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn('ci:', result.stdout)
 
-    def test_a_release_attaches_the_presentation_document_of_its_commit(self):
+    def test_a_release_attaches_the_presentation_document_and_the_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             # A builder that records its `presentation` arguments and writes the
@@ -223,24 +224,35 @@ class ApplicationPolicy(unittest.TestCase):
                 'esac\n'
             )
             builder.chmod(0o755)
-            (directory / 'clock.xpk').touch()
-            (directory / 'clock.xpk.pub').touch()
+            archive = directory / 'dev.xila.clock-1.0.0-wasm32-wasip1.xpk'
+            archive.touch()
+            (directory / f'{archive.name}.pub').touch()
+            # The digest of the empty module and of the empty archive.
+            digest = [{'alg': 'SHA-256', 'content': hashlib.sha256().hexdigest()}]
+            (directory / 'clock.wasm').touch()
+            (directory / 'clock.cdx.json').write_text(json.dumps({'metadata': {'component': {
+                'name': 'dev.xila.clock', 'version': '1.0.0', 'components': [{'hashes': digest}],
+            }}}))
             commit = '0' * 40
             result = subprocess.run(
                 ['bash', 'tools/ci/verify_package.sh'], text=True, capture_output=True, cwd=ROOT,
                 env=os.environ | {
                     'CI_PACKAGE_DIRECTORY': str(directory), 'CI_PACKAGE_MANIFEST': 'packaging/clock.json',
+                    'CI_WASM_DIRECTORY': str(directory),
                     'XILA_PACKAGE_EXECUTABLE': str(builder), 'GITHUB_REPOSITORY': 'owner/repository',
                     'GITHUB_SHA': commit, 'GITHUB_STEP_SUMMARY': '',
                 },
             )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            inventory = json.loads(archive.with_suffix('.cdx.json').read_text())
+        self.assertEqual(inventory['metadata']['component']['hashes'], digest)
         self.assertIn(
             'presentation build packaging/clock.json executables/clock '
             f'https://raw.githubusercontent.com/owner/repository/{commit}/executables/clock/ '
-            f'{directory}/clock.presentation.json\n', result.stdout)
+            f'{archive.with_suffix("")}.presentation.json\n', result.stdout)
         release = (ROOT / '.github/workflows/ci.yml').read_text().split('\n  release:\n', 1)[1]
-        self.assertIn('"$archive.pub" "$presentation"', release)
+        self.assertIn('gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" '
+                      '"$presentation" "$inventory"', release)
 
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()

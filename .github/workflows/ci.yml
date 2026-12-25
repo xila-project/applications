@@ -50,11 +50,15 @@ jobs:
         run: mise run ci:clippy-guest
       - name: "Build | WASI applications"
         run: mise run build:applications
+      - name: "Build | Component inventories"
+        run: mise run build:inventory
       - name: "Report | Upload build artifacts"
         uses: actions/upload-artifact@v7
         with:
           name: wasi-applications
-          path: target/wasm32-wasip1/release-wasm/*.wasm
+          path: |
+            target/wasm32-wasip1/release-wasm/*.wasm
+            target/wasm32-wasip1/release-wasm/*.cdx.json
           if-no-files-found: error
   host:
     name: "Build & Test / Native host"
@@ -287,10 +291,11 @@ jobs:
             name="${crate#xila-}"
             archive="$BUNDLES/package-${name//-/_}/dev.xila.$name-$version-wasm32-wasip1.xpk"
             presentation="${archive%.xpk}.presentation.json"
-            for file in "$archive" "$archive.sha256" "$archive.pub" "$presentation"; do
+            inventory="${archive%.xpk}.cdx.json"
+            for file in "$archive" "$archive.sha256" "$archive.pub" "$presentation" "$inventory"; do
               test -f "$file" || { echo "::error::missing $file for $tag"; exit 1; }
             done
-            gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" "$presentation" \
+            gh release upload "$tag" "$archive" "$archive.sha256" "$archive.pub" "$presentation" "$inventory" \
               --repo "$GITHUB_REPOSITORY"
             printf 'dev.xila.%s %s %s\n' "$name" "$version" "$archive" >> "$RUNNER_TEMP/pages-packages"
           done

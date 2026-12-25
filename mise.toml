@@ -7,6 +7,7 @@ actionlint_version = "1.7.7"
 shellcheck_version = "0.11.0"
 binaryen_version = "133"
 wasmtime_version = "48.0.11"
+cargo_cyclonedx_version = "0.5.10"
 
 [tasks."check:guest"]
 description = "Check all WASI guest applications"
@@ -49,6 +50,11 @@ for application in calculator clock weather pixel_painter tile_merge serpent tex
   mv "$module.optimized" "$module"
 done
 """
+
+[tasks."build:inventory"]
+description = "Write the component inventory (CycloneDX) of each built WASI application"
+tools."github:CycloneDX/cyclonedx-rust-cargo" = "cargo-cyclonedx-{{ vars.cargo_cyclonedx_version }}"
+run = "python3 tools/ci/inventory.py modules"
 
 [tasks."test:workspace"]
 description = "Test application crates on the host"
