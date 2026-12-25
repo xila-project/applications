@@ -41,7 +41,7 @@ Setup: measured on 2026-12-12 with Applications `248e64e` and Core pull request 
 
 - `#[inline(never)]` on each `execute`. It changes no future, because the command futures stay fields of the dispatcher. It costs 1,632 bytes of flash in the WT32 build.
 - Box the future of each built-in command (option b). It reduces the dispatcher future from 976 to 248 bytes and the flash by 1,200 bytes (Nano) and 3,812 bytes (WT32). It does not change the idle size or `execute_line`. It adds one allocation for each command, up to 920 bytes, to the peak heap.
-- Box also `sudo` and the external launch (option b+). It reduces `run_arguments` to 360 bytes, `execute_line` to 1,536 bytes and the block of a script shell from 2,888 to 1,696 bytes. The poll of `run_arguments` then has a 944-byte stack frame, against 36 bytes.
+- Box also `sudo` and the external launch (option b+). It reduces `run_arguments` to 360 bytes, `execute_line` to 1,536 bytes and the block of a script shell from 2,888 to 1,696 bytes. The poll of `run_arguments` then has a 944-byte stack frame, against 36 bytes. Decision [0074](0074-keep-rare-shell-states-in-blocks-of-their-own.md) later accepted both options.
 
 ## Consequences
 

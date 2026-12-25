@@ -15,7 +15,7 @@ mod directory;
 mod dns;
 mod echo;
 mod environment_variables;
-mod execute;
+pub(crate) mod execute;
 mod exit;
 mod find;
 mod grep;
@@ -59,8 +59,12 @@ pub(crate) mod wifi;
 mod word_count;
 
 use crate::Result;
-use alloc::borrow::ToOwned;
-use core::fmt;
+use alloc::{borrow::ToOwned, boxed::Box};
+use core::{
+    fmt,
+    future::{Future, ready},
+    pin::Pin,
+};
 use xila::file_system::Path;
 use xila::{
     executable::{ExecutableContext, Standard},
@@ -401,6 +405,125 @@ pub fn resolve_user_command(name: &str) -> Option<UserCommandKind> {
         .map(|entry| entry.1)
 }
 
+/// Create the future of one built-in command in a heap block of its own size.
+///
+/// One future for all commands would reserve the space of the largest one in
+/// each command line. This function is not async and not inlined, so that no
+/// poll function keeps stack space for the command futures.
+#[inline(never)]
+fn start_user_command<'b, 'a: 'b, I, C>(
+    kind: UserCommandKind,
+    context: &'b mut C,
+    options: &'b mut getargs::Options<&'a str, I>,
+    paths: &'b str,
+) -> Pin<Box<dyn Future<Output = Result<(), crate::Error<'a>>> + 'b>>
+where
+    I: Iterator<Item = &'a str>,
+    C: CommandContext,
+{
+    match kind {
+        UserCommandKind::True => Box::pin(ready(Ok(()))),
+        UserCommandKind::False => Box::pin(ready(Err(crate::Error::ExitStatus(
+            core::num::NonZeroUsize::MIN,
+        )))),
+        UserCommandKind::Poweroff => Box::pin(power::execute(
+            context,
+            options,
+            xila::lifecycle::Action::PowerOff,
+        )),
+        UserCommandKind::Reboot => Box::pin(power::execute(
+            context,
+            options,
+            xila::lifecycle::Action::Restart,
+        )),
+        #[cfg(feature = "factory-reset")]
+        UserCommandKind::Reset => Box::pin(reset::execute(context, options)),
+        UserCommandKind::Exit => Box::pin(ExitCommand.execute(context, options, paths)),
+        UserCommandKind::ChangeDirectory => {
+            Box::pin(ChangeDirectoryCommand.execute(context, options, paths))
+        }
+        UserCommandKind::Echo => Box::pin(EchoCommand.execute(context, options, paths)),
+        UserCommandKind::List => Box::pin(ListCommand.execute(context, options, paths)),
+        UserCommandKind::Clear => Box::pin(ClearCommand.execute(context, options, paths)),
+        #[cfg(feature = "crash-command")]
+        UserCommandKind::Crash => Box::pin(crash::CrashCommand.execute(context, options, paths)),
+        UserCommandKind::Chmod => Box::pin(ChmodCommand.execute(context, options, paths)),
+        UserCommandKind::Concatenate => {
+            Box::pin(ConcatenateCommand.execute(context, options, paths))
+        }
+        UserCommandKind::Grep => Box::pin(grep::GrepCommand.execute(context, options, paths)),
+        UserCommandKind::Statistics => Box::pin(StatisticsCommand.execute(context, options, paths)),
+        #[cfg(feature = "process-control")]
+        UserCommandKind::Processes => Box::pin(processes::list(context, options)),
+        #[cfg(feature = "process-control")]
+        UserCommandKind::Stop => Box::pin(processes::stop(context, options)),
+        UserCommandKind::CreateDirectory => {
+            Box::pin(CreateDirectoryCommand.execute(context, options, paths))
+        }
+        UserCommandKind::SetEnvironmentVariable => {
+            Box::pin(SetEnvironmentVariableCommand.execute(context, options, paths))
+        }
+        UserCommandKind::RemoveEnvironmentVariable => {
+            Box::pin(RemoveEnvironmentVariableCommand.execute(context, options, paths))
+        }
+        UserCommandKind::RemoveFile => Box::pin(RemoveFileCommand.execute(context, options, paths)),
+        UserCommandKind::RemoveDirectory => {
+            Box::pin(RemoveDirectoryCommand.execute(context, options, paths))
+        }
+        #[cfg(feature = "network")]
+        UserCommandKind::WebRequest => Box::pin(WebRequestCommand.execute(context, options, paths)),
+        #[cfg(feature = "network")]
+        UserCommandKind::DnsResolve => Box::pin(DnsResolveCommand.execute(context, options, paths)),
+        #[cfg(feature = "network")]
+        UserCommandKind::Ping => Box::pin(PingCommand.execute(context, options, paths)),
+        #[cfg(feature = "network")]
+        UserCommandKind::Ip => Box::pin(IpCommand.execute(context, options, paths)),
+        UserCommandKind::PrintWorkingDirectory => {
+            Box::pin(PrintWorkingDirectoryCommand.execute(context, options, paths))
+        }
+        UserCommandKind::Realpath => {
+            Box::pin(realpath::RealpathCommand.execute(context, options, paths))
+        }
+        UserCommandKind::PrintEnvironmentVariable => {
+            Box::pin(PrintEnvironmentVariableCommand.execute(context, options, paths))
+        }
+        UserCommandKind::Which => Box::pin(WhichCommand.execute(context, options, paths)),
+        UserCommandKind::WordCount => Box::pin(WordCountCommand.execute(context, options, paths)),
+        UserCommandKind::Head => Box::pin(HeadCommand.execute(context, options, paths)),
+        UserCommandKind::Tail => Box::pin(TailCommand.execute(context, options, paths)),
+        #[cfg(feature = "time-zone-command")]
+        UserCommandKind::TimeZone => {
+            Box::pin(time_zone::TimeZoneCommand.execute(context, options, paths))
+        }
+        #[cfg(feature = "wifi-command")]
+        UserCommandKind::Wifi => Box::pin(WifiCommand.execute(context, options, paths)),
+        #[cfg(feature = "mqtt-command")]
+        UserCommandKind::Mqtt => Box::pin(mqtt::MqttCommand.execute(context, options, paths)),
+        UserCommandKind::Touch => Box::pin(TouchCommand.execute(context, options, paths)),
+        UserCommandKind::Sleep => Box::pin(SleepCommand.execute(context, options, paths)),
+        UserCommandKind::Help => Box::pin(help::HelpCommand.execute(context, options, paths)),
+        UserCommandKind::Tree => Box::pin(TreeCommand.execute(context, options, paths)),
+        UserCommandKind::Find => Box::pin(FindCommand.execute(context, options, paths)),
+        UserCommandKind::Move => Box::pin(MoveCommand.execute(context, options, paths)),
+        UserCommandKind::Copy => Box::pin(CopyCommand.execute(context, options, paths)),
+        UserCommandKind::Link => Box::pin(ln::LinkCommand.execute(context, options, paths)),
+        UserCommandKind::ReadLink => Box::pin(ln::ReadLinkCommand.execute(context, options, paths)),
+        #[cfg(feature = "log-command")]
+        UserCommandKind::Log => Box::pin(log::LogCommand.execute(context, options, paths)),
+        #[cfg(feature = "time-commands")]
+        UserCommandKind::Date => Box::pin(DateCommand.execute(context, options, paths)),
+        #[cfg(feature = "time-commands")]
+        UserCommandKind::Uptime => Box::pin(UptimeCommand.execute(context, options, paths)),
+        #[cfg(feature = "time-commands")]
+        UserCommandKind::RealTimeClock => {
+            Box::pin(RealTimeClockCommand.execute(context, options, paths))
+        }
+        // `sudo` reads a password from the Shell's own input, so the Shell runs
+        // it before resolving built-ins and it never reaches this dispatch.
+        UserCommandKind::Sudo => Box::pin(ready(Err(crate::Error::SudoUsage))),
+    }
+}
+
 pub async fn dispatch_user_command<'a, I, C>(
     kind: UserCommandKind,
     context: &mut C,
@@ -411,117 +534,7 @@ where
     I: Iterator<Item = &'a str>,
     C: CommandContext,
 {
-    let result = match kind {
-        UserCommandKind::True => Ok(()),
-        UserCommandKind::False => Err(crate::Error::ExitStatus(core::num::NonZeroUsize::MIN)),
-        UserCommandKind::Poweroff => {
-            power::execute(context, options, xila::lifecycle::Action::PowerOff).await
-        }
-        UserCommandKind::Reboot => {
-            power::execute(context, options, xila::lifecycle::Action::Restart).await
-        }
-        #[cfg(feature = "factory-reset")]
-        UserCommandKind::Reset => reset::execute(context, options).await,
-        UserCommandKind::Exit => ExitCommand.execute(context, options, paths).await,
-        UserCommandKind::ChangeDirectory => {
-            ChangeDirectoryCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::Echo => EchoCommand.execute(context, options, paths).await,
-        UserCommandKind::List => ListCommand.execute(context, options, paths).await,
-        UserCommandKind::Clear => ClearCommand.execute(context, options, paths).await,
-        #[cfg(feature = "crash-command")]
-        UserCommandKind::Crash => crash::CrashCommand.execute(context, options, paths).await,
-        UserCommandKind::Chmod => ChmodCommand.execute(context, options, paths).await,
-        UserCommandKind::Concatenate => ConcatenateCommand.execute(context, options, paths).await,
-        UserCommandKind::Grep => grep::GrepCommand.execute(context, options, paths).await,
-        UserCommandKind::Statistics => StatisticsCommand.execute(context, options, paths).await,
-        #[cfg(feature = "process-control")]
-        UserCommandKind::Processes => processes::list(context, options).await,
-        #[cfg(feature = "process-control")]
-        UserCommandKind::Stop => processes::stop(context, options).await,
-        UserCommandKind::CreateDirectory => {
-            CreateDirectoryCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::SetEnvironmentVariable => {
-            SetEnvironmentVariableCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::RemoveEnvironmentVariable => {
-            RemoveEnvironmentVariableCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::RemoveFile => RemoveFileCommand.execute(context, options, paths).await,
-        UserCommandKind::RemoveDirectory => {
-            RemoveDirectoryCommand
-                .execute(context, options, paths)
-                .await
-        }
-        #[cfg(feature = "network")]
-        UserCommandKind::WebRequest => WebRequestCommand.execute(context, options, paths).await,
-        #[cfg(feature = "network")]
-        UserCommandKind::DnsResolve => DnsResolveCommand.execute(context, options, paths).await,
-        #[cfg(feature = "network")]
-        UserCommandKind::Ping => PingCommand.execute(context, options, paths).await,
-        #[cfg(feature = "network")]
-        UserCommandKind::Ip => IpCommand.execute(context, options, paths).await,
-        UserCommandKind::PrintWorkingDirectory => {
-            PrintWorkingDirectoryCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::Realpath => {
-            realpath::RealpathCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::PrintEnvironmentVariable => {
-            PrintEnvironmentVariableCommand
-                .execute(context, options, paths)
-                .await
-        }
-        UserCommandKind::Which => WhichCommand.execute(context, options, paths).await,
-        UserCommandKind::WordCount => WordCountCommand.execute(context, options, paths).await,
-        UserCommandKind::Head => HeadCommand.execute(context, options, paths).await,
-        UserCommandKind::Tail => TailCommand.execute(context, options, paths).await,
-        #[cfg(feature = "time-zone-command")]
-        UserCommandKind::TimeZone => {
-            time_zone::TimeZoneCommand
-                .execute(context, options, paths)
-                .await
-        }
-        #[cfg(feature = "wifi-command")]
-        UserCommandKind::Wifi => WifiCommand.execute(context, options, paths).await,
-        #[cfg(feature = "mqtt-command")]
-        UserCommandKind::Mqtt => mqtt::MqttCommand.execute(context, options, paths).await,
-        UserCommandKind::Touch => TouchCommand.execute(context, options, paths).await,
-        UserCommandKind::Sleep => SleepCommand.execute(context, options, paths).await,
-        UserCommandKind::Help => help::HelpCommand.execute(context, options, paths).await,
-        UserCommandKind::Tree => TreeCommand.execute(context, options, paths).await,
-        UserCommandKind::Find => FindCommand.execute(context, options, paths).await,
-        UserCommandKind::Move => MoveCommand.execute(context, options, paths).await,
-        UserCommandKind::Copy => CopyCommand.execute(context, options, paths).await,
-        UserCommandKind::Link => ln::LinkCommand.execute(context, options, paths).await,
-        UserCommandKind::ReadLink => ln::ReadLinkCommand.execute(context, options, paths).await,
-        #[cfg(feature = "log-command")]
-        UserCommandKind::Log => log::LogCommand.execute(context, options, paths).await,
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::Date => DateCommand.execute(context, options, paths).await,
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::Uptime => UptimeCommand.execute(context, options, paths).await,
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::RealTimeClock => {
-            RealTimeClockCommand.execute(context, options, paths).await
-        }
-        // `sudo` reads a password from the Shell's own input, so the Shell runs
-        // it before resolving built-ins and it never reaches this dispatch.
-        UserCommandKind::Sudo => Err(crate::Error::SudoUsage),
-    };
+    let result = start_user_command(kind, context, options, paths).await;
 
     match result {
         Err(crate::Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {

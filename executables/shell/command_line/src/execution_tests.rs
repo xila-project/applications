@@ -71,6 +71,27 @@ async fn write_file(shell: &Shell, path: &str, bytes: &[u8]) {
 }
 
 #[task::test]
+async fn shell_futures_reserve_no_space_for_rare_states() {
+    use core::mem::{size_of, size_of_val};
+
+    let mut shell = shell().await;
+    let streams = size_of::<Standard<'static>>();
+    let arguments = size_of_val(&shell.run_arguments(&[]));
+    let pipeline = size_of_val(&shell.run_pipeline(&[]));
+    // `sudo`, a built-in and the launch of a program have their own blocks.
+    assert!(arguments < size_of_val(&shell.sudo(&[])));
+    // A line holds the original streams one time during a redirection.
+    assert!(pipeline < arguments + 2 * streams);
+    // A line without a pipe reserves no space for the stages.
+    assert!(pipeline < size_of_val(&shell.run_stages(&[])));
+
+    let session = size_of_val(&shell.main(Vec::new()));
+    let entry = size_of_val(&crate::main(shell.standard, Vec::new()));
+    // The shell already owns the streams when the entry future starts.
+    assert!(entry < session + size_of::<Shell>() + streams);
+}
+
+#[task::test]
 async fn launched_scripts_inherit_the_callers_directory() {
     let mut shell = shell().await;
     mount_executables!(
