@@ -100,8 +100,21 @@ async fn cut_power(
             assert!(known, "{count} writes, {version:?}: {file:?}");
         }
 
-        // A recovery gives the installed version its services.
+        #[cfg(feature = "fleet")]
+        let pending = crate::services::pending(&mut storage).await.unwrap();
+        // A boot clears the static data.
+        #[cfg(feature = "fleet")]
+        crate::fleet::RESTART_NEEDED.store(false, Ordering::Relaxed);
+
+        // A recovery gives the installed version its services. The task of the fleet
+        // then restarts the device, also when a person ran the command.
         package(&mut device.standard, &["recover"]).await.unwrap();
+        #[cfg(feature = "fleet")]
+        assert_eq!(
+            crate::fleet::RESTART_NEEDED.load(Ordering::Relaxed),
+            !pending.is_empty(),
+            "{count} writes"
+        );
         let version = device.installed_version().await;
         let files = installed(&device).await;
         assert_eq!(

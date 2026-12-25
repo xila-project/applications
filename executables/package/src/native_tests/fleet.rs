@@ -18,7 +18,7 @@ const FIRST: &str = "example.xila.first";
 const LAST: &str = "example.xila.last";
 
 /// The list of the group `north`. The key of generation `n` is `signer(20 + n)`.
-fn list(version: u64, packages: &[&Fixture<'_>]) -> FleetList {
+pub(super) fn list(version: u64, packages: &[&Fixture<'_>]) -> FleetList {
     let packages: Vec<_> = packages
         .iter()
         .map(|fixture| FleetPackage {
@@ -59,7 +59,7 @@ fn file(list: &FleetList) -> Vec<u8> {
     file
 }
 
-fn publish(registry: &Registry, list: &FleetList) {
+pub(super) fn publish(registry: &Registry, list: &FleetList) {
     let mut pages = registry.pages.lock().unwrap();
     pages
         .files
@@ -209,7 +209,7 @@ fn named<'a>(name: &'a str, version: &'a str, developer: &'a SigningKey) -> Fixt
 
 /// A device of the fleet, with the empty list 1. `approved` permits services and
 /// restarts.
-async fn member(approved: bool) -> (Device, Registry) {
+pub(super) async fn member(approved: bool) -> (Device, Registry) {
     let device = Device::new().await;
     let registry = Registry::mount(&device).await;
     publish(&registry, &list(1, &[]));
@@ -615,7 +615,7 @@ async fn services_need_the_approval_of_the_fleet() {
         ..Fixture::native("1.0.0", &developer)
     };
     for approved in [false, true] {
-        let (device, mut registry) = member(approved).await;
+        let (mut device, mut registry) = member(approved).await;
         registry.publish(&[&release]);
         publish(&registry, &list(2, &[&release]));
         let (succeeded, _, errors) = output(&device, APPLY).await;
@@ -626,6 +626,11 @@ async fn services_need_the_approval_of_the_fleet() {
         } else {
             assert!(errors.contains("--allow-services"), "{errors}");
             assert_eq!(version(&device, NAME).await, None);
+            // The task counts this refusal, because it repeats the download.
+            let session = transaction::begin(device.vfs, device.task).await;
+            let mut session = session.unwrap();
+            let result = crate::fleet::apply(&mut device.standard, &mut session).await;
+            assert!(result.is_err() && session.archive_read);
         }
     }
 }
@@ -660,4 +665,135 @@ async fn an_upgrade_keeps_the_approval_of_the_same_services() {
         assert!(errors.contains("--allow-services"), "{errors}");
         assert_eq!(version(&device, NAME).await.as_deref(), Some("1.1.0"));
     }
+}
+
+/// The task applies the list and stops at the termination signal, which the test
+/// server sends with the archive.
+#[task::test]
+async fn the_task_applies_the_list_without_a_person() {
+    let (device, mut registry) = member(true).await;
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    registry.publish(&[&release]);
+    publish(&registry, &list(2, &[&release]));
+    let context = device.standard.context;
+    {
+        let mut pages = registry.pages.lock().unwrap();
+        // The first check has no connection.
+        pages.disconnect = Some(LIST_PATH.into());
+        pages.terminate = Some((context.task_manager, device.task));
+    }
+    crate::fleet::schedule::run(
+        context,
+        device.task,
+        core::time::Duration::from_micros(10),
+        #[cfg(feature = "code-store")]
+        code_store::Index::blank(),
+    )
+    .await;
+    assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+    assert_eq!(registry.pages.lock().unwrap().archive_requests, 1);
+}
+
+/// The next checks must not fill the flash memory again each hour.
+#[task::test]
+async fn a_full_file_system_counts_as_a_refused_archive() {
+    let (mut device, mut registry) = member(false).await;
+    // The archive does not fit in the other 128 KiB of the disk.
+    let space = alloc::vec![0; 384 * 1024];
+    write(device.vfs, device.task, "/temporary/space", &space).await;
+    let developer = signer(1);
+    let bytes = alloc::vec![0x55; 128 * 1024];
+    let mut large = Fixture::native("1.0.0", &developer);
+    large.program_bytes = &bytes;
+    registry.publish(&[&large]);
+    publish(&registry, &list(2, &[&large]));
+    let (_, _, errors) = output(&device, APPLY).await;
+    assert!(errors.contains("cannot write download"), "{errors}");
+    let mut session = transaction::begin(device.vfs, device.task).await.unwrap();
+    let result = crate::fleet::apply(&mut device.standard, &mut session).await;
+    assert!(result.is_err() && session.archive_read);
+}
+
+/// A power device that only accepts a restart.
+#[cfg(feature = "package-services")]
+struct Power;
+
+#[cfg(feature = "package-services")]
+impl MountOperations for Power {}
+#[cfg(feature = "package-services")]
+impl DirectCharacterDevice for Power {}
+
+#[cfg(feature = "package-services")]
+impl DirectBaseOperations for Power {
+    fn read(
+        &self,
+        _: &mut Context<'_>,
+        _: &mut [u8],
+        _: Size,
+    ) -> Poll<xila::io_error::Result<usize>> {
+        Poll::Ready(Ok(0))
+    }
+
+    fn write(&self, _: &mut Context<'_>, _: &[u8], _: Size) -> Poll<xila::io_error::Result<usize>> {
+        Poll::Ready(Ok(0))
+    }
+
+    fn control(
+        &self,
+        _: &mut Context<'_>,
+        _: xila::file_system::ControlCommandIdentifier,
+        _: &xila::shared::AnyByLayout,
+        output: &mut xila::shared::AnyByLayout,
+    ) -> Poll<xila::io_error::Result<()>> {
+        *output.cast_mutable().unwrap() = xila::lifecycle::Action::Restart.capability().0;
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// Run one check of the task. Return whether it ended without an error.
+#[cfg(feature = "package-services")]
+async fn check(device: &Device) -> bool {
+    let checked = crate::fleet::schedule::run_check(
+        device.standard.context,
+        device.task,
+        None,
+        #[cfg(feature = "code-store")]
+        code_store::Index::blank(),
+    );
+    checked.await.is_ok()
+}
+
+/// The check ends with an error after the change of a service. The next one finds
+/// no difference in this package.
+#[cfg(feature = "package-services")]
+#[task::test]
+async fn a_necessary_restart_stays_until_it_happens() {
+    use xila::lifecycle::{Action, POWER_DEVICE_PATH, SYSTEM};
+
+    let (device, mut registry) = member(true).await;
+    let (context, vfs, task) = (device.standard.context, device.vfs, device.task);
+    vfs.mount_character_device(task, POWER_DEVICE_PATH, Power)
+        .await
+        .unwrap();
+    let developer = signer(1);
+    let service = Fixture {
+        services: &[("services/logger.json", r#"{"executable":"/logger"}"#)],
+        ..named(FIRST, "1.0.0", &developer)
+    };
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&service, &last]);
+    publish(&registry, &list(2, &[&service, &last]));
+    // The signal comes with the first archive, so the check stops before the second
+    // package. The shutdown that sent the signal needs no other request.
+    registry.pages.lock().unwrap().terminate = Some((context.task_manager, task));
+    assert!(!check(&device).await);
+    assert_eq!(version(&device, FIRST).await.as_deref(), Some("1.0.0"));
+    assert_eq!(version(&device, LAST).await, None);
+    assert!(SYSTEM.is_running());
+
+    context.task_manager.pop_signal(task).unwrap();
+    assert!(check(&device).await);
+    assert_eq!(version(&device, LAST).await.as_deref(), Some("1.0.0"));
+    assert_eq!(SYSTEM.action(), Some(Action::Restart));
 }

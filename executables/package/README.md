@@ -343,10 +343,10 @@ program in place of the WebAssembly runtime. To prevent it:
 - As the publisher, withdraw the failed version in the repository. No device then
   installs it from there.
 
-If the device follows the list of a fleet that contains the package, the next
-`package fleet apply` undoes the rollback: it installs the version of the list
-again. The command gives a warning before the change. To prevent it, the owner of
-the fleet signs a list with the working version.
+If the device follows the list of a fleet that contains the package, the next check undoes
+the rollback: `package fleet apply`, or the task of `start_fleet` without a person,
+installs the version of the list again. The command gives a warning before the change. To
+prevent it, the owner of the fleet signs a list with the working version.
 
 See
 [decision 0083](../../documentation/decisions/0083-roll-back-a-package-from-its-previous-origin.md).
@@ -481,6 +481,12 @@ sudo rm /configuration/system/packages/fleet.list
 sudo rm /configuration/system/packages/fleet.credential
 ```
 
+If the firmware runs the checks (see `start_fleet` below), a check can still be active after
+you remove `fleet.json`, and can write a file again. Run `sudo package recover` after the
+first command. While a check is active, it answers that another package operation is
+running: repeat it until it succeeds. At the end, `package fleet status` must say that the
+device is in no fleet.
+
 The device verifies `fleet.list` with the key of `fleet.json` at each check:
 
 - If the fleet key signed it for another fleet or group, the check stops with an error.
@@ -511,18 +517,44 @@ it a list that installs it.
 The command installs with the same code as `install` and `upgrade`. For each package
 that differs from the list, it reads the root, the index and the registry entry again,
 each with its signature: six HTTPS requests, then the archive. The index can have up to
-256 KiB. A refused package repeats these requests at each check. A refusal after the
-download, for example of its services, also repeats the archive. If the index does not
-contain the version, there are only four requests. A package without a difference sends no
-request.
+256 KiB. A refused package repeats these requests at each check. If the index does not
+contain the version, there are only four requests. A refusal after the download, for
+example of an incorrect archive or of its services, also repeats the archive. A full file
+system does the same. After three such checks of one list, the task waits for one day. A
+package without a difference sends no request.
 
 When another key signed the list, the command follows the records in `rotations/`
 from the saved key. It saves a new key only with an accepted list of this key.
 
 `status` uses no network. It compares the saved list with the installed packages.
 It also shows `restart-needed` when a service runs a program that is not installed
-any more. The command does not restart the device. `package list` marks each package of
-the list with `fleet`.
+any more. Only the task restarts the device, and only if `fleet.json` permits it. It then
+requests the restart after each check until the device restarts, also when a person ran
+`apply`, when the check ended with an error, or when the task or a package command finished
+a change of services that a power cut stopped. If this command runs before the board starts
+the services, the device restarts one time without need. Do not permit the restart on a device whose file system loses its
+writes at a restart, for example in RAM: this device installs the package again and
+restarts again. `package list` marks each package of the list with `fleet`.
+
+The firmware can call `start_fleet` one time at boot. It starts a task that first
+finishes or undoes a package operation that a power cut stopped, as each command that
+changes packages does. This repair needs no fleet and no network. It is skipped while
+another package command runs, because that command did it. The startup application does
+not wait for the repair, so it can start before its end. A board with a code store calls
+`start_fleet` after its `package recover` ended, because only one of them can run.
+
+The repair corrects only an operation that did not finish. It does not examine the files of
+an installed package. If a file is damaged later, the check still finds the recorded archive
+and changes nothing ([#783](https://github.com/xila-project/applications/issues/783)).
+Remove the package, and the next check installs it again.
+
+Then the task runs the check each hour, and after a failed connection sooner. It writes
+its results to the standard output and error of the device, as a service does, and each
+failed check to the log.
+
+A check holds the package lock. Each read of a download has a time limit, but the complete
+download has none. A very slow server can thus block the other package commands, and the
+task stops only at the end of the download.
 
 `upgrade --all` and the count of upgrades skip the packages of the list. The
 command stops if the device has a fleet without a usable saved list.

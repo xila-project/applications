@@ -182,6 +182,12 @@ pub struct Session {
     _lock: PackageLock,
     pub storage: VirtualStorage,
     pub recovery: Recovery,
+    /// The last installation read its complete archive, or could not write it.
+    #[cfg(feature = "fleet")]
+    pub archive_read: bool,
+    /// A change of the installed packages started, also one that failed.
+    #[cfg(all(feature = "fleet", feature = "code-store"))]
+    pub change_started: bool,
     /// The administrator accepts the services of the package.
     #[cfg(feature = "package-services")]
     pub allow_services: bool,
@@ -213,6 +219,16 @@ impl Session {
     }
 }
 
+#[cfg(all(feature = "fleet", feature = "code-store"))]
+impl Session {
+    /// Whether the code store can have an image without an owner, or miss one.
+    pub fn needs_reconciliation(&self) -> bool {
+        self.change_started
+            || self.recovery.transaction.is_some()
+            || !self.recovery.removed.is_empty()
+    }
+}
+
 /// Take the package lock, create the package directories and recover.
 /// The task must already be privileged.
 pub async fn begin(
@@ -223,6 +239,10 @@ pub async fn begin(
         _lock: lock()?,
         storage: VirtualStorage::new(vfs, task),
         recovery: Recovery::default(),
+        #[cfg(feature = "fleet")]
+        archive_read: false,
+        #[cfg(all(feature = "fleet", feature = "code-store"))]
+        change_started: false,
         #[cfg(feature = "package-services")]
         allow_services: false,
         #[cfg(feature = "discard-developer-key")]

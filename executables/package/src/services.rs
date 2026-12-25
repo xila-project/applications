@@ -447,11 +447,17 @@ pub async fn recover(session: &mut Session) {
         }
     };
     for package in packages {
-        session
-            .report
-            .push(match finish(&mut session.storage, &package).await {
-                Ok(()) => format!("Recovered the services of {package}."),
-                Err(problem) => format!("Cannot recover the services of {package}: {problem}"),
-            });
+        let finished = finish(&mut session.storage, &package).await;
+        // The boot did not start all the services of the package. A recovery that
+        // fails does not count: it can fail at each boot. One that succeeds deletes
+        // its marker, so it causes one restart.
+        #[cfg(feature = "fleet")]
+        if finished.is_ok() {
+            crate::fleet::RESTART_NEEDED.store(true, portable_atomic::Ordering::Relaxed);
+        }
+        session.report.push(match finished {
+            Ok(()) => format!("Recovered the services of {package}."),
+            Err(problem) => format!("Cannot recover the services of {package}: {problem}"),
+        });
     }
 }

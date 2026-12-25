@@ -303,3 +303,22 @@ async fn recover_an_upgrade_cut_in_each_write() {
 async fn recover_a_removal_cut_in_each_write() {
     cut(INSTALL, REMOVE).await;
 }
+
+/// The task has no command around it that gives the store to the installer.
+#[cfg(feature = "fleet")]
+#[task::test]
+async fn the_task_of_a_fleet_installs_a_program() {
+    let (device, mut registry) = fleet::member(true).await;
+    let key = signer(1);
+    let program = elf(1);
+    let mut release = Fixture::native("1.0.0", &key);
+    release.program_bytes = &program;
+    registry.publish(&[&release]);
+    fleet::publish(&registry, &fleet::list(2, &[&release]));
+    let context = device.standard.context;
+    let index = Index::open(None, &erased(BLOCKS));
+    let checked = crate::fleet::schedule::run_check(context, device.task, None, index).await;
+    assert!(checked.is_ok());
+    let generation = check(index, &device, PROGRAM, 1).await;
+    assert_eq!(active(index), [generation]);
+}

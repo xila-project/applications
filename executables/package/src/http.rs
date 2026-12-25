@@ -82,7 +82,7 @@ fn connection_failed(host: &str, problem: impl core::fmt::Display) -> String {
 }
 
 /// Whether `problem` is a failed connection, not an answer of the server.
-#[cfg(feature = "package-updates")]
+#[cfg(any(feature = "package-updates", feature = "fleet"))]
 pub fn is_connection_failure(problem: &str) -> bool {
     problem.starts_with(CONNECTION)
 }

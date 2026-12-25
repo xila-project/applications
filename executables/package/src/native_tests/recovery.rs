@@ -340,6 +340,49 @@ async fn recover_finishes_an_interrupted_upgrade_after_remount() {
     assert_eq!(recover(&mut device).await.trim(), "Nothing to recover.");
 }
 
+/// Each cut stops an upgrade after one more disk write. The task of the fleet
+/// repairs the package at its start: the device is in no fleet, and it has no
+/// network.
+#[cfg(feature = "fleet")]
+#[task::test]
+async fn the_fleet_task_repairs_an_upgrade_after_each_disk_write() {
+    use xila::task::signal::Signal;
+
+    let test = UpgradeTest::new().await;
+    let mut versions = Vec::new();
+    let mut missing = 0;
+    for writes in 0..=test.write_count().await {
+        let result = test.upgrade(writes).await;
+        let device = test.restart().await;
+        let before = device.installed_version().await;
+        missing += usize::from(before.is_none());
+        let tasks = device.standard.context.task_manager;
+        // The task stops when it starts to wait for its first check.
+        tasks.send_signal(device.task, Signal::Termination).unwrap();
+        crate::fleet::schedule::run(
+            device.standard.context,
+            device.task,
+            core::time::Duration::from_secs(1),
+            #[cfg(feature = "code-store")]
+            code_store::Index::blank(),
+        )
+        .await;
+        tasks.pop_signal(device.task).unwrap();
+        let version = device.installed_version().await;
+        let version = version.unwrap_or_else(|| panic!("no package after {writes} writes"));
+        // The upgrade never goes back after the new version is in its place.
+        assert!(before.is_none_or(|before| before == version || version == "2.0.0"));
+        assert!(result.is_err() || version == "2.0.0", "{writes} writes");
+        assert_complete(&device, &version).await;
+        assert_clean(&device).await;
+        if versions.last() != Some(&version) {
+            versions.push(version);
+        }
+    }
+    assert_eq!(versions, ["1.0.0", "2.0.0"]);
+    assert_ne!(missing, 0, "no cut left the device without the package");
+}
+
 /// A power cut during a creation can leave an entry without attributes, which
 /// the virtual file system refuses to open.
 #[task::test]

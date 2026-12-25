@@ -34,6 +34,8 @@ use xila_package_manifest::{
 #[cfg(feature = "package-services")]
 use crate::services;
 
+pub mod schedule;
+
 use crate::{
     http, install, repository,
     transaction::{LAYOUT, Session, VirtualStorage},
@@ -118,7 +120,7 @@ pub async fn warn_archive(
 /// Whether the device runs an older version of a service than the installed
 /// one. A service continues with its program until a restart of the device.
 #[cfg(feature = "package-services")]
-static RESTART_NEEDED: AtomicBool = AtomicBool::new(false);
+pub(crate) static RESTART_NEEDED: AtomicBool = AtomicBool::new(false);
 
 const NO_LIST: &str = "the fleet has no saved list; run `sudo package fleet apply`";
 const NO_FLEET: &str = "This device is in no fleet.";
@@ -227,6 +229,7 @@ async fn update_list(
         // limits the generation. So the server cannot make this loop endless.
         configuration.key = next_key(vfs, task, configuration)
             .await
+            // The first text shows a failed connection to the task.
             .map_err(|detail| format!("{detail}; {}", rejected(problem)))?;
         key_changed = true;
     };
@@ -264,15 +267,21 @@ async fn next_key(
 
 /// The result of a check.
 #[derive(Default)]
-struct Check {
+pub(crate) struct Check {
+    generation: u32,
     version: u64,
     changed: bool,
     failures: u32,
+    /// The packages of this list wait, and only the list was read.
+    paused: bool,
+    lost_connection: bool,
+    /// The device refused an archive after its download, or had no space for it.
+    refused_archive: bool,
 }
 
 /// `package fleet apply`: run one check and show its result.
 pub async fn apply(standard: &mut Standard<'static>, session: &mut Session) -> Result<(), String> {
-    let check = check(standard, session).await?;
+    let check = check(standard, session, None).await?;
     if check.failures != 0 {
         return Err(format!("failed packages: {}", check.failures));
     }
@@ -296,17 +305,27 @@ fn continue_before(
 }
 
 /// Read the list, then install the difference. A failed package does not stop
-/// the others, but a failed recovery does.
-async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Result<Check, String> {
+/// the others, but a failed recovery does. The packages of the list `paused`,
+/// with its key generation and its version, wait.
+async fn check(
+    standard: &mut Standard<'static>,
+    session: &mut Session,
+    paused: Option<(u32, u64)>,
+) -> Result<Check, String> {
     let context = standard.context;
     let vfs = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let mut configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
     let list = update_list(vfs, task, &mut configuration).await?;
     let mut check = Check {
+        generation: list.key_generation,
         version: list.version,
+        paused: paused == Some((list.key_generation, list.version)),
         ..Check::default()
     };
+    if check.paused {
+        return Ok(check);
+    }
     #[cfg(feature = "package-services")]
     {
         session.allow_services = configuration.allow_services;
@@ -323,6 +342,7 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
             }
             #[cfg(feature = "package-services")]
             let had_services = services::has(&mut session.storage, name).await;
+            session.archive_read = false;
             let installed = match &repository {
                 Ok(repository) => {
                     let mode = if !session.storage.exists(&LAYOUT.bundle(name)).await? {
@@ -361,14 +381,23 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
                 },
             };
             #[cfg(feature = "package-services")]
-            crate::write_report(standard, session).await?;
+            {
+                // An installation without space for its service files is an error, but
+                // its archive is installed, and the recovery can finish the services.
+                let is_installed = result.is_ok() || {
+                    let origin = repository::origin(vfs, task, name).await;
+                    origin.is_ok_and(|origin| origin.as_ref().is_some_and(same))
+                };
+                // Before each write, because a failed write ends the check.
+                if is_installed && (had_services || services::has(&mut session.storage, name).await)
+                {
+                    RESTART_NEEDED.store(true, Ordering::Relaxed);
+                }
+                crate::write_report(standard, session).await?;
+            }
             match result {
                 Ok(line) => {
                     check.changed = true;
-                    #[cfg(feature = "package-services")]
-                    if had_services || services::has(&mut session.storage, name).await {
-                        RESTART_NEEDED.store(true, Ordering::Relaxed);
-                    }
                     write_line(standard, &line).await?;
                 }
                 Err(problem) => {
@@ -380,6 +409,8 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
                             registry.url
                         ));
                     }
+                    check.lost_connection |= http::is_connection_failure(&problem);
+                    check.refused_archive |= session.archive_read;
                     let line = format!("package: {name}: {problem}");
                     write_error_line(standard, &line).await;
                 }
@@ -396,10 +427,19 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
             continue;
         }
         #[cfg(feature = "package-services")]
-        if services::has(&mut session.storage, name).await {
+        let had_services = services::has(&mut session.storage, name).await;
+        let removed = remove(session, vfs, task, name).await;
+        // A removal can fail after the bundle is not installed any more.
+        #[cfg(feature = "package-services")]
+        if had_services
+            && matches!(
+                session.storage.exists(&LAYOUT.bundle(name)).await,
+                Ok(false)
+            )
+        {
             RESTART_NEEDED.store(true, Ordering::Relaxed);
         }
-        remove(session, vfs, task, name).await?;
+        removed?;
         let line = format!("Removed {name}; its user data is kept.");
         write_line(standard, &line).await?;
         check.changed = true;
@@ -415,6 +455,10 @@ async fn remove(
     task: TaskIdentifier,
     name: &str,
 ) -> Result<(), String> {
+    #[cfg(feature = "code-store")]
+    {
+        session.change_started = true;
+    }
     // The removal deletes the origin, so it does not have to be valid.
     if repository::origin(vfs, task, name).await.is_err() {
         session.storage.ignored_record = Some(LAYOUT.origin(name));

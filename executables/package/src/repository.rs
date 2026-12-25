@@ -961,6 +961,8 @@ pub(crate) fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRota
         .collect()
 }
 
+const WRITE_FAILED: &str = "cannot write download";
+
 /// Streams the archive to a file while checking its exact size and SHA-256.
 struct Download {
     file: File<'static>,
@@ -973,16 +975,16 @@ impl Sink for Download {
             .as_mut()
             .ok_or("download already finished")?
             .update(bytes)
-            .map_err(|_| "archive is larger than its registry entry".to_string())?;
+            .map_err(|_| install::ARCHIVE_MISMATCH.to_string())?;
         let mut offset = 0;
         while offset < bytes.len() {
             let count = self
                 .file
                 .write(&bytes[offset..])
                 .await
-                .map_err(|e| error("cannot write download", e))?;
+                .map_err(|e| error(WRITE_FAILED, e))?;
             if count == 0 {
-                return Err("download write stalled".into());
+                return Err(error(WRITE_FAILED, "no progress"));
             }
             offset += count;
         }
@@ -1025,14 +1027,14 @@ async fn download(
             .take()
             .ok_or("download already finished")?
             .verify()
-            .map_err(|_| "archive size or SHA-256 differs from its registry entry".to_string())
+            .map_err(|_| install::ARCHIVE_MISMATCH.to_string())
     }
     .await;
     let close = sink
         .file
         .close(vfs)
         .await
-        .map_err(|e| error("cannot close download", e));
+        .map_err(|e| error(WRITE_FAILED, e));
     result.and(close)
 }
 
@@ -1230,8 +1232,19 @@ async fn apply(
         Some(_) => download(vfs, task, &found.entry, path).await,
         None => Ok(()),
     };
+    #[cfg(feature = "fleet")]
+    {
+        // A full file system must not cause a download at each check either.
+        session.archive_read = ready.as_ref().err().is_none_or(|problem| {
+            problem.starts_with(install::ARCHIVE_MISMATCH) || problem.starts_with(WRITE_FAILED)
+        });
+    }
     let result = match ready {
         Ok(()) => {
+            #[cfg(all(feature = "fleet", feature = "code-store"))]
+            {
+                session.change_started = true;
+            }
             let source = install::Source::Registry {
                 repository: &found.repository.name,
                 entry: &found.entry,
