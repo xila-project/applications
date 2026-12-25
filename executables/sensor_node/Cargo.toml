@@ -1,0 +1,19 @@
+[package]
+name = "xila-sensor-node"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Connects digital inputs, outputs and temperature sensors to Home Assistant, as a service without a screen."
+
+[lints]
+workspace = true
+
+[dependencies]
+mqtt_service = { workspace = true }
+one-wire-bus = { version = "1.0", default-features = false }
+wasm_response = { workspace = true }
+
+[lib]
+name = "sensor_node"

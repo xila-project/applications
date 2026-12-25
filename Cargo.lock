@@ -3015,6 +3015,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-sensor-node"
+version = "0.1.0"
+dependencies = [
+ "one-wire-bus",
+ "xila-mqtt-service",
+ "xila-wasm-response",
+]
+
+[[package]]
 name = "xila-serpent"
 version = "0.1.1"
 dependencies = [
