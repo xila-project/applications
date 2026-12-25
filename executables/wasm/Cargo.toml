@@ -53,7 +53,11 @@ c_bindings = [
 default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
 engine_wasmi = ["host_common", "dep:leb128fmt", "dep:wasmi", "memory_32"]
 engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
-code_store = ["engine_wamr", "xila/code_store", "wamr-rust-sdk/read_only_binary"]
+code_store = [
+  "engine_wamr",
+  "xila/code_store",
+  "wamr-rust-sdk/read_only_binary",
+]
 engine_wamr_fast_interpreter = ["engine_wamr", "wamr-rust-sdk/fast_interpreter"]
 # WAMR diagnostics: the guest call stack dump with function names when a
 # guest traps, and the WAMR log messages, sent to the Xila logger. Off by
