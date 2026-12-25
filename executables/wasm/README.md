@@ -757,11 +757,6 @@ same call.
 The SDK does the write only after a suspension by an import with an `i32`
 result. After any other suspension, it refuses the write.
 
-WAMR runs the start function during the instantiation, and that call cannot
-stop. `fd_read`, `fd_write` and `fd_control` return `EAGAIN` there when the device
-is not ready. Any other WASI call that waits in a start function traps with a
-message that names this cause.
-
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. WAMR supports byte or
 64 KiB memory pages. Its graphics calls go to the same Core executor as the
