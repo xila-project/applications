@@ -1,6 +1,7 @@
 //! Installs a signed package with a service on a virtual device, and starts its
 //! services as at a boot. The commands run in the Xila shell as root.
 
+use crate::network_guest::GUEST;
 use core::{
     task::{Context, Poll},
     time::Duration,
@@ -28,9 +29,9 @@ const ERRORS: &str = "/devices/standard_io/error";
 const SHELL: &str = "/applications/executables/command_line_shell";
 const KEY: &str = "/temporary/package.pub";
 /// The unit of the delays between two starts of a service, one second on a
-/// board. A service that runs for 60 units gets all its starts again, so a slow
-/// computer needs a long unit.
-const UNIT: Duration = Duration::from_millis(50);
+/// board. A service that runs for 60 units gets all its starts again. A slow
+/// computer needs seconds to load a program, so the unit is not shorter.
+const UNIT: Duration = Duration::from_millis(200);
 
 /// Collects the standard error of the services and of the shell.
 pub async fn mount_messages(context: &'static ExecutableContext, task: TaskIdentifier) {
@@ -75,6 +76,18 @@ pub async fn prepare(context: &'static ExecutableContext, task: TaskIdentifier) 
     )
     .await
     .unwrap();
+}
+
+/// Removes the program of the test from the disk, which needs the room for the
+/// package. Returns the program.
+pub async fn take_program(context: &'static ExecutableContext, task: TaskIdentifier) -> Vec<u8> {
+    let vfs = context.virtual_file_system;
+    let mut program = Vec::new();
+    File::read_from_path(vfs, task, GUEST, &mut program)
+        .await
+        .unwrap();
+    vfs.remove(task, GUEST).await.unwrap();
+    program
 }
 
 /// A signed package with one program and one service.
@@ -162,9 +175,9 @@ pub async fn with_limit(
     task: TaskIdentifier,
     future: impl Future<Output = ()>,
 ) {
-    let limit = task::sleep(Duration::from_secs(20));
+    let limit = task::sleep(Duration::from_secs(60));
     if let Either::Second(()) = select(future, limit).await {
-        panic!("no end after 20 seconds: {}", errors(context, task).await);
+        panic!("no end after 60 seconds: {}", errors(context, task).await);
     }
 }
 
