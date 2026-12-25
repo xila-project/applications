@@ -122,17 +122,18 @@ async fn overwrite(
 }
 
 async fn run(standard: &Standard<'static>, arguments: &[&str]) -> Result<(), usize> {
-    wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT)
-        .execute(
-            standard.duplicate().await.unwrap(),
-            arguments
-                .iter()
-                .map(|argument| argument.to_string())
-                .collect(),
-            Arc::new(wasm::ExecutionControl::new()),
-        )
-        .await
-        .map_err(|status| status.get())
+    let future = wasm::WasmExecutable::new(wasm::WasmiEngine::DEFAULT).execute(
+        standard.duplicate().await.unwrap(),
+        arguments
+            .iter()
+            .map(|argument| argument.to_string())
+            .collect(),
+        Arc::new(wasm::ExecutionControl::new()),
+    );
+    // The runner keeps this future as long as the guest.
+    let size = size_of_val(&future);
+    assert!(size <= 4352, "{size} bytes");
+    future.await.map_err(|status| status.get())
 }
 
 async fn read(

@@ -1,4 +1,5 @@
 use alloc::{
+    boxed::Box,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -214,9 +215,21 @@ async fn write_line(file: &mut File<'_>, line: &str) {
     let _ = file.write_line(line.as_bytes()).await;
 }
 
-pub(super) async fn execute<E: Engine>(
+/// The streams are in a block of their own: this future exists as long as the
+/// guest, and an async function stores its arguments two times.
+pub(super) fn execute<E: Engine>(
     engine: E,
-    mut standard: Standard<'static>,
+    standard: Standard<'static>,
+    arguments: Vec<String>,
+    control: Arc<ExecutionControl>,
+    options: LaunchOptions,
+) -> impl Future<Output = core::result::Result<(), NonZeroUsize>> {
+    execute_body(engine, Box::new(standard), arguments, control, options)
+}
+
+async fn execute_body<E: Engine>(
+    engine: E,
+    mut standard: Box<Standard<'static>>,
     arguments: Vec<String>,
     control: Arc<ExecutionControl>,
     options: LaunchOptions,
@@ -252,11 +265,21 @@ pub(super) async fn execute<E: Engine>(
         }
     };
 
+    // The guest owns the streams. The runner keeps an error stream of its own to
+    // report a failure.
+    let mut error_stream = match launch_step(standard.standard_error.duplicate()).await {
+        Ok(stream) => stream,
+        Err(error) => {
+            write_line(standard.error(), &error_message::<E>(&error.into())).await;
+            return Err(NonZeroUsize::new(1).unwrap());
+        }
+    };
+
     let path = arguments.path;
     match main_inner(
         engine,
         task,
-        &standard,
+        standard,
         arguments,
         guest_arguments.to_vec(),
         control,
@@ -269,7 +292,7 @@ pub(super) async fn execute<E: Engine>(
         Err(Error::Interrupted) => Err(NonZeroUsize::new(1).unwrap()),
         Err(Error::Integrity(error)) => {
             write_line(
-                standard.error(),
+                &mut error_stream,
                 &format!("wasm: refusing to run {path}: {error}"),
             )
             .await;
@@ -277,21 +300,24 @@ pub(super) async fn execute<E: Engine>(
         }
         Err(Error::Limit(error)) => {
             write_line(
-                standard.error(),
+                &mut error_stream,
                 &format!("wasm: refusing to run {path}: {error}"),
             )
             .await;
             Err(NonZeroUsize::new(1).unwrap())
         }
         Err(error) => {
-            let message = if E::DEBUG_ERRORS {
-                format!("Error: {error:?}")
-            } else {
-                format!("Error: {error}")
-            };
-            write_line(standard.error(), &message).await;
+            write_line(&mut error_stream, &error_message::<E>(&error)).await;
             Err(NonZeroUsize::new(1).unwrap())
         }
+    }
+}
+
+fn error_message<E: Engine>(error: &Error) -> String {
+    if E::DEBUG_ERRORS {
+        format!("Error: {error:?}")
+    } else {
+        format!("Error: {error}")
     }
 }
 
@@ -450,10 +476,24 @@ fn poll_launch_io<F: Future>(
     operation.poll(context)
 }
 
+/// Run a step of the launch in a block of its own, which is free at the end of
+/// the step. The future of the runner exists as long as the guest.
+fn launch_step<F: Future>(operation: F) -> impl Future<Output = F::Output> {
+    let mut operation = Box::pin(operation);
+    core::future::poll_fn(move |context| poll_launch_io(operation.as_mut(), context))
+}
+
+/// Move the value out and free its block. A move out of a box alone keeps the block until
+/// the box leaves its scope.
+#[expect(clippy::boxed_local, reason = "the function frees the box")]
+fn unbox<T>(value: Box<T>) -> T {
+    *value
+}
+
 async fn main_inner<E: Engine>(
     engine: E,
     task: xila::task::TaskIdentifier,
-    standard: &Standard<'static>,
+    standard: Box<Standard<'static>>,
     arguments: WasmArguments<'_>,
     guest_arguments: Vec<String>,
     control: Arc<ExecutionControl>,
@@ -475,18 +515,16 @@ async fn main_inner<E: Engine>(
     #[cfg_attr(not(feature = "code_store"), allow(clippy::never_loop))]
     loop {
         // Refuse an executable before provisioning anything on its behalf.
-        let source = {
-            let mut reading = core::pin::pin!(read_executable(
-                path,
-                arguments.developer_mode,
-                options.source_limit,
-                E::SOURCE_HEADROOM,
-                context,
-                #[cfg(feature = "code_store")]
-                lookup.take(),
-            ));
-            core::future::poll_fn(|context| poll_launch_io(reading.as_mut(), context)).await?
-        };
+        let source = launch_step(read_executable(
+            path,
+            arguments.developer_mode,
+            options.source_limit,
+            E::SOURCE_HEADROOM,
+            context,
+            #[cfg(feature = "code_store")]
+            lookup.take(),
+        ))
+        .await?;
         #[cfg(feature = "code_store")]
         let stored = matches!(source, ModuleBytes::Stored(_));
         let (runtime, source) = match source {
@@ -529,10 +567,12 @@ async fn main_inner<E: Engine>(
         if let Some(application_name) = application_name {
             let user = context.task_manager.get_user(task)?;
             // The directory lives in the home recorded in the user's account.
-            let application_directory = context
-                .virtual_file_system
-                .ensure_user_application_directories(task, user, application_name)
-                .await?;
+            let application_directory = launch_step(
+                context
+                    .virtual_file_system
+                    .ensure_user_application_directories(task, user, application_name),
+            )
+            .await?;
             let configuration = application_directory
                 .clone()
                 .append("configuration")
@@ -554,12 +594,8 @@ async fn main_inner<E: Engine>(
             )?;
         }
 
-        let standard = {
-            let mut duplication = core::pin::pin!(standard.duplicate());
-            core::future::poll_fn(|context| poll_launch_io(duplication.as_mut(), context)).await?
-        };
         let launch = GuestLaunch {
-            standard,
+            standard: unbox(standard),
             task,
             control,
             options,
@@ -567,7 +603,7 @@ async fn main_inner<E: Engine>(
             path,
             arguments: guest_arguments,
         };
-        let mut instance = engine.instantiate(&mut module, launch).await?;
+        let mut instance = launch_step(engine.instantiate(&mut module, launch)).await?;
         let mut status = engine.call(&mut instance).await?;
         while let CallStatus::Suspended(continuation) = status {
             status = engine.resume(&mut instance, continuation).await?;
