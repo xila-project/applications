@@ -66,6 +66,10 @@ impl FactoryResetSection {
         true
     }
 
+    pub(super) fn is_pending(&self) -> bool {
+        self.pending
+    }
+
     /// Run the confirmed operation without holding the graphics lock.
     /// Return true when the lifecycle supervisor accepts the restart.
     pub(super) async fn run_pending(

@@ -23,7 +23,7 @@ mod file_operations;
 use alloc::string::String;
 use alloc::{boxed::Box, vec::Vec};
 use core::num::NonZeroUsize;
-use xila::executable::{self, ExecutableTrait, Standard};
+use xila::executable::{self, ExecutableContext, ExecutableTrait, Standard};
 use xila::task::TaskIdentifier;
 use xila::virtual_file_system::VirtualFileSystem;
 
@@ -44,21 +44,24 @@ impl FileManagerExecutable {
 
 impl ExecutableTrait for FileManagerExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> executable::MainFuture {
-        Box::pin(main(standard, arguments))
+        Box::pin(main(standard.context, arguments))
     }
 }
 
 /// The first argument, when it is given, is the directory to open.
+///
+/// The file manager does not use the standard streams. A parameter would keep
+/// them open, and in memory, as long as the window.
 pub async fn main(
-    standard: Standard<'static>,
+    context: &'static ExecutableContext,
     arguments: Vec<String>,
 ) -> core::result::Result<(), NonZeroUsize> {
     let directory = arguments.first().map_or("/", String::as_str);
-    let mut file_manager = FileManager::new(standard.context, directory)
+    let mut file_manager = FileManager::new(context, directory)
         .await
         .map_err(|_| NonZeroUsize::new(1).unwrap())?;
 
-    let task_manager = standard.context.task_manager;
+    let task_manager = context.task_manager;
     let task = task_manager.get_current_task_identifier().await;
     // A stop request wakes the wait for events.
     while !task_manager.termination_requested(task) && file_manager.handle_events().await {}

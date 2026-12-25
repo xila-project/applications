@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use alloc::ffi::CString;
+use alloc::{boxed::Box, ffi::CString};
 use core::{ffi::CStr, ptr::null_mut};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
@@ -314,9 +314,13 @@ impl AppearanceTab {
     /// Apply the recorded change and save it. The caller must not hold the
     /// graphics lock.
     pub async fn run_pending(&mut self, graphics_manager: &'static graphics::Manager) {
-        let Some(change) = self.pending.take() else {
-            return;
-        };
+        if let Some(change) = self.pending.take() {
+            // A block of its own, as for the change of the password.
+            Box::pin(self.apply_change(graphics_manager, change)).await;
+        }
+    }
+
+    async fn apply_change(&mut self, graphics_manager: &'static graphics::Manager, change: Change) {
         match change {
             // The brightness is applied at once, while the slider moves, and
             // saved when it settles: after a drag, or after each keypad step.

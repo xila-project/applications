@@ -58,8 +58,7 @@ async fn main() {
 #[task::test]
 async fn stops_on_a_termination_request() {
     use core::time::Duration;
-    use xila::executable::ExecutableTrait;
-    use xila::executable::mount_executables;
+    use xila::executable::{ExecutableTrait, Standard, mount_executables};
     use xila::file_system::AccessFlags;
     use xila::io_error::Kind;
 
@@ -83,7 +82,13 @@ async fn stops_on_a_termination_request() {
     let baseline_windows = windows().await.unwrap();
     let (application, identifier) = task_manager
         .spawn(parent, "Terminal", None, move |_| {
-            terminal::TerminalExecutable::main(standard, vec![])
+            let future = terminal::TerminalExecutable::main(standard, vec![]);
+            // The program keeps this future as long as its window. The future must not hold the
+            // standard streams, which an async function stores two times.
+            let size = size_of_val(&*future);
+            let limit = 2 * size_of::<Standard>();
+            assert!(size < limit, "{size} bytes, limit {limit}");
+            future
         })
         .await
         .unwrap();

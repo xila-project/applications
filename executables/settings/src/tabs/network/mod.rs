@@ -2,6 +2,7 @@ mod interface;
 
 use crate::{Error, Result};
 use alloc::{
+    boxed::Box,
     ffi::CString,
     string::{String, ToString},
     vec::Vec,
@@ -205,7 +206,8 @@ impl NetworkTab {
             {
                 return;
             }
-            let result = match self.read_interfaces().await {
+            // The state of the read is large, and the read is rare.
+            let result = match Box::pin(self.read_interfaces()).await {
                 Ok(interfaces) => {
                     let _guard = graphics_manager.lock().await;
                     self.show_interfaces(&interfaces)
@@ -271,12 +273,12 @@ impl NetworkTab {
             return;
         };
         log::information!("Opening configuration panel for interface: {}", interface);
-        match InterfacePanel::new(
+        match Box::pin(InterfacePanel::new(
             self.context,
             interface,
             self.tab_container,
             graphics_manager,
-        )
+        ))
         .await
         {
             Ok(panel) => {

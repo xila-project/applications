@@ -1,4 +1,5 @@
 use crate::error::Result;
+use alloc::boxed::Box;
 use xila::graphics::{Event, lvgl};
 use xila::internationalization::t;
 
@@ -12,7 +13,7 @@ pub struct GeneralTab {
     tab_view: *mut lvgl::lv_obj_t,
     tab_container: *mut lvgl::lv_obj_t,
     /// Boxed: the section is the largest part of the Settings tabs.
-    time_zone: alloc::boxed::Box<TimeZoneSection>,
+    time_zone: Box<TimeZoneSection>,
 }
 
 impl GeneralTab {
@@ -27,7 +28,7 @@ impl GeneralTab {
             context,
             tab_view: core::ptr::null_mut(),
             tab_container: core::ptr::null_mut(),
-            time_zone: alloc::boxed::Box::new(TimeZoneSection::new(context)),
+            time_zone: Box::new(TimeZoneSection::new(context)),
         }
     }
 
@@ -96,14 +97,16 @@ impl GeneralTab {
         &mut self,
         graphics_manager: &'static xila::graphics::Manager,
     ) -> bool {
+        // Each operation runs in a block of its own, as for the password.
         #[cfg(feature = "factory-reset")]
         if let Some(section) = &mut self.factory_reset
-            && section.run_pending(self.context, graphics_manager).await
+            && section.is_pending()
+            && Box::pin(section.run_pending(self.context, graphics_manager)).await
         {
             return true;
         }
         if self.time_zone.has_pending_save() {
-            self.time_zone.save_pending(graphics_manager).await;
+            Box::pin(self.time_zone.save_pending(graphics_manager)).await;
         }
         false
     }
