@@ -794,8 +794,7 @@ impl Registry {
                 size: listed.size,
                 withdrawn: self
                     .withdrawn
-                    .iter()
-                    .any(|version| *version == (fixture.name, fixture.version))
+                    .contains(&(fixture.name, fixture.version))
                     .then(|| WITHDRAWAL_REASON.into()),
             });
             archives.push((url, archive));
