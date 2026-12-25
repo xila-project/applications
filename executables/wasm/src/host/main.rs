@@ -16,7 +16,7 @@ use xila::{
 
 use super::{
     CallStatus, Engine, EngineSettings, Error, ExecutionControl, GuestLaunch, Result, Translation,
-    integrity,
+    integrity::{self, ModuleBytes},
     limits::{Limit, allocate_source, check_source_size},
 };
 
@@ -411,26 +411,31 @@ async fn read_executable(
     maximum_size: usize,
     source_headroom: usize,
     context: &'static ExecutableContext,
-) -> Result<Vec<u8>> {
+    #[cfg(feature = "code_store")] lookup: Option<super::CodeStoreLookup>,
+) -> Result<ModuleBytes> {
     match integrity::classify(path)? {
         integrity::Origin::Package {
             identifier,
             executable,
         } => {
             let task = context.task_manager.get_current_task_identifier().await;
-            Ok(integrity::read_package_executable(
+            Ok(integrity::read_package_source(
                 context.virtual_file_system,
                 task,
                 identifier,
                 executable,
                 maximum_size,
                 source_headroom,
+                #[cfg(feature = "code_store")]
+                lookup,
             )
             .await?)
         }
         integrity::Origin::Unmanaged if developer_mode => {
             log::warning!("Running unverified WebAssembly executable {path} in developer mode");
-            read_file(path, maximum_size, source_headroom, context).await
+            read_file(path, maximum_size, source_headroom, context)
+                .await
+                .map(ModuleBytes::File)
         }
         integrity::Origin::Unmanaged => Err(integrity::IntegrityError::Unmanaged.into()),
     }
@@ -465,83 +470,108 @@ async fn main_inner<E: Engine>(
         translation: arguments.translation.unwrap_or(defaults.translation),
     };
 
-    // Refuse an executable before provisioning anything on its behalf.
-    let source = {
-        let mut reading = core::pin::pin!(read_executable(
-            path,
-            arguments.developer_mode,
-            options.source_limit,
-            E::SOURCE_HEADROOM,
-            context,
-        ));
-        core::future::poll_fn(|context| poll_launch_io(reading.as_mut(), context)).await?
-    };
-    let (runtime, source) = engine.prepare(source, options, settings)?;
-    let mut module = engine.load(&runtime, source, options).await?;
+    #[cfg(feature = "code_store")]
+    let mut lookup = engine.code_store();
+    #[cfg_attr(not(feature = "code_store"), allow(clippy::never_loop))]
+    loop {
+        // Refuse an executable before provisioning anything on its behalf.
+        let source = {
+            let mut reading = core::pin::pin!(read_executable(
+                path,
+                arguments.developer_mode,
+                options.source_limit,
+                E::SOURCE_HEADROOM,
+                context,
+                #[cfg(feature = "code_store")]
+                lookup.take(),
+            ));
+            core::future::poll_fn(|context| poll_launch_io(reading.as_mut(), context)).await?
+        };
+        #[cfg(feature = "code_store")]
+        let stored = matches!(source, ModuleBytes::Stored(_));
+        let (runtime, source) = match source {
+            ModuleBytes::File(bytes) => engine.prepare(bytes, options, settings)?,
+            #[cfg(feature = "code_store")]
+            ModuleBytes::Stored(module) => {
+                let Ok(prepared) = engine.prepare_stored(module, options, settings) else {
+                    continue;
+                };
+                prepared
+            }
+        };
+        let mut module = match engine.load(&runtime, source, options).await {
+            Ok(module) => module,
+            // Drop the lease before opening and verifying the file again.
+            // Never retry after instantiation can have caused side effects.
+            #[cfg(feature = "code_store")]
+            Err(_) if stored => continue,
+            Err(error) => return Err(error),
+        };
 
-    // Application directory provisioning is a convenience for the Wasm runner,
-    // not a VFS permission override. The filesystem enforces ordinary UID/GID
-    // and mode bits. Core does not discover or identify application bundles.
-    let application_name = if let Some(rest) = path.strip_prefix("/applications/bundles/") {
-        rest.split('/').next()
-    } else {
-        path.strip_prefix("/applications/executables/")
-            .and_then(|file| file.rsplit('/').next())
-            .map(|name| name.strip_suffix(".wasm").unwrap_or(name))
-    }
-    .filter(|name| {
-        !name.is_empty()
-            && name.len() <= 96
-            && !matches!(*name, "." | "..")
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    });
-    if let Some(application_name) = application_name {
-        let user = context.task_manager.get_user(task)?;
-        // The directory lives in the home recorded in the user's account.
-        let application_directory = context
-            .virtual_file_system
-            .ensure_user_application_directories(task, user, application_name)
-            .await?;
-        let configuration = application_directory
-            .clone()
-            .append("configuration")
-            .ok_or(Error::InvalidPath)?;
-        let data = application_directory
-            .clone()
-            .append("data")
-            .ok_or(Error::InvalidPath)?;
-        let cache = application_directory
-            .append("cache")
-            .ok_or(Error::InvalidPath)?;
-        context.task_manager.set_environment_variables(
+        // Application directory provisioning is a convenience for the Wasm runner,
+        // not a VFS permission override. The filesystem enforces ordinary UID/GID
+        // and mode bits. Core does not discover or identify application bundles.
+        let application_name = if let Some(rest) = path.strip_prefix("/applications/bundles/") {
+            rest.split('/').next()
+        } else {
+            path.strip_prefix("/applications/executables/")
+                .and_then(|file| file.rsplit('/').next())
+                .map(|name| name.strip_suffix(".wasm").unwrap_or(name))
+        }
+        .filter(|name| {
+            !name.is_empty()
+                && name.len() <= 96
+                && !matches!(*name, "." | "..")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        });
+        if let Some(application_name) = application_name {
+            let user = context.task_manager.get_user(task)?;
+            // The directory lives in the home recorded in the user's account.
+            let application_directory = context
+                .virtual_file_system
+                .ensure_user_application_directories(task, user, application_name)
+                .await?;
+            let configuration = application_directory
+                .clone()
+                .append("configuration")
+                .ok_or(Error::InvalidPath)?;
+            let data = application_directory
+                .clone()
+                .append("data")
+                .ok_or(Error::InvalidPath)?;
+            let cache = application_directory
+                .append("cache")
+                .ok_or(Error::InvalidPath)?;
+            context.task_manager.set_environment_variables(
+                task,
+                &[
+                    ("XILA_APPLICATION_CONFIGURATION", configuration.as_str()),
+                    ("XILA_APPLICATION_DATA", data.as_str()),
+                    ("XILA_APPLICATION_CACHE", cache.as_str()),
+                ],
+            )?;
+        }
+
+        let standard = {
+            let mut duplication = core::pin::pin!(standard.duplicate());
+            core::future::poll_fn(|context| poll_launch_io(duplication.as_mut(), context)).await?
+        };
+        let launch = GuestLaunch {
+            standard,
             task,
-            &[
-                ("XILA_APPLICATION_CONFIGURATION", configuration.as_str()),
-                ("XILA_APPLICATION_DATA", data.as_str()),
-                ("XILA_APPLICATION_CACHE", cache.as_str()),
-            ],
-        )?;
+            control,
+            options,
+            settings,
+            path,
+            arguments: guest_arguments,
+        };
+        let mut instance = engine.instantiate(&mut module, launch).await?;
+        let mut status = engine.call(&mut instance).await?;
+        while let CallStatus::Suspended(continuation) = status {
+            status = engine.resume(&mut instance, continuation).await?;
+        }
+        return Ok(());
     }
-
-    let standard = {
-        let mut duplication = core::pin::pin!(standard.duplicate());
-        core::future::poll_fn(|context| poll_launch_io(duplication.as_mut(), context)).await?
-    };
-    let launch = GuestLaunch {
-        standard,
-        task,
-        control,
-        options,
-        settings,
-        path,
-        arguments: guest_arguments,
-    };
-    let mut instance = engine.instantiate(&mut module, launch).await?;
-    let mut status = engine.call(&mut instance).await?;
-    while let CallStatus::Suspended(continuation) = status {
-        status = engine.resume(&mut instance, continuation).await?;
-    }
-    Ok(())
 }

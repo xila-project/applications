@@ -1,3 +1,7 @@
+#[cfg(feature = "code_store")]
+mod code_store;
+#[cfg(feature = "code_store")]
+pub use code_store::{CodeStoreEntry, CodeStoreLookup, StoredModule};
 mod engine;
 mod error;
 mod executable;

@@ -158,17 +158,22 @@ fn native_stack_boundary_address(start: usize, end: usize) -> usize {
 /// Settings for the WAMR classic interpreter.
 #[derive(Clone, Copy)]
 pub struct WamrEngine {
+    #[cfg(feature = "code_store")]
+    pub code_store: Option<super::CodeStoreLookup>,
     pub stack_size: usize,
     pub instruction_limit: NonZeroU32,
 }
 
 impl WamrEngine {
     pub const DEFAULT: Self = Self {
+        #[cfg(feature = "code_store")]
+        code_store: None,
         stack_size: 12 * 1024,
         instruction_limit: NonZeroU32::new(100_000).unwrap(),
     };
 }
 
+#[cfg(not(feature = "code_store"))]
 pub struct Source {
     bytes: alloc::vec::Vec<u8>,
     maximum_pages: u32,
@@ -212,9 +217,44 @@ pub struct Instance<'module, 'runtime> {
     instruction_limit: NonZeroU32,
 }
 
+#[cfg(feature = "code_store")]
+pub struct LaunchRuntime {
+    interpreter: Runtime<State>,
+    bytes: super::integrity::ModuleBytes,
+    maximum_pages: u32,
+    memory_block: usize,
+}
+
+#[cfg(feature = "code_store")]
+fn prepare_bytes(
+    mut bytes: super::integrity::ModuleBytes,
+    options: LaunchOptions,
+) -> Result<(LaunchRuntime, ())> {
+    let (maximum_pages, memory_block) = admission::memory_block(bytes.as_ref(), options)?;
+    let interpreter = Runtime::new(IMPORTS)?;
+    if let super::integrity::ModuleBytes::File(source) = &mut bytes {
+        interpreter.prepare_binary(source).map_err(load_error)?;
+    }
+    Ok((
+        LaunchRuntime {
+            interpreter,
+            bytes,
+            maximum_pages,
+            memory_block,
+        },
+        (),
+    ))
+}
+
 impl Engine for WamrEngine {
+    #[cfg(not(feature = "code_store"))]
     type Runtime = Runtime<State>;
+    #[cfg(feature = "code_store")]
+    type Runtime = LaunchRuntime;
+    #[cfg(not(feature = "code_store"))]
     type Source = Source;
+    #[cfg(feature = "code_store")]
+    type Source = ();
     type Module<'runtime> = Module<'runtime>;
     type Instance<'module, 'runtime: 'module> = Instance<'module, 'runtime>;
     type Continuation = ();
@@ -230,6 +270,32 @@ impl Engine for WamrEngine {
         }
     }
 
+    #[cfg(feature = "code_store")]
+    fn code_store(&self) -> Option<super::CodeStoreLookup> {
+        self.code_store
+    }
+
+    #[cfg(feature = "code_store")]
+    fn prepare_stored(
+        &self,
+        module: super::StoredModule,
+        options: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        prepare_bytes(super::integrity::ModuleBytes::Stored(module), options)
+    }
+
+    #[cfg(feature = "code_store")]
+    fn prepare(
+        &self,
+        bytes: alloc::vec::Vec<u8>,
+        options: LaunchOptions,
+        _: EngineSettings,
+    ) -> Result<(Self::Runtime, Self::Source)> {
+        prepare_bytes(super::integrity::ModuleBytes::File(bytes), options)
+    }
+
+    #[cfg(not(feature = "code_store"))]
     fn prepare(
         &self,
         bytes: alloc::vec::Vec<u8>,
@@ -254,6 +320,16 @@ impl Engine for WamrEngine {
         source: Self::Source,
         _: LaunchOptions,
     ) -> Result<Module<'runtime>> {
+        #[cfg(feature = "code_store")]
+        let (module, source) = {
+            let () = source;
+            let module = runtime
+                .interpreter
+                .load_read_only(runtime.bytes.as_ref())
+                .map_err(load_error)?;
+            (module, runtime)
+        };
+        #[cfg(not(feature = "code_store"))]
         let module = runtime.load(source.bytes).map_err(load_error)?;
         Ok(Module {
             module,
