@@ -34,6 +34,7 @@ default = [
   "history",
   "completion",
   "process-control",
+  "file-utilities",
 ]
 process-control = ["xila/process_control"]
 # These three features are off with default-features = false unless the
@@ -47,6 +48,9 @@ line-editing = ["dep:device"]
 history = ["line-editing"]
 # Complete command names and paths with Tab. Enables line-editing.
 completion = ["line-editing"]
+# The `find`, `grep`, `head`, `tail`, `tree` and `wc` commands. Boards with
+# little flash memory can leave them out.
+file-utilities = []
 network = ["xila/network", "dep:xila_http", "dep:xila_network_retry"]
 # The `crash` command: list, show, export and clear crash reports. Off on
 # flash-constrained boards, which build this shell without it.

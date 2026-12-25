@@ -17,8 +17,11 @@ mod echo;
 mod environment_variables;
 pub(crate) mod execute;
 mod exit;
+#[cfg(feature = "file-utilities")]
 mod find;
+#[cfg(feature = "file-utilities")]
 mod grep;
+#[cfg(feature = "file-utilities")]
 mod head;
 mod help;
 mod interrupt;
@@ -44,10 +47,12 @@ mod realpath;
 mod reset;
 mod sleep;
 mod statistics;
+#[cfg(feature = "file-utilities")]
 mod tail;
 #[cfg(feature = "time-zone-command")]
 pub(crate) mod time_zone;
 mod touch;
+#[cfg(feature = "file-utilities")]
 mod tree;
 #[cfg(feature = "time-commands")]
 mod uptime;
@@ -56,6 +61,7 @@ mod web_request;
 mod which;
 #[cfg(feature = "wifi-command")]
 pub(crate) mod wifi;
+#[cfg(feature = "file-utilities")]
 mod word_count;
 
 use crate::Result;
@@ -87,24 +93,24 @@ use self::{
         SetEnvironmentVariableCommand,
     },
     exit::ExitCommand,
-    find::FindCommand,
-    head::HeadCommand,
     list::ListCommand,
     mv::MoveCommand,
     print_working_directory::PrintWorkingDirectoryCommand,
     sleep::SleepCommand,
     statistics::StatisticsCommand,
-    tail::TailCommand,
     touch::TouchCommand,
-    tree::TreeCommand,
     which::WhichCommand,
-    word_count::WordCountCommand,
 };
 #[cfg(feature = "time-commands")]
 use self::{date::DateCommand, real_time_clock::RealTimeClockCommand, uptime::UptimeCommand};
 #[cfg(feature = "network")]
 use self::{
     dns::DnsResolveCommand, ip::IpCommand, ping::PingCommand, web_request::WebRequestCommand,
+};
+#[cfg(feature = "file-utilities")]
+use self::{
+    find::FindCommand, grep::GrepCommand, head::HeadCommand, tail::TailCommand, tree::TreeCommand,
+    word_count::WordCountCommand,
 };
 
 pub use interrupt::StopRequest;
@@ -159,6 +165,7 @@ pub enum UserCommandKind {
     Concatenate,
     #[cfg(feature = "crash-command")]
     Crash,
+    #[cfg(feature = "file-utilities")]
     Grep,
     Statistics,
     #[cfg(feature = "process-control")]
@@ -182,8 +189,11 @@ pub enum UserCommandKind {
     Realpath,
     PrintEnvironmentVariable,
     Which,
+    #[cfg(feature = "file-utilities")]
     WordCount,
+    #[cfg(feature = "file-utilities")]
     Head,
+    #[cfg(feature = "file-utilities")]
     Tail,
     #[cfg(feature = "time-zone-command")]
     TimeZone,
@@ -194,11 +204,13 @@ pub enum UserCommandKind {
     Touch,
     Sleep,
     Help,
+    #[cfg(feature = "file-utilities")]
     Tree,
     Move,
     Copy,
     Link,
     ReadLink,
+    #[cfg(feature = "file-utilities")]
     Find,
     #[cfg(feature = "log-command")]
     Log,
@@ -267,6 +279,7 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::Concatenate,
         "Usage: cat [FILE]...\nPrint file contents.",
     ),
+    #[cfg(feature = "file-utilities")]
     (
         "grep",
         UserCommandKind::Grep,
@@ -346,12 +359,15 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         environment_variables::GetEnvironmentVariableArguments::HELP,
     ),
     ("which", UserCommandKind::Which, which::WhichArguments::HELP),
+    #[cfg(feature = "file-utilities")]
     (
         "wc",
         UserCommandKind::WordCount,
         word_count::WordCountArguments::HELP,
     ),
+    #[cfg(feature = "file-utilities")]
     ("head", UserCommandKind::Head, head::HeadArguments::HELP),
+    #[cfg(feature = "file-utilities")]
     ("tail", UserCommandKind::Tail, tail::TailArguments::HELP),
     #[cfg(feature = "time-zone-command")]
     (
@@ -364,7 +380,9 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     #[cfg(feature = "mqtt-command")]
     ("mqtt", UserCommandKind::Mqtt, mqtt::MqttArguments::HELP),
     ("help", UserCommandKind::Help, help::HelpArguments::HELP),
+    #[cfg(feature = "file-utilities")]
     ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
+    #[cfg(feature = "file-utilities")]
     ("find", UserCommandKind::Find, find::FindArguments::HELP),
     ("mv", UserCommandKind::Move, mv::MoveArguments::HELP),
     ("cp", UserCommandKind::Copy, cp::CopyArguments::HELP),
@@ -451,7 +469,8 @@ where
         UserCommandKind::Concatenate => {
             Box::pin(ConcatenateCommand.execute(context, options, paths))
         }
-        UserCommandKind::Grep => Box::pin(grep::GrepCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
+        UserCommandKind::Grep => Box::pin(GrepCommand.execute(context, options, paths)),
         UserCommandKind::Statistics => Box::pin(StatisticsCommand.execute(context, options, paths)),
         #[cfg(feature = "process-control")]
         UserCommandKind::Processes => Box::pin(processes::list(context, options)),
@@ -488,8 +507,11 @@ where
             Box::pin(PrintEnvironmentVariableCommand.execute(context, options, paths))
         }
         UserCommandKind::Which => Box::pin(WhichCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
         UserCommandKind::WordCount => Box::pin(WordCountCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
         UserCommandKind::Head => Box::pin(HeadCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
         UserCommandKind::Tail => Box::pin(TailCommand.execute(context, options, paths)),
         #[cfg(feature = "time-zone-command")]
         UserCommandKind::TimeZone => {
@@ -502,7 +524,9 @@ where
         UserCommandKind::Touch => Box::pin(TouchCommand.execute(context, options, paths)),
         UserCommandKind::Sleep => Box::pin(SleepCommand.execute(context, options, paths)),
         UserCommandKind::Help => Box::pin(help::HelpCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
         UserCommandKind::Tree => Box::pin(TreeCommand.execute(context, options, paths)),
+        #[cfg(feature = "file-utilities")]
         UserCommandKind::Find => Box::pin(FindCommand.execute(context, options, paths)),
         UserCommandKind::Move => Box::pin(MoveCommand.execute(context, options, paths)),
         UserCommandKind::Copy => Box::pin(CopyCommand.execute(context, options, paths)),
@@ -565,6 +589,8 @@ mod tests {
     use super::{UserCommandKind, resolve_user_command};
     use xila::task;
 
+    const FILE_UTILITIES: [&str; 6] = ["find", "grep", "head", "tail", "tree", "wc"];
+
     #[derive(Default)]
     struct HelpContext {
         output: alloc::string::String,
@@ -620,19 +646,24 @@ mod tests {
         };
 
         for (name, kind) in [
+            #[cfg(feature = "file-utilities")]
             ("head", UserCommandKind::Head),
             (
                 "sleep",
                 resolve_user_command("sleep").expect("sleep builtin"),
             ),
+            #[cfg(feature = "file-utilities")]
             ("tree", UserCommandKind::Tree),
+            #[cfg(feature = "file-utilities")]
             ("find", UserCommandKind::Find),
             ("mv", UserCommandKind::Move),
             ("exit", UserCommandKind::Exit),
             #[cfg(feature = "network")]
             ("ping", UserCommandKind::Ping),
             ("ls", UserCommandKind::List),
+            #[cfg(feature = "file-utilities")]
             ("tail", UserCommandKind::Tail),
+            #[cfg(feature = "file-utilities")]
             ("wc", UserCommandKind::WordCount),
             ("cd", UserCommandKind::ChangeDirectory),
             ("clear", UserCommandKind::Clear),
@@ -880,8 +911,14 @@ mod tests {
             }
             assert!(context.output.contains(expected), "{}", context.output);
             if expected == xila::internationalization::t!("help.built_in_commands_title") {
-                for name in ["help", "exit", "ls", "wc", "tail", "grep"] {
+                for name in ["help", "exit", "ls"] {
                     assert!(context.output.lines().any(|line| line == name));
+                }
+                for name in FILE_UTILITIES {
+                    assert_eq!(
+                        context.output.lines().any(|line| line == name),
+                        cfg!(feature = "file-utilities")
+                    );
                 }
                 #[cfg(feature = "network")]
                 for name in ["web_request", "dns_resolve", "ping", "ip"] {
@@ -1072,10 +1109,6 @@ mod tests {
             Some(UserCommandKind::Concatenate)
         ));
         assert!(matches!(
-            resolve_user_command("grep"),
-            Some(UserCommandKind::Grep)
-        ));
-        assert!(matches!(
             resolve_user_command("stat"),
             Some(UserCommandKind::Statistics)
         ));
@@ -1139,28 +1172,12 @@ mod tests {
             Some(UserCommandKind::Which)
         ));
         assert!(matches!(
-            resolve_user_command("wc"),
-            Some(UserCommandKind::WordCount)
-        ));
-        assert!(matches!(
-            resolve_user_command("head"),
-            Some(UserCommandKind::Head)
-        ));
-        assert!(matches!(
-            resolve_user_command("tail"),
-            Some(UserCommandKind::Tail)
-        ));
-        assert!(matches!(
             resolve_user_command("chmod"),
             Some(UserCommandKind::Chmod)
         ));
         assert!(matches!(
             resolve_user_command("touch"),
             Some(UserCommandKind::Touch)
-        ));
-        assert!(matches!(
-            resolve_user_command("tree"),
-            Some(UserCommandKind::Tree)
         ));
         assert!(matches!(
             resolve_user_command("realpath"),
@@ -1171,5 +1188,16 @@ mod tests {
             Some(UserCommandKind::Move)
         ));
         assert!(resolve_user_command("unknown").is_none());
+    }
+
+    #[test]
+    fn file_utilities_follow_their_feature() {
+        for name in FILE_UTILITIES {
+            assert_eq!(
+                resolve_user_command(name).is_some(),
+                cfg!(feature = "file-utilities"),
+                "{name}"
+            );
+        }
     }
 }
