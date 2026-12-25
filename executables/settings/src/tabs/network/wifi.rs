@@ -24,7 +24,7 @@ pub(crate) struct WifiPanel {
     radio: *mut lvgl::lv_obj_t,
     scan: *mut lvgl::lv_obj_t,
     networks: *mut lvgl::lv_obj_t,
-    password: *mut lvgl::lv_obj_t,
+    pub(super) password: *mut lvgl::lv_obj_t,
     connect: *mut lvgl::lv_obj_t,
     disconnect: *mut lvgl::lv_obj_t,
     status: *mut lvgl::lv_obj_t,

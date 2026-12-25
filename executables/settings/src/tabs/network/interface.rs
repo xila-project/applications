@@ -17,6 +17,13 @@ use xila::{
 };
 use xila_network_retry::read_when_free;
 
+/// The height that the tab bar and the page keep in a low window, for example
+/// above the on-screen keyboard, in density-independent pixels. The panel then
+/// scrolls. A lower value can hide a part of a field. Above 120, the panel does
+/// not fit under the status bar of the shell on a display of 320 by 240, when the
+/// fonts have capital letters with accents and so higher lines.
+const SHORTEST_TABVIEW: i32 = 118;
+
 /// The values under each heading of the General tab, each one NUL-terminated.
 type GeneralValues = [Vec<String>; 4];
 
@@ -233,6 +240,11 @@ impl InterfacePanel {
             unsafe {
                 lvgl::lv_obj_set_width(tabview, lvgl::lv_pct(100));
                 lvgl::lv_obj_set_flex_grow(tabview, 1);
+                lvgl::lv_obj_set_style_min_height(
+                    tabview,
+                    graphics::page::pixels(SHORTEST_TABVIEW),
+                    lvgl::LV_STATE_DEFAULT,
+                );
                 crate::tabs::disable_tab_swipe(tabview);
             }
             (Self::add_page(tabview, t!(c"tabs.general"))?, tabview)
@@ -280,6 +292,10 @@ impl InterfacePanel {
         if page.is_null() {
             return Err(Error::FailedToCreateObject);
         }
+        // The padding of the theme is larger. In a low window, it hides a part
+        // of a result with three lines.
+        // SAFETY: as above, and `page` is live.
+        unsafe { crate::tabs::setup_page(page) };
         Ok(page)
     }
 
@@ -466,6 +482,27 @@ mod tests {
         assert_eq!(fault.unwrap_err(), Kind::InputOutput);
     }
 
+    /// Check that no parent hides a part of `object`. The caller holds the
+    /// graphics lock.
+    unsafe fn assert_visible(object: *mut lvgl::lv_obj_t) {
+        unsafe {
+            let [mut inner, mut outer] = [lvgl::lv_area_t::default(); 2];
+            lvgl::lv_obj_get_coords(object, &mut inner);
+            let mut parent = lvgl::lv_obj_get_parent(object);
+            while !parent.is_null() {
+                lvgl::lv_obj_get_coords(parent, &mut outer);
+                assert!(
+                    inner.x1 >= outer.x1
+                        && inner.x2 <= outer.x2
+                        && inner.y1 >= outer.y1
+                        && inner.y2 <= outer.y2,
+                    "{inner:?} in {outer:?}"
+                );
+                parent = lvgl::lv_obj_get_parent(parent);
+            }
+        }
+    }
+
     #[task::test]
     async fn the_panel_fits_a_small_display_and_closes() {
         use core::{mem::ManuallyDrop, time::Duration};
@@ -507,25 +544,39 @@ mod tests {
         mount_without_hardware_address(context, "tun0", xila::io_error::Kind::Unsupported).await;
         let graphics_manager = graphics::ffi_manager();
 
-        for (width, height) in [(240, 240), (320, 240), (480, 320)] {
+        for (width, height, density) in [
+            (240, 240, 165),
+            (320, 240, 165),
+            (480, 320, 165),
+            (320, 240, 130),
+        ] {
             for (name, has_tabs) in [("busy0", false), ("tun0", false), ("wlan0", true)] {
-                let (mut window, network) = {
+                let (mut window, network, available) = {
                     let mut lock = graphics_manager.lock().await;
                     // SAFETY: the guard holds the lock, and the display exists.
-                    unsafe {
+                    let available = unsafe {
                         let display = lvgl::lv_display_get_default();
+                        // The theme reads the density when the resolution changes.
+                        lvgl::lv_display_set_dpi(display, density);
                         lvgl::lv_display_set_resolution(display, width, height);
-                        lvgl::lv_display_set_dpi(display, 165);
-                    }
+                        // The status bar of the graphical shell takes the rest.
+                        let font = graphics::fonts::get_font_medium();
+                        height - font.line_height - 2 * graphics::page::pixels(4)
+                    };
                     let window = ManuallyDrop::new(
                         lock.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))
                             .unwrap()
                             .unwrap(),
                     );
-                    let tabview = unsafe { lvgl::lv_tabview_create(window.as_object()) };
+                    // SAFETY: the guard holds the lock, and the window is live.
+                    let tabview = unsafe {
+                        lvgl::lv_obj_set_style_pad_all(window.as_object(), 0, 0);
+                        lvgl::lv_obj_set_height(window.as_object(), available);
+                        lvgl::lv_tabview_create(window.as_object())
+                    };
                     let mut network = NetworkTab::new(context);
                     network.create_ui(tabview).unwrap();
-                    (window, network)
+                    (window, network, available)
                 };
                 let mut panel = InterfacePanel::new(
                     context,
@@ -569,6 +620,29 @@ mod tests {
                 #[cfg(feature = "static-address")]
                 if let Some(address) = &mut panel.address {
                     address.assert_results_are_visible();
+                }
+                // SAFETY: the guard holds the lock, and the objects are live.
+                unsafe {
+                    let tabview = lvgl::lv_obj_get_child(panel.main_container, 1);
+                    let mut fields = Vec::new();
+                    fields.extend(panel.wifi.iter().map(|wifi| (1, wifi.password)));
+                    #[cfg(feature = "static-address")]
+                    if let Some(address) = &panel.address {
+                        let tab = lvgl::lv_tabview_get_tab_count(tabview) - 1;
+                        fields.extend(address.fields.map(|field| (tab, field)));
+                    }
+                    for (tab, field) in fields {
+                        lvgl::lv_tabview_set_active(tabview, tab, false);
+                        // The on-screen keyboard takes at most half of the
+                        // display, and then scrolls to the field.
+                        lvgl::lv_obj_set_height(window.as_object(), available - height / 2);
+                        lvgl::lv_obj_update_layout(window.as_object());
+                        lvgl::lv_obj_scroll_to_view_recursive(field, false);
+                        assert_visible(field);
+                        lvgl::lv_obj_set_height(window.as_object(), available);
+                        lvgl::lv_obj_update_layout(window.as_object());
+                        assert_visible(panel.cancel_button);
+                    }
                 }
                 let click = Event::new(EventKind::Clicked, panel.cancel_button, None);
                 assert!(!panel.handle_event(&click));
