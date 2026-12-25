@@ -264,11 +264,14 @@ their own user, which is not root, and the home
 `/users/service.<package identifier>` ([Core decision 0410](https://github.com/xila-project/core/blob/main/documentation/decisions/0410-run-each-packaged-service-as-its-own-user.md)).
 **A native program can still take full control of the device**, because Xila has
 no memory protection. The installer refuses a package with services. For each
-service, it shows the program, the arguments and the network rights. A
-WebAssembly service can always use the HTTP, HTTPS and MQTT clients of the
-device, and the TCP client only with the `connect` right. The installer shows
-these clients instead of the rights. To accept the services, add
-`--allow-services`.
+service, it shows the program, the arguments and the network rights of the
+service file. To accept the services, add `--allow-services`.
+
+Each service, native or WebAssembly, can use the HTTP, HTTPS and MQTT clients of
+the device, also without a network right. If one service has the right `connect`,
+all the services of the package can use the TCP client. The installer shows
+these clients. It shows a warning if a service does not start with the
+WebAssembly runtime.
 
 - A newer version keeps the approval if the origin pins a package key and the
   version has only services that are installed, with the same or fewer network
@@ -276,8 +279,9 @@ these clients instead of the rights. To accept the services, add
   a new network right and `--allow-downgrade` need the option again.
   `package upgrade --all` does not accept the option.
 - An upgrade and a removal keep the home. To delete the data, delete the files of
-  the user in `/data/shared` first, then the home. If the package is installed
-  again, its services get the data that stayed. The installer shows this.
+  the user in `/data/shared` first, then the home. If a later version or another
+  package with this identifier has services, they get the data that stayed. The
+  installer shows this.
 - A change that fails gives back the service files that were there before it. It
   does not enable another service of the installed version.
 - An upgrade writes a service file again, also after an edit. A file that the

@@ -174,12 +174,12 @@ pub async fn check(
                     .is_some_and(|installed| installed.network.contains(service.network));
         }
     }
-    // A removal keeps the home, and an archive of another publisher can have
-    // the same package identifier.
+    // A removal and a version without services keep the home, and an archive of
+    // another publisher can have the same package identifier.
     let mut kept = String::new();
     if let Some(home) = home(&services[0].name)
+        && !installed.iter().any(|name| is_owned(name, package))
         && storage.exists(&home).await?
-        && !storage.exists(&LAYOUT.bundle(package)).await?
     {
         kept = format!("The services get the data that an earlier installation left in {home}.");
     }
@@ -188,8 +188,7 @@ pub async fn check(
             kept.insert(0, '\n');
         }
         return Err(format!(
-            "the package has services that start at each boot without a login, {}:{}{kept}\nTo accept them, and newer versions of them from the same publisher, add --allow-services",
-            identity(&services),
+            "the package has services that start at each boot without a login, {}{kept}\nTo accept them, and newer versions of them from the same publisher, add --allow-services",
             describe(&services)
         ));
     }
@@ -199,56 +198,54 @@ pub async fn check(
     Ok(services)
 }
 
-/// The path of the WebAssembly runtime.
+/// The path of the WebAssembly runtime, the only program that runs a module.
+/// The name of a file does not show its format: Core reads its first bytes.
 const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
 
-fn is_webassembly(service: &Service) -> bool {
-    service.executable == WEBASSEMBLY_RUNTIME || service.executable.ends_with(".wasm")
-}
-
-/// The user of the services: Core gives one to each package (Core decision 0410).
-fn identity(services: &[ServiceFile]) -> String {
-    let home = services.first().and_then(|service| home(&service.name));
-    format!(
-        "as a user of their own with the home {}",
-        home.unwrap_or_default()
-    )
-}
-
-/// One line for each service: what it starts, and its network rights. The
+/// The user of the services, what each one starts, and what they can do. The
 /// quotes escape the characters that change a terminal.
+///
+/// The services of a package have one user, so one right `connect` opens the
+/// TCP client to all of them. Each user can open the other clients (Core
+/// decision 0410).
 fn describe(services: &[ServiceFile]) -> String {
-    let mut lines = String::new();
+    let home = services.first().and_then(|service| home(&service.name));
+    let mut text = format!(
+        "as a user of their own with the home {}:",
+        home.unwrap_or_default()
+    );
+    let mut native = false;
     for file in services {
         let Some(service) = Service::from_json(&file.contents) else {
             continue;
         };
         let name = file.name.strip_suffix(SUFFIX).unwrap_or_default();
-        lines.push_str(&format!(
-            "\n  {name:?}: {:?} {:?}, network:",
+        text.push_str(&format!(
+            "\n  {name:?}: {:?} {:?}, network rights:",
             service.executable, service.arguments
         ));
-        // Each user can open the HTTP, HTTPS and MQTT clients. The right
-        // `connect` opens the TCP client (Core decision 0410).
-        if is_webassembly(&service) {
-            lines.push_str(" HTTP, HTTPS and MQTT clients");
-            if service.network.contains(NetworkRights::CONNECT) {
-                lines.push_str(", TCP client");
-            }
-            continue;
-        }
         for (right, _) in RIGHTS
             .iter()
             .filter(|(_, right)| service.network.contains(*right))
         {
-            lines.push(' ');
-            lines.push_str(right);
+            text.push(' ');
+            text.push_str(right);
         }
         if service.network == NetworkRights::NONE {
-            lines.push_str(" none");
+            text.push_str(" none");
         }
+        native |= service.executable != WEBASSEMBLY_RUNTIME;
     }
-    lines
+    let connects = |service: &ServiceFile| service.network.contains(NetworkRights::CONNECT);
+    text.push_str(if services.iter().any(connects) {
+        "\nAll of them can use the HTTP, HTTPS, MQTT and TCP clients of the device."
+    } else {
+        "\nAll of them can use the HTTP, HTTPS and MQTT clients of the device."
+    });
+    if native {
+        text.push_str("\nA native program can take full control of the device.");
+    }
+    text
 }
 
 /// Remove the service files of `package` that are not in `wanted`, or only set
@@ -363,8 +360,7 @@ pub async fn complete(
     })?;
     if !services.is_empty() {
         session.report.push(format!(
-            "These services start at each boot, {}:{}",
-            identity(services),
+            "These services start at each boot, {}",
             describe(services)
         ));
     }
