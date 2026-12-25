@@ -759,8 +759,19 @@ async fn connect_uses_wpa2_on_a_wpa2_wpa3_network_without_wpa3() {
 /// An interface whose network stack is busy for the first probe of each set of
 /// reads, as when the interface runner holds it. The set then answers.
 #[expect(clippy::disallowed_types, reason = "host-only unit test")]
-#[derive(Default)]
-struct BusyInterface(core::sync::atomic::AtomicBool);
+struct BusyInterface {
+    probed: core::sync::atomic::AtomicBool,
+    hardware_address: xila::io_error::Result<[u8; 6]>,
+}
+
+impl Default for BusyInterface {
+    fn default() -> Self {
+        Self {
+            probed: Default::default(),
+            hardware_address: Ok([2, 0, 0, 0, 0, 1]),
+        }
+    }
+}
 
 impl xila::file_system::MountOperations for BusyInterface {}
 impl xila::file_system::DirectCharacterDevice for BusyInterface {}
@@ -795,7 +806,7 @@ impl xila::file_system::DirectBaseOperations for BusyInterface {
 
         if (command == GET_ROUTE_COUNT::IDENTIFIER || command == GET_IP_ADDRESS_COUNT::IDENTIFIER)
             && !self
-                .0
+                .probed
                 .fetch_xor(true, core::sync::atomic::Ordering::Relaxed)
         {
             context.waker().wake_by_ref();
@@ -807,8 +818,9 @@ impl xila::file_system::DirectBaseOperations for BusyInterface {
             }
             IS_LINK_UP::IDENTIFIER => IS_LINK_UP::cast_output(output).map(|up| *up = 1),
             GET_STATE::IDENTIFIER => GET_STATE::cast_output(output).map(|state| *state = 1),
-            GET_HARDWARE_ADDRESS::IDENTIFIER => GET_HARDWARE_ADDRESS::cast_output(output)
-                .map(|address| *address = [2, 0, 0, 0, 0, 1]),
+            GET_HARDWARE_ADDRESS::IDENTIFIER => self.hardware_address.and_then(|value| {
+                GET_HARDWARE_ADDRESS::cast_output(output).map(|address| *address = value)
+            }),
             GET_MAXIMUM_TRANSMISSION_UNIT::IDENTIFIER => {
                 GET_MAXIMUM_TRANSMISSION_UNIT::cast_output(output).map(|size| *size = 1500)
             }
@@ -854,6 +866,38 @@ async fn ip_waits_for_a_busy_interface() {
         output.contains("0.0.0.0/0 via 192.168.1.1 device busy0"),
         "{output}"
     );
+}
+
+#[task::test]
+async fn ip_address_shows_an_interface_without_a_hardware_address() {
+    use xila::io_error::Kind;
+
+    let mut shell = shell(b"").await;
+    for (path, error, succeeds) in [
+        ("/devices/network/tun0", Kind::Unsupported, true),
+        // Each other error stays an error.
+        ("/devices/network/fault0", Kind::InputOutput, false),
+    ] {
+        let interface = BusyInterface {
+            hardware_address: Err(error),
+            ..Default::default()
+        };
+        shell
+            .context
+            .virtual_file_system
+            .mount_character_device(shell.task, path, interface)
+            .await
+            .unwrap();
+        let status = shell.execute_line("ip address").await.unwrap();
+        assert_eq!(status == 0, succeeds, "{path}");
+        if succeeds {
+            let output = contents(&shell, "/shell-output").await;
+            let (_, tunnel) = output
+                .split_once("tun0 [Enabled, Up, MTU: 1500]\n")
+                .unwrap();
+            assert!(tunnel.starts_with("   192.168.1.10/24 \n"), "{output}");
+        }
+    }
 }
 
 /// Run `command`, ask the shell task to stop, and expect the command to end
