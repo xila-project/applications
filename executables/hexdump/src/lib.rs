@@ -26,9 +26,10 @@ unsafe extern "C" {
 executable::linked_executable!(
     /// Dump or reverse hexadecimal data with the SDK's POSIX example.
     ///
-    /// The program receives read and write access to the user's home directory.
+    /// The program receives read access to the user's home directory. It writes no file.
     /// The POSIX layer uses that directory as its root for absolute paths.
     unsafe pub HexdumpExecutable => xila_linked_hexdump,
     exclusive,
     stack_size = STACK_SIZE,
+    home = executable::LinkedHome::UserReadOnly,
 );
