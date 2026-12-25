@@ -85,30 +85,37 @@ impl Broker {
     /// Reads a publication with a quality above 0. Returns its packet
     /// identifier, and the same publication with quality 0.
     pub async fn unconfirmed_publication(&mut self) -> ([u8; 2], Vec<u8>) {
-        let (identifier, publication) = self.publication().await;
-        (identifier.expect("a quality above 0"), publication)
+        let (quality, identifier, publication) = self.publication().await;
+        assert_ne!(quality, 0, "{publication:?}");
+        (identifier, publication)
     }
 
-    async fn publication(&mut self) -> (Option<[u8; 2]>, Vec<u8>) {
+    /// Returns the quality, the packet identifier and the publication.
+    async fn publication(&mut self) -> (u8, [u8; 2], Vec<u8>) {
         let packet = self.packet().await;
-        if packet[0] & !RETAIN == PUBLISH {
-            return (None, packet);
-        }
-        assert!(matches!(packet[0] & !RETAIN, 0x32 | 0x34), "{packet:?}");
+        let quality = match packet[0] & !RETAIN {
+            PUBLISH => return (0, [0; 2], packet),
+            0x32 => 1,
+            0x34 => 2,
+            _ => panic!("not a new publication: {packet:?}"),
+        };
         let body = &packet[body_start(&packet)..];
         let length = usize::from(u16::from_be_bytes([body[0], body[1]]));
         let (topic, rest) = body[2..].split_at(length);
         let topic = core::str::from_utf8(topic).unwrap();
         let answer = publication(packet[0] & RETAIN, topic, &rest[2..]);
-        (Some([rest[0], rest[1]]), answer)
+        (quality, [rest[0], rest[1]], answer)
     }
 
-    /// Reads a publication, and confirms it when its quality is 1. Returns the
-    /// same publication with quality 0.
+    /// Reads a publication of a service. A value has quality 1, and this confirms
+    /// it. A retained message has quality 0. Returns the same publication with
+    /// quality 0.
     #[allow(dead_code, reason = "the shell tests do not use it")]
     pub async fn confirm_publication(&mut self) -> Vec<u8> {
-        let (identifier, publication) = self.publication().await;
-        if let Some([high, low]) = identifier {
+        let (quality, [high, low], publication) = self.publication().await;
+        let is_value = publication[0] & RETAIN == 0;
+        assert_eq!(quality, u8::from(is_value), "{publication:?}");
+        if is_value {
             self.send(&[0x40, 2, high, low]).await;
         }
         publication

@@ -552,6 +552,40 @@ async fn a_broker_that_returns_gets_all_again() {
     .await;
 }
 
+/// The session ends while the service waits for the device and the MQTT device
+/// holds a result that the service did not read.
+#[task::test]
+async fn a_lost_session_with_an_unread_result_has_its_reason() {
+    let port = 51337;
+    let configuration = format!(
+        r#"{{"broker": {{"host": "127.0.0.1", "port": {port}}}, "discovery": false,
+            "devices": [{{"name": "meter", "address": "127.0.0.1", "port": {}, "unit": 17,
+            "registers": [{{"name": "a", "kind": "holding", "address": 0, "type": "u16",
+            "period": 1}}]}}]}}"#,
+        port + 1
+    );
+    run_text(
+        port,
+        &configuration,
+        async |_, mut broker, mut meter, mut errors| {
+            meter.accept().await;
+            let (request, ..) = meter.request().await.unwrap();
+            meter.send(&Meter::answer(&request, Ok(&[0, 7]))).await;
+            expect_availability(&mut broker, "available").await;
+            let ([high, low], _) = broker.unconfirmed_publication().await;
+
+            let (request, ..) = meter.request().await.unwrap();
+            broker.send(&[0x40, 2, high, low]).await;
+            task::sleep(Duration::from_millis(200)).await;
+            broker.close().await;
+            task::sleep(Duration::from_millis(200)).await;
+            meter.send(&Meter::answer(&request, Ok(&[0, 8]))).await;
+            network_guest::expect_error(&mut errors, "the session ended (error 0x").await;
+        },
+    )
+    .await;
+}
+
 #[task::test]
 async fn a_slow_device_does_not_stop_the_others() {
     let port = 51333;
