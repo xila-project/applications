@@ -119,6 +119,11 @@
       "current": "Password attuale",
       "new": "Nuova password",
       "password": "Password"
+    },
+    "errors": {
+      "incorrect": "La password attuale non è corretta.",
+      "system": "Errore di sistema: la password non è stata modificata.",
+      "wait": "Attendi prima di riprovare."
     }
   },
   "general": {

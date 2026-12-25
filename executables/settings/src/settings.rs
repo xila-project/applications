@@ -254,7 +254,15 @@ pub(crate) mod tests {
         io_error,
     };
 
-    /// A device that never answers, to suspend the task that uses it.
+    /// Set to make the stalled device fail, so that the task that waits for
+    /// it can end.
+    static RELEASE: critical_section::Mutex<core::cell::Cell<bool>> =
+        critical_section::Mutex::new(core::cell::Cell::new(false));
+    static WAITER: embassy_sync::waitqueue::AtomicWaker =
+        embassy_sync::waitqueue::AtomicWaker::new();
+
+    /// A device that does not answer until [`RELEASE`] is set, to suspend the
+    /// task that uses it.
     struct StalledDevice;
     impl MountOperations for StalledDevice {
         fn unmount(&self) -> io_error::Result<()> {
@@ -263,12 +271,180 @@ pub(crate) mod tests {
     }
     impl DirectCharacterDevice for StalledDevice {}
     impl DirectBaseOperations for StalledDevice {
-        fn read(&self, _: &mut Context<'_>, _: &mut [u8], _: u64) -> Poll<io_error::Result<usize>> {
-            Poll::Pending
+        fn read(
+            &self,
+            context: &mut Context<'_>,
+            _: &mut [u8],
+            _: u64,
+        ) -> Poll<io_error::Result<usize>> {
+            WAITER.register(context.waker());
+            if critical_section::with(|section| RELEASE.borrow(section).get()) {
+                Poll::Ready(Err(io_error::Kind::InputOutput))
+            } else {
+                Poll::Pending
+            }
         }
         fn write(&self, _: &mut Context<'_>, _: &[u8], _: u64) -> Poll<io_error::Result<usize>> {
             Poll::Pending
         }
+    }
+
+    /// Whether `password` logs `name` in. Account records are readable by
+    /// root only, so the check runs as root and then restores the user.
+    async fn accepts(
+        context: &'static xila::executable::ExecutableContext,
+        name: &str,
+        password: &str,
+    ) -> bool {
+        let task = context.task_manager.get_current_task_identifier().await;
+        let user = context.task_manager.get_user(task).unwrap();
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let result =
+            xila::authentication::user::authenticate_user(&authentication_context, name, password)
+                .await;
+        context.task_manager.set_user(task, user).unwrap();
+        result.is_ok()
+    }
+
+    /// Submit the password form, and return the text of the status line.
+    async fn change_password(
+        settings: &mut Settings,
+        graphics: &'static graphics::Manager,
+        current: &core::ffi::CStr,
+        new: &core::ffi::CStr,
+    ) -> alloc::string::String {
+        {
+            let _guard = graphics.lock().await;
+            for tab in &settings.tabs {
+                if let Tab::Password(password) = tab {
+                    password.submit(current, new);
+                }
+            }
+        }
+        assert!(settings.handle_events().await);
+        let _guard = graphics.lock().await;
+        for tab in &settings.tabs {
+            if let Tab::Password(password) = tab {
+                return password.status();
+            }
+        }
+        panic!("Settings has no password tab");
+    }
+
+    /// The Password tab changes the password of the user that runs Settings.
+    pub(crate) async fn exercise_password_change(
+        context: &'static xila::executable::ExecutableContext,
+        graphics: &'static graphics::Manager,
+    ) {
+        shell_authentication::reset_for_tests();
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: context.virtual_file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
+        };
+        let name = "password-test";
+        let user = xila::authentication::user::create_user(
+            &authentication_context,
+            name,
+            "first-password",
+            None,
+        )
+        .await
+        .unwrap();
+        xila::authentication::user::create_user(
+            &authentication_context,
+            "password-other",
+            "other-password",
+            None,
+        )
+        .await
+        .unwrap();
+        let other_record = "/system/accounts/users/password-other";
+        let mut other_before = alloc::vec::Vec::new();
+        xila::virtual_file_system::File::read_from_path(
+            context.virtual_file_system,
+            task,
+            other_record,
+            &mut other_before,
+        )
+        .await
+        .unwrap();
+
+        let wait = xila::internationalization::t!("password.errors.wait");
+        let system = xila::internationalization::t!("password.errors.system");
+        let wrong = xila::internationalization::t!("password.errors.incorrect");
+
+        // The root account has no password record.
+        let mut settings = Settings::new(context).await.unwrap();
+        let status = change_password(&mut settings, graphics, c"any-password", c"eight888").await;
+        assert_eq!(status, system);
+        drop(settings);
+
+        context.task_manager.set_user(task, user).unwrap();
+        let mut settings = Settings::new(context).await.unwrap();
+
+        // A wrong current password changes nothing.
+        let status = change_password(&mut settings, graphics, c"wrong-password", c"eight888").await;
+        assert_eq!(status, wrong);
+        assert!(accepts(context, name, "first-password").await);
+        assert!(!accepts(context, name, "eight888").await);
+
+        // The right current password changes the password.
+        change_password(&mut settings, graphics, c"first-password", c"eight888").await;
+        assert!(accepts(context, name, "eight888").await);
+        assert!(!accepts(context, name, "first-password").await);
+        // The task of Settings does not keep the root identity.
+        assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+
+        // After three wrong passwords, the retry limit refuses the right one.
+        for _ in 0..3 {
+            let status =
+                change_password(&mut settings, graphics, c"wrong-password", c"other-new").await;
+            assert_eq!(status, wrong);
+        }
+        let status = change_password(&mut settings, graphics, c"eight888", c"other-new").await;
+        assert_eq!(status, wait);
+        assert!(accepts(context, name, "eight888").await);
+        assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+        drop(settings);
+
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        let mut other_after = alloc::vec::Vec::new();
+        xila::virtual_file_system::File::read_from_path(
+            context.virtual_file_system,
+            task,
+            other_record,
+            &mut other_after,
+        )
+        .await
+        .unwrap();
+        assert_eq!(other_after, other_before);
+        // The changed record still belongs to root.
+        let changed = context
+            .virtual_file_system
+            .get_statistics(&"/system/accounts/users/password-test")
+            .await
+            .unwrap();
+        assert_eq!(changed.user, UserIdentifier::ROOT);
+        shell_authentication::reset_for_tests();
     }
 
     /// Destructors take the graphics lock with `block_on`. On the same
@@ -283,20 +459,30 @@ pub(crate) mod tests {
             .set_user(task, UserIdentifier::ROOT)
             .unwrap();
         let file_system = context.virtual_file_system;
-        // The password change reads the account record of the user.
-        let record = "/system/accounts/users/root";
-        let backup = "/system/accounts/root-test-backup";
-        let mut settings = Settings::new(context).await.unwrap();
-        // The built-in root user can exist without a file.
-        let has_record = match file_system.rename(task, &record, &backup).await {
-            Ok(()) => true,
-            Err(io_error::Kind::NotFound) => false,
-            Err(error) => panic!("Failed to save the root account record: {error:?}"),
+        let authentication_context = xila::authentication::Context {
+            virtual_file_system: file_system,
+            task_manager: context.task_manager,
+            users_manager: context.users_manager,
+            task,
         };
+        let user = xila::authentication::user::create_user(
+            &authentication_context,
+            "password-suspended",
+            "current",
+            None,
+        )
+        .await
+        .unwrap();
+        // The password change reads the account record of the user.
+        let record = "/system/accounts/users/password-suspended";
+        let backup = "/system/accounts/password-test-backup";
+        file_system.rename(task, &record, &backup).await.unwrap();
         file_system
             .mount_character_device(task, record, StalledDevice)
             .await
             .unwrap();
+        context.task_manager.set_user(task, user).unwrap();
+        let mut settings = Settings::new(context).await.unwrap();
         {
             let _guard = graphics.lock().await;
             for tab in &settings.tabs {
@@ -317,13 +503,28 @@ pub(crate) mod tests {
                     graphics.try_lock().is_some(),
                     "a suspended password change must not hold the graphics lock"
                 );
+                // Only the short-lived task of the change is root.
+                assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+                xila::task::yield_now().await;
             }
+            // Leaving the block cancels the wait of Settings.
         }
         drop(settings);
-        file_system.unmount(record, false).await.unwrap();
-        if has_record {
-            file_system.rename(task, &backup, &record).await.unwrap();
+        assert_eq!(context.task_manager.get_user(task).unwrap(), user);
+
+        // Let the root task end, then restore the record.
+        critical_section::with(|section| RELEASE.borrow(section).set(true));
+        WAITER.wake();
+        for _ in 0..32 {
+            xila::task::yield_now().await;
         }
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        file_system.unmount(record, false).await.unwrap();
+        file_system.rename(task, &backup, &record).await.unwrap();
+        shell_authentication::reset_for_tests();
     }
 }
 

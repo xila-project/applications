@@ -1,13 +1,15 @@
 #![no_std]
 
-//! Retry limits for password checks in the shells.
+//! Password checks that the shells and Settings share: the retry limit, and the
+//! password operations that need the root identity.
 
 extern crate alloc;
 
 use alloc::vec::Vec;
-use core::{cell::RefCell, hash::Hasher, time::Duration};
+use core::{cell::RefCell, future::Future, hash::Hasher, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use users::UserIdentifier;
+use task::TaskIdentifier;
+use users::{GroupIdentifier, UserIdentifier};
 
 const MAXIMUM_ENTRIES: usize = 16;
 const FAILURES_BEFORE_DELAY: u8 = 3;
@@ -207,6 +209,104 @@ pub async fn authenticate_login(
         attempt.record_success();
     }
     result.map_err(LoginError::Authentication)
+}
+
+/// Run `operation` in a short-lived task with the root identity and wait for
+/// it.
+///
+/// Account records are readable by root only. The new task is a child of
+/// `parent` and runs nothing but `operation`. The identity of `parent` does not
+/// change: the root identity ends with the new task, also when `operation`
+/// fails or the caller drops this future. Return `None` when the task cannot
+/// start or cannot take the root identity.
+pub async fn run_as_root<T, F, R>(
+    task_manager: &'static task::Manager,
+    parent: TaskIdentifier,
+    name: &str,
+    operation: F,
+) -> Option<T>
+where
+    T: 'static,
+    F: FnOnce(TaskIdentifier) -> R + 'static,
+    R: Future<Output = T> + 'static,
+{
+    let spawned = task_manager
+        .spawn(parent, name, None, move |task| async move {
+            if task_manager.set_user(task, UserIdentifier::ROOT).is_err()
+                || task_manager.set_group(task, GroupIdentifier::ROOT).is_err()
+            {
+                return None;
+            }
+            Some(operation(task).await)
+        })
+        .await;
+    match spawned {
+        Ok((handle, _)) => handle.join().await,
+        Err(_) => None,
+    }
+}
+
+/// Why [`change_own_password`] did not change the password.
+#[derive(Debug)]
+pub enum PasswordChangeError {
+    /// The retry limit refuses a check for now.
+    Wait,
+    /// The current password is wrong.
+    WrongPassword,
+    /// The check or the change did not work.
+    System,
+}
+
+/// Change the password of the user that runs `context.task`.
+///
+/// One root task checks `current` against the retry limit of the logins and,
+/// only after a success, sets `new`. The user comes from the identity of the
+/// task, so a caller cannot change the password of another user. The root
+/// account has no password record.
+pub async fn change_own_password<P>(
+    context: authentication::Context<'static>,
+    time: &'static time::Manager<'static>,
+    current: P,
+    new: P,
+) -> Result<(), PasswordChangeError>
+where
+    P: AsRef<str> + 'static,
+{
+    let user = context
+        .task_manager
+        .get_user(context.task)
+        .map_err(|_| PasswordChangeError::System)?;
+    if user == UserIdentifier::ROOT {
+        return Err(PasswordChangeError::System);
+    }
+    let name = context
+        .users_manager
+        .get_user_name(user)
+        .map_err(|_| PasswordChangeError::System)?;
+
+    run_as_root(
+        context.task_manager,
+        context.task,
+        "Password change",
+        move |task| async move {
+            let context = authentication::Context { task, ..context };
+            match authenticate_login(&context, time, &name, current.as_ref()).await {
+                Ok(identifier) if identifier == user => {}
+                Err(LoginError::Wait) => return Err(PasswordChangeError::Wait),
+                Err(LoginError::Authentication(authentication::Error::InvalidPassword)) => {
+                    return Err(PasswordChangeError::WrongPassword);
+                }
+                Ok(_) | Err(LoginError::Authentication(_)) => {
+                    return Err(PasswordChangeError::System);
+                }
+            }
+            authentication::user::change_user_password(&context, &name, new.as_ref())
+                .await
+                .map_err(|_| PasswordChangeError::System)
+        },
+    )
+    .await
+    .unwrap_or(Err(PasswordChangeError::System))
 }
 
 #[cfg(test)]

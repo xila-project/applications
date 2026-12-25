@@ -1,5 +1,6 @@
 use crate::error::Result;
 use alloc::{boxed::Box, ffi::CString, string::String};
+use shell_authentication::PasswordChangeError;
 use xila::authentication;
 use xila::graphics::{self, Event, EventKind, lvgl};
 use xila::internationalization::t;
@@ -17,6 +18,12 @@ pub struct PasswordTab {
 
 /// A copy of a password field, overwritten with zeros when dropped.
 struct Secret(String);
+
+impl AsRef<str> for Secret {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
 
 impl Drop for Secret {
     fn drop(&mut self) {
@@ -58,6 +65,16 @@ impl PasswordTab {
         }
     }
 
+    /// The text of the status line. The caller holds the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn status(&self) -> String {
+        // SAFETY: the label is live and the caller holds the lock.
+        let text = unsafe {
+            core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(self.password_status_label))
+        };
+        text.to_str().unwrap().into()
+    }
+
     /// Check the fields and copy the current and the new password. The caller
     /// holds the graphics lock.
     fn read_passwords(&self) -> core::result::Result<(Secret, Secret), &'static str> {
@@ -87,36 +104,27 @@ impl PasswordTab {
         Ok((Secret(String::from(current)), Secret(String::from(new))))
     }
 
-    /// Change the password of the current user. This function does not use
-    /// LVGL.
+    /// Change the password of the user that runs Settings. This function does
+    /// not use LVGL.
     async fn change_password(
         &self,
-        current: &str,
-        new: &str,
+        current: Secret,
+        new: Secret,
     ) -> core::result::Result<(), &'static str> {
-        let task_manager = &self.context.task_manager;
-        let task = task_manager.get_current_task_identifier().await;
-        let user = task_manager
-            .get_user(task)
-            .map_err(|_| "Failed to get current user")?;
-        let users_manager = &self.context.users_manager;
-        let user_name = users_manager
-            .get_user_name(user)
-            .map_err(|_| "Failed to get username")?;
-
-        let authentication_context = authentication::Context {
+        let task_manager = self.context.task_manager;
+        let context = authentication::Context {
             virtual_file_system: self.context.virtual_file_system,
             task_manager,
-            users_manager,
-            task,
+            users_manager: self.context.users_manager,
+            task: task_manager.get_current_task_identifier().await,
         };
-        authentication::user::authenticate_user(&authentication_context, &user_name, current)
+        shell_authentication::change_own_password(context, self.context.time_manager, current, new)
             .await
-            .map_err(|_| "Current password is incorrect")?;
-        authentication::user::change_user_password(&authentication_context, &user_name, new)
-            .await
-            .map_err(|_| "Failed to change password")?;
-        Ok(())
+            .map_err(|error| match error {
+                PasswordChangeError::Wait => t!("password.errors.wait"),
+                PasswordChangeError::WrongPassword => t!("password.errors.incorrect"),
+                PasswordChangeError::System => t!("password.errors.system"),
+            })
     }
 
     /// Change the password if an event asked for it. The caller must not hold
@@ -135,7 +143,7 @@ impl PasswordTab {
             self.read_passwords()
         };
         let result = match passwords {
-            Ok((current, new)) => self.change_password(&current.0, &new.0).await,
+            Ok((current, new)) => self.change_password(current, new).await,
             Err(message) => Err(message),
         };
 

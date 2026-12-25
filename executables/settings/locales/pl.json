@@ -119,6 +119,11 @@
       "current": "Obecne hasło",
       "new": "Nowe hasło",
       "password": "Hasło"
+    },
+    "errors": {
+      "incorrect": "Obecne hasło jest nieprawidłowe.",
+      "system": "Błąd systemu: hasło nie zostało zmienione.",
+      "wait": "Odczekaj przed ponowną próbą."
     }
   },
   "general": {
