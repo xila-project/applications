@@ -151,6 +151,10 @@ The service publishes an input or an output when it changes, and at the latest
 after `longest_period`. It publishes each measurement of a sensor. After a
 command, it publishes the state of the output.
 
+The broker confirms each of these values (quality 1). A broker that omits one
+confirmation, but sends the later ones, breaks the MQTT rules. The service does
+not find this, so a lost value can be missing until the next publication.
+
 An old value never stays as a present one:
 
 - When the service cannot read an input or a sensor, it publishes `None` at once.
