@@ -42,6 +42,7 @@ cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --do
 # and the number of upgrades.
 cargo nextest run --locked -p xila-settings --features xila/graphics_rendering_xrgb8888,keyboard-azerty,keyboard-qwertz,package-upgrade-count,static-address,xila/network_persistent_configuration
 cargo nextest run --locked -p xila-command-line-shell --features crash-command crash
+cargo nextest run --locked -p xila-network-retry --features static-address
 cargo nextest run --locked -p xila-command-line-shell --features mqtt-command mqtt
 """
 

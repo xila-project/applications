@@ -2,6 +2,9 @@
 
 #![no_std]
 
+#[cfg(feature = "static-address")]
+pub mod static_address;
+
 use io_error::{Kind, Result};
 
 /// The reads that [`read_when_free`] tries before it reports the busy stack.

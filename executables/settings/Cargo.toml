@@ -41,7 +41,7 @@ default = ["network-settings", "time-zone-offset-form"]
 network-settings = ["xila/network", "dep:xila_network_retry"]
 # A static IPv4 address for an interface. Enable also
 # `xila/network_persistent_configuration` to keep it after a restart.
-static-address = ["network-settings"]
+static-address = ["network-settings", "xila_network_retry/static-address"]
 # Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
 screen_idle = ["xila/screen_idle"]
 # The choice to lock the session after the screen turned off. Enable it with the
