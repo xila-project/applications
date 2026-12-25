@@ -176,8 +176,8 @@ mod tests {
     #[task::test]
     async fn rejected_mapping_retries_the_verified_file_once() {
         use alloc::format;
-        use core::sync::atomic::{AtomicUsize, Ordering};
         use manifest::{FORMAT_VERSION, MANIFEST_PATH, Manifest, ManifestFile, XilaVersion};
+        use portable_atomic::{AtomicUsize, Ordering};
         use portable_atomic_util::Arc;
         use xila::{
             file_system::{Path, Permissions},
