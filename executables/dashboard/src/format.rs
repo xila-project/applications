@@ -3,6 +3,7 @@
 //! Numbers are formatted with integer arithmetic so that the guest does not
 //! pull `core::fmt::float` in.
 
+use crate::colors;
 use miniserde::{Deserialize, Serialize};
 use std::{format, string::String};
 
@@ -207,9 +208,9 @@ impl Level {
     pub fn color(self) -> Option<u32> {
         match self {
             Level::Neutral => None,
-            Level::Normal => Some(0x22C55E),
-            Level::Warning => Some(0xF59E0B),
-            Level::Critical => Some(0xEF4444),
+            Level::Normal => Some(colors::SUCCESS),
+            Level::Warning => Some(colors::WARNING),
+            Level::Critical => Some(colors::ERROR),
         }
     }
 }

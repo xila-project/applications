@@ -7,6 +7,7 @@ use std::{
 };
 
 use dashboard::{
+    colors,
     configuration::{Configuration, Kind, Panel},
     error::Error,
     format::{format_value, level},
@@ -28,15 +29,11 @@ include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
 /// Windows narrower than this show two tiles per row instead of three.
 const WIDE_MINIMUM_WIDTH: i32 = 400;
-/// Series colours of a chart, in order.
-const CHART_COLORS: [u32; 3] = [0x3B82F6, 0xF97316, 0xA855F7];
 /// Chart values are scaled to this range, with a margin at both ends.
 const CHART_TOP: i32 = 1_000;
 const CHART_MARGIN: i32 = 60;
 /// LVGL's marker for a missing chart point.
 const POINT_NONE: i32 = i32::MAX;
-const ERROR_COLOR: u32 = 0xEF4444;
-const MUTED_COLOR: u32 = 0x71717A;
 /// A tap within this time of the end of a refresh does not start another
 /// one: taps made while the guest waited on the network are queued, and would
 /// otherwise repeat the refresh back to back.
@@ -87,7 +84,7 @@ pub struct Interface {
     configuration: Option<Configuration>,
     token: Option<String>,
     title: ObjectHandle,
-    status: ObjectHandle,
+    status: Message,
     reload_button: ObjectHandle,
     settings_button: ObjectHandle,
     notice: ObjectHandle,
@@ -123,14 +120,14 @@ impl Interface {
             };
             object_set_padding(window, 4)?;
 
-            // The title is the name of the imported dashboard. It stays empty
-            // until a dashboard is imported.
             let header = layout::bar(window)?;
             let title = label(header, "", FONT_LARGE)?;
             object_set_width(title, 0)?;
             object_set_flex_grow(title, 1)?;
-            let status = label(header, "", FONT_SMALL)?;
-            object_set_text_color(status, MUTED_COLOR, 0)?;
+            let status = Message::new(
+                label(header, "", FONT_SMALL)?,
+                label(header, "", FONT_SMALL)?,
+            )?;
             let reload_button = button(header, SYMBOL_REFRESH, OUTLINE)?;
             let settings_button = button(header, SYMBOL_SETTINGS, OUTLINE)?;
             for action in [reload_button, settings_button] {
@@ -139,7 +136,7 @@ impl Interface {
             }
 
             let notice = paragraph(window, "", FONT_SMALL)?;
-            object_set_text_color(notice, ERROR_COLOR, 0)?;
+            object_set_text_color(notice, colors::ERROR, 0)?;
             set_hidden(notice, true)?;
 
             let grid = Self::create_grid(window)?;
@@ -214,10 +211,7 @@ impl Interface {
 
     /// Shows `text` in the status line right away, before a blocking call.
     fn show_busy(&mut self, text: &str) -> wasm::Result<()> {
-        unsafe {
-            set_text(self.status, text)?;
-            object_set_text_color(self.status, MUTED_COLOR, 0)?;
-        }
+        unsafe { self.status.show(text, None)? };
         self.shown_status = String::from(text);
         // Let the display catch up before the guest blocks on the network.
         sleep(Duration::from_millis(30));
@@ -261,12 +255,7 @@ impl Interface {
         }
         self.tiles.clear();
         self.panels.clear();
-        let title = self
-            .configuration
-            .as_ref()
-            .and_then(|configuration| configuration.current_import())
-            .map(|imported| imported.title.as_str())
-            .unwrap_or_default();
+        let title = self.configuration.as_ref().map_or("", Configuration::title);
         unsafe {
             set_text(self.title, title)?;
             set_hidden(
@@ -314,7 +303,7 @@ impl Interface {
                 let mut labels = [0; 3];
                 let mut legend_items = [0; 3];
                 for (position, (label_slot, color)) in
-                    labels.iter_mut().zip(CHART_COLORS).enumerate()
+                    labels.iter_mut().zip(colors::SERIES).enumerate()
                 {
                     let item = flex(legend, FlexFlow::Row)?;
                     object_set_width(item, size_content())?;
@@ -336,7 +325,7 @@ impl Interface {
                 chart_set_point_count(object, CHART_POINTS)?;
                 chart_set_axis_range(object, ChartAxis::PrimaryY, 0, CHART_TOP)?;
                 let mut slots = [0; 3];
-                for (slot, color) in slots.iter_mut().zip(CHART_COLORS) {
+                for (slot, color) in slots.iter_mut().zip(colors::SERIES) {
                     *slot = chart_add_series_slot(object, color)?;
                 }
                 Some(Chart {
@@ -357,11 +346,11 @@ impl Interface {
             )?;
             set_hidden(footer_row, true)?;
             let footer = label(footer_row, "", FONT_SMALL)?;
-            object_set_text_color(footer, MUTED_COLOR, 0)?;
+            mute(footer)?;
             let more = label(footer_row, "", FONT_SMALL)?;
-            object_set_text_color(more, MUTED_COLOR, 0)?;
+            mute(more)?;
             let error = paragraph(card, "", FONT_SMALL)?;
-            object_set_text_color(error, ERROR_COLOR, 0)?;
+            object_set_text_color(error, colors::ERROR, 0)?;
             set_hidden(error, true)?;
             Ok(Tile {
                 value,
@@ -577,18 +566,15 @@ impl Interface {
     /// Status line: the error of the last refresh, else the time since it.
     fn update_status(&mut self) -> wasm::Result<()> {
         let (text, color) = match (&self.error, self.last_refresh) {
-            (Some(error), _) => (error_message(error), ERROR_COLOR),
+            (Some(error), _) => (error_message(error), Some(colors::ERROR)),
             (None, Some(last)) => (
                 t!("header.updated", age = age(last.elapsed().as_secs())).to_string(),
-                MUTED_COLOR,
+                None,
             ),
-            (None, None) => (String::new(), MUTED_COLOR),
+            (None, None) => (String::new(), None),
         };
         if text != self.shown_status {
-            unsafe {
-                set_text(self.status, &text)?;
-                object_set_text_color(self.status, color, 0)?;
-            }
+            unsafe { self.status.show(&text, color)? };
             self.shown_status = text;
         }
         Ok(())
