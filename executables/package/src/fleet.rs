@@ -26,8 +26,9 @@ use xila_package_manager::{
     trust,
 };
 use xila_package_manifest::{
-    FleetConfiguration, FleetList, MAX_MANIFEST_BYTES, Origin, SemanticVersion,
-    decode_fleet_configuration, fleet_list_path,
+    FleetConfiguration, FleetList, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, Origin, PackageKey,
+    SIGNATURE_SUFFIX, SemanticVersion, decode_fleet_configuration, encode_fleet_configuration,
+    fleet_list_path, fleet_rotation_path,
 };
 
 use crate::{
@@ -67,6 +68,10 @@ fn fleet(configuration: &FleetConfiguration) -> Fleet<'_> {
     }
 }
 
+fn rejected(problem: trust::Error) -> String {
+    format!("the fleet list is rejected: {problem}")
+}
+
 /// The value of the `Authorization` header in [`CREDENTIAL`]. No message
 /// contains it.
 async fn credential(
@@ -100,12 +105,16 @@ async fn download(
     http::get_private(vfs, task, &url, credential, limit).await
 }
 
-/// Read the list of the fleet source and make it the saved list. A check without
-/// a change writes nothing.
+/// Read the list of the fleet source and make it the saved list. Follow the
+/// changes of the fleet key. A check without a change writes nothing.
+///
+/// The key is saved before the list, and only with an accepted list. After a
+/// power cut between the two, the new key refuses the saved list, and the next
+/// check reads the new one.
 async fn update_list(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    configuration: &FleetConfiguration,
+    configuration: &mut FleetConfiguration,
 ) -> Result<FleetList, String> {
     // Release the saved list before the connection opens. A missing file reads
     // as an empty one, which has no signature.
@@ -126,16 +135,54 @@ async fn update_list(
         }
     };
     let path = fleet_list_path(&configuration.group).map_err(|_| "invalid group name")?;
-    let file = download(vfs, task, configuration, &path, MAX_LIST_FILE_BYTES).await?;
-    let list = fleet(configuration)
-        .verify_list(&file, floor.as_ref())
-        .map_err(|problem| format!("the fleet list is rejected: {problem}"))?;
+    let limit = MAX_LIST_FILE_BYTES;
+    let file = download(vfs, task, configuration, &path, limit).await?;
+    let mut key_changed = false;
+    let list = loop {
+        let problem = match fleet(configuration).verify_list(&file, floor.as_ref()) {
+            Ok(list) => break list,
+            Err(problem) => problem,
+        };
+        if problem != trust::Error::InvalidSignature {
+            return Err(rejected(problem));
+        }
+        // Each record needs a signature of the key before it, and the library
+        // limits the generation. So the server cannot make this loop endless.
+        configuration.key = next_key(vfs, task, configuration)
+            .await
+            .map_err(|detail| format!("{detail}; {}", rejected(problem)))?;
+        key_changed = true;
+    };
+    if key_changed {
+        save(vfs, task, configuration).await?;
+    }
     if !floor.is_some_and(|floor| {
         floor.generation == list.key_generation && floor.version == list.version
     }) {
         repository::write_file(vfs, task, LIST, &file).await?;
     }
     Ok(list)
+}
+
+/// The key that the record of the next generation gives.
+async fn next_key(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    configuration: &FleetConfiguration,
+) -> Result<PackageKey, String> {
+    let path = fleet_rotation_path(configuration.key.generation.saturating_add(1));
+    let limit = MAX_ROTATION_BYTES;
+    let bytes = download(vfs, task, configuration, &path, limit).await?;
+    let key = configuration.key.public_key_bytes();
+    let limit = trust::signature_limit(key.ok());
+    let signed = path.clone() + SIGNATURE_SUFFIX;
+    let signature = download(vfs, task, configuration, &signed, limit).await?;
+    fleet(configuration)
+        .next_key(trust::SignedRotation {
+            bytes: &bytes,
+            signature: &signature,
+        })
+        .map_err(|problem| format!("{path} rejected: {problem}"))
 }
 
 /// The result of a check.
@@ -177,8 +224,8 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
     let context = standard.context;
     let vfs = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
-    let configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
-    let list = update_list(vfs, task, &configuration).await?;
+    let mut configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
+    let list = update_list(vfs, task, &mut configuration).await?;
     let mut check = Check {
         version: list.version,
         ..Check::default()
@@ -258,6 +305,15 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
         }
     }
     Ok(check)
+}
+
+async fn save(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    configuration: &FleetConfiguration,
+) -> Result<(), String> {
+    let text = encode_fleet_configuration(configuration).map_err(|_| "invalid fleet")?;
+    repository::write_file(vfs, task, CONFIGURATION, text.as_bytes()).await
 }
 
 /// The last accepted list. A list that the stored key did not sign, or for

@@ -2,8 +2,9 @@
 use super::*;
 use crate::fleet::{CONFIGURATION, CREDENTIAL, LIST, configuration, saved_list};
 use xila_package_manifest::{
-    FLEET_FORMAT_VERSION, FLEET_LIST_DOMAIN, FLEET_LIST_FORMAT_VERSION, FleetConfiguration,
-    FleetList, FleetPackage, FleetRegistry, encode_fleet_configuration, encode_fleet_list,
+    FLEET_FORMAT_VERSION, FLEET_KEY_ROTATION_DOMAIN, FLEET_LIST_DOMAIN, FLEET_LIST_FORMAT_VERSION,
+    FleetConfiguration, FleetList, FleetPackage, FleetRegistry, encode_fleet_configuration,
+    encode_fleet_list, encode_public_key,
 };
 
 const SOURCE: &str = "https://fleet.example";
@@ -424,6 +425,69 @@ async fn an_older_list_is_refused() {
         let path = Path::from_str(LIST);
         device.vfs.remove(device.task, path).await.unwrap();
     }
+}
+
+/// Publish the record that changes the fleet key to `generation`.
+fn rotate(registry: &Registry, generation: u32) {
+    let previous = fleet_key(generation - 1);
+    let record = xila_package_manifest::encode_rotation(&Rotation {
+        schema: Some(ROTATION_SCHEMA_URL.into()),
+        format_version: ROTATION_FORMAT_VERSION,
+        name: FLEET.into(),
+        generation,
+        previous_key: encode_public_key(&public_key(&previous)),
+        new_key: encode_public_key(&public_key(&fleet_key(generation))),
+    })
+    .unwrap();
+    let signature = sign(&previous, FLEET_KEY_ROTATION_DOMAIN, record.as_bytes());
+    let url = format!("{SOURCE}/rotations/{generation}.json");
+    let mut pages = registry.pages.lock().unwrap();
+    pages
+        .files
+        .insert(format!("{url}{SIGNATURE_SUFFIX}"), signature);
+    pages.files.insert(url, record.into_bytes());
+}
+
+#[task::test]
+async fn a_device_follows_the_changes_of_the_fleet_key() {
+    let (mut device, registry) = member(false).await;
+    publish(&registry, &list(9, &[]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    let key = async |device: &Device| {
+        let fleet = configuration(device.vfs, device.task).await.unwrap();
+        fleet.unwrap().key
+    };
+    let later = |version| FleetList {
+        key_generation: 3,
+        ..list(version, &[])
+    };
+
+    // Without a record, a list of another key is refused.
+    publish(&registry, &later(1));
+    let problem = package(&mut device.standard, APPLY).await.unwrap_err();
+    assert!(problem.contains("rotations/2.json"), "{problem}");
+    assert!(problem.contains("rejected"), "{problem}");
+    // A record without a list of its key changes nothing.
+    rotate(&registry, 2);
+    package(&mut device.standard, APPLY).await.unwrap_err();
+    assert_eq!(key(&device).await, pin(1, &fleet_key(1)));
+
+    // The device was off during two changes. The version starts again.
+    let previous_list = read(&device, LIST).await.unwrap();
+    rotate(&registry, 3);
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(key(&device).await, pin(3, &fleet_key(3)));
+    assert_eq!(saved_version(&device).await, 1);
+
+    // A power cut between the two writes leaves the new key and the list of the
+    // previous key.
+    write(device.vfs, device.task, LIST, &previous_list).await;
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(read(&device, LIST).await, Some(file(&later(1))));
+    // The previous key signs nothing any more.
+    publish(&registry, &list(10, &[]));
+    package(&mut device.standard, APPLY).await.unwrap_err();
+    assert_eq!(saved_version(&device).await, 1);
 }
 
 #[cfg(feature = "package-services")]

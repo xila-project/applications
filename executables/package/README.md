@@ -456,12 +456,15 @@ that differs from the list, it reads the root, the index and the registry entry 
 each with its signature: six HTTPS requests, then the archive. The index can have up to
 256 KiB. A refused package repeats these requests at each check. A refusal after the
 download, for example of its services, also repeats the archive. If the index does not
-contain the version, there are only four requests. A package without a difference sends no request.
+contain the version, there are only four requests. A package without a difference sends no
+request.
 
-The command does not yet remove the packages that the list names for removal, and it
-refuses a list of another fleet key. It does not restart the device. `package upgrade
---all` can change a package of the list, and the next `apply` restores the version of the
-list.
+When another key signed the list, the command follows the records in `rotations/`
+from the saved key. It saves a new key only with an accepted list of this key.
+
+The command does not yet remove the packages that the list names for removal. It does not
+restart the device. `package upgrade --all` can change a package of the list, and the next
+`apply` restores the version of the list.
 
 `status` uses no network. It compares the saved list with the installed packages.
 
