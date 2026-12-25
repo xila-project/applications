@@ -22,7 +22,7 @@ A deletion, a copy or a move of a large tree takes a long time. The File Manager
 ## Impact on the design priorities
 
 - RAM: no second copy of the tree and no new buffer. The dialog exists only during a long operation.
-- Flash: the code is behind the `file-actions` Cargo feature.
+- Flash: all code except one condition in `handle_events` is behind the `file-actions` Cargo feature.
 - CPU time: the dialog task wakes four times each second.
 - Security and stability: a failed or cancelled copy does not leave a file that looks complete, unless the removal fails. Then a dialog says that a part remains.
 
