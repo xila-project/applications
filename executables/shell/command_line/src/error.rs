@@ -107,7 +107,11 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     BeforeBuildDate,
     /// The command is reserved to the root user.
-    #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
+    #[cfg(any(
+        feature = "time-commands",
+        feature = "factory-reset",
+        feature = "static-address"
+    ))]
     NotRoot,
     /// `TZ` is set but is not a valid POSIX time zone rule string.
     #[cfg(feature = "time-commands")]
@@ -119,7 +123,11 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     InvalidSubcommand(&'static str),
     /// A control command on a device node failed.
-    #[cfg(any(feature = "time-commands", feature = "log-command"))]
+    #[cfg(any(
+        feature = "time-commands",
+        feature = "log-command",
+        feature = "static-address"
+    ))]
     FailedToControlDevice(xila::io_error::Kind),
     /// The time manager could not serve the request.
     #[cfg(feature = "time-commands")]
@@ -136,6 +144,9 @@ pub enum Error<'a> {
     /// A `wifi` action failed.
     #[cfg(feature = "wifi-command")]
     Wifi(crate::commands::wifi::WifiError),
+    /// An `ip address set` or `ip address dhcp` action failed.
+    #[cfg(feature = "static-address")]
+    StaticAddress(crate::commands::ip::StaticAddressError),
     /// An `mqtt` action failed.
     #[cfg(feature = "mqtt-command")]
     Mqtt(crate::commands::mqtt::MqttError),
@@ -546,7 +557,11 @@ impl Display for Error<'_> {
             Error::InvalidDateTime => write!(formatter, "{}", t!("errors.invalid_date_time")),
             #[cfg(feature = "time-commands")]
             Error::BeforeBuildDate => write!(formatter, "{}", t!("errors.before_build_date")),
-            #[cfg(any(feature = "time-commands", feature = "factory-reset"))]
+            #[cfg(any(
+                feature = "time-commands",
+                feature = "factory-reset",
+                feature = "static-address"
+            ))]
             Error::NotRoot => write!(formatter, "{}", t!("errors.not_root")),
             #[cfg(feature = "factory-reset")]
             Error::FactoryReset(error) => {
@@ -582,7 +597,11 @@ impl Display for Error<'_> {
                 "{}",
                 t!("errors.invalid_subcommand", arg0 = command)
             ),
-            #[cfg(any(feature = "time-commands", feature = "log-command"))]
+            #[cfg(any(
+                feature = "time-commands",
+                feature = "log-command",
+                feature = "static-address"
+            ))]
             Error::FailedToControlDevice(error) => write!(
                 formatter,
                 "{}",
@@ -607,6 +626,8 @@ impl Display for Error<'_> {
             }
             #[cfg(feature = "wifi-command")]
             Error::Wifi(error) => write!(formatter, "{error}"),
+            #[cfg(feature = "static-address")]
+            Error::StaticAddress(error) => write!(formatter, "{error}"),
             #[cfg(feature = "mqtt-command")]
             Error::Mqtt(error) => write!(formatter, "{error}"),
             #[cfg(feature = "account-commands")]

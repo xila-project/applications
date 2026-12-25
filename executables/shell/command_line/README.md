@@ -463,6 +463,24 @@ one from a user session, run `sudo /applications/executables/command_line_shell`
   disconnects it if it is active. The driver can still retain the profile
   in memory until the next firmware restart.
 
+## Static IPv4 address
+
+The `static-address` feature (off by default, enables `network`) adds
+`ip address set INTERFACE ADDRESS/PREFIX [gateway ADDRESS] [dns ADDRESS]` and
+`ip address dhcp INTERFACE`. Both require root. They share validation (`1` to
+`30` prefix, host addresses, gateway in network, DNS not loopback), DHCP
+fallback and persistence with Settings in
+`xila_network_control::static_address`. `set` replaces all IPv4 addresses,
+routes and name servers of the interface. Use `ip address` to see the address
+and `ip route` to see the gateway. No command shows the name server or the DHCP
+state. Without `xila/network_persistent_configuration` or on non-Ethernet/Wi-Fi
+interfaces, the command notes that a restart restores the old configuration. A
+save failure keeps the new values active and returns an error. There is no
+automatic return from a wrong address: use the serial console to correct it.
+
+Do not enable the feature on a board with Espressif Wi-Fi before
+[platforms#764](https://github.com/xila-project/platforms/issues/764) is closed.
+
 ## Crash reports
 
 On platforms that enable `crash-command`, use `crash list` to find reports and `crash show latest` to read the latest report. You can give `show` or `export` a report name from the list.

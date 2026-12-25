@@ -260,5 +260,16 @@
   "processes": {
     "exited": "Zadanie {arg0} zakończyło się.",
     "kill_requested": "Wysłano sygnał Kill do zadania {arg0}. Zakończenie nie zostało potwierdzone. Zadanie, które nie sprawdza sygnałów, zatrzymuje się tylko po zakończeniu."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
+      "invalid_gateway": "Brama jest nieprawidłowa.",
+      "gateway_outside": "Brama nie należy do sieci adresu.",
+      "invalid_server": "Serwer DNS jest nieprawidłowy.",
+      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
+      "apply_failed": "Nie można zastosować wartości. Interfejs wraca do DHCP. Ponowne uruchomienie przywraca konfigurację startową.",
+      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację."
+    }
   }
 }

@@ -96,6 +96,7 @@ cargo clippy --locked -p xila-c-demo -p xila-hexdump -p xila-format -p xila-acti
 # The workspace command has one keyboard layout. This one adds the choice of the layout
 # and the number of upgrades.
 cargo clippy --locked -p xila-settings --all-targets --features xila/graphics_rendering_xrgb8888,keyboard-azerty,keyboard-qwertz,package-upgrade-count,static-address,xila/network_persistent_configuration -- -D warnings
+cargo clippy --locked -p xila-network-control -p xila-command-line-shell --all-targets --features xila-command-line-shell/static-address,xila/network_persistent_configuration -- -D warnings
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
 # The workspace command builds the package command without its options. This one enables them.

@@ -254,5 +254,16 @@
   "processes": {
     "exited": "L'attività {arg0} è terminata.",
     "kill_requested": "Segnale Kill inviato all'attività {arg0}. Arresto non confermato. Un'attività che non controlla i segnali si ferma solo quando termina."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Inserisci un indirizzo e un prefisso, per esempio 192.168.1.10/24.",
+      "invalid_gateway": "Il gateway non è valido.",
+      "gateway_outside": "Il gateway non è nella rete dell'indirizzo.",
+      "invalid_server": "Il server DNS non è valido.",
+      "not_saved": "Questi valori non vengono salvati. Un riavvio ripristina la configurazione di avvio.",
+      "apply_failed": "Impossibile applicare i valori. L’interfaccia torna a DHCP. Un riavvio ripristina la configurazione di avvio.",
+      "save_failed": "I valori sono attivi, ma il salvataggio non è riuscito. Un riavvio ripristina la configurazione precedente."
+    }
   }
 }

@@ -254,5 +254,16 @@
   "processes": {
     "exited": "Aufgabe {arg0} wurde beendet.",
     "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt. Eine Aufgabe, die keine Signale prüft, stoppt erst, wenn sie beendet wird."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
+      "invalid_gateway": "Das Gateway ist ungültig.",
+      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
+      "invalid_server": "Der DNS-Server ist ungültig.",
+      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "apply_failed": "Die Werte können nicht angewendet werden. Die Schnittstelle kehrt zu DHCP zurück. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her."
+    }
   }
 }

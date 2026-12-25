@@ -26,7 +26,7 @@ mod head;
 mod help;
 mod interrupt;
 #[cfg(feature = "network")]
-mod ip;
+pub(crate) mod ip;
 mod list;
 mod ln;
 #[cfg(feature = "log-command")]
@@ -617,10 +617,10 @@ mod tests {
     const FILE_UTILITIES: [&str; 6] = ["find", "grep", "head", "tail", "tree", "wc"];
 
     #[derive(Default)]
-    struct HelpContext {
-        output: alloc::string::String,
-        executable_context: Option<&'static xila::executable::ExecutableContext>,
-        task: Option<xila::task::TaskIdentifier>,
+    pub(super) struct HelpContext {
+        pub(super) output: alloc::string::String,
+        pub(super) executable_context: Option<&'static xila::executable::ExecutableContext>,
+        pub(super) task: Option<xila::task::TaskIdentifier>,
     }
 
     impl super::CommandContext for HelpContext {
