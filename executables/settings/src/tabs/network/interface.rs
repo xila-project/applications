@@ -511,5 +511,16 @@ mod tests {
             .map(|values| values.map(String::from).to_vec())
         );
         assert_eq!(station_capabilities(&mut file).await, Ok(None));
+
+        // An HTTP client is in the same directory and is not an interface.
+        context
+            .virtual_file_system
+            .mount_character_device(task, "/devices/network/client", drivers_core::NullDevice)
+            .await
+            .unwrap();
+        let mut file = open_interface(context.virtual_file_system, "client")
+            .await
+            .unwrap();
+        assert_eq!(station_capabilities(&mut file).await, Ok(None));
     }
 }

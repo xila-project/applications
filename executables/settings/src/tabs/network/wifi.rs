@@ -52,7 +52,12 @@ fn read_station_capabilities(
     file: &mut File<'_>,
 ) -> xila::io_error::Result<Option<WifiCapabilities>> {
     let file = file.as_synchronous_file_mut();
-    let kind = file.control(xila::network::GET_KIND, &())?;
+    let kind = match file.control(xila::network::GET_KIND, &()) {
+        Ok(kind) => kind,
+        // HTTP(S) clients are protocol endpoints, not network interfaces.
+        Err(xila::io_error::Kind::Unsupported) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     if xila::network::InterfaceKind::try_from(kind)? != xila::network::InterfaceKind::WiFi {
         return Ok(None);
     }

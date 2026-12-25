@@ -8,18 +8,19 @@
 
 use alloc::boxed::Box;
 use xila::executable::ExecutableContext;
+#[cfg(feature = "network-settings")]
+use xila::file_system::Path;
 use xila::graphics::{self, EventKind, OwnedWindow, fonts, lvgl, page, theme};
 use xila::internationalization::t;
 use xila::log;
+#[cfg(feature = "network-settings")]
+use xila::virtual_file_system::Directory;
 use xila::virtual_file_system::File;
 
 use crate::error::Result;
-use crate::tabs::{self, time_zone::TimeZoneSection};
 #[cfg(feature = "network-settings")]
-use crate::tabs::{
-    NetworkTab,
-    network::wifi::{WifiPanel, station_capabilities},
-};
+use crate::tabs::network::wifi::{WifiPanel, station_capabilities};
+use crate::tabs::{self, time_zone::TimeZoneSection};
 
 /// The marker of a closed assistant. It is in the application configuration,
 /// which a factory reset empties and an account reset keeps.
@@ -39,6 +40,16 @@ enum Step {
         refreshed: core::time::Duration,
     },
     TimeZone(Box<TimeZoneSection>),
+}
+
+/// What the assistant must do after it handled the queued events.
+enum Progress {
+    /// Wait for the next event.
+    Waiting,
+    /// Save the time zone.
+    Saving,
+    /// Write the marker and close.
+    Closed,
 }
 
 pub struct FirstBootAssistant {
@@ -166,52 +177,69 @@ impl FirstBootAssistant {
     /// wait for events: call it repeatedly. Return false when the assistant
     /// closed. The caller must not hold the graphics lock.
     pub async fn run(&mut self) -> bool {
+        let mut saved = false;
         loop {
-            let mut advance = false;
-            {
+            let progress = {
                 let mut guard = self.graphics_manager.lock().await;
-                let Some(event) = guard
-                    .with_lvgl(|lvgl| self.window.pop_event(lvgl))
-                    .ok()
-                    .flatten()
-                else {
-                    break;
-                };
-                if event.code == EventKind::Clicked && event.is_target(self.button) {
-                    advance = true;
-                } else {
-                    match &mut self.step {
-                        #[cfg(feature = "network-settings")]
-                        Some(Step::WiFi { panel, .. }) => panel.handle_event(&event),
-                        Some(Step::TimeZone(section)) => {
-                            section.handle_event(&event);
-                        }
-                        None => {}
-                    }
+                if saved {
+                    self.set_confirmed(true);
+                }
+                self.handle_events(&mut guard)
+            };
+            match progress {
+                Progress::Waiting => return true,
+                // The save and the marker can suspend: they run without the
+                // graphics lock.
+                Progress::Saving => {
+                    let Some(Step::TimeZone(section)) = &mut self.step else {
+                        return true;
+                    };
+                    saved = Box::pin(section.save_pending(self.graphics_manager)).await;
+                }
+                Progress::Closed => {
+                    Box::pin(self.complete()).await;
+                    return false;
                 }
             }
-            if advance && !self.advance().await {
-                self.complete().await;
-                return false;
-            }
-            if let Some(Step::TimeZone(section)) = &mut self.step
-                && section.has_pending_save()
-                && section.save_pending(self.graphics_manager).await
-            {
-                let _guard = self.graphics_manager.lock().await;
-                self.set_confirmed(true);
-            }
         }
-        self.refresh().await;
-        true
     }
 
-    /// Show the next step. Return false after the last step.
-    async fn advance(&mut self) -> bool {
+    /// Handle the queued events until one needs an operation that can
+    /// suspend. Without such an event, update the step.
+    fn handle_events(&mut self, guard: &mut graphics::GraphicsGuard<'_>) -> Progress {
+        while let Some(event) = guard
+            .with_lvgl(|lvgl| self.window.pop_event(lvgl))
+            .ok()
+            .flatten()
+        {
+            if event.code == EventKind::Clicked && event.is_target(self.button) {
+                if !self.advance() {
+                    return Progress::Closed;
+                }
+                continue;
+            }
+            match &mut self.step {
+                #[cfg(feature = "network-settings")]
+                Some(Step::WiFi { panel, .. }) => panel.handle_event(&event),
+                Some(Step::TimeZone(section)) => {
+                    section.handle_event(&event);
+                    if section.has_pending_save() {
+                        return Progress::Saving;
+                    }
+                }
+                None => {}
+            }
+        }
+        self.refresh();
+        Progress::Waiting
+    }
+
+    /// Show the next step. Return false after the last step. The caller holds
+    /// the graphics lock.
+    fn advance(&mut self) -> bool {
         match &self.step {
             #[cfg(feature = "network-settings")]
             Some(Step::WiFi { .. }) => {
-                let _guard = self.graphics_manager.lock().await;
                 // Clear the password before its widgets go.
                 self.step = None;
                 // SAFETY: the page is live and the lock is held.
@@ -232,8 +260,8 @@ impl FirstBootAssistant {
         }
     }
 
-    async fn refresh(&mut self) {
-        let _guard = self.graphics_manager.lock().await;
+    /// Update the step. The caller holds the graphics lock.
+    fn refresh(&mut self) {
         match &mut self.step {
             #[cfg(feature = "network-settings")]
             Some(Step::WiFi { panel, refreshed }) => {
@@ -331,13 +359,20 @@ fn time_zone_step(context: &'static ExecutableContext, page: *mut lvgl::lv_obj_t
     Ok(Step::TimeZone(section))
 }
 
-/// The first Wi-Fi interface that can join a network.
+/// The first Wi-Fi interface that can join a network. The interfaces after it
+/// are not read.
 #[cfg(feature = "network-settings")]
 async fn find_station(
     context: &'static ExecutableContext,
 ) -> Result<Option<(File<'static>, device::wifi::WifiCapabilities)>> {
-    for (name, ..) in NetworkTab::new(context).read_interfaces().await? {
-        let mut file = tabs::network::open_interface(context.virtual_file_system, &name).await?;
+    let file_system = context.virtual_file_system;
+    let task = context.task_manager.get_current_task_identifier().await;
+    let mut directory = Directory::open(file_system, task, Path::NETWORK_DEVICES).await?;
+    while let Some(entry) = directory.read().await? {
+        if entry.name == "." || entry.name == ".." {
+            continue;
+        }
+        let mut file = tabs::network::open_interface(file_system, &entry.name).await?;
         if let Some(capabilities) = station_capabilities(&mut file).await? {
             return Ok(Some((file, capabilities)));
         }

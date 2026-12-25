@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use alloc::string::String;
+use alloc::{boxed::Box, string::String};
 use core::ffi::CStr;
 use core::fmt::Write;
 use core::time::Duration;
@@ -269,6 +269,11 @@ impl Layout {
             return;
         }
 
+        Box::pin(self.update()).await;
+        self.last_update = Some(now);
+    }
+
+    async fn update(&mut self) {
         match self.context.time_manager.realtime_seconds() {
             Ok(seconds) => self.update_clock(Some(seconds)).await,
             Err(error) => {
@@ -280,8 +285,6 @@ impl Layout {
         if let Err(e) = self.update_network_icon().await {
             log::error!("Failed to update network icon: {}", e);
         }
-
-        self.last_update = Some(now);
     }
 
     async fn get_interface_symbol(file: &mut File<'_>) -> Result<Option<&'static CStr>> {
@@ -433,31 +436,26 @@ impl Layout {
         graphics_manager: &'static graphics::Manager,
         create_widget: impl FnMut(LayoutWidget, *mut lvgl::lv_obj_t) -> *mut lvgl::lv_obj_t,
     ) -> Result<Self> {
-        let layout = graphics::lock!(graphics_manager, {
+        let (layout, adopted) = {
+            let mut guard = graphics_manager.lock().await;
             // SAFETY: the graphics lock is held for the entire call, so
             // `PartialLayout::drop` runs before the lock is released on error.
-            unsafe { Self::build_layout(context, create_widget)? }
-        });
-
-        graphics_manager
-            .with_lvgl(|lvgl| {
+            let layout = unsafe { Self::build_layout(context, create_widget)? };
+            let adopted = guard.with_lvgl(|lvgl| {
                 // SAFETY: the session holds the graphics lock, the body is not
                 // inside a window, and it lives as long as the layout, which
                 // hands the windows still inside it back to the screen before
-                // deleting it.
-                unsafe { graphics_manager.set_window_parent(lvgl, layout.body) };
-                Ok(())
-            })
-            .await?;
-
-        // Windows that a previous shell left on the screen, or that were
-        // created there before the line above, belong in the new body.
-        // `create_window` now targets the body, so no window can be added to
-        // the screen after this pass.
-        graphics::lock!(graphics_manager, {
-            // SAFETY: the graphics lock is held, and both objects are live.
-            unsafe { adopt_screen_windows(layout.window, layout.body) }
-        });
+                // deleting it. Windows that a previous shell left on the screen
+                // belong in the new body too.
+                unsafe {
+                    graphics_manager.set_window_parent(lvgl, layout.body);
+                    adopt_screen_windows(layout.window, layout.body);
+                }
+            });
+            (layout, adopted)
+        };
+        // `Layout::drop` takes the lock, so an error returns after its release.
+        adopted?;
 
         Ok(layout)
     }

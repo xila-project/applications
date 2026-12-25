@@ -383,21 +383,22 @@ impl ShortcutEntry {
             .then_with(|| self.path.cmp(&other.path))
     }
 
-    /// Keep the first entries in display order, regardless of directory order.
+    /// Insert the entry in display order and keep the first entries, regardless
+    /// of directory order. Return false when an entry does not fit.
+    ///
+    /// The list is short. The insertion needs less flash and stack than a sort
+    /// of the full list.
     fn retain(self, entries: &mut Vec<Self>) -> bool {
-        if entries.len() < MAXIMUM_DESK_SHORTCUTS {
-            entries.push(self);
-            return true;
+        let fits = entries.len() < MAXIMUM_DESK_SHORTCUTS;
+        let index = entries.partition_point(|entry| entry.order(&self).is_lt());
+        if !fits {
+            if index == entries.len() {
+                return false;
+            }
+            entries.pop();
         }
-
-        if let Some(last) = entries
-            .iter_mut()
-            .max_by(|first, second| first.order(second))
-            && self.order(last).is_lt()
-        {
-            *last = self;
-        }
-        false
+        entries.insert(index, self);
+        fits
     }
 }
 
@@ -480,7 +481,7 @@ impl Desk {
             failures: failures::Failures::default(),
             reported_failure: None,
         };
-        desk.load_desk().await;
+        Box::pin(desk.load_desk()).await;
         Ok(desk)
     }
 
@@ -507,14 +508,14 @@ impl Desk {
             (launch, self.update_views(&mut guard))
         };
         if let Some(path) = launch
-            && let Err(error) = self.execute_shortcut(&path).await
+            && let Err(error) = Box::pin(self.execute_shortcut(&path)).await
         {
             error!("Failed to launch shortcut {path}: {error:?}");
             #[cfg(feature = "application-failures")]
             self.failures.report(path, alloc::format!("{error}"));
         }
         if refresh {
-            self.load_desk().await;
+            Box::pin(self.load_desk()).await;
         }
     }
 
@@ -733,8 +734,7 @@ impl Desk {
     }
 
     async fn load_desk(&mut self) {
-        let mut entries = self.read_shortcuts().await;
-        entries.sort_unstable_by(ShortcutEntry::order);
+        let entries = self.read_shortcuts().await;
         graphics::lock!(self.manager, {
             // SAFETY: the lock protects the view tree. A window can open while
             // the shortcut directory is read, so check the view again.
@@ -754,6 +754,7 @@ impl Desk {
         });
     }
 
+    /// The entries of the desk in display order.
     async fn read_shortcuts(&mut self) -> Vec<ShortcutEntry> {
         let task = self
             .context
@@ -942,5 +943,49 @@ impl Drop for Desk {
             Stack::assign_keyboard(lvgl::lv_group_get_default(), &self.views.panels);
             self.views.delete(&mut guard);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: String, path: &str) -> ShortcutEntry {
+        ShortcutEntry {
+            path: path.into(),
+            name,
+            icon: String::new(),
+            color: Color::WHITE,
+        }
+    }
+
+    #[test]
+    fn the_desk_keeps_the_first_shortcuts_in_display_order() {
+        let mut entries = Vec::new();
+        // 37 and 40 have no common factor, so the names are all different.
+        for index in 0..40 {
+            let name = alloc::format!("{:02}", index * 37 % 40);
+            let fits = entry(name, "/").retain(&mut entries);
+            assert_eq!(fits, index < MAXIMUM_DESK_SHORTCUTS);
+        }
+        let expected: Vec<_> = (0..MAXIMUM_DESK_SHORTCUTS)
+            .map(|index| alloc::format!("{index:02}"))
+            .collect();
+        assert!(entries.iter().map(|entry| &entry.name).eq(&expected));
+        assert_eq!(entries.capacity(), MAXIMUM_DESK_SHORTCUTS);
+    }
+
+    #[test]
+    fn shortcuts_with_the_same_name_use_the_order_of_their_paths() {
+        let mut entries = Vec::new();
+        for path in ["/b", "/c", "/a"] {
+            entry("Same".into(), path).retain(&mut entries);
+        }
+        assert!(
+            entries
+                .iter()
+                .map(|entry| &*entry.path)
+                .eq(["/a", "/b", "/c"])
+        );
     }
 }
