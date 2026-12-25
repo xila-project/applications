@@ -240,6 +240,15 @@ unsafe fn set_text(label: *mut lvgl::lv_obj_t, text: &CStr) {
     unsafe { lvgl::lv_label_set_text(label, text.as_ptr()) };
 }
 
+unsafe fn wrapped_label(parent: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
+    unsafe {
+        let label = check_object(lvgl::lv_label_create(parent))?;
+        lvgl::lv_obj_set_width(label, lvgl::lv_pct(100));
+        lvgl::lv_label_set_long_mode(label, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_WRAP);
+        Ok(label)
+    }
+}
+
 unsafe fn button(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::lv_obj_t> {
     unsafe {
         let button = check_object(lvgl::lv_button_create(parent))?;
@@ -256,6 +265,9 @@ impl AddressPanel {
         unsafe {
             lvgl::lv_obj_set_flex_flow(page, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
             let mode = check_object(lvgl::lv_label_create(page))?;
+            // Above the fields, so that a user sees it before **Apply**.
+            let note = wrapped_label(page)?;
+            set_text(note, t!(c"network.address.not_saved"));
 
             let texts = [
                 configuration
@@ -285,9 +297,8 @@ impl AddressPanel {
 
             let apply = button(page, t!(c"actions.apply"))?;
             let dhcp = button(page, t!(c"network.address.use_dhcp"))?;
-            let status = check_object(lvgl::lv_label_create(page))?;
-            lvgl::lv_obj_set_width(status, lvgl::lv_pct(100));
-            lvgl::lv_label_set_long_mode(status, lvgl::lv_label_long_mode_t_LV_LABEL_LONG_MODE_WRAP);
+            // For results only.
+            let status = wrapped_label(page)?;
 
             let panel = Self {
                 mode,
@@ -298,7 +309,7 @@ impl AddressPanel {
                 request: None,
             };
             panel.show_mode(configuration.dhcp);
-            set_text(status, t!(c"network.address.not_saved"));
+            set_text(status, c"");
             Ok(panel)
         }
     }
@@ -310,6 +321,15 @@ impl AddressPanel {
             t!(c"network.address.mode_static")
         };
         unsafe { set_text(self.mode, text) };
+    }
+
+    /// Show a result and scroll to it. The display can be too small to show
+    /// it with the buttons.
+    unsafe fn show_status(&self, text: &CStr) {
+        unsafe {
+            set_text(self.status, text);
+            lvgl::lv_obj_scroll_to_view(self.status, false);
+        }
     }
 
     fn field(&self, index: usize) -> String {
@@ -337,7 +357,7 @@ impl AddressPanel {
                         Invalid::NameServer => t!(c"network.address.invalid_server"),
                     };
                     // SAFETY: as in `field`.
-                    unsafe { set_text(self.status, text) };
+                    unsafe { self.show_status(text) };
                 }
             }
         }
@@ -354,28 +374,41 @@ impl AddressPanel {
         let Some(request) = self.request.take() else {
             return;
         };
+        let mut present = None;
         let result: Result<()> = async {
             let mut file = open_interface(virtual_file_system, interface).await?;
             let result = apply(&mut file, request).await;
+            // Also after an error: the page shows what the interface now has.
+            present = read(&mut file).await.ok();
             let closed = file.close(virtual_file_system).await;
             result.and(closed)?;
             Ok(())
         }
         .await;
+        if let Err(error) = &result {
+            log::error!("Failed to set the address of {}: {:?}", interface, error);
+        }
         let _guard = graphics_manager.lock().await;
-        let text = match &result {
-            Ok(()) => t!(c"network.address.applied"),
-            Err(error) => {
-                log::error!("Failed to set the address of {}: {:?}", interface, error);
-                t!(c"network.address.failed")
-            }
-        };
         // SAFETY: the guard holds the lock, and `&mut self` keeps the panel.
         unsafe {
-            set_text(self.status, text);
-            if result.is_ok() {
-                self.show_mode(request == Request::Dhcp);
+            if let Some(present) = present {
+                self.show_mode(present.dhcp);
             }
+            let text = match &result {
+                Ok(()) if request == Request::Dhcp => {
+                    // The static values are not the present ones.
+                    for field in self.fields {
+                        lvgl::lv_textarea_set_text(field, c"".as_ptr());
+                    }
+                    c""
+                }
+                Ok(()) => t!(c"network.address.applied"),
+                Err(_) if present.is_some_and(|present| present.dhcp) => {
+                    t!(c"network.address.failed_dhcp")
+                }
+                Err(_) => t!(c"network.address.failed"),
+            };
+            self.show_status(text);
         }
     }
 }

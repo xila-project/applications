@@ -390,6 +390,10 @@ mod tests {
                 return core::task::Poll::Pending;
             }
             core::task::Poll::Ready(match command {
+                #[cfg(feature = "static-address")]
+                GET_DHCP_STATE::IDENTIFIER => {
+                    GET_DHCP_STATE::cast_output(output).map(|state| *state = 0)
+                }
                 GET_KIND::IDENTIFIER => {
                     GET_KIND::cast_output(output).map(|kind| *kind = InterfaceKind::Ethernet as u8)
                 }
@@ -507,7 +511,7 @@ mod tests {
         mount_without_hardware_address(context, "tun0", xila::io_error::Kind::Unsupported).await;
         let graphics_manager = graphics::ffi_manager();
 
-        for (width, height) in [(320, 240), (480, 320)] {
+        for (width, height) in [(240, 240), (320, 240), (480, 320)] {
             for (name, has_tabs) in [("busy0", false), ("tun0", false), ("wlan0", true)] {
                 let (mut window, network) = {
                     let mut lock = graphics_manager.lock().await;
