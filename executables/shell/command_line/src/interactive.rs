@@ -154,8 +154,11 @@ impl Shell {
                         // the cursor is back at the start of the line.
                         displayed_position = prompt_position;
                         Action::RedrawFrom(0)
-                    } else if let Some(completion) = self
-                        .complete(editor.line(), editor.before_cursor().len())
+                    } else if let Some(completion) =
+                        // Keep the search out of the idle future (applications#491).
+                        Box::pin(
+                            self.complete(editor.line(), editor.before_cursor().len()),
+                        )
                         .await
                     {
                         let zero_matches = completion.matches.is_empty();

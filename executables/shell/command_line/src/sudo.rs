@@ -22,7 +22,7 @@
 
 use crate::{
     Error, Result, Shell,
-    commands::resolve_user_command,
+    commands::{execute::start_executable, resolve_user_command},
     resolver::{self, resolve},
 };
 use alloc::{
@@ -33,7 +33,7 @@ use core::{fmt, time::Duration};
 use shell_authentication::{Attempt, Refusal};
 use xila::{
     authentication,
-    executable::{Launch, Standard, execute_with},
+    executable::{Launch, Standard},
     file_system::{
         Kind, Path, PathOwned,
         character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
@@ -538,22 +538,16 @@ impl Shell {
                     .with_identity(target, target_group);
                 #[cfg(feature = "terminal-interrupt")]
                 let launch = launch.with_parent_interrupts();
-                let handle = match execute_with(
-                    context,
-                    &path,
-                    command[1..].to_vec(),
-                    standard,
-                    None,
-                    launch,
-                )
-                .await
-                {
-                    Ok(handle) => handle,
-                    Err(error) => {
-                        audit(Outcome::FailedToStart);
-                        return Err(Error::SudoFailedToExecute(error));
-                    }
-                };
+                let handle =
+                    match start_executable(context, &path, command[1..].to_vec(), standard, launch)
+                        .await
+                    {
+                        Ok(handle) => handle,
+                        Err(error) => {
+                            audit(Outcome::FailedToStart);
+                            return Err(Error::SudoFailedToExecute(error));
+                        }
+                    };
                 handle.join().await.unsigned_abs().min(255)
             }
         };

@@ -99,7 +99,16 @@ impl core::fmt::Write for OutputBuffer {
     }
 }
 impl OutputBuffer {
-    async fn write(
+    // Keep one copy of the poll function for all formatted writes.
+    #[inline(never)]
+    fn write(
+        &mut self,
+        file: &mut xila::virtual_file_system::File<'_>,
+        arguments: core::fmt::Arguments<'_>,
+    ) -> xila::shared::future::SingleCopy<impl Future<Output = Result<()>>> {
+        xila::shared::future::single_copy(self.write_body(file, arguments))
+    }
+    async fn write_body(
         &mut self,
         file: &mut xila::virtual_file_system::File<'_>,
         arguments: core::fmt::Arguments<'_>,
@@ -158,47 +167,56 @@ impl ExecutableTrait for ShellExecutable {
         Box::pin(main(standard, arguments))
     }
 }
-pub async fn main(
+/// Capture the shell directly. The entry future would otherwise keep space
+/// for the standard streams both here and in the shell (Core issue 1353).
+pub fn main(
     standard: Standard<'static>,
     arguments: Vec<String>,
-) -> core::result::Result<(), NonZeroUsize> {
-    Shell::new(standard).await.main(arguments).await
+) -> impl Future<Output = core::result::Result<(), NonZeroUsize>> {
+    let mut shell = Shell::uninitialized(standard);
+    async move {
+        shell.initialize().await;
+        shell.main(arguments).await
+    }
 }
 impl Shell {
     /// Build a shell for the standard streams of the current task.
-    ///
-    /// This is a plain function that returns an `async move` block. An
-    /// `async fn` stores each argument two times in its future, and the
-    /// standard streams are 272 bytes (applications#491).
-    #[allow(
-        clippy::manual_async_fn,
-        reason = "an async fn stores the 272-byte standard streams two times (applications#491)"
-    )]
-    pub fn new(standard: Standard<'static>) -> impl core::future::Future<Output = Self> {
+    pub fn new(standard: Standard<'static>) -> impl Future<Output = Self> {
+        let mut shell = Self::uninitialized(standard);
         async move {
-            let context = standard.context;
-            let task = context.task_manager.get_current_task_identifier().await;
-            let current_directory = context
-                .task_manager
-                .get_environment_variable(task, "Current_directory")
-                .ok()
-                .and_then(|value| PathOwned::new(value.get_value().to_string()))
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| Path::ROOT.to_owned());
-            Self {
-                context,
-                standard,
-                task,
-                current_directory,
-                running: true,
-                #[cfg(feature = "terminal-interrupt")]
-                terminal_selected: None,
-                user: String::new(),
-                host: String::new(),
-                last_status: 0,
-                background_jobs: Vec::new(),
-            }
+            shell.initialize().await;
+            shell
         }
+    }
+
+    // The executor can create the future in a different task. Only the
+    // first poll can supply the task identifier and its working directory.
+    // Call initialize before using either field.
+    fn uninitialized(standard: Standard<'static>) -> Self {
+        Self {
+            context: standard.context,
+            standard,
+            task: TaskIdentifier::new(TaskIdentifier::MAXIMUM),
+            current_directory: PathOwned::new_with_capacity(0),
+            running: true,
+            #[cfg(feature = "terminal-interrupt")]
+            terminal_selected: None,
+            user: String::new(),
+            host: String::new(),
+            last_status: 0,
+            background_jobs: Vec::new(),
+        }
+    }
+
+    async fn initialize(&mut self) {
+        let manager = self.context.task_manager;
+        self.task = manager.get_current_task_identifier().await;
+        self.current_directory = manager
+            .get_environment_variable(self.task, "Current_directory")
+            .ok()
+            .and_then(|value| PathOwned::new(value.get_value().to_string()))
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| Path::ROOT.to_owned());
     }
     async fn diagnostic(&mut self, error: impl core::fmt::Display) {
         let _ = OutputBuffer::default()

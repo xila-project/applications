@@ -6,6 +6,7 @@ use crate::{
 };
 use alloc::{
     borrow::ToOwned,
+    boxed::Box,
     string::{String, ToString},
     vec::Vec,
 };
@@ -19,7 +20,14 @@ pub const MAX_EXPANDED_BYTES: usize = 8192;
 const PIPE_BYTES: usize = 512;
 const MAX_BACKGROUND_JOBS: usize = 8;
 
-pub(crate) async fn write_all(file: &mut File<'_>, mut bytes: &[u8]) -> Result<()> {
+#[inline(never)]
+pub(crate) fn write_all(
+    file: &mut File<'_>,
+    bytes: &[u8],
+) -> xila::shared::future::SingleCopy<impl Future<Output = Result<()>>> {
+    xila::shared::future::single_copy(write_all_body(file, bytes))
+}
+async fn write_all_body(file: &mut File<'_>, mut bytes: &[u8]) -> Result<()> {
     while !bytes.is_empty() {
         let count = file.write(bytes).await.map_err(Error::FailedToWriteFile)?;
         if count == 0 {
@@ -225,15 +233,28 @@ impl Shell {
         if tokens.is_empty() {
             return Ok(self.last_status);
         }
-        if !tokens.iter().any(|token| token.kind == Kind::Pipe) {
-            let standard = self
-                .standard
-                .duplicate()
-                .await
-                .map_err(Error::FailedToOpenFile)?;
-            let prepared = self.prepare(tokens, standard).await?;
-            return Ok(self.run_prepared(prepared).await);
+        if tokens.iter().any(|token| token.kind == Kind::Pipe) {
+            // Other lines do not reserve space for the stages (applications#398).
+            return Box::pin(self.run_stages(tokens)).await;
         }
+        let mut standard = self
+            .standard
+            .duplicate()
+            .await
+            .map_err(Error::FailedToOpenFile)?;
+        let arguments = self.prepare(tokens, &mut standard).await?;
+        core::mem::swap(&mut self.standard, &mut standard);
+        let mut status = self.run_arguments(&arguments).await;
+        if self.standard.out().flush().await.is_err()
+            || self.standard.error().flush().await.is_err()
+        {
+            status = 1;
+        }
+        core::mem::swap(&mut self.standard, &mut standard);
+        Ok(status)
+    }
+
+    async fn run_stages(&mut self, tokens: &[Token<'_>]) -> Result<usize> {
         let stage_count = tokens
             .iter()
             .filter(|token| token.kind == Kind::Pipe)
@@ -261,7 +282,11 @@ impl Shell {
                 standard.standard_out = writer;
                 input = Some(reader);
             }
-            prepared.push(self.prepare(stage, standard).await?);
+            let arguments = self.prepare(stage, &mut standard).await?;
+            prepared.push(PreparedCommand {
+                arguments,
+                standard,
+            });
         }
         let mut handles = Vec::with_capacity(stage_count);
         let mut failure = None;
@@ -350,11 +375,15 @@ impl Shell {
         Ok(value)
     }
 
+    /// Expand the words of one command and open its redirections in `standard`.
+    ///
+    /// The caller keeps the streams. An async function that takes them by
+    /// value stores them two times (Core issue 1353).
     async fn prepare(
         &self,
         tokens: &[Token<'_>],
-        mut standard: Standard<'static>,
-    ) -> Result<PreparedCommand> {
+        standard: &mut Standard<'static>,
+    ) -> Result<Vec<String>> {
         let mut arguments = Vec::new();
         let mut used = 0;
         let mut iterator = tokens.iter();
@@ -406,22 +435,7 @@ impl Shell {
                 }
             }
         }
-        Ok(PreparedCommand {
-            arguments,
-            standard,
-        })
-    }
-
-    async fn run_prepared(&mut self, mut command: PreparedCommand) -> usize {
-        core::mem::swap(&mut self.standard, &mut command.standard);
-        let mut status = self.run_arguments(&command.arguments).await;
-        if self.standard.out().flush().await.is_err()
-            || self.standard.error().flush().await.is_err()
-        {
-            status = 1;
-        }
-        core::mem::swap(&mut self.standard, &mut command.standard);
-        status
+        Ok(arguments)
     }
 
     pub(crate) async fn run_arguments(&mut self, arguments: &[String]) -> usize {
@@ -429,7 +443,8 @@ impl Shell {
             return 0;
         };
         if name == "sudo" {
-            return self.sudo(arguments).await;
+            // Other commands do not reserve space for `sudo` (applications#398).
+            return Box::pin(self.sudo(arguments)).await;
         }
         let search_path = self
             .context

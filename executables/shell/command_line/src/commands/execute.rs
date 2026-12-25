@@ -4,10 +4,35 @@ use crate::{
     resolver::resolve_for_task,
 };
 use alloc::{
+    boxed::Box,
     string::{String, ToString},
     vec::Vec,
 };
-use xila::file_system::Path;
+use core::pin::Pin;
+use xila::{
+    executable::{ExecutableContext, Launch, Standard, execute_with},
+    file_system::Path,
+    task::JoinHandle,
+};
+
+/// Launch an executable from a heap block of its own.
+///
+/// The launch state is about 1 KB. The caller drops it before it waits for
+/// the program, which can run for a long time. This function is not inlined,
+/// because the poll function of the caller would otherwise keep stack space
+/// for the state.
+#[inline(never)]
+pub(crate) fn start_executable(
+    context: &'static ExecutableContext,
+    path: &Path,
+    arguments: Vec<String>,
+    standard: Standard<'static>,
+    launch: Launch,
+) -> Pin<Box<impl Future<Output = xila::executable::Result<JoinHandle<isize>>>>> {
+    Box::pin(execute_with(
+        context, path, arguments, standard, None, launch,
+    ))
+}
 
 impl Shell {
     pub async fn execute<'a, I>(&mut self, input: I, paths: &str) -> Result<usize>
@@ -51,20 +76,11 @@ impl Shell {
 
         let arguments: Vec<String> = arguments.into_iter().map(|s| s.to_string()).collect();
 
-        #[cfg(not(feature = "terminal-interrupt"))]
-        let command =
-            xila::executable::execute(self.context, path, arguments, standard, None).await;
+        let launch = Launch::default();
         #[cfg(feature = "terminal-interrupt")]
-        let command = xila::executable::execute_with(
-            self.context,
-            path,
-            arguments,
-            standard,
-            None,
-            xila::executable::Launch::default().with_parent_interrupts(),
-        )
-        .await;
-        let status = command
+        let launch = launch.with_parent_interrupts();
+        let status = start_executable(self.context, path, arguments, standard, launch)
+            .await
             .map_err(|error| match error {
                 xila::executable::Error::PermissionDenied
                 | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {
