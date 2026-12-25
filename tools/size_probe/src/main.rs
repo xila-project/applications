@@ -20,10 +20,10 @@ use xila::{
     memory,
 };
 
-#[cfg(feature = "file_manager")]
-use file_manager::FileManagerExecutable as Executable;
 #[cfg(feature = "activity")]
 use activity::ActivityExecutable as Executable;
+#[cfg(feature = "file_manager")]
+use file_manager::FileManagerExecutable as Executable;
 #[cfg(feature = "graphical_shell")]
 use graphical_shell::ShellExecutable as Executable;
 #[cfg(feature = "installer")]
@@ -84,6 +84,19 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
+/// A console that keeps each message opaque to the compiler.
+struct Console;
+
+impl xila::log::LoggerTrait for Console {
+    fn enabled(&self, level: xila::log::Level) -> bool {
+        level <= xila::log::LevelFilter::Information
+    }
+
+    fn write(&self, arguments: core::fmt::Arguments) {
+        black_box(arguments);
+    }
+}
+
 // The linker keeps this entry point. Its arguments stand for values that the
 // firmware supplies at run time, so that optimization cannot specialize them.
 #[unsafe(no_mangle)]
@@ -95,6 +108,8 @@ fn probe(
     #[cfg(feature = "graphics")] time: &'static xila::time::Manager<'static>,
 ) {
     assert!(HEAP.init_region_from_slice(0, heap));
+    // Without a logger, the linker removes each log call and its message.
+    let _ = xila::log::initialize(&Console);
     #[cfg(feature = "graphics")]
     {
         // Register the manager, so that code which resolves it at an FFI
