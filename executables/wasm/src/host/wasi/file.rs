@@ -194,8 +194,9 @@ mod tests {
     use xila::{
         executable::GET_MAIN_FUNCTION,
         file_system::{
-            AccessFlags, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
-            DirectCharacterDevice, Flags, MountOperations, Path, PathOwned, Size,
+            AccessFlags, ControlCommand, ControlCommandIdentifier, ControlDirectionFlags,
+            DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Path, PathOwned,
+            Size,
         },
         shared::AnyByLayout,
         virtual_file_system::{SynchronousDirectory, SynchronousFile},
