@@ -10,10 +10,27 @@
       "address": "Endereço",
       "dns_servers": "Servidores DNS",
       "mac_address": "Endereço MAC",
-      "routes": "Rotas"
+      "routes": "Rotas",
+      "gateway": "Gateway",
+      "dns_server": "Servidor DNS"
     },
     "status": {
       "no_interfaces": "Nenhuma interface de rede"
+    },
+    "address": {
+      "mode_dhcp": "Endereço por DHCP",
+      "mode_static": "Endereço estático",
+      "use_dhcp": "Usar DHCP",
+      "not_saved": "Estes valores não são salvos. Uma reinicialização restaura a configuração inicial.",
+      "applied": "Aplicado até a próxima reinicialização.",
+      "saved": "Aplicado e salvo.",
+      "save_failed": "Os valores estão ativos, mas não foi possível salvá-los. Uma reinicialização restaura a configuração anterior.",
+      "failed": "Não foi possível aplicar os valores.",
+      "failed_dhcp": "Não foi possível aplicar os valores. O DHCP é usado.",
+      "invalid_address": "Informe um endereço e um prefixo, por exemplo 192.168.1.10/24.",
+      "invalid_gateway": "O gateway não é válido.",
+      "gateway_outside": "O gateway não está na rede do endereço.",
+      "invalid_server": "O servidor DNS não é válido."
     }
   },
   "appearance": {
@@ -52,6 +69,7 @@
     }
   },
   "actions": {
+    "apply": "Aplicar",
     "cancel": "Cancelar"
   },
   "errors": {

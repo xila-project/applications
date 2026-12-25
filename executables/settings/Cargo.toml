@@ -37,6 +37,9 @@ task = { workspace = true, features = ["test_harness"] }
 [features]
 default = ["network-settings", "time-zone-offset-form"]
 network-settings = ["xila/network", "dep:xila_network_retry"]
+# A static IPv4 address for an interface. Enable also
+# `xila/network_persistent_configuration` to keep it after a restart.
+static-address = ["network-settings"]
 # Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
 screen_idle = ["xila/screen_idle"]
 # The assistant for Wi-Fi and time zone that the graphical shell opens after it

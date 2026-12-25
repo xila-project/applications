@@ -10,10 +10,27 @@
       "address": "Adresse",
       "dns_servers": "DNS-Server",
       "mac_address": "MAC-Adresse",
-      "routes": "Routen"
+      "routes": "Routen",
+      "gateway": "Gateway",
+      "dns_server": "DNS-Server"
     },
     "status": {
       "no_interfaces": "Keine Netzwerkschnittstelle"
+    },
+    "address": {
+      "mode_dhcp": "Adresse von DHCP",
+      "mode_static": "Statische Adresse",
+      "use_dhcp": "DHCP verwenden",
+      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "applied": "Bis zum nächsten Neustart angewendet.",
+      "saved": "Angewendet und gespeichert.",
+      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her.",
+      "failed": "Die Werte können nicht angewendet werden.",
+      "failed_dhcp": "Die Werte können nicht angewendet werden. DHCP wird verwendet.",
+      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
+      "invalid_gateway": "Das Gateway ist ungültig.",
+      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
+      "invalid_server": "Der DNS-Server ist ungültig."
     }
   },
   "appearance": {
@@ -52,6 +69,7 @@
     }
   },
   "actions": {
+    "apply": "Anwenden",
     "cancel": "Abbrechen"
   },
   "errors": {

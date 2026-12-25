@@ -10,10 +10,27 @@
       "address": "Adresse",
       "dns_servers": "Serveurs DNS",
       "mac_address": "Adresse MAC",
-      "routes": "Routes"
+      "routes": "Routes",
+      "gateway": "Passerelle",
+      "dns_server": "Serveur DNS"
     },
     "status": {
       "no_interfaces": "Aucune interface réseau"
+    },
+    "address": {
+      "mode_dhcp": "Adresse par DHCP",
+      "mode_static": "Adresse statique",
+      "use_dhcp": "Utiliser DHCP",
+      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
+      "applied": "Appliqué jusqu’au prochain redémarrage.",
+      "saved": "Appliqué et enregistré.",
+      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration.",
+      "failed": "Impossible d’appliquer les valeurs.",
+      "failed_dhcp": "Impossible d’appliquer les valeurs. DHCP est utilisé.",
+      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
+      "invalid_gateway": "La passerelle n’est pas valide.",
+      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
+      "invalid_server": "Le serveur DNS n’est pas valide."
     }
   },
   "appearance": {
@@ -52,6 +69,7 @@
     }
   },
   "actions": {
+    "apply": "Appliquer",
     "cancel": "Annuler"
   },
   "errors": {

@@ -10,10 +10,27 @@
       "address": "Adres",
       "dns_servers": "Serwery DNS",
       "mac_address": "Adres MAC",
-      "routes": "Trasy"
+      "routes": "Trasy",
+      "gateway": "Brama",
+      "dns_server": "Serwer DNS"
     },
     "status": {
       "no_interfaces": "Brak interfejsu sieciowego"
+    },
+    "address": {
+      "mode_dhcp": "Adres z DHCP",
+      "mode_static": "Adres statyczny",
+      "use_dhcp": "Użyj DHCP",
+      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
+      "applied": "Zastosowano do następnego uruchomienia.",
+      "saved": "Zastosowano i zapisano.",
+      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację.",
+      "failed": "Nie można zastosować wartości.",
+      "failed_dhcp": "Nie można zastosować wartości. Używany jest DHCP.",
+      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
+      "invalid_gateway": "Brama jest nieprawidłowa.",
+      "gateway_outside": "Brama nie należy do sieci adresu.",
+      "invalid_server": "Serwer DNS jest nieprawidłowy."
     }
   },
   "appearance": {
@@ -52,6 +69,7 @@
     }
   },
   "actions": {
+    "apply": "Zastosuj",
     "cancel": "Anuluj"
   },
   "errors": {

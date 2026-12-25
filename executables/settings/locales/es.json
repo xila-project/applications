@@ -10,10 +10,27 @@
       "address": "Dirección",
       "dns_servers": "Servidores DNS",
       "mac_address": "Dirección MAC",
-      "routes": "Rutas"
+      "routes": "Rutas",
+      "gateway": "Puerta de enlace",
+      "dns_server": "Servidor DNS"
     },
     "status": {
       "no_interfaces": "Ninguna interfaz de red"
+    },
+    "address": {
+      "mode_dhcp": "Dirección por DHCP",
+      "mode_static": "Dirección estática",
+      "use_dhcp": "Usar DHCP",
+      "not_saved": "Estos valores no se guardan. Un reinicio restaura la configuración de arranque.",
+      "applied": "Aplicado hasta el próximo reinicio.",
+      "saved": "Aplicado y guardado.",
+      "save_failed": "Los valores están activos, pero no se pudieron guardar. Un reinicio restaura la configuración anterior.",
+      "failed": "No se pueden aplicar los valores.",
+      "failed_dhcp": "No se pueden aplicar los valores. Se usa DHCP.",
+      "invalid_address": "Introduzca una dirección y un prefijo, por ejemplo 192.168.1.10/24.",
+      "invalid_gateway": "La puerta de enlace no es válida.",
+      "gateway_outside": "La puerta de enlace no está en la red de la dirección.",
+      "invalid_server": "El servidor DNS no es válido."
     }
   },
   "appearance": {
@@ -52,6 +69,7 @@
     }
   },
   "actions": {
+    "apply": "Aplicar",
     "cancel": "Cancelar"
   },
   "errors": {
