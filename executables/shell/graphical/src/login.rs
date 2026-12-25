@@ -1,4 +1,5 @@
 use alloc::{
+    boxed::Box,
     ffi::CString,
     string::{String, ToString},
 };
@@ -12,8 +13,6 @@ use xila::internationalization::t;
 use xila::users::UserIdentifier;
 
 use crate::error::{Error, Result};
-#[cfg(feature = "first-boot-assistant")]
-use alloc::boxed::Box;
 #[cfg(feature = "first-boot-assistant")]
 use settings::FirstBootAssistant;
 #[cfg(feature = "first-boot-assistant")]
@@ -684,7 +683,8 @@ impl Login {
     async fn open_assistant(&mut self, user_identifier: UserIdentifier) -> bool {
         match FirstBootAssistant::open(self.context).await {
             Ok(Some(assistant)) => {
-                self.set_hidden(true).await;
+                let _guard = self.graphics_manager.lock().await;
+                self.set_hidden(true);
                 self.assistant = Some((Box::new(assistant), user_identifier));
                 true
             }
@@ -696,10 +696,10 @@ impl Login {
         }
     }
 
-    /// Hide or show the form. A hidden form does not take the keypad focus.
+    /// Hide or show the form. A hidden form does not take the keypad focus. The
+    /// caller holds the graphics lock.
     #[cfg(feature = "first-boot-assistant")]
-    async fn set_hidden(&mut self, hidden: bool) {
-        let _guard = self.graphics_manager.lock().await;
+    fn set_hidden(&mut self, hidden: bool) {
         let flag = lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN;
         // SAFETY: the window is live and the lock is held.
         unsafe {
@@ -723,10 +723,15 @@ impl Login {
             return;
         }
         self.assistant = None;
+        Box::pin(self.finish_assistant(user_identifier)).await;
+    }
+
+    #[cfg(feature = "first-boot-assistant")]
+    async fn finish_assistant(&mut self, user_identifier: UserIdentifier) {
         if let Err(error) = self.start_session(user_identifier).await {
             // The account exists: show the normal login with the error.
-            self.set_hidden(false).await;
             let _guard = self.graphics_manager.lock().await;
+            self.set_hidden(false);
             self.stop_first_account();
             self.print_error(&error);
         }
@@ -775,7 +780,7 @@ impl Login {
         while self.handle_events_until_submit().await {
             // The check can suspend: it runs without the graphics lock.
             // `authenticate` shows its error.
-            let _ = self.authenticate().await;
+            let _ = Box::pin(self.authenticate()).await;
             // The session starts: a queued click must not check again.
             if self.user.is_some() || self.has_assistant() {
                 break;

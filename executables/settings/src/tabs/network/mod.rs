@@ -6,7 +6,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::{ffi::CStr, future::Future, ptr::null_mut, time::Duration};
+use core::{ffi::CStr, ptr::null_mut, time::Duration};
 use interface::*;
 use xila::{
     file_system::{AccessFlags, Path},
@@ -14,7 +14,6 @@ use xila::{
     internationalization::t,
     log,
     network::{self, InterfaceKind},
-    shared::future::{SingleCopy, single_copy},
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
 use xila_network_retry::read_when_free;
@@ -63,18 +62,7 @@ impl NetworkTab {
     }
 
     /// The name, the kind and the link state of each interface.
-    ///
-    /// The first boot assistant in the login of the graphical shell awaits
-    /// this function too. [`single_copy`] keeps one copy of its code in the
-    /// firmware.
-    #[inline(never)]
-    pub(crate) fn read_interfaces(
-        &self,
-    ) -> SingleCopy<impl Future<Output = Result<Vec<(String, InterfaceKind, bool)>>>> {
-        single_copy(self.read_interfaces_body())
-    }
-
-    async fn read_interfaces_body(&self) -> Result<Vec<(String, InterfaceKind, bool)>> {
+    async fn read_interfaces(&self) -> Result<Vec<(String, InterfaceKind, bool)>> {
         let virtual_file_system = &self.context.virtual_file_system;
 
         let task_manager = &self.context.task_manager;

@@ -36,6 +36,7 @@ use login::Login;
 use xila::executable::{self, ExecutableTrait, Standard};
 use xila::graphics;
 use xila::task;
+use xila::users::UserIdentifier;
 
 #[doc(hidden)]
 pub use views::navigation_height;
@@ -48,17 +49,41 @@ struct GraphicalShellArguments {
     _show_keyboard: bool,
 }
 
-pub async fn main(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), NonZeroUsize> {
-    main_with(standard, arguments, Shell::new).await
+pub fn main(
+    standard: Standard<'static>,
+    arguments: Vec<String>,
+) -> impl Future<Output = Result<(), NonZeroUsize>> {
+    main_with(standard, arguments, Shell::new)
 }
 
-async fn main_with<F>(
+/// This function is not `async`, so that its future does not keep the
+/// arguments. The block of the start is free when the shell runs.
+fn main_with<F>(
+    standard: Standard<'static>,
+    arguments: Vec<String>,
+    create_shell: impl FnOnce(Standard<'static>) -> F,
+) -> impl Future<Output = Result<(), NonZeroUsize>>
+where
+    F: Future<Output = error::Result<Shell>>,
+{
+    let start = Box::pin(start(standard, arguments, create_shell));
+    async move {
+        match start.await? {
+            Some(mut shell) => shell.main().await,
+            None => Ok(()),
+        }
+    }
+}
+
+/// Read the arguments and create the shell. Return `None` when the arguments
+/// ask only for information.
+async fn start<F>(
     mut standard: Standard<'static>,
     arguments: Vec<String>,
     create_shell: impl FnOnce(Standard<'static>) -> F,
-) -> Result<(), NonZeroUsize>
+) -> Result<Option<Shell>, NonZeroUsize>
 where
-    F: core::future::Future<Output = error::Result<Shell>>,
+    F: Future<Output = error::Result<Shell>>,
 {
     match GraphicalShellArguments::from_args(arguments.iter().map(String::as_str)) {
         Ok(_) => {}
@@ -67,7 +92,7 @@ where
                 .out()
                 .write_line(error.to_string().as_bytes())
                 .await;
-            return Ok(());
+            return Ok(None);
         }
         Err(error) => {
             let _ = standard
@@ -78,14 +103,17 @@ where
         }
     }
 
-    create_shell(standard).await?.main().await
+    Ok(Some(create_shell(standard).await?))
 }
 
 // Drop input callbacks before their view targets. Layout then moves open
 // application windows back to the screen before it deletes the body.
+//
+// The future of the shell exists as long as the session. It keeps only the state
+// of the loop: a step that is rare or short has its state in a heap block of its
+// own (decision record 0076).
 pub struct Shell {
     context: &'static xila::executable::ExecutableContext,
-    _standard: Standard<'static>,
     running: bool,
     home: Option<Box<Home>>,
     desk: Option<Box<Desk>>,
@@ -123,7 +151,6 @@ impl Shell {
 
         Ok(Self {
             context,
-            _standard: standard,
             layout,
             desk: None,
             running: true,
@@ -154,26 +181,35 @@ impl Shell {
             login.event_handler().await;
 
             if let Some(user) = login.get_logged_user() {
-                let user_name = self.context.users_manager.get_user_name(user).unwrap();
-
-                let task_manager = &self.context.task_manager;
-                graphics::appearance::restore_appearance(
-                    graphics::ffi_manager(),
-                    self.context.virtual_file_system,
-                    task,
-                )
-                .await;
-
-                task_manager
-                    .set_environment_variable(task, "User", user_name.as_str())
-                    .map_err(Error::FailedToSetEnvironmentVariable)?;
-
-                self.start_desktop().await.inspect_err(|error| {
-                    xila::log::error!("Failed to start the desktop: {error:?}");
-                })?;
+                Box::pin(self.open_session(task, user)).await?;
             }
         }
         Ok(())
+    }
+
+    /// Replace the login with the desktop of `user`.
+    async fn open_session(
+        &mut self,
+        task: task::TaskIdentifier,
+        user: UserIdentifier,
+    ) -> error::Result<()> {
+        let user_name = self.context.users_manager.get_user_name(user).unwrap();
+
+        graphics::appearance::restore_appearance(
+            graphics::ffi_manager(),
+            self.context.virtual_file_system,
+            task,
+        )
+        .await;
+
+        self.context
+            .task_manager
+            .set_environment_variable(task, "User", user_name.as_str())
+            .map_err(Error::FailedToSetEnvironmentVariable)?;
+
+        self.start_desktop().await.inspect_err(|error| {
+            xila::log::error!("Failed to start the desktop: {error:?}");
+        })
     }
 
     pub async fn main(&mut self) -> Result<(), NonZeroUsize> {
@@ -377,6 +413,16 @@ mod tests {
             // SAFETY: the tests pass live objects and hold the graphics lock.
             unsafe { lvgl::lv_obj_get_coords(object, &mut area) };
             area
+        }
+
+        /// The shell keeps this future as long as the session, so a rare or short
+        /// step must not set its size. The largest step is the start.
+        #[task::test]
+        async fn the_future_of_the_shell_does_not_contain_the_rare_steps() {
+            let standard = testing::initialize(false, false).await;
+            let future = crate::main(standard, Vec::new());
+            let size = size_of_val(&future);
+            assert!(size <= 1024, "{size} bytes");
         }
 
         #[task::test]
