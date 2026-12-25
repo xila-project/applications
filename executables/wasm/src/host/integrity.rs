@@ -18,7 +18,7 @@
 //! not a runtime integrity guarantee like fs-verity.
 
 use super::limits::{allocate_source, check_source_size};
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::fmt;
 use manifest::{EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH, MAX_MANIFEST_BYTES};
 use verification::ContentVerifier;
@@ -297,7 +297,8 @@ async fn expected_content(
             .ok()
             .filter(|&size| size <= MAX_MANIFEST_BYTES)
             .ok_or(IntegrityError::InvalidManifest)?;
-        let mut bytes = vec![0_u8; size];
+        let mut bytes = allocate_source(size, 0).map_err(IntegrityError::Limit)?;
+        bytes.resize(size, 0);
         read_exact_and_end(&mut file, &mut bytes, |_| Ok(()))
             .await
             .map_err(|error| match error {
