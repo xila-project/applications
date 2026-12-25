@@ -206,8 +206,8 @@ const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
 /// quotes escape the characters that change a terminal.
 ///
 /// The services of a package have one user, so one right `connect` opens the
-/// TCP client to all of them. Each user can open the other clients (Core
-/// decision 0410).
+/// network clients to all of them. Without it, Core refuses them the network
+/// devices (Core decision 0429).
 fn describe(services: &[ServiceFile]) -> String {
     let home = services.first().and_then(|service| home(&service.name));
     let mut text = format!(
@@ -240,7 +240,7 @@ fn describe(services: &[ServiceFile]) -> String {
     text.push_str(if services.iter().any(connects) {
         "\nAll of them can use the HTTP, HTTPS, MQTT and TCP clients of the device."
     } else {
-        "\nAll of them can use the HTTP, HTTPS and MQTT clients of the device."
+        "\nNone of them can use the network clients of the device."
     });
     if native {
         text.push_str("\nA native program can take full control of the device.");

@@ -68,7 +68,13 @@ async fn the_demonstration_runs_from_the_installation_to_a_faulty_service() {
     let module = take_program(context, task).await;
 
     // 1. The service needs the approval of the administrator.
-    let first = archive(NAME, "0.1.0", (PROGRAM, &module), SERVICE, &[]);
+    let first = archive(
+        NAME,
+        "0.1.0",
+        (PROGRAM, &module),
+        SERVICE,
+        &["network.connect"],
+    );
     File::write_to_path(vfs, task, ARCHIVE, &first)
         .await
         .unwrap();
@@ -104,7 +110,13 @@ async fn the_demonstration_runs_from_the_installation_to_a_faulty_service() {
             new[start + 2] = b'2';
         }
     }
-    let second = archive(NAME, "0.2.0", (PROGRAM, &new), SERVICE, &[]);
+    let second = archive(
+        NAME,
+        "0.2.0",
+        (PROGRAM, &new),
+        SERVICE,
+        &["network.connect"],
+    );
 
     let update = async {
         // 4. The device appears, and a command moves the output.

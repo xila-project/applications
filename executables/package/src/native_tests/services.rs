@@ -99,7 +99,7 @@ async fn a_service_needs_the_approval_of_the_administrator() {
 "#;
     let logger = "\n  \"example.xila.native.logger\": \"/logger\" [], network rights: none\n";
     let user = "as a user of their own with the home /users/service.example.xila.native";
-    let clients = "can use the HTTP, HTTPS and MQTT clients of the device.\n";
+    let clients = "None of them can use the network clients of the device.\n";
     let native = "A native program can take full control of the device.";
     for part in [user, sensor, logger, clients, native, ALLOWED] {
         assert!(problem.contains(part), "{problem}");
@@ -124,24 +124,25 @@ async fn a_service_needs_the_approval_of_the_administrator() {
     }
 }
 
-/// The rights belong to the user of the package, so one service gives the TCP
-/// client to all of them.
+/// The rights belong to the user of the package, so one service gives the
+/// network clients to all of them.
 #[task::test]
 async fn the_network_clients_and_the_control_of_a_package_are_shown() {
     let device = Device::new().await;
     let runtime = "/applications/executables/wasm";
     let native = "native program can take full control";
+    let none = "None of them can use the network clients";
     for (first, second, right, clients, is_native) in [
-        (runtime, runtime, "", "HTTPS and MQTT clients", false),
+        (runtime, runtime, "", none, false),
         (
             runtime,
             runtime,
             r#""connect""#,
-            "MQTT and TCP clients",
+            "All of them can use the HTTP, HTTPS, MQTT and TCP clients",
             false,
         ),
         // The name of a file does not show its format.
-        (runtime, "/a.wasm", "", "HTTPS and MQTT clients", true),
+        (runtime, "/a.wasm", "", none, true),
     ] {
         let first = format!(r#"{{"executable":"{first}"}}"#);
         let second = format!(r#"{{"executable":"{second}","network":[{right}]}}"#);

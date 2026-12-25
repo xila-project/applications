@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "target": "wasm32-wasip1",
   "xila_version": "0.1",
-  "capabilities": [],
+  "capabilities": ["network.connect"],
   "metadata": {
     "summary": "Connects digital inputs, outputs and temperature sensors to Home Assistant, as a service without a screen.",
     "license": "Apache-2.0",

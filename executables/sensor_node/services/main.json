@@ -1,4 +1,5 @@
 {
   "executable": "/applications/executables/wasm",
-  "arguments": ["@bundle/executables/sensor_node.wasm"]
+  "arguments": ["@bundle/executables/sensor_node.wasm"],
+  "network": ["connect"]
 }
