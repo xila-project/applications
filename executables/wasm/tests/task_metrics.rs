@@ -196,19 +196,23 @@ async fn cancellation_discards_a_suspended_task_metrics_call() {
     let memory = instance.get_memory(&store, "memory").unwrap();
     memory.data_mut(&mut store).fill(0xaa);
     let control = store.data().control.clone();
-    let (stopper, _) = context
-        .task_manager
-        .spawn(task, "Cancel task metrics", None, move |_| async move {
-            while !entered.load(std::sync::atomic::Ordering::Acquire) {
-                task::yield_now().await;
-            }
-            control.request_stop();
-        })
-        .await
-        .unwrap();
     let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
-    let result = run(&mut store, start, NonZeroU32::new(10_000).unwrap()).await;
-    stopper.join().await;
+    let result = {
+        let mut call = std::pin::pin!(run(&mut store, start, NonZeroU32::new(10_000).unwrap()));
+        // Poll by hand until the metrics call waits. A second task could run
+        // too late, because the executor does not define the order of tasks.
+        std::future::poll_fn(|context| {
+            assert!(call.as_mut().poll(context).is_pending());
+            if entered.load(std::sync::atomic::Ordering::Acquire) {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        control.request_stop();
+        call.await
+    };
     assert_eq!(format!("{:?}", result.unwrap_err()), "Interrupted");
     assert!(store.data().pending.is_none());
     assert!(memory.data(&store)[..192].iter().all(|&byte| byte == 0xaa));
