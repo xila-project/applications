@@ -423,8 +423,11 @@ impl AddressPanel {
             }
             // Also after an error: the page shows what the interface now has.
             present = read(&mut file).await.ok();
-            let closed = file.close(virtual_file_system).await;
-            result.and(closed)?;
+            // The result is the one of the request: its values stay active.
+            if let Err(error) = file.close(virtual_file_system).await {
+                log::warning!("Failed to close the network interface: {:?}", error);
+            }
+            result?;
             Ok(())
         }
         .await;
