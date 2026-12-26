@@ -24,6 +24,8 @@ unused_workspace_dependencies = "deny"
 
 [workspace.dependencies]
 xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
+# The native interface for a program that is a file of a package.
+xila-sys = { git = "https://github.com/xila-project/core", branch = "main" }
 time_zone = { package = "xila-time-zone", git = "https://github.com/xila-project/core", branch = "main" }
 xila_http = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
 verification = { package = "xila-package-verification", git = "https://github.com/xila-project/package_manager", branch = "main", default-features = false }
@@ -139,6 +141,7 @@ members = [
   "executables/modbus_mqtt",
   "executables/sensor_node",
   "executables/shortcuts",
+  "executables/web_server",
   "executables/shell/command_line",
   "executables/shell/graphical",
   "libraries/key_names",
