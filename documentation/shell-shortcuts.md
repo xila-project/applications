@@ -58,9 +58,12 @@ after `--`. Thus, for a shortcut of the runner without `--`, the reader adds
 option.
 
 A file type gives no permission. A shortcut of a package starts only a program
-of its own bundle, with or without a file type. The program accesses the file
-with the permissions of the user. A shortcut that a reader cannot use is
-ignored.
+of its own bundle, with or without a file type. The present WebAssembly runner
+opens `/` for each program, so the program accesses the file with the
+permissions of the user. A runner that limits a program to the capabilities of
+its package does not open a file outside them, see
+[issue 817](https://github.com/xila-project/applications/issues/817). A
+shortcut that a reader cannot use is ignored.
 
 The reader is the `xila-shell-shortcut` crate in `libraries/shell_shortcut`.
 It reads the shortcuts when a caller asks and keeps no table of types. File

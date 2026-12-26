@@ -71,17 +71,25 @@ of types. An application accepts a file when the `file_extensions` of its
 shortcut lists the extension. See
 [Shell shortcuts](../../documentation/shell-shortcuts.md#file-types).
 
-- One application accepts the type: it starts. If its package is not from
-  Xila (`dev.xila.*`), a dialog asks first. It does not ask again after you
-  chose the application for this type.
+- One application accepts the type: it starts. If a package owns it, a dialog
+  asks first. It does not ask again after you chose the application for this
+  type.
 - More than one: a dialog asks which one. With more than two, **More** shows
   the next one.
 - None: a message tells you that no application opens this type.
 
-The question shows the package identifier of each application, because a
-package can choose any name. A shortcut that no package owns has none. The
-File Manager records a choice as an empty file, `<extension>-<package>`, in
-its configuration directory in your home directory.
+The question shows the package identifier of each application before its
+name, because a package can choose any name. A shortcut that no package owns
+has none, and only root writes such a shortcut. The applications of Xila are
+packages too: the prefix `dev.xila.*` is not verified, and each configured
+repository can supply a package that uses it, with a valid signature.
+
+The File Manager records a choice as an empty file, `<extension>-<package>`,
+in its configuration directory in your home directory. The choice stays after
+you remove the package.
+
+A program that stops just after its start shows no message. "The application
+did not start" appears only when its command cannot start.
 
 The File Manager does not run a `.wasm` file and does not install an `.xpk`
 archive. A `.wasm` file outside a package has no integrity check. An archive
