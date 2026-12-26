@@ -111,19 +111,30 @@ impl Screen {
         panic!("expected a dialog with the button {label}");
     }
 
-    /// Wait until a dialog is visible or not.
-    async fn dialog_is(&self, visible: bool) {
+    /// Wait until a dialog is visible, or until the File Manager deleted it. A
+    /// click only hides a dialog. The File Manager deletes it when it continues,
+    /// so a tap after that point is not part of the open that showed the dialog.
+    async fn dialog_is(&self, open: bool) {
         for _ in 0..100 {
-            // SAFETY: the graphics lock protects the window and the dialog.
             let found = self
-                .access(|root| unsafe { message_box(root) }.is_some())
+                .access(|root| {
+                    // SAFETY: the graphics lock protects the window and the dialog.
+                    unsafe {
+                        if open {
+                            message_box(root).is_some()
+                        } else {
+                            // The browser is the last child of its window again.
+                            lv_obj_get_child(lv_obj_get_parent(root), -1) != root
+                        }
+                    }
+                })
                 .await;
-            if found == visible {
+            if found == open {
                 return;
             }
             sleep().await;
         }
-        panic!("expected a dialog: {visible}");
+        panic!("expected a dialog: {open}");
     }
 }
 

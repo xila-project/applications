@@ -117,7 +117,8 @@ impl FileManager {
     }
 
     /// The file that records that the user of the File Manager chose `package`
-    /// for `extension`.
+    /// for `extension`. No package identifier contains `+`, so the first `+` of
+    /// the name ends the identifier.
     async fn choice_path(&self, package: &str, extension: &str) -> Option<PathOwned> {
         let context = self.context();
         let task = context.task_manager.get_current_task_identifier().await;
@@ -128,7 +129,7 @@ impl FileManager {
             .await
             .ok()?
             .append("configuration")?
-            .append(&format!("{extension}-{package}"))
+            .append(&format!("{package}+{extension}"))
     }
 
     async fn is_chosen(&self, package: &str, extension: &str) -> bool {

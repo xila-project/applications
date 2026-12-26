@@ -84,7 +84,7 @@ has none, and only root writes such a shortcut. The applications of Xila are
 packages too: the prefix `dev.xila.*` is not verified, and each configured
 repository can supply a package that uses it, with a valid signature.
 
-The File Manager records a choice as an empty file, `<extension>-<package>`,
+The File Manager records a choice as an empty file, `<package>+<extension>`,
 in its configuration directory in your home directory. The choice stays after
 you remove the package.
 
