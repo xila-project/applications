@@ -54,3 +54,13 @@ The desk retains up to 32 shortcuts and creates widgets only for those
 entries. It sorts by display name, then by shortcut path. This keeps the
 number of widgets bounded across all desk pages. The Shell reads at most
 2,048 descriptor bytes plus one byte to detect an overlong file.
+
+## Update for package capabilities
+
+A shortcut of a bundle starts a program of its bundle, or
+`/applications/executables/wasm` with a program of its bundle as the first
+argument. The Shell refuses each other command. A package could otherwise start
+the runner with `--developer-mode`, or a program with more access than its
+manifest names. Shortcuts in `/configuration/shared` can start each program,
+because only root writes them. See
+[core#1050](https://github.com/xila-project/core/issues/1050).

@@ -182,6 +182,8 @@ async fn desktop_pages_open_windows_and_close_requests() {
                 ShellExecutable
             ),
             (&"/applications/executables/meter", Meter),
+            // A shortcut of a bundle can start the runner, but not the meter.
+            (&"/applications/executables/wasm", Meter),
         ]
     )
     .await
@@ -244,7 +246,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
     ] {
         let path = format!("/applications/bundles/example.tools.{path}");
         let mut bytes = format!(
-            r#"{{"name":"{name}","command":"/applications/executables/meter","arguments":["@bundle/{argument}"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
+            r#"{{"name":"{name}","command":"/applications/executables/wasm","arguments":["@bundle/{argument}"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}}"#
         ).into_bytes();
         if let Some(length) = length {
             bytes.resize(length, b' ');
@@ -261,7 +263,7 @@ async fn desktop_pages_open_windows_and_close_requests() {
         file_system,
         current_task,
         "/applications/bundles/example.tools.first/shortcuts/missing.json",
-        br#"{"name":"B miss","command":"/applications/executables/missing","arguments":["@bundle/missing"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}"#,
+        br#"{"name":"B miss","command":"@bundle/missing","arguments":["@bundle/missing"],"terminal":false,"icon_string":"M","icon_color":[0,64,160]}"#,
     )
     .await
     .unwrap();

@@ -26,7 +26,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
-      "description": "Absolute executable path; may start with @bundle/ for a bundle-local executable."
+      "description": "Absolute executable path; may start with @bundle/ for a bundle-local executable. A shortcut of a package starts a program of its bundle, or /applications/executables/wasm with a program of its bundle as the first argument."
     },
     "arguments": {
       "type": "array",
