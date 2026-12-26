@@ -20,7 +20,7 @@ SCHEMA = "https://raw.githubusercontent.com/xila-project/package_manager/main/sc
 SOURCE_PREFIX = "https://github.com/xila-project/applications/tree/main/executables/"
 SHORTCUT_SCHEMA = "https://raw.githubusercontent.com/xila-project/applications/main/schemas/shell-shortcut.schema.json"
 # The reviewed capabilities. A network right of a service needs one.
-CAPABILITIES = {"modbus_mqtt": ["network.connect"]}
+CAPABILITIES = {"modbus_mqtt": ["network.connect"], "sensor_node": ["network.connect"]}
 ALLOWED_MANIFEST_KEYS = {
     "$schema",
     "format_version",

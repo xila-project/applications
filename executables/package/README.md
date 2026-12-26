@@ -307,11 +307,12 @@ no memory protection. The installer refuses a package with services. For each
 service, it shows the program, the arguments and the network rights of the
 service file. To accept the services, add `--allow-services`.
 
-Each service, native or WebAssembly, can use the HTTP, HTTPS and MQTT clients of
-the device, also without a network right. If one service has the right `connect`,
-all the services of the package can use the TCP client. The installer shows
-these clients. It shows a warning if a service does not start with the
-WebAssembly runtime.
+If one service of a package has the right `connect`, all its services, native or
+WebAssembly, can use the HTTP, HTTPS, MQTT and TCP clients of the device. Without
+this right, Core refuses them each device in `/devices/network`
+([Core decision 0429](https://github.com/xila-project/core/blob/main/documentation/decisions/0429-refuse-the-network-devices-to-services-without-the-right.md)).
+The installer shows which case applies. It shows a warning if a service does not
+start with the WebAssembly runtime.
 
 - A newer version keeps the approval if the origin pins a package key and the
   version has only services that are installed, with the same or fewer network
