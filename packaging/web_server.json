@@ -1,0 +1,17 @@
+{
+  "format_version": 3,
+  "name": "dev.xila.web-server",
+  "version": "0.1.0",
+  "target": "x86_64-unknown-linux-gnu",
+  "xila_version": "0.1",
+  "capabilities": ["network.listen"],
+  "metadata": {
+    "summary": "Serves the files of one directory and a status page over HTTP, as a service without a screen.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/xila-project/applications/tree/main/executables/web_server"
+  },
+  "presentation": {
+    "readme": "README.md"
+  },
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json"
+}

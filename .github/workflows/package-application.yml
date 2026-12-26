@@ -40,6 +40,11 @@ jobs:
         with:
           name: wasi-applications
           path: ${{ runner.temp }}/wasi-applications
+      - name: "Setup | Download native programs"
+        uses: actions/download-artifact@v8
+        with:
+          name: native-programs
+          path: ${{ runner.temp }}/wasi-applications
       - name: "Setup | Download component inventories"
         uses: actions/download-artifact@v8
         with:

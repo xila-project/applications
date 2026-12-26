@@ -41,6 +41,14 @@ class StagePackageTest(unittest.TestCase):
             self.assertEqual((output / "services/main.json").read_bytes(), service.read_bytes())
             self.assertFalse((output / "shortcuts").exists())
 
+    def test_stages_a_native_program(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            programs = Path(temporary)
+            (programs / "web_server").write_bytes(b"\x7fELF")
+            output = stage_package.stage(ROOT, "web_server", programs, programs / "staged")
+            self.assertEqual((output / "executables/web_server").read_bytes(), b"\x7fELF")
+            self.assertTrue((output / "services/main.json").is_file())
+
     def test_stages_data_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "source"
