@@ -301,9 +301,13 @@ async fn install_command(
     }
     let line = match target {
         cli::Target::Package { name, version } => {
-            if options.public_key.is_some() || options.allow_untrusted {
+            if options.public_key.is_some()
+                || options.allow_untrusted
+                || options.registry_files.is_some()
+            {
                 return Err(
-                    "--public-key and --allow-untrusted only apply to local archives".into(),
+                    "--public-key, --allow-untrusted and --registry-files only apply to local archives"
+                        .into(),
                 );
             }
             let installed = repository::install(
@@ -362,6 +366,7 @@ async fn install_command(
                     standard.context,
                     task,
                     archive,
+                    options.registry_files,
                     options.repository,
                     mode,
                 )
@@ -643,6 +648,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
             if options.repository.is_some()
                 || options.public_key.is_some()
                 || options.allow_untrusted
+                || options.registry_files.is_some()
             {
                 return Err("--all does not accept repository or local archive options".into());
             }

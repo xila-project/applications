@@ -369,10 +369,32 @@ pub async fn remove(
         .map_err(|e| error(&format!("cannot remove repository {name}"), e))
 }
 
+/// Read one registry file of at most `limit` bytes from the server of
+/// `repository`, or from `files`, a local directory with the layout of the
+/// registry. A file that is not in the directory is an error: the installer
+/// does not ask the server for it.
+async fn read_registry_file(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    repository: &Repository,
+    files: Option<&str>,
+    path: &str,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
+    let Some(files) = files else {
+        return http::get_bytes(vfs, task, &repository.file_url(path), limit).await;
+    };
+    let path = format!("{files}/{path}");
+    read_file(vfs, task, &path, limit)
+        .await?
+        .ok_or_else(|| format!("{}: {path} is missing", repository.name))
+}
+
 async fn fetch_signed(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     repository: &Repository,
+    files: Option<&str>,
     path: &str,
     document_limit: usize,
     signature_limit: usize,
@@ -382,11 +404,13 @@ async fn fetch_signed(
     } else {
         signature_limit.min(Suite::Ed25519.signature_bytes().expect("supported suite"))
     };
-    let bytes = http::get_bytes(vfs, task, &repository.file_url(path), document_limit).await?;
-    let signature = http::get_bytes(
+    let bytes = read_registry_file(vfs, task, repository, files, path, document_limit).await?;
+    let signature = read_registry_file(
         vfs,
         task,
-        &repository.file_url(&format!("{path}{SIGNATURE_SUFFIX}")),
+        repository,
+        files,
+        &format!("{path}{SIGNATURE_SUFFIX}"),
         signature_limit,
     )
     .await?;
@@ -491,6 +515,7 @@ pub async fn prepare(
         vfs,
         task,
         &repository,
+        None,
         ROOT_PATH,
         MAX_MANIFEST_BYTES,
         pinned_key.map_or(MAX_SIGNATURE_BYTES, |key| trust::signature_limit([key])),
@@ -534,7 +559,7 @@ pub async fn add(
     }
     // Save nothing before the index is accepted: a refused repository must not
     // stay configured.
-    let (state, _, _) = synchronize(context, task, pending.state, Persist::ReadOnly).await?;
+    let (state, _, _) = synchronize(context, task, pending.state, None, Persist::ReadOnly).await?;
     save(vfs, task, &state).await?;
     Ok(state.repository)
 }
@@ -548,6 +573,7 @@ async fn synchronize_root(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     state: &mut RepositoryState,
+    files: Option<&str>,
 ) -> Result<TrustedRoot, String> {
     let name = state.repository.name.clone();
     if state.root_keys.is_empty() {
@@ -558,6 +584,7 @@ async fn synchronize_root(
         vfs,
         task,
         &state.repository,
+        files,
         ROOT_PATH,
         MAX_MANIFEST_BYTES,
         MAX_SIGNATURE_BYTES,
@@ -580,6 +607,7 @@ async fn synchronize_root(
                 vfs,
                 task,
                 &state.repository,
+                files,
                 &path,
                 MAX_MANIFEST_BYTES,
                 MAX_SIGNATURE_BYTES,
@@ -615,11 +643,12 @@ async fn synchronize(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     mut state: RepositoryState,
+    files: Option<&str>,
     persist: Persist,
 ) -> Result<(RepositoryState, TrustedRoot, Index), String> {
     let vfs = context.virtual_file_system;
     let saved_version = state.repository.root_version;
-    let trusted = synchronize_root(vfs, task, &mut state).await?;
+    let trusted = synchronize_root(vfs, task, &mut state, files).await?;
     if persist == Persist::Save && state.repository.root_version != saved_version {
         save(vfs, task, &state).await?;
     }
@@ -629,6 +658,7 @@ async fn synchronize(
         vfs,
         task,
         repository,
+        files,
         INDEX_PATH,
         MAX_INDEX_BYTES,
         trusted.repository_signature_limit(),
@@ -738,8 +768,9 @@ enum Persist {
 /// Where a lookup takes its authenticated index from. The value only moves into
 /// [`find`], so a box for the large variant would only add an allocation.
 #[allow(clippy::large_enum_variant)]
-enum Metadata {
-    Fetch(RepositoryState),
+enum Metadata<'a> {
+    /// From the server, or from a local directory of registry files.
+    Fetch(RepositoryState, Option<&'a str>),
     /// A root and an index that are already authenticated.
     #[cfg(feature = "package-updates")]
     Authenticated(Repository, TrustedRoot, Index),
@@ -748,19 +779,19 @@ enum Metadata {
 async fn find(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
-    metadata: Metadata,
+    metadata: Metadata<'_>,
     name: &str,
     version: Option<&str>,
     persist: Persist,
 ) -> Result<Option<Match>, String> {
     let vfs = context.virtual_file_system;
-    let (repository, trusted, index) = match metadata {
-        Metadata::Fetch(state) => {
-            let (state, trusted, index) = synchronize(context, task, state, persist).await?;
-            (state.repository, trusted, index)
+    let (repository, files, trusted, index) = match metadata {
+        Metadata::Fetch(state, files) => {
+            let (state, trusted, index) = synchronize(context, task, state, files, persist).await?;
+            (state.repository, files, trusted, index)
         }
         #[cfg(feature = "package-updates")]
-        Metadata::Authenticated(repository, trusted, index) => (repository, trusted, index),
+        Metadata::Authenticated(repository, trusted, index) => (repository, None, trusted, index),
     };
     let paths = match trust::candidates(&index, name, version) {
         Ok(paths) => paths,
@@ -779,6 +810,7 @@ async fn find(
             vfs,
             task,
             &repository,
+            files,
             &path,
             MAX_MANIFEST_BYTES,
             trusted.repository_signature_limit(),
@@ -815,6 +847,7 @@ async fn rotation_records(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     found: &Match,
+    files: Option<&str>,
     installed: Option<&Origin>,
     mode: Mode,
 ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
@@ -833,6 +866,7 @@ async fn rotation_records(
                 vfs,
                 task,
                 &found.repository,
+                files,
                 &path,
                 MAX_ROTATION_BYTES,
                 trust::signature_limit([current]),
@@ -1061,7 +1095,7 @@ async fn sources(
         ) => match (&origin.repository, only) {
             (None, _) => {
                 return Err(format!(
-                    "{name} was installed from a local archive; upgrade it with an archive"
+                    "{name} was installed from a local archive; upgrade it with --public-key, or remove it and install it again"
                 ));
             }
             (Some(from), Some(only)) if from != only => {
@@ -1079,6 +1113,7 @@ async fn resolve(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     repositories: Vec<RepositoryState>,
+    files: Option<&str>,
     name: &str,
     version: Option<&str>,
 ) -> Result<Match, String> {
@@ -1087,7 +1122,7 @@ async fn resolve(
         if let Some(found) = find(
             context,
             task,
-            Metadata::Fetch(repository),
+            Metadata::Fetch(repository, files),
             name,
             version,
             Persist::Save,
@@ -1141,8 +1176,8 @@ pub async fn install(
 ) -> Result<Installed, String> {
     let vfs = context.virtual_file_system;
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
-    let found = resolve(context, task, repositories, name, version).await?;
-    let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
+    let found = resolve(context, task, repositories, None, name, version).await?;
+    let records = rotation_records(vfs, task, &found, None, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {
         installed,
@@ -1227,7 +1262,7 @@ pub async fn available(
         let entry = find(
             context,
             task,
-            Metadata::Fetch(repository),
+            Metadata::Fetch(repository, None),
             name,
             version,
             Persist::ReadOnly,
@@ -1292,7 +1327,7 @@ pub async fn search(
     let mut results = Vec::new();
     for repository in configured(vfs, task, only).await? {
         let name = repository.repository.name.clone();
-        let packages = synchronize(context, task, repository, Persist::ReadOnly)
+        let packages = synchronize(context, task, repository, None, Persist::ReadOnly)
             .await
             .map(|(_, _, index)| matching(&index, query));
         results.push(Searched {
@@ -1307,12 +1342,14 @@ pub async fn search(
 /// repositories: its registry entry, signed by a repository key, must pin
 /// this exact archive (SHA-256 and size), and the package key that entry
 /// authorizes must have signed its manifest. Only registry metadata is
-/// fetched; the archive itself never leaves the device.
+/// fetched; the archive itself never leaves the device. With `files`, a local
+/// directory gives this metadata, and there is no request.
 pub async fn install_archive(
     session: &mut Session,
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     archive: &str,
+    files: Option<&str>,
     only: Option<&str>,
     mode: Mode,
 ) -> Result<Installed, String> {
@@ -1324,8 +1361,14 @@ pub async fn install_archive(
         (manifest.name().to_string(), manifest.version().to_string())
     };
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
-    let found = resolve(context, task, repositories, &name, Some(&version)).await?;
-    let records = rotation_records(vfs, task, &found, installed.as_ref(), mode).await?;
+    // Another repository would refuse the root of the directory, and the message
+    // would not name the cause.
+    if files.is_some() && repositories.len() > 1 {
+        return Err("--registry-files needs one repository; choose it with --repository".into());
+    }
+    let files = files.map(|files| files.trim_end_matches('/'));
+    let found = resolve(context, task, repositories, files, &name, Some(&version)).await?;
+    let records = rotation_records(vfs, task, &found, files, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, Some(archive), mode).await?;
     Ok(Installed {
         installed,

@@ -76,8 +76,8 @@ impl Repositories {
                 };
                 // Only the root and the index show that a repository is
                 // unreachable. Another file can redirect to another server.
-                let (state, trusted, index) = match synchronize(context, task, state, persist).await
-                {
+                let synchronized = synchronize(context, task, state, None, persist).await;
+                let (state, trusted, index) = match synchronized {
                     Ok(synchronized) => synchronized,
                     Err(problem) => {
                         if http::is_connection_failure(&problem) {
@@ -109,7 +109,8 @@ impl Repositories {
         {
             return Ok(kept());
         }
-        let records = rotation_records(vfs, task, found, Some(&installed), Mode::Upgrade).await?;
+        let records =
+            rotation_records(vfs, task, found, None, Some(&installed), Mode::Upgrade).await?;
         let Some(session) = session else {
             return Ok(Status::Available(format!(
                 "{name}\t{}\t{}\t{repository}",

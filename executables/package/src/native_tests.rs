@@ -870,6 +870,7 @@ async fn a_package_with_services_is_refused() {
 mod code_store;
 mod downgrade;
 mod recovery;
+mod registry_files;
 #[cfg(feature = "package-services")]
 mod services;
 mod unreadable_records;

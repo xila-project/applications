@@ -32,6 +32,16 @@ pub struct Options<'a> {
     #[cfg(feature = "discard-developer-key")]
     #[arg(long = "discard-developer-key", requires = "allow_untrusted")]
     pub discard_developer_key: Option<&'a str>,
+    /// Local archive only: read the registry files from this directory, not
+    /// from the network.
+    // A longer value name makes each line of the help texts longer.
+    #[arg(
+        long = "registry-files",
+        value_name = "PATH",
+        conflicts_with = "public_key",
+        conflicts_with = "allow_untrusted"
+    )]
+    pub registry_files: Option<&'a str>,
     /// Use this repository when several provide the package.
     #[arg(long)]
     pub repository: Option<&'a str>,
