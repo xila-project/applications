@@ -107,6 +107,7 @@ cargo clippy --locked --all-targets \
   -p xila-network-control \
   -p xila-package-application \
   -p xila-settings \
+  -p xila-shell-shortcut \
   -p xila-task-metrics \
   -p xila-terminal \
   -p xila-transfer-application \
@@ -121,6 +122,7 @@ cargo clippy --locked --all-targets \
   xila-graphical-shell/session-lock,\
   xila-settings/factory-reset,\
   xila-settings/screen_idle,\
+  xila-shell-shortcut/file-types,\
   xila-terminal/terminal-interrupt,\
   xila-transfer-application/development_debugging,\
   xila-transfer-application/terminal-interrupt,\

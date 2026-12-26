@@ -41,6 +41,30 @@ The desk scans for shortcuts when it opens. The next scan includes newly
 installed bundles. Platforms supplies native application shortcuts in
 `/configuration/shared/applications/shortcuts/`.
 
+## File types
+
+The optional `file_extensions` member lists the extensions of the files that
+an application opens, without the period:
+
+```json
+"file_extensions": ["txt", "md"]
+```
+
+A reader compares the extension of a file name with this list and ignores the
+ASCII case. It adds the path of the file as one argument after the arguments of
+the shortcut. The WebAssembly runner gives to the program only the arguments
+after `--`. Thus, for a shortcut of the runner without `--`, the reader adds
+`--` before the path. The path is absolute, so no program reads it as an
+option.
+
+A file type gives no permission. A shortcut of a package starts only a program
+of its own bundle, with or without a file type. The program accesses the file
+with the permissions of the user. A shortcut that a reader cannot use is
+ignored.
+
+The reader is the `xila-shell-shortcut` crate in `libraries/shell_shortcut`.
+It reads the shortcuts when a caller asks and keeps no table of types.
+
 ## Navigation
 
 Swipe up from the bottom edge of an application to lift it. The window and

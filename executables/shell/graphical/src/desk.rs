@@ -13,7 +13,6 @@ use core::{
 use crate::{
     error::{Error, Result, ShortcutDirectoryFailure},
     home::{Action, Home},
-    shortcut::{SHORTCUT_PATH, Shortcut},
     views::{self, FULL, Grid, Panels, View, Views},
 };
 use xila::{
@@ -24,6 +23,7 @@ use xila::{
     log::{error, warning},
     virtual_file_system::{Directory, hierarchy::ignore_already_exists_error},
 };
+use xila_shell_shortcut::{SHORTCUT_PATH, Shortcut};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction {
@@ -389,7 +389,8 @@ pub(crate) struct ShortcutEntry {
 
 impl ShortcutEntry {
     fn new(path: String, shortcut: Shortcut) -> Self {
-        let color = shortcut.get_icon_color();
+        let [red, green, blue] = shortcut.icon_color;
+        let color = Color::new(red, green, blue);
         Self {
             path,
             name: shortcut.name,
@@ -857,7 +858,8 @@ impl Desk {
                         }
                     };
                     for entry in directory.filter(|entry| {
-                        entry.kind == Kind::File && crate::shortcut::is_bundle_shortcut(&entry.name)
+                        entry.kind == Kind::File
+                            && xila_shell_shortcut::is_bundle_shortcut(&entry.name)
                     }) {
                         let Some(path) = Path::append(&shortcuts, &entry.name) else {
                             continue;
@@ -905,7 +907,7 @@ impl Desk {
             Shortcut::read(self.context, shortcut_name, &mut buffer).await?
         };
         if shortcut_name.starts_with('/') {
-            let bundle = crate::shortcut::bundle_root(Path::from_str(shortcut_name))?;
+            let bundle = xila_shell_shortcut::bundle_root(Path::from_str(shortcut_name))?;
             shortcut.resolve_bundle_paths(bundle)?;
         }
 
