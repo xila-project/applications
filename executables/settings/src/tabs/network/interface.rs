@@ -1,7 +1,10 @@
 #[cfg(feature = "static-address")]
 use super::static_address::{AddressPanel, Present};
-use super::wifi::{WifiPanel, station_capabilities};
-use crate::{Error, Result, tabs::network::open_interface};
+use super::wifi::{WifiPanel, label, station_capabilities};
+use crate::{
+    Error, Result,
+    tabs::network::{can_change, open_interface_for_panel},
+};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::ptr::null_mut;
 use device::wifi::WifiCapabilities;
@@ -119,7 +122,7 @@ impl InterfacePanel {
         graphics_manager: &'static graphics::Manager,
     ) -> Result<Self> {
         let virtual_file_system = context.virtual_file_system;
-        let mut file = open_interface(virtual_file_system, &interface).await?;
+        let mut file = open_interface_for_panel(virtual_file_system, &interface).await?;
         let mut values = GeneralValues::default();
         read_when_free(&mut || {
             values = Self::read_general_values(&mut file)?;
@@ -229,6 +232,7 @@ impl InterfacePanel {
 
         // Each page has a tab. An interface with one page needs no tab bar.
         let mut unused = None;
+        let read_only = !can_change(&file);
         let tabbed = station.is_some();
         #[cfg(feature = "static-address")]
         let tabbed = tabbed || present.is_some();
@@ -255,6 +259,7 @@ impl InterfacePanel {
         let wifi = match station {
             Some(capabilities) => {
                 let page = Self::add_page(tabview, t!(c"wifi.title"))?;
+                Self::add_note(page, read_only)?;
                 let panel = Box::new(WifiPanel::new(page, file, capabilities)?);
                 unsafe { lvgl::lv_tabview_set_active(tabview, 1, false) };
                 Some(panel)
@@ -266,7 +271,11 @@ impl InterfacePanel {
         };
         #[cfg(feature = "static-address")]
         let address = present
-            .map(|present| AddressPanel::new(Self::add_page(tabview, c"IPv4")?, present))
+            .map(|present| {
+                let page = Self::add_page(tabview, c"IPv4")?;
+                Self::add_note(page, read_only)?;
+                AddressPanel::new(page, present)
+            })
             .transpose()?
             .map(Box::new);
 
@@ -297,6 +306,16 @@ impl InterfacePanel {
         // SAFETY: as above, and `page` is live.
         unsafe { crate::tabs::setup_page(page) };
         Ok(page)
+    }
+
+    /// Tell the user why the controls of `page` are disabled. The caller holds
+    /// the graphics lock and `page` is live.
+    fn add_note(page: *mut lvgl::lv_obj_t, read_only: bool) -> Result<()> {
+        if read_only {
+            // SAFETY: the caller holds the graphics lock and `page` is live.
+            unsafe { label(page, t!(c"network.status.read_only"))? };
+        }
+        Ok(())
     }
 
     pub fn needs_refresh(&self) -> bool {
@@ -342,8 +361,8 @@ impl Drop for InterfacePanel {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::tabs::network::NetworkTab;
-    use xila::{network::InterfaceKind, task, users::UserIdentifier};
+    use crate::tabs::network::{NetworkTab, open_interface};
+    use xila::{file_system::AccessFlags, network::InterfaceKind, task, users::UserIdentifier};
 
     /// An interface whose network stack is busy for the first probe of each set of
     /// reads, as when the interface runner holds it. The set then answers.
@@ -462,9 +481,10 @@ mod tests {
         let mut results = Vec::new();
         for (name, error) in [("tun0", Kind::Unsupported), ("fault0", Kind::InputOutput)] {
             mount_without_hardware_address(context, name, error).await;
-            let mut file = open_interface(context.virtual_file_system, name)
-                .await
-                .unwrap();
+            let mut file =
+                open_interface(context.virtual_file_system, name, AccessFlags::READ_WRITE)
+                    .await
+                    .unwrap();
             let mut values = GeneralValues::default();
             let result = read_when_free(&mut || {
                 values = InterfacePanel::read_general_values(&mut file)?;
@@ -503,18 +523,12 @@ mod tests {
         }
     }
 
-    #[task::test]
-    async fn the_panel_fits_a_small_display_and_closes() {
-        use core::{mem::ManuallyDrop, time::Duration};
+    /// Mount the simulated Wi-Fi interface `wlan0`. The task runs as root.
+    async fn mount_wifi(context: &'static xila::executable::ExecutableContext) {
+        use core::time::Duration;
         use drivers_core::wifi::{MockWifiConfiguration, MockWifiController};
-        use xila::graphics::Event;
 
-        let context = testing::initialize(true, false).await.context;
         let task = context.task_manager.get_current_task_identifier().await;
-        context
-            .task_manager
-            .set_user(task, UserIdentifier::ROOT)
-            .unwrap();
         let network_manager = Box::leak(Box::new(xila::network::initialize(
             context.task_manager,
             context.virtual_file_system,
@@ -536,6 +550,78 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    /// Each user sees the state. Only a member of the group of the node changes
+    /// it.
+    #[task::test]
+    async fn the_mode_of_the_node_selects_who_changes_the_interface() {
+        let context = testing::initialize(true, false).await.context;
+        let tasks = context.task_manager;
+        let task = tasks.get_current_task_identifier().await;
+        tasks.set_user(task, UserIdentifier::ROOT).unwrap();
+        mount_wifi(context).await;
+        crate::tabs::network::tests::restrict_changes(context, "/devices/network/wlan0").await;
+        // A protocol client that is only for its own group is not in the list.
+        let client = "/devices/network/client";
+        let files = context.virtual_file_system;
+        files
+            .mount_character_device(task, client, drivers_core::NullDevice)
+            .await
+            .unwrap();
+        let owner_only = xila::file_system::Permissions::from_octal(0o600).unwrap();
+        files
+            .set_permissions(task, client, owner_only)
+            .await
+            .unwrap();
+        let administrator = context
+            .users_manager
+            .get_user_identifier("administrator")
+            .unwrap();
+        let graphics_manager = graphics::ffi_manager();
+
+        for (user, can_change) in [(UserIdentifier::new(1001), false), (administrator, true)] {
+            tasks.set_user(task, user).unwrap();
+            let interfaces = NetworkTab::new(context).read_interfaces().await.unwrap();
+            assert_eq!(interfaces.len(), 1);
+            assert_eq!(interfaces[0].0, "wlan0");
+            assert_eq!(interfaces[0].1, InterfaceKind::WiFi);
+
+            let parent = {
+                let _guard = graphics_manager.lock().await;
+                // SAFETY: the guard holds the lock, and the screen is live.
+                unsafe { lvgl::lv_obj_create(lvgl::lv_screen_active()) }
+            };
+            let mut panel =
+                InterfacePanel::new(context, String::from("wlan0"), parent, graphics_manager)
+                    .await
+                    .unwrap();
+            let _guard = graphics_manager.lock().await;
+            panel.wifi.as_mut().unwrap().assert_can_change(can_change);
+            #[cfg(feature = "static-address")]
+            panel
+                .address
+                .as_ref()
+                .unwrap()
+                .assert_can_change(can_change);
+            drop(panel);
+            // SAFETY: the guard holds the lock, and the object is live.
+            unsafe { lvgl::lv_obj_delete(parent) };
+        }
+    }
+
+    #[task::test]
+    async fn the_panel_fits_a_small_display_and_closes() {
+        use core::mem::ManuallyDrop;
+        use xila::graphics::Event;
+
+        let context = testing::initialize(true, false).await.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        context
+            .task_manager
+            .set_user(task, UserIdentifier::ROOT)
+            .unwrap();
+        mount_wifi(context).await;
         context
             .virtual_file_system
             .mount_character_device(task, "/devices/network/busy0", BusyInterface::default())
@@ -673,9 +759,13 @@ mod tests {
             [(String::from("busy0"), InterfaceKind::Ethernet, true)]
         );
 
-        let mut file = open_interface(context.virtual_file_system, "busy0")
-            .await
-            .unwrap();
+        let mut file = open_interface(
+            context.virtual_file_system,
+            "busy0",
+            AccessFlags::READ_WRITE,
+        )
+        .await
+        .unwrap();
         let mut values = GeneralValues::default();
         read_when_free(&mut || {
             values = InterfacePanel::read_general_values(&mut file)?;
@@ -701,9 +791,13 @@ mod tests {
             .mount_character_device(task, "/devices/network/client", drivers_core::NullDevice)
             .await
             .unwrap();
-        let mut file = open_interface(context.virtual_file_system, "client")
-            .await
-            .unwrap();
+        let mut file = open_interface(
+            context.virtual_file_system,
+            "client",
+            AccessFlags::READ_WRITE,
+        )
+        .await
+        .unwrap();
         assert_eq!(station_capabilities(&mut file).await, Ok(None));
     }
 }

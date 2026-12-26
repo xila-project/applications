@@ -5,12 +5,13 @@
 //! user is root. If not, a restart returns to the configuration of the start.
 //! The DHCP button is the way back from a wrong address.
 
-use super::open_interface;
+use super::{can_change, open_interface};
 use crate::{Error, Result};
 use alloc::{format, string::String};
 use core::{ffi::CStr, ptr::null_mut};
 use xila::{
     executable::ExecutableContext,
+    file_system::AccessFlags,
     graphics::{Event, EventKind, lvgl},
     internationalization::t,
     log,
@@ -35,6 +36,7 @@ pub(super) struct AddressPanel {
 /// The present configuration of an interface.
 pub(super) struct Present {
     configuration: Configuration,
+    can_change: bool,
     can_save: bool,
 }
 
@@ -46,6 +48,7 @@ impl Present {
     ) -> xila::io_error::Result<Self> {
         Ok(Self {
             configuration: read(file).await?,
+            can_change: can_change(file),
             can_save: can_save(context, file).await?,
         })
     }
@@ -82,14 +85,13 @@ unsafe fn button(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::
 }
 
 impl AddressPanel {
-    /// Fill `page`, which is live and empty. The caller holds the graphics
-    /// lock.
+    /// Fill `page`, which is live. The caller holds the graphics lock.
     pub(super) fn new(page: *mut lvgl::lv_obj_t, present: &Present) -> Result<Self> {
         let configuration = present.configuration;
         unsafe {
             lvgl::lv_obj_set_flex_flow(page, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
             let mode = check_object(lvgl::lv_label_create(page))?;
-            if !present.can_save {
+            if present.can_change && !present.can_save {
                 // Above the fields, so that a user sees it before **Apply**.
                 let note = wrapped_label(page)?;
                 set_text(note, t!(c"network.address.not_saved"));
@@ -123,6 +125,11 @@ impl AddressPanel {
 
             let apply = button(page, t!(c"actions.apply"))?;
             let dhcp = button(page, t!(c"network.address.use_dhcp"))?;
+            if !present.can_change {
+                for object in fields.into_iter().chain([apply, dhcp]) {
+                    lvgl::lv_obj_add_state(object, lvgl::lv_state_t_LV_STATE_DISABLED);
+                }
+            }
             // For results only.
             let status = wrapped_label(page)?;
 
@@ -207,7 +214,8 @@ impl AddressPanel {
         let virtual_file_system = context.virtual_file_system;
         let (mut present, mut saved) = (None, None);
         let result: Result<()> = async {
-            let mut file = open_interface(virtual_file_system, interface).await?;
+            let mut file =
+                open_interface(virtual_file_system, interface, AccessFlags::READ_WRITE).await?;
             let result = apply(&mut file, request).await;
             // Core stores the present values: save them immediately.
             if result.is_ok()
@@ -255,6 +263,18 @@ impl AddressPanel {
                 Err(_) => t!(c"network.address.failed"),
             };
             self.show_result(text);
+        }
+    }
+
+    /// Check that the controls follow the access of the user. The caller holds
+    /// the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn assert_can_change(&self, expected: bool) {
+        for object in self.fields.into_iter().chain([self.apply, self.dhcp]) {
+            // SAFETY: the caller holds the graphics lock, and the panel is live.
+            let disabled =
+                unsafe { lvgl::lv_obj_has_state(object, lvgl::lv_state_t_LV_STATE_DISABLED) };
+            assert_eq!(disabled, !expected);
         }
     }
 
@@ -312,9 +332,13 @@ mod tests {
             .mount_interface(task, "test0", packets, controller, None)
             .await
             .unwrap();
-        let mut file = open_interface(context.virtual_file_system, "test0")
-            .await
-            .unwrap();
+        let mut file = open_interface(
+            context.virtual_file_system,
+            "test0",
+            AccessFlags::READ_WRITE,
+        )
+        .await
+        .unwrap();
         // Core stores nothing for a loopback link.
         assert!(!Present::read(context, &mut file).await.unwrap().can_save);
 
@@ -366,7 +390,9 @@ mod tests {
             .mount_interface(task, "wlan0", packets, controller, None)
             .await
             .unwrap();
-        let mut file = open_interface(files, "wlan0").await.unwrap();
+        let mut file = open_interface(files, "wlan0", AccessFlags::READ_WRITE)
+            .await
+            .unwrap();
         let present = Present::read(context, &mut file).await.unwrap();
         assert_eq!(present.can_save, STORES_CONFIGURATION);
         if !STORES_CONFIGURATION {

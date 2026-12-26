@@ -139,7 +139,8 @@
       "dns_server": "DNS 服务器"
     },
     "status": {
-      "no_interfaces": "没有网络接口"
+      "no_interfaces": "没有网络接口",
+      "read_only": "只有管理员可以更改此接口。"
     },
     "address": {
       "mode_dhcp": "地址来自 DHCP",

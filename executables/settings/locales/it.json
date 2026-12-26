@@ -15,7 +15,8 @@
       "dns_server": "Server DNS"
     },
     "status": {
-      "no_interfaces": "Nessuna interfaccia di rete"
+      "no_interfaces": "Nessuna interfaccia di rete",
+      "read_only": "Solo un amministratore può modificare questa interfaccia."
     },
     "address": {
       "mode_dhcp": "Indirizzo da DHCP",

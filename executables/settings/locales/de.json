@@ -15,7 +15,8 @@
       "dns_server": "DNS-Server"
     },
     "status": {
-      "no_interfaces": "Keine Netzwerkschnittstelle"
+      "no_interfaces": "Keine Netzwerkschnittstelle",
+      "read_only": "Nur ein Administrator kann diese Schnittstelle ändern."
     },
     "address": {
       "mode_dhcp": "Adresse von DHCP",
