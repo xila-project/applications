@@ -14,6 +14,8 @@ sudo package install /temporary/clock.xpk --allow-untrusted
 sudo package upgrade dev.xila.clock
 sudo package upgrade /temporary/clock-0.2.0.xpk
 sudo package upgrade dev.xila.clock@0.1.0 --allow-downgrade
+sudo package rollback dev.xila.clock
+sudo package rollback dev.xila.clock /temporary/clock-0.1.0.xpk --public-key /temporary/developer.pub
 sudo package upgrade /temporary/clock-0.3.0.xpk --public-key /temporary/new.pub --rotation /temporary/2.json
 sudo package install dev.example.sensor --allow-services
 sudo package remove dev.xila.clock
@@ -302,6 +304,51 @@ key rotation is refused. To install it, run `package remove` and then
 
 The user data stay. An older version can fail to read them. A downgrade needs
 the older archive, so a package from a repository needs a network.
+
+### Return to the previous version
+
+The `package-rollback` Cargo feature adds `package rollback` and the `previous:`
+line of `package info`. It is off by default. An upgrade that keeps the source
+and the package key records the replaced version and the SHA-256 of its archive.
+The device keeps one such record for each package. A key rotation, a downgrade,
+a discarded key and an upgrade without a key clear it.
+
+```text
+sudo package rollback dev.xila.clock
+sudo package rollback dev.xila.clock /temporary/clock-0.1.0.xpk --public-key /temporary/developer.pub
+```
+
+The command is a downgrade to the recorded version, with the rules above. It
+installs only the archive with the recorded SHA-256, also from a file:
+
+- For a package from a repository, give only the name. The command reads a new
+  signed index. It refuses a version that the index withdraws or does not list,
+  or that has another SHA-256, before the download. A local copy of the archive
+  saves the download, but the index still decides.
+- For a package from a local archive, give the previous archive and its key with
+  `--public-key`.
+
+A version with services needs `--allow-services` again. A running service
+continues with the old program until the next start of the device.
+
+A rollback does not block the replaced version. `package upgrade NAME` and
+`package upgrade --all` install the failed version again while the repository
+lists it. They then also start its services again without a question, unless the
+failed version has a new service, a service with more network rights, or a native
+program in place of the WebAssembly runtime. To prevent it:
+
+- On the device, do not run `upgrade --all` before the publisher releases a
+  corrected version. Upgrade each other package by its name. The installer has no
+  option to keep one package at its version.
+- As the publisher, withdraw the failed version in the repository. No device then
+  installs it from there.
+
+If the device follows the list of a fleet that contains the package, the next
+`package fleet apply` undoes the rollback: it installs the version of the list
+again. To prevent it, the owner of the fleet signs a list with the working version.
+
+See
+[decision 0083](../../documentation/decisions/0083-roll-back-a-package-from-its-previous-origin.md).
 
 ## Withdrawn versions
 
@@ -681,4 +728,5 @@ The application must be explicitly registered in each native platform's
 - [0064. Install package services only on approval](../../documentation/decisions/0064-install-package-services-on-approval.md)
 - [0073. Discard a pinned developer key only for a named package](../../documentation/decisions/0073-discard-a-developer-key-only-for-a-named-package.md)
 - [0077. Bind code store entries to package transactions](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
+- [0083. Roll back a package from its previous origin](../../documentation/decisions/0083-roll-back-a-package-from-its-previous-origin.md)
 - [0084. Install a local archive with local registry files](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md)
