@@ -77,13 +77,23 @@ async fn finds_the_applications_that_accept_the_type() {
     let openers = find_openers(context, "/notes.txt").await;
     let commands: alloc::vec::Vec<_> = openers
         .iter()
-        .map(|opener| (opener.name.as_str(), opener.command.as_str()))
+        .map(|opener| {
+            (
+                opener.shortcut.name.as_str(),
+                opener.shortcut.command.as_str(),
+                opener.package.as_deref(),
+            )
+        })
         .collect();
     assert_eq!(
         commands,
         [
-            ("First", "/applications/bundles/a/executables/native"),
-            ("Second", "/binaries/second"),
+            (
+                "First",
+                "/applications/bundles/a/executables/native",
+                Some("a")
+            ),
+            ("Second", "/binaries/second", None),
         ]
     );
     assert!(find_openers(context, "/notes.zip").await.is_empty());

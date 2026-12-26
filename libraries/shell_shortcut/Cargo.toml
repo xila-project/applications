@@ -5,10 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+readme = "README.md"
 description = "Shortcuts of the graphical shell, with the file types of the applications"
 
 [lints]
 workspace = true
+
+[features]
+# The file types of the shortcuts: the `file_extensions` member and the search
+# for the applications that open a file.
+file-types = []
 
 [dependencies]
 miniserde = { workspace = true }
@@ -27,6 +33,7 @@ critical-section = { workspace = true, features = ["std"] }
 [[test]]
 name = "find_openers"
 path = "tests/find_openers.rs"
+required-features = ["file-types"]
 
 [lib]
 name = "xila_shell_shortcut"

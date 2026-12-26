@@ -1,8 +1,9 @@
 //! The shortcuts of the graphical shell, in the format of
 //! `schemas/shell-shortcut.schema.json`.
 //!
-//! The graphical shell reads them for the desk. The File Manager reads them to
-//! find the applications that open a file. No caller keeps them in memory.
+//! The graphical shell reads them for the desk. With the `file-types` feature,
+//! [`find_openers`] reads them to find the applications that open a file. No
+//! caller keeps them in memory.
 
 #![no_std]
 
@@ -16,10 +17,9 @@ use alloc::{
 };
 use miniserde::{Deserialize, Serialize};
 use xila::executable::ExecutableContext;
-use xila::file_system::{AccessFlags, Kind, Path};
+use xila::file_system::{AccessFlags, Path};
 use xila::io_error;
-use xila::log::warning;
-use xila::virtual_file_system::{Directory, File};
+use xila::virtual_file_system::File;
 
 const WEBASSEMBLY_RUNNER: &str = "/applications/executables/wasm";
 const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
@@ -38,6 +38,11 @@ pub enum Error {
 }
 
 pub type Result<T> = core::result::Result<T, Error>;
+
+#[cfg(feature = "file-types")]
+mod file_types;
+#[cfg(feature = "file-types")]
+pub use file_types::{Opener, find_openers};
 
 pub fn is_bundle_shortcut(filename: &str) -> bool {
     filename.strip_suffix(".json").is_some_and(|stem| {
@@ -72,6 +77,7 @@ pub struct Shortcut {
     pub icon_color: [u8; 3],
     /// The extensions, without the period, of the files that the application
     /// opens.
+    #[cfg(feature = "file-types")]
     pub file_extensions: Option<Vec<String>>,
 }
 
@@ -182,123 +188,6 @@ impl Shortcut {
         arguments.insert(0, command);
         (TERMINAL_PATH.to_string(), arguments)
     }
-
-    /// Whether the application opens the file at `path`.
-    ///
-    /// The path must be absolute, so that no program can read it as an option.
-    /// The comparison of the extensions ignores the ASCII case.
-    pub fn opens(&self, path: &str) -> bool {
-        let name = path.rsplit('/').next().unwrap_or_default();
-        path.starts_with('/')
-            && name.rsplit_once('.').is_some_and(|(stem, extension)| {
-                !stem.is_empty()
-                    && self
-                        .file_extensions
-                        .iter()
-                        .flatten()
-                        .any(|accepted| accepted.eq_ignore_ascii_case(extension))
-            })
-    }
-
-    /// Add `path` as one argument after the arguments of the shortcut.
-    ///
-    /// The WebAssembly runner gives to the program only the arguments after
-    /// `--`, and reads the others itself. Call this before
-    /// [`take_launch`](Self::take_launch).
-    pub fn add_file(&mut self, path: &str) {
-        if self.command == WEBASSEMBLY_RUNNER && !self.arguments.iter().any(|value| value == "--") {
-            self.arguments.push("--".to_string());
-        }
-        self.arguments.push(path.to_string());
-    }
-}
-
-/// The shortcuts of the applications that open the file at `path`, in the order
-/// of their names. The shortcuts of packages come with resolved paths.
-///
-/// A damaged shortcut is ignored.
-pub async fn find_openers(context: &'static ExecutableContext, path: &str) -> Vec<Shortcut> {
-    let mut openers = Vec::new();
-    let mut buffer = Vec::new();
-
-    search(
-        context,
-        SHORTCUT_PATH,
-        None,
-        path,
-        &mut buffer,
-        &mut openers,
-    )
-    .await;
-
-    let task = context.task_manager.get_current_task_identifier().await;
-    let bundles = Path::APPLICATION_BUNDLES;
-    if let Ok(directory) = Directory::open(context.virtual_file_system, task, bundles).await {
-        for bundle in
-            directory.filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
-        {
-            let Some(root) = bundles.append(&bundle.name) else {
-                continue;
-            };
-            if let Some(shortcuts) = Path::append(&root, "shortcuts") {
-                search(
-                    context,
-                    &shortcuts,
-                    Some(&root),
-                    path,
-                    &mut buffer,
-                    &mut openers,
-                )
-                .await;
-            }
-        }
-    }
-
-    openers
-}
-
-/// Add the shortcuts of `directory` that open `path`. `bundle` is the root of
-/// the package that owns the directory.
-async fn search(
-    context: &'static ExecutableContext,
-    directory: &Path,
-    bundle: Option<&Path>,
-    path: &str,
-    buffer: &mut Vec<u8>,
-    openers: &mut Vec<Shortcut>,
-) {
-    let task = context.task_manager.get_current_task_identifier().await;
-    let Ok(entries) = Directory::open(context.virtual_file_system, task, directory).await else {
-        return;
-    };
-    for entry in entries.filter(|entry| {
-        entry.kind == Kind::File
-            && match bundle {
-                Some(_) => is_bundle_shortcut(&entry.name),
-                None => entry.name.ends_with(".json"),
-            }
-    }) {
-        let Some(file) = Path::append(directory, &entry.name) else {
-            continue;
-        };
-        let shortcut = Shortcut::read_from_path(context, &file, buffer)
-            .await
-            .and_then(|mut shortcut| {
-                if let Some(bundle) = bundle {
-                    shortcut.resolve_bundle_paths(bundle)?;
-                }
-                Ok(shortcut)
-            });
-        match shortcut {
-            Ok(shortcut) if shortcut.opens(path) => {
-                // The list is short. An insertion needs less flash than a sort.
-                let index = openers.partition_point(|other: &Shortcut| other.name <= shortcut.name);
-                openers.insert(index, shortcut);
-            }
-            Ok(_) => {}
-            Err(error) => warning!("Failed to read shortcut {}: {error:?}", file.as_str()),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -333,6 +222,7 @@ mod tests {
         "icon_color": [158, 158, 158]
     }"#;
 
+    #[cfg(feature = "file-types")]
     #[test]
     fn a_shortcut_opens_the_extensions_that_it_lists() {
         let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
@@ -354,6 +244,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "file-types")]
     #[test]
     fn a_file_is_one_argument_that_the_runner_does_not_read() {
         let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();

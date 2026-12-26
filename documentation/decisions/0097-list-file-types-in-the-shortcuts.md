@@ -19,6 +19,8 @@ A shortcut has the optional member `file_extensions`. The File Manager reads the
 - **No new permission.** A shortcut of a package starts only a program of its own bundle. A file type does not change this rule.
 - **One argument.** The absolute path is one argument after the arguments of the shortcut, so no program reads it as an option. The WebAssembly runner gets `--` before it if the shortcut has none.
 - **Damaged shortcut.** A shortcut that the reader cannot use is ignored.
+- **Origin.** The search gives the identifier of the package that owns each shortcut, so that a caller can tell two equal names apart.
+- **Optional.** The Cargo feature `file-types` of `xila-shell-shortcut` holds the member and the search. It is off by default.
 
 ## Alternatives that were rejected
 
@@ -35,6 +37,7 @@ A shortcut has the optional member `file_extensions`. The File Manager reads the
 
 ## Limits
 
+- A package can choose any name for its shortcut, also the name of another application. Nothing verifies the name. A question that shows only names does not tell them apart.
 - The extension is the type. The content of the file is not read.
 - The user cannot store a choice of application.
 - Running a `.wasm` file and installing an `.xpk` archive are not file types. A `.wasm` file outside a package has no integrity check and needs the developer mode of the runner. An archive needs an approval, which a file type cannot give.

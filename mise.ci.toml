@@ -216,6 +216,9 @@ cargo nextest run --locked -p xila-command-line-shell --no-default-features --fe
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 cargo clippy --locked -p xila-graphical-shell --all-targets --features application-failures,xila/graphics_rendering_xrgb8888 -- -D warnings
 cargo nextest run --locked -p xila-graphical-shell --features application-failures,xila/graphics_rendering_xrgb8888
+# The workspace command enables the file types of the shortcuts. These check the reader without them.
+cargo clippy --locked -p xila-shell-shortcut --all-targets -- -D warnings
+cargo nextest run --locked -p xila-shell-shortcut
 """
 
 [tasks."ci:localization"]

@@ -63,7 +63,10 @@ with the permissions of the user. A shortcut that a reader cannot use is
 ignored.
 
 The reader is the `xila-shell-shortcut` crate in `libraries/shell_shortcut`.
-It reads the shortcuts when a caller asks and keeps no table of types.
+It reads the shortcuts when a caller asks and keeps no table of types. File
+types need its `file-types` Cargo feature, which is off by default. With the
+feature, a `file_extensions` member that is not a list of strings makes the
+complete shortcut unusable. Without the feature, the reader ignores the member.
 
 ## Navigation
 
