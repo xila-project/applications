@@ -3,8 +3,8 @@
 - Status: Proposed
 - Date: 2026-12-26
 - Source: [Issue 531](https://github.com/xila-project/applications/issues/531)
-- Crates: `xila-shell-shortcut`, `xila-graphical-shell`
-- Review trigger: A device has so many shortcuts that the search is slow, a user wants a permanent choice of application for a type, or a type cannot be told from its extension.
+- Crates: `xila-shell-shortcut`, `xila-graphical-shell`, `xila-file-manager`
+- Review trigger: A device has so many shortcuts that the search is slow, a user wants a preferred application for a type, or a type cannot be told from its extension.
 
 ## Context
 
@@ -20,6 +20,7 @@ A shortcut has the optional member `file_extensions`. The File Manager reads the
 - **One argument.** The absolute path is one argument after the arguments of the shortcut, so no program reads it as an option. The WebAssembly runner gets `--` before it if the shortcut has none.
 - **Damaged shortcut.** A shortcut that the reader cannot use is ignored.
 - **Origin.** The search gives the identifier of the package that owns each shortcut, so that a caller can tell two equal names apart.
+- **First use.** The only application of a type starts at once if it has no package or its package is `dev.xila.*`. Another package starts only after the user chose it for this type. The question shows the package identifier.
 - **Optional.** The Cargo feature `file-types` of `xila-shell-shortcut` holds the member and the search. It is off by default.
 
 ## Alternatives that were rejected
@@ -39,5 +40,7 @@ A shortcut has the optional member `file_extensions`. The File Manager reads the
 
 - A package can choose any name for its shortcut, also the name of another application. Nothing verifies the name. A question that shows only names does not tell them apart.
 - The extension is the type. The content of the file is not read.
-- The user cannot store a choice of application.
+- The user cannot store a preferred application for a type that two applications list.
+- A choice is an empty file in the configuration directory of the File Manager. A program that runs as the user can write it.
+- "Comes with Xila" is the identifier `dev.xila.*`. The File Manager does not verify the publisher. A package that somebody installed without a verified publisher can use this prefix, and then starts for its type without a question. This gives it no new file access: the program already has the permissions of the user.
 - Running a `.wasm` file and installing an `.xpk` archive are not file types. A `.wasm` file outside a package has no integrity check and needs the developer mode of the runner. An archive needs an approval, which a file type cannot give.
