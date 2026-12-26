@@ -6,11 +6,11 @@ xila::internationalization::i18n!("locales");
 extern crate std;
 
 mod cli;
+#[cfg(feature = "code-store")]
+pub mod code_store;
 #[cfg(all(test, target_os = "linux"))]
 mod heap_probe;
 mod http;
-#[cfg(feature = "prepare-webassembly-with-wamr")]
-pub mod images;
 mod information;
 mod install;
 #[cfg(all(test, target_os = "linux"))]
@@ -34,12 +34,12 @@ use xila::task::TaskIdentifier;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
 use xila_package_manifest::{Origin, SemanticVersion};
 
-/// The command without a code store. With `prepare-webassembly-with-wamr`, a board
-/// implements `ExecutableTrait` itself and gives its image index to [`main`].
-#[cfg(not(feature = "prepare-webassembly-with-wamr"))]
+/// The command without a code store. With `code-store`, a board implements
+/// `ExecutableTrait` itself and gives its image index to [`main`].
+#[cfg(not(feature = "code-store"))]
 pub struct PackageExecutable;
 
-#[cfg(not(feature = "prepare-webassembly-with-wamr"))]
+#[cfg(not(feature = "code-store"))]
 impl xila::executable::ExecutableTrait for PackageExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> xila::executable::MainFuture {
         alloc::boxed::Box::pin(main(standard, arguments))
@@ -731,7 +731,7 @@ async fn change(standard: &mut Standard<'static>, command: cli::Command<'_>) -> 
 async fn run(
     standard: &mut Standard<'static>,
     arguments: &[String],
-    #[cfg(feature = "prepare-webassembly-with-wamr")] index: &dyn images::ImageIndex,
+    #[cfg(feature = "code-store")] index: &dyn code_store::ImageIndex,
 ) -> Result<(), String> {
     let command = match cli::parse(arguments) {
         Ok(command) => command,
@@ -811,8 +811,8 @@ async fn run(
             privilege::require_root(standard.context, task)?;
             let changed = change(standard, command).await;
             // Also after a failure, which can leave a completed or recovered change.
-            #[cfg(feature = "prepare-webassembly-with-wamr")]
-            let _ = images::reconcile(vfs, task, index).await;
+            #[cfg(feature = "code-store")]
+            let _ = code_store::reconcile(vfs, task, index).await;
             changed?;
         }
     }
@@ -822,16 +822,16 @@ async fn run(
 
 /// The native command uses the Xila VFS exclusively, never the host OS.
 ///
-/// With `prepare-webassembly-with-wamr`, run it on the thread that owns the store.
+/// With `code-store`, run it on the thread that owns the store.
 pub async fn main(
     mut standard: Standard<'static>,
     arguments: Vec<String>,
-    #[cfg(feature = "prepare-webassembly-with-wamr")] index: &'static dyn images::ImageIndex,
+    #[cfg(feature = "code-store")] index: &'static dyn code_store::ImageIndex,
 ) -> Result<(), NonZeroUsize> {
     let result = run(
         &mut standard,
         &arguments,
-        #[cfg(feature = "prepare-webassembly-with-wamr")]
+        #[cfg(feature = "code-store")]
         index,
     );
     if let Err(problem) = result.await {

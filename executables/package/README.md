@@ -193,7 +193,7 @@ interrupted operation is pending.
 The `prepare-webassembly-with-wamr` feature is off by default. It writes the WebAssembly modules of
 installed packages to the code store of Core, prepared for the classic interpreter of WAMR. A running
 guest then keeps no copy of its module in RAM. The crate then has no `PackageExecutable`: the board
-gives its `images::ImageIndex` to `main`, on the thread that owns the store:
+gives its `code_store::ImageIndex` to `main`, on the thread that owns the store:
 
 1. Open a store that only the installer writes. Start with an empty index. Without a store, return `None`.
 2. Return the source limit of the runner and the space for one package in `ImageIndex::limits`.
@@ -210,8 +210,8 @@ image that the record names, and it refuses an archive with a file that starts l
 that enables `native-stored-executables` of Core must also enable this feature. If it does not, the
 build stops with a message. The installer does not write these records yet.
 
-Limit: `stored-native-programs` also links the preparation of WebAssembly modules with WAMR. A board
-with native programs only cannot use it yet ([Core #689](https://github.com/xila-project/core/issues/689)).
+The two features do not need each other. With `stored-native-programs` only, the installer does not link
+WAMR, and `ImageIndex` has one function: `store`.
 
 ## Return to an older version
 

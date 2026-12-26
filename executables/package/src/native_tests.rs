@@ -205,8 +205,8 @@ pub(crate) async fn run(
     crate::run(
         standard,
         arguments,
-        #[cfg(feature = "prepare-webassembly-with-wamr")]
-        store::Index::blank(),
+        #[cfg(feature = "code-store")]
+        code_store::Index::blank(),
     )
     .await
 }
@@ -232,8 +232,8 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
     let succeeded = crate::main(
         standard,
         arguments,
-        #[cfg(feature = "prepare-webassembly-with-wamr")]
-        store::Index::blank(),
+        #[cfg(feature = "code-store")]
+        code_store::Index::blank(),
     )
     .await
     .is_ok();
@@ -866,12 +866,12 @@ async fn a_package_with_services_is_refused() {
     }
 }
 
+#[cfg(feature = "code-store")]
+mod code_store;
 mod downgrade;
 mod recovery;
 #[cfg(feature = "package-services")]
 mod services;
-#[cfg(feature = "prepare-webassembly-with-wamr")]
-mod store;
 mod unreadable_records;
 #[cfg(feature = "package-updates")]
 mod updates;

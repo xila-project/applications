@@ -69,7 +69,9 @@ A module above a limit of `ImageIndex::limits` stays in its file:
 The bundle of a native program can have a record in place of the ELF file
 ([Core 0427](https://github.com/xila-project/core/blob/main/documentation/decisions/0427-start-installed-programs-from-store-records.md)).
 The store then has the only copy of the program, so a wrong retirement costs an installation. The feature
-`stored-native-programs` keeps each active image whose generation and digest are in a record:
+`stored-native-programs` keeps each active image whose generation and digest are in a record. It does not
+need `prepare-webassembly-with-wamr`: both features enable `code-store`, the common part with the
+retirement and the rule for the journal. A native image has no claim. These rules apply:
 
 - A record is a regular file of 42 bytes directly in `executables/`, with the execute permission and the
   magic bytes of a record. The installer gives this permission only to the programs of native packages.
