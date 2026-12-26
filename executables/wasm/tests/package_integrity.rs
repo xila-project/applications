@@ -1,11 +1,8 @@
 #![cfg(feature = "engine_wasmi")]
 //! Load-time integrity of installed package executables (applications#30).
 
-use core::{
-    alloc::GlobalAlloc,
-    ptr::NonNull,
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use core::{alloc::GlobalAlloc, ptr::NonNull};
+use portable_atomic::{AtomicUsize, Ordering};
 use std::alloc::System;
 use xila::memory::{CapabilityFlags, Layout, ManagerTrait};
 
