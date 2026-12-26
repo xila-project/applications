@@ -56,6 +56,14 @@ jobs:
           name: wasi-applications
           path: target/wasm32-wasip1/release-wasm/*.wasm
           if-no-files-found: error
+      - name: "Build | Native programs"
+        run: mise run build:native
+      - name: "Report | Upload native programs"
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-programs
+          path: target/x86_64-unknown-linux-gnu/release-wasm/web_server
+          if-no-files-found: error
       # After the upload: the tool that describes the packages must not be able
       # to change a module that the package job signs.
       - name: "Build | Component inventories"

@@ -1,0 +1,4 @@
+{
+  "executable": "@bundle/executables/web_server",
+  "network": ["listen"]
+}

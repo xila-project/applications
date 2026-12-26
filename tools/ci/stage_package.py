@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Stage one WASI application as the input directory of `xila-package bundle build`.
+"""Stage one application as the input directory of `xila-package bundle build`.
 
 The directory holds the developer manifest as xila-package.json, the built
-Wasm in executables/, all application-owned shortcut descriptors and service
+program in executables/, all application-owned shortcut descriptors and service
 files, and the data files of the application (executables/<app>/data/, for example a model), which
 the guest opens at the `@bundle/data/` paths that its shortcut passes.
 The manifest, the shortcuts and the services are validated first with tools/validate_manifests.py,
@@ -22,19 +22,19 @@ import validate_manifests  # noqa: E402
 
 def stage(root: Path, application: str, wasm_directory: Path, output: Path) -> Path:
     """Validate and stage one application; return the staged directory."""
-    if application not in validate_manifests.APPS + validate_manifests.SERVICES:
+    if application not in validate_manifests.PACKAGES:
         raise SystemExit(f"unknown application: {application}")
     descriptors = validate_manifests.validate_application(root, application)
-    wasm = wasm_directory / f"{application}.wasm"
-    if not wasm.is_file() or wasm.is_symlink():
-        raise SystemExit(f"built Wasm file missing: {wasm}")
+    program = wasm_directory / validate_manifests.program(application)
+    if not program.is_file() or program.is_symlink():
+        raise SystemExit(f"built program missing: {program}")
     manifest_file = root / "packaging" / f"{application}.json"
     if output.exists():
         raise SystemExit(f"staging directory already exists: {output}")
-    destination = output / "executables" / wasm.name
+    destination = output / "executables" / program.name
     destination.parent.mkdir(parents=True)
     shutil.copyfile(manifest_file, output / "xila-package.json")
-    shutil.copyfile(wasm, destination)
+    shutil.copyfile(program, destination)
     for descriptor in descriptors:
         # `shortcuts/` or `services/`.
         directory = output / descriptor.parent.name
