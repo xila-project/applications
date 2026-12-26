@@ -1,7 +1,6 @@
-use super::{Error, rights};
+use super::{Error, descriptor_map::DescriptorMap, rights};
 use alloc::{
     boxed::Box,
-    collections::btree_map::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
@@ -20,13 +19,13 @@ const MAXIMUM_DESCRIPTOR: u32 = i32::MAX as u32;
 pub(crate) const MAXIMUM_OPEN_DESCRIPTORS: usize = 32;
 
 pub struct WasiContext {
-    pub files: BTreeMap<u32, Descriptor>,
+    pub files: DescriptorMap<Descriptor>,
     pub next_fd: u32,
     pub arguments: Vec<String>,
     pub environment: Vec<(String, String)>,
     pub task: TaskIdentifier,
     /// Preopen names by descriptor. They follow their descriptor when it is renumbered.
-    pub prestats: BTreeMap<u32, Prestat>,
+    pub prestats: DescriptorMap<Prestat>,
     pub exit_code: Option<i32>,
 }
 
@@ -60,7 +59,7 @@ impl WasiContext {
             })
             .collect();
         let (input, output, error) = standard.split();
-        let mut files = BTreeMap::new();
+        let mut files = DescriptorMap::default();
         let file = input.into_synchronous_file();
         files.insert(
             0,
@@ -82,7 +81,7 @@ impl WasiContext {
             arguments,
             environment,
             task,
-            prestats: BTreeMap::new(),
+            prestats: DescriptorMap::default(),
             exit_code: None,
         };
         match root_directory {

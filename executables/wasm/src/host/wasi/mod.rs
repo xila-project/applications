@@ -142,6 +142,7 @@ mod conformance_wamr {
 mod context;
 mod control;
 mod descriptor;
+mod descriptor_map;
 mod device_wait;
 mod directory;
 mod environment;

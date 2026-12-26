@@ -2902,7 +2902,7 @@ async fn a_blocking_read_of_standard_input_waits_for_the_bytes() {
     assert_eq!(guest.backend.suspensions(), 1);
 
     // The descriptor keeps its number, its kind and its rights.
-    let descriptor = &guest.backend.wasi().files[&0];
+    let descriptor = guest.backend.wasi().files.get(&0).unwrap();
     assert!(matches!(descriptor.item, FileSystemItem::StandardInput(_)));
     assert_eq!(descriptor.rights.1, 0);
 
