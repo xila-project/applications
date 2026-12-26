@@ -220,3 +220,76 @@ async fn a_failed_report_changes_no_package_and_no_result() {
     assert!(succeeded && errors.is_empty(), "{errors}");
     assert_eq!(count(&registry), 4);
 }
+
+/// Run one check of the task. The packages of the list `paused` wait.
+async fn check(device: &Device, paused: Option<(u32, u64)>) {
+    let checked = crate::fleet::schedule::run_check(
+        device.standard.context,
+        device.task,
+        paused,
+        #[cfg(feature = "code-store")]
+        code_store::Index::blank(),
+    );
+    let _ = checked.await;
+}
+
+#[task::test]
+async fn the_task_reports_each_check_with_a_result() {
+    let (device, mut registry) = member(false).await;
+    receive(&device, &registry).await;
+    let developer = signer(1);
+    let release = named(FIRST, "1.0.0", &developer);
+    registry.publish(&[&release]);
+    publish(&registry, &list(2, &[&release]));
+    // The reason of a package that waits is not known, and another package command
+    // that runs is not a problem of the device.
+    check(&device, Some((1, 2))).await;
+    let lock = transaction::lock().unwrap();
+    check(&device, None).await;
+    drop(lock);
+    assert_eq!(count(&registry), 0);
+
+    check(&device, None).await;
+    assert_eq!(last(&registry).unwrap().result, "complete");
+    // The upgrade fails, and then the recovery fails before the next check.
+    let release = named(FIRST, "2.0.0", &developer);
+    registry.publish(&[&release]);
+    publish(&registry, &list(3, &[&release]));
+    transaction::FAILED_ORIGIN_WRITES.store(usize::MAX, Ordering::Release);
+    for (reports, result) in [(2, "incomplete"), (3, "failed")] {
+        check(&device, None).await;
+        assert_eq!(count(&registry), reports);
+        assert_eq!(last(&registry).unwrap().result, result);
+    }
+}
+
+/// The signal of the restart ends a request, so the report comes first.
+#[cfg(feature = "package-services")]
+#[task::test]
+async fn the_task_sends_the_report_before_the_restart() {
+    use xila::lifecycle::{Action, POWER_DEVICE_PATH, SYSTEM};
+
+    let (mut device, mut registry) = member(true).await;
+    let (context, vfs, task) = (device.standard.context, device.vfs, device.task);
+    vfs.mount_character_device(task, POWER_DEVICE_PATH, Power)
+        .await
+        .unwrap();
+    let developer = signer(1);
+    let service = Fixture {
+        services: &[("services/logger.json", r#"{"executable":"/logger"}"#)],
+        ..named(FIRST, "1.0.0", &developer)
+    };
+    registry.publish(&[&service]);
+    publish(&registry, &list(2, &[&service]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    receive(&device, &registry).await;
+    // A signal during the report prevents the request of the restart.
+    registry.pages.lock().unwrap().terminate = Some((context.task_manager, task));
+    check(&device, None).await;
+    assert_eq!(last(&registry).unwrap().result, "restart-needed");
+    assert_eq!(SYSTEM.action(), None);
+
+    context.task_manager.pop_signal(task).unwrap();
+    check(&device, None).await;
+    assert_eq!(SYSTEM.action(), Some(Action::Restart));
+}

@@ -21,14 +21,14 @@ A device follows the list of its fleet (record 0082). The owner of many devices 
 - **Time.** The device sends a report when its content differs from the last one, and again after 22 hours. The task of record 0082 repeats the check each hour, so the owner gets a minimum of one report each day. The report has no timer. Its time comes from the check, which starts after a random delay at the boot and gets a random addition each hour. Thus the devices of a building do not send at the same time.
 - **Retry.** One check sends at most one report. After three failed attempts for the same content, the device waits until the 22 hours end. After a failed connection to the fleet source, the device does not contact the same server for the report.
 - **State.** The digest, the time and the number of attempts are in RAM. A device thus sends a report after each start, and it writes nothing to the flash memory.
-- **Order.** The device sends the report after it closed the connection of the check, released the package lock and selected the new native programs. Two TLS connections at the same time need 22.8 KB to 34.2 KB of heap more ([core#1607](https://github.com/xila-project/core/issues/1607)), and a slow receiver must not block another package command.
+- **Order.** The device sends the report after it closed the connection of the check, released the package lock and selected the new native programs. Two TLS connections at the same time need 22.8 KB to 34.2 KB of heap more ([core#1607](https://github.com/xila-project/core/issues/1607)), and a slow receiver must not block another package command. The task of record 0082 sends the report before it requests a restart, because the signal of the restart ends the request.
 - **Time limit.** The complete request has 30 seconds. The HTTPS device permits 15 seconds for the connection and 15 seconds for each read, so a slow or hostile receiver could keep the request open without an end, and the task that repeats the check would stop. The two usual limits together are 30 seconds. A termination signal ends the request at once.
 - **Failure.** A failed report is one line in the log. It changes no package, no output and no exit code. The device refuses each redirect, because it could send the credential to another server. It accepts each answer from 200 to 299 and does not read its body.
 
 ## Impact on the design priorities
 
 - RAM: 12 bytes of static data. The report is one text of at most 2,048 bytes, and the HTTPS device makes one copy of the request. The future of the report is on the heap only while it runs.
-- Flash memory: 9,868 bytes for `thumbv7em-none-eabihf`, measured with the size probe (325,764 bytes without the feature, 335,632 bytes with it). Without the feature, the installer does not grow (325,772 bytes before). A part of a message that `format!` completes is thus a literal and not a constant: the constants added 216 bytes to each installer.
+- Flash memory: 10,396 bytes for `thumbv7em-none-eabihf`, measured with the size probe (325,740 bytes without the feature, 336,136 bytes with it). The probe does not contain the task of record 0082, so its calls are not in this number. Without the feature, the installer does not grow (325,812 bytes before). A part of a message that `format!` completes is thus a literal and not a constant: the constants added 216 bytes to each installer.
 - CPU time and network: a comparison and a digest for each check, and one HTTPS request for each report.
 - Security: the report gives information only. No answer of the receiver has an effect.
 
@@ -42,7 +42,6 @@ A device follows the list of its fleet (record 0082). The owner of many devices 
 
 ## Consequences
 
-- The task that repeats the check does not send a report yet. Until then, only `package fleet apply` sends one, and the daily report needs a person or a script.
 - `package fleet apply` can end up to 30 seconds later. It shows its normal output before the request. The last line of a failed check, for example the number of failed packages, comes after the request.
 - The time limit is only for the report. A slow fleet source or registry can still keep a check open, because the HTTPS device has no limit for a complete answer ([platforms#829](https://github.com/xila-project/platforms/issues/829)).
 - A change that a person makes with another package command is in the report of the next check.

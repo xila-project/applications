@@ -17,6 +17,8 @@ use xila::{
 };
 use xila_package_manager::installation::Storage;
 
+#[cfg(feature = "fleet-report")]
+use super::report::{Findings, prepare, send};
 use super::{CONFIGURATION, Check, check};
 #[cfg(feature = "code-store")]
 use crate::{code_store, transaction::Session};
@@ -212,10 +214,18 @@ pub(crate) async fn run_check(
         return Ok(Check::default());
     }
     let report = |problem: &str| xila::log::warning!("Fleet: {problem}");
-    let mut session = transaction::begin(vfs, task).await.map_err(|problem| {
-        report(&problem);
-        Failure::Temporary
-    })?;
+    let mut session = match transaction::begin(vfs, task).await {
+        Ok(session) => session,
+        Err(problem) => {
+            report(&problem);
+            #[cfg(feature = "fleet-report")]
+            {
+                let findings = Findings::stopped(&problem);
+                send(context, task, prepare(context, task, findings).await).await;
+            }
+            return Err(Failure::Temporary);
+        }
+    };
     #[cfg(feature = "stored-native-programs")]
     {
         session.index = Some(index);
@@ -228,10 +238,15 @@ pub(crate) async fn run_check(
         }
         Err(problem) => Err(format!("cannot open the standard streams: {problem}")),
     };
+    #[cfg(feature = "fleet-report")]
+    let message = prepare(context, task, core::mem::take(&mut session.findings)).await;
     #[cfg(feature = "code-store")]
     reconcile(vfs, task, session, index).await;
     #[cfg(not(feature = "code-store"))]
     drop(session);
+    // Before the restart, whose signal ends the request.
+    #[cfg(feature = "fleet-report")]
+    send(context, task, message).await;
     // Also after an error: the check can fail after the change of a service.
     #[cfg(feature = "package-services")]
     restart(context, task).await;
