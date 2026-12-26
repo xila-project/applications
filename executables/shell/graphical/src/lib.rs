@@ -7,6 +7,8 @@ mod error;
 mod home;
 mod icon;
 mod layout;
+#[cfg(feature = "session-lock")]
+mod lock;
 mod login;
 mod shortcut;
 mod views;
@@ -118,6 +120,11 @@ pub struct Shell {
     home: Option<Box<Home>>,
     desk: Option<Box<Desk>>,
     login: Option<Box<Login>>,
+    /// Drops before the layout, whose objects it hides.
+    #[cfg(feature = "session-lock")]
+    lock: Option<Box<lock::Lock>>,
+    #[cfg(feature = "session-lock")]
+    screen_is_off: bool,
     layout: Layout,
 }
 
@@ -132,6 +139,13 @@ impl ExecutableTrait for ShellExecutable {
 impl Shell {
     pub async fn new(standard: Standard<'static>) -> error::Result<Self> {
         let layout = Layout::new(standard.context);
+        // The previous shell ended while the session was locked.
+        #[cfg(feature = "session-lock")]
+        if let Some(user) = lock::locked_user() {
+            let mut shell = Self::with_layout(standard.context, layout.await?);
+            shell.cover_session(user).await;
+            return Ok(shell);
+        }
         let login = Login::new(standard.context);
         Self::new_with(standard, layout, login).await
     }
@@ -149,14 +163,24 @@ impl Shell {
             xila::log::error!("Failed to initialize graphical login: {error:?}")
         })?);
 
-        Ok(Self {
+        let mut shell = Self::with_layout(context, layout);
+        shell.login = Some(login);
+        Ok(shell)
+    }
+
+    fn with_layout(context: &'static xila::executable::ExecutableContext, layout: Layout) -> Self {
+        Self {
             context,
             layout,
             desk: None,
             running: true,
             home: None,
-            login: Some(login),
-        })
+            login: None,
+            #[cfg(feature = "session-lock")]
+            lock: None,
+            #[cfg(feature = "session-lock")]
+            screen_is_off: false,
+        }
     }
 
     async fn start_desktop(&mut self) -> error::Result<()> {
@@ -212,6 +236,74 @@ impl Shell {
         })
     }
 
+    /// Lock the session after the screen turned off, and open it after the
+    /// account authenticated.
+    #[cfg(feature = "session-lock")]
+    #[inline(never)]
+    async fn update_lock(&mut self, task: task::TaskIdentifier) -> error::Result<()> {
+        let is_off = graphics::ffi_manager().get_screen_state() == graphics::ScreenState::Off;
+        let was_off = core::mem::replace(&mut self.screen_is_off, is_off);
+        if is_off && !was_off {
+            if let Some(lock) = &mut self.lock {
+                if let Some(form) = lock.form() {
+                    // The next person must not use a password in the field.
+                    form.clear_password().await;
+                }
+            } else if self.desk.is_some() {
+                Box::pin(self.lock_session(task)).await;
+            }
+        }
+        if let Some(lock) = &mut self.lock
+            && lock.run(self.context).await
+        {
+            Box::pin(self.unlock_session(task)).await?;
+        }
+        Ok(())
+    }
+
+    /// Lock the session, if its user selected this in Settings.
+    #[cfg(feature = "session-lock")]
+    async fn lock_session(&mut self, task: task::TaskIdentifier) {
+        if let Ok(user) = self.context.task_manager.get_user(task)
+            && settings::session_lock_is_enabled(self.context, task).await
+        {
+            self.cover_session(user).await;
+        }
+    }
+
+    #[cfg(feature = "session-lock")]
+    async fn cover_session(&mut self, user: UserIdentifier) {
+        // Without its input callbacks, the shell accepts no gesture and no key.
+        self.home = None;
+        let mut guard = graphics::ffi_manager().lock().await;
+        if let Some(desk) = &mut self.desk {
+            desk.set_locked(&mut guard, true);
+        }
+        self.lock = Some(Box::new(lock::Lock::new(&mut guard, &self.layout, user)));
+    }
+
+    #[cfg(feature = "session-lock")]
+    async fn unlock_session(&mut self, task: task::TaskIdentifier) -> error::Result<()> {
+        if let Some(lock) = self.lock.take() {
+            lock.release();
+        }
+        if let Some(desk) = &mut self.desk {
+            let home = Home::new(graphics::ffi_manager(), desk.panels()).await?;
+            self.home = Some(Box::new(home));
+        } else {
+            let user = self
+                .context
+                .task_manager
+                .get_user(task)
+                .map_err(Error::FailedToSetTaskUser)?;
+            self.open_session(task, user).await?;
+        }
+        if let Some(desk) = &mut self.desk {
+            desk.set_locked(&mut graphics::ffi_manager().lock().await, false);
+        }
+        Ok(())
+    }
+
     pub async fn main(&mut self) -> Result<(), NonZeroUsize> {
         let task_manager = self.context.task_manager;
         let shell_task = task_manager.get_current_task_identifier().await;
@@ -221,6 +313,9 @@ impl Shell {
                 break;
             }
             self.layout.run().await;
+
+            #[cfg(feature = "session-lock")]
+            self.update_lock(shell_task).await?;
 
             self.update_login(shell_task).await?;
 
@@ -2028,6 +2123,86 @@ mod tests {
             assert_eq!(login.get_logged_user(), None);
             assert!(manager.try_lock().is_some());
             shell_authentication::reset_for_tests();
+        }
+
+        #[cfg(feature = "session-lock")]
+        mod session_lock {
+            use super::*;
+            use crate::{lock::locked_user, views::visible};
+
+            /// Open a desktop with one window, then lock its session.
+            async fn locked_shell() -> (Shell, graphics::OwnedWindow) {
+                shell_authentication::reset_for_tests();
+                let standard = testing::initialize(false, false).await;
+                let manager = headless_graphics_manager().await;
+                let user = standard
+                    .context
+                    .users_manager
+                    .get_user_identifier("administrator")
+                    .unwrap();
+                let mut shell = Shell::new(standard).await.unwrap();
+                shell.start_desktop().await.unwrap();
+                let window = manager
+                    .with_lvgl(|lvgl| manager.create_window(lvgl))
+                    .await
+                    .unwrap();
+                run_desk(&mut shell).await;
+                assert!(is_shown(window.as_object()));
+                shell.cover_session(user).await;
+                assert!(!is_shown(window.as_object()));
+                (shell, window)
+            }
+
+            async fn run_desk(shell: &mut Shell) {
+                let (desk, home) = (shell.desk.as_mut(), shell.home.as_mut());
+                desk.unwrap().run(home.unwrap()).await;
+            }
+
+            /// Whether the object and each of its parents are visible.
+            fn is_shown(mut object: *mut lvgl::lv_obj_t) -> bool {
+                graphics::ffi_manager()
+                    .lock_function_sync(|| {
+                        // SAFETY: the object is live under the lock.
+                        unsafe {
+                            while !object.is_null() && visible(object) {
+                                object = lvgl::lv_obj_get_parent(object);
+                            }
+                            Ok(object.is_null())
+                        }
+                    })
+                    .unwrap()
+            }
+
+            /// No login could open the session again, so one touch opens it.
+            #[task::test]
+            async fn one_touch_opens_the_session_of_an_account_without_a_password() {
+                let (mut shell, _window) = locked_shell().await;
+                let context = shell.context;
+                let task = context.task_manager.get_current_task_identifier().await;
+                let user = locked_user().unwrap();
+                let group = context.users_manager.get_user_primary_group(user).unwrap();
+                // The record that the seed writes: an empty hash and salt.
+                let record = alloc::format!(
+                    r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
+                    user.as_u16(),
+                    group.as_u16()
+                );
+                xila::virtual_file_system::File::write_to_path(
+                    context.virtual_file_system,
+                    task,
+                    "/system/accounts/users/administrator",
+                    record.as_bytes(),
+                )
+                .await
+                .unwrap();
+
+                shell.update_lock(task).await.unwrap();
+                let form = shell.lock.as_mut().unwrap().form().unwrap();
+                form.click_submit().await;
+                shell.update_lock(task).await.unwrap();
+                assert!(shell.lock.is_none());
+                assert_eq!(locked_user(), None);
+            }
         }
 
         /// Destructors take the graphics lock with `block_on`. On the same

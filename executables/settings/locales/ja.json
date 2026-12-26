@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "外観を適用しましたが、保存できませんでした。",
+      "lock_needs_password": "先にこのアカウントのパスワードを設定してください。",
+      "lock_not_saved": "セッションのロック設定を保存できませんでした。",
       "saved": "外観を保存しました。"
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "メインカラー",
       "screen_dim": "画面を暗くするまでの時間",
       "screen_off": "画面を消すまでの時間",
-      "secondary_color": "サブカラー"
+      "secondary_color": "サブカラー",
+      "session_lock": "画面が消えたらロックする"
     },
     "keyboard": {
       "automatic": "自動"

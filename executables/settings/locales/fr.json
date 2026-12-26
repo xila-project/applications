@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Apparence appliquée, mais impossible à enregistrer.",
+      "lock_needs_password": "Définissez d’abord un mot de passe pour ce compte.",
+      "lock_not_saved": "Impossible d’enregistrer le verrouillage de la session.",
       "saved": "Apparence enregistrée."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Couleur principale",
       "screen_dim": "Atténuer l’écran après",
       "screen_off": "Éteindre l’écran après",
-      "secondary_color": "Couleur secondaire"
+      "secondary_color": "Couleur secondaire",
+      "session_lock": "Verrouiller quand l’écran s’éteint"
     },
     "keyboard": {
       "automatic": "Automatique"

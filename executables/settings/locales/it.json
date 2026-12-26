@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Aspetto applicato, ma non è stato possibile salvarlo.",
+      "lock_needs_password": "Imposta prima una password per questo account.",
+      "lock_not_saved": "Impossibile salvare il blocco della sessione.",
       "saved": "Aspetto salvato."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Colore primario",
       "screen_dim": "Riduci la luminosità dopo",
       "screen_off": "Spegni lo schermo dopo",
-      "secondary_color": "Colore secondario"
+      "secondary_color": "Colore secondario",
+      "session_lock": "Blocca quando lo schermo si spegne"
     },
     "keyboard": {
       "automatic": "Automatico"

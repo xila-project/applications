@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Apariencia aplicada, pero no se pudo guardar.",
+      "lock_needs_password": "Primero define una contraseña para esta cuenta.",
+      "lock_not_saved": "No se pudo guardar el bloqueo de la sesión.",
       "saved": "Apariencia guardada."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Color principal",
       "screen_dim": "Atenuar la pantalla después de",
       "screen_off": "Apagar la pantalla después de",
-      "secondary_color": "Color secundario"
+      "secondary_color": "Color secundario",
+      "session_lock": "Bloquear cuando se apague la pantalla"
     },
     "keyboard": {
       "automatic": "Automática"

@@ -26,6 +26,7 @@
     "actions": {
       "set_password": "Set password",
       "submit": "Login",
+      "unlock": "Unlock",
       "create_account": "Create account"
     },
     "fields": {

@@ -26,6 +26,7 @@
     "actions": {
       "set_password": "Passwort festlegen",
       "submit": "Anmelden",
+      "unlock": "Entsperren",
       "create_account": "Konto erstellen"
     },
     "fields": {

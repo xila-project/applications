@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Zastosowano wygląd, ale nie udało się go zapisać.",
+      "lock_needs_password": "Najpierw ustaw hasło dla tego konta.",
+      "lock_not_saved": "Nie udało się zapisać blokady sesji.",
       "saved": "Wygląd zapisany."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Kolor podstawowy",
       "screen_dim": "Przyciemnij ekran po",
       "screen_off": "Wyłącz ekran po",
-      "secondary_color": "Kolor dodatkowy"
+      "secondary_color": "Kolor dodatkowy",
+      "session_lock": "Zablokuj po wyłączeniu ekranu"
     },
     "keyboard": {
       "automatic": "Automatyczny"

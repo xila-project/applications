@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Aparência aplicada, mas não foi possível salvá-la.",
+      "lock_needs_password": "Primeiro, defina uma senha para esta conta.",
+      "lock_not_saved": "Não foi possível salvar o bloqueio da sessão.",
       "saved": "Aparência salva."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Cor primária",
       "screen_dim": "Reduzir o brilho da tela após",
       "screen_off": "Desligar a tela após",
-      "secondary_color": "Cor secundária"
+      "secondary_color": "Cor secundária",
+      "session_lock": "Bloquear quando a tela desligar"
     },
     "keyboard": {
       "automatic": "Automático"

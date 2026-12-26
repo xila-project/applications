@@ -44,6 +44,9 @@ network-settings = ["xila/network", "dep:xila_network_retry"]
 static-address = ["network-settings"]
 # Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
 screen_idle = ["xila/screen_idle"]
+# The choice to lock the session after the screen turned off. Enable it with the
+# feature of the same name of `xila-graphical-shell`, which does the lock.
+session-lock = ["screen_idle"]
 # The assistant for Wi-Fi and time zone that the graphical shell opens after it
 # creates the first account. Enable it with the feature of the same name of
 # `xila-graphical-shell`.

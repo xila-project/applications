@@ -26,6 +26,7 @@
     "actions": {
       "set_password": "Ustaw hasło",
       "submit": "Zaloguj się",
+      "unlock": "Odblokuj",
       "create_account": "Utwórz konto"
     },
     "fields": {

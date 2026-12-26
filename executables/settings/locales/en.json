@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Appearance applied, but could not be saved.",
+      "lock_needs_password": "Set a password for this account first.",
+      "lock_not_saved": "Could not save the session lock.",
       "saved": "Appearance saved."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Primary color",
       "screen_dim": "Dim screen after",
       "screen_off": "Turn screen off after",
-      "secondary_color": "Secondary color"
+      "secondary_color": "Secondary color",
+      "session_lock": "Lock when the screen turns off"
     },
     "keyboard": {
       "automatic": "Automatic"

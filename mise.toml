@@ -28,7 +28,7 @@ description = "Test application crates on the host"
 tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
-cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-file-manager/file-actions,xila-terminal/terminal-interrupt
+cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-graphical-shell/session-lock,xila-file-manager/file-actions,xila-terminal/terminal-interrupt
 # The development dependencies of xila-wasm enable `package-services` in the workspace run.
 # These runs test the package command with all its options, then the refusal of an
 # installer without `package-services`.
