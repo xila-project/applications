@@ -1,0 +1,35 @@
+[package]
+name = "xila-web-server"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Serves the files of one directory and a status page over HTTP, as a native service without a screen."
+
+[lints]
+workspace = true
+
+[features]
+# The loadable program. `tools/build_native.sh` enables it. The tests link the
+# library into the test program, and `xila-sys` refuses both forms together.
+guest = ["xila-sys/link"]
+
+[dependencies]
+xila-sys = { workspace = true }
+xila_http = { workspace = true, features = ["server"] }
+
+[target.'cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))'.dev-dependencies]
+embassy-futures = { workspace = true }
+testing = { workspace = true }
+testing_support = { workspace = true }
+xila = { workspace = true, features = ["native-linked", "network"] }
+xila-sys = { workspace = true, features = ["linked"] }
+
+[[bin]]
+name = "web_server"
+path = "src/main.rs"
+test = false
+
+[lib]
+name = "web_server"
