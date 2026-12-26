@@ -106,17 +106,17 @@ cargo clippy --locked -p xila-package-application --all-targets --features xila/
 extends = "ci:rust-wasi"
 run = """
 set -eu
-cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings
-cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,code_store,graphics -- -D warnings
-cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,graphics,task_metrics -- -D warnings
-cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
-cargo clippy --locked -p xila-wasm --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr -- -D warnings
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs -- -D warnings
+cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,code_store,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,graphics,task_metrics -- -D warnings
+cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
+cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
+cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr -- -D warnings
+cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs -- -D warnings
 # A board without a WebAssembly runner does not link WAMR.
 packages=$(cargo tree --locked -p xila-package-application -e normal,build --prefix none --features stored-native-programs)
 case "$packages" in *wamr*) echo "stored-native-programs links WAMR"; exit 1 ;; esac
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,stored-native-programs -- -D warnings
+cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,stored-native-programs -- -D warnings
 """
 
 [tasks."ci:test-wamr"]
@@ -125,28 +125,28 @@ tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
 test -f "${XILA_APPLICATIONS_DIRECTORY:?Set XILA_APPLICATIONS_DIRECTORY to the directory of the released guests}/calculator.wasm"
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics --run-ignored all
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
-cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
-cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,code_store,graphics
-cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr native_tests::code_store
-cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs native_tests::code_store
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr,graphics --run-ignored all
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --lib --no-default-features --features engine_wamr,code_store,graphics
+cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr native_tests::code_store
+cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs native_tests::code_store
 # The other tests install native packages without a store, so this feature must be off.
-cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs native_tests::code_store
+cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs native_tests::code_store
 # The task metrics import is optional. Run it on both interpreters.
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics
 """
 
 [tasks."ci:test-wasm-engines"]
 extends = "ci:rust-wasi"
 run = """
 set -eu
-cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics --test engine_parity --test guest_address_zero
-cargo test --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr_fast_interpreter,graphics --test engine_parity --test guest_address_zero
+cargo test --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wasmi,engine_wamr,graphics --test engine_parity --test guest_address_zero
+cargo test --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wasmi,engine_wamr_fast_interpreter,graphics --test engine_parity --test guest_address_zero
 common=default_guest,mqtt,tcp,engine_wasmi,wamr_diagnostics,task_metrics,lazy_translation,memory_64,xila/graphics_rendering_xrgb8888
-cargo check --locked -p xila-wasm --features "$common,engine_wamr_fast_interpreter"
-cargo check --locked -p xila-wasm --features "$common,code_store"
+cargo check --locked -p xila-wasm -p xila-feature-unification --features "$common,engine_wamr_fast_interpreter"
+cargo check --locked -p xila-wasm -p xila-feature-unification --features "$common,code_store"
 """
 
 [tasks."ci:test-released-guests"]
@@ -160,7 +160,7 @@ test -d "${XILA_APPLICATIONS_DIRECTORY:?Set XILA_APPLICATIONS_DIRECTORY to the d
 # Each test file that loads a guest with `tests/support/applications.rs`.
 tests=$(grep -l "support/applications.rs" executables/wasm/tests/*.rs | sed "s|.*/|--test |; s|[.]rs$||")
 test -n "$tests"
-cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wasmi,engine_wamr,graphics $tests
+cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wasmi,engine_wamr,graphics $tests
 """
 
 [tasks."ci:test-shell-feature-sets"]
