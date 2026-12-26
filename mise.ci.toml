@@ -110,6 +110,7 @@ cargo clippy --locked --all-targets \
   -p xila-task-metrics \
   -p xila-terminal \
   -p xila-transfer-application \
+  -p xila-web-server \
   --features \
   xila-activity/heap_statistics,\
   xila-command-line-shell/factory-reset,\
