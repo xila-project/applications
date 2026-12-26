@@ -248,6 +248,12 @@ temporary entries (`.incoming-*`, `.previous-*`, `.removing-*`,
 version. `package recover` does only that, and `package list` warns when an
 interrupted operation is pending.
 
+The installer verifies each file hash only during installation. Nothing checks
+an installed bundle for later damage, and `package recover` repairs only an
+interrupted operation. To repair a damaged bundle, run `package remove <name>`
+and then `package install <name>` (or install the archive again). User data
+stays.
+
 ## Optional flash code store
 
 The `prepare-webassembly-with-wamr` feature is off by default. It writes the WebAssembly modules of
