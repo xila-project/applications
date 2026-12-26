@@ -199,7 +199,11 @@ async fn write_profile(shell: &Shell, bytes: &[u8]) {
 }
 
 /// The saved profile path, as the driver writes it.
-const PROFILE_PATH: &str = "/configuration/system/wifi";
+const PROFILE_PATH: &str = "/configuration/system/wifi.json";
+
+/// A saved profile, as the driver writes it.
+const PROFILE: &str =
+    r#"{"version":1,"ssid":"Xila demo","authentication":"wpa2_personal","credential":"xila-demo"}"#;
 
 /// Open the test interface directly, to put the mock radio into a state
 /// that a shell command did not create.
@@ -312,7 +316,7 @@ async fn connect_joins_another_network_while_connected() {
 #[task::test]
 async fn forget_removes_the_saved_network_only() {
     let mut shell = shell(b"").await;
-    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    write_profile(&shell, PROFILE.as_bytes()).await;
     assert_ne!(shell.execute_line("wifi forget Other").await.unwrap(), 0);
     assert!(
         contents(&shell, "/shell-errors")
@@ -339,7 +343,7 @@ async fn forget_with_the_radio_off_removes_the_saved_network() {
     // With the radio off, a disconnect request fails. The forget command
     // must not send one, and must still remove the profile.
     let mut shell = shell(b"").await;
-    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    write_profile(&shell, PROFILE.as_bytes()).await;
     let mut interface = open_interface(&shell).await;
     interface
         .control(SET_WIFI_RADIO_STATE, &WifiRadioState::OFF)
@@ -363,7 +367,7 @@ async fn forget_with_the_radio_off_removes_the_saved_network() {
 #[task::test]
 async fn forget_disconnects_the_network_that_it_removes() {
     let mut shell = shell(b"xila-demo\n").await;
-    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    write_profile(&shell, PROFILE.as_bytes()).await;
     assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
     assert_eq!(
         shell
@@ -532,7 +536,7 @@ async fn a_failed_replacement_keeps_the_saved_network() {
         outcome: WifiConnectionErrorKind::NONE,
     });
     let mut shell = shell_with_fixture(b"xila-demo\nwrong-key\n", fixture).await;
-    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    write_profile(&shell, PROFILE.as_bytes()).await;
     assert_eq!(shell.execute_line("wifi scan").await.unwrap(), 0);
     assert_eq!(
         shell
@@ -553,10 +557,7 @@ async fn a_failed_replacement_keeps_the_saved_network() {
     assert!(errors.contains("Cannot connect to Xila spare"), "{errors}");
     assert!(!errors.contains("wrong-key"), "{errors}");
     // The failed replacement does not change the saved network.
-    assert_eq!(
-        contents(&shell, PROFILE_PATH).await,
-        "Xila demo\nxila-demo\n"
-    );
+    assert_eq!(contents(&shell, PROFILE_PATH).await, PROFILE);
     assert_eq!(shell.execute_line("wifi status").await.unwrap(), 0);
     let output = contents(&shell, "/shell-output").await;
     // The mock does not retry: a driver that retries restores the saved
@@ -577,7 +578,7 @@ async fn forget_ends_a_pending_connection() {
     let mut fixture = MockWifiConfiguration::demo();
     fixture.connect_latency = Duration::from_millis(500);
     let mut shell = shell_with_fixture_timings(b"", fixture).await;
-    write_profile(&shell, b"Xila demo\nxila-demo\n").await;
+    write_profile(&shell, PROFILE.as_bytes()).await;
     let mut interface = open_interface(&shell).await;
     interface
         .control(
