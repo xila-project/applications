@@ -204,6 +204,9 @@ pub struct DirectoryVariant {
     pub confinement_root: Option<PathOwned>,
     pub path: PathOwned,
     pub directory: SynchronousDirectory<'static>,
+    /// The cookie at which the live cursor continues, or 0 after a failed seek
+    /// and before the first read.
+    pub(crate) cursor_cookie: usize,
     /// The entry that the last `fd_readdir` wrote in part.
     pub(crate) partial_entry: Option<Box<PartialEntry>>,
 }
@@ -240,6 +243,7 @@ impl DirectoryVariant {
             confinement_root: Some(root.clone()),
             path: root,
             directory,
+            cursor_cookie: 0,
             partial_entry: None,
         })
     }

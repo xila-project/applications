@@ -369,6 +369,7 @@ mod tests {
                 confinement_root: None,
                 path: PathOwned::root(),
                 directory,
+                cursor_cookie: 0,
                 partial_entry: None,
             })
             .into(),
@@ -773,6 +774,7 @@ mod tests {
                 confinement_root: None,
                 path: PathOwned::root(),
                 directory,
+                cursor_cookie: 0,
                 partial_entry: None,
             })
             .into(),
