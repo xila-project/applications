@@ -251,5 +251,16 @@
   "processes": {
     "exited": "任务 {arg0} 已退出。",
     "kill_requested": "已向任务 {arg0} 发送 Kill 信号。尚未确认任务退出。不检查信号的任务只会在退出时停止。"
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
+      "invalid_gateway": "网关无效。",
+      "gateway_outside": "网关不在该地址所在的网络中。",
+      "invalid_server": "DNS 服务器无效。",
+      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
+      "apply_failed": "无法应用这些值。接口恢复使用 DHCP。重启后恢复启动配置。",
+      "save_failed": "这些值已生效，但保存失败。重启后恢复以前的配置。"
+    }
   }
 }

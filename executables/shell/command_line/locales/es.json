@@ -254,5 +254,16 @@
   "processes": {
     "exited": "La tarea {arg0} terminó.",
     "kill_requested": "Se envió Kill a la tarea {arg0}. No se ha confirmado su cierre. Una tarea que no comprueba las señales solo se detiene cuando termina."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Introduzca una dirección y un prefijo, por ejemplo 192.168.1.10/24.",
+      "invalid_gateway": "La puerta de enlace no es válida.",
+      "gateway_outside": "La puerta de enlace no está en la red de la dirección.",
+      "invalid_server": "El servidor DNS no es válido.",
+      "not_saved": "Estos valores no se guardan. Un reinicio restaura la configuración de arranque.",
+      "apply_failed": "No se pueden aplicar los valores. La interfaz vuelve a DHCP. Un reinicio restaura la configuración de arranque.",
+      "save_failed": "Los valores están activos, pero no se pudieron guardar. Un reinicio restaura la configuración anterior."
+    }
   }
 }

@@ -60,6 +60,10 @@ completion = ["line-editing"]
 # little flash memory can leave them out.
 file-utilities = []
 network = ["xila/network", "dep:xila_http", "dep:xila_network_control"]
+# Set a static IPv4 address or return an interface to DHCP with `ip address set`
+# and `ip address dhcp` (root only). Enable `xila/network_persistent_configuration`
+# to keep the values after a restart.
+static-address = ["network", "xila_network_control/static-address"]
 # The `crash` command: list, show, export and clear crash reports. Off on
 # flash-constrained boards, which build this shell without it.
 crash-command = ["xila/crash", "dep:base64"]

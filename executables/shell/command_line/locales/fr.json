@@ -254,5 +254,16 @@
   "processes": {
     "exited": "La tâche {arg0} s’est terminée.",
     "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
+      "invalid_gateway": "La passerelle n’est pas valide.",
+      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
+      "invalid_server": "Le serveur DNS n’est pas valide.",
+      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
+      "apply_failed": "Impossible d’appliquer les valeurs. L’interface revient à DHCP. Un redémarrage rétablit la configuration de démarrage.",
+      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration."
+    }
   }
 }

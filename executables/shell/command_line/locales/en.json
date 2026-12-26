@@ -254,5 +254,16 @@
   "processes": {
     "exited": "Task {arg0} exited.",
     "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Enter an address and a prefix, for example 192.168.1.10/24.",
+      "invalid_gateway": "The gateway is not valid.",
+      "gateway_outside": "The gateway is not in the network of the address.",
+      "invalid_server": "The DNS server is not valid.",
+      "not_saved": "These values are not saved. A restart restores the start configuration.",
+      "apply_failed": "Cannot apply the values. The interface returns to DHCP. A restart restores the start configuration.",
+      "save_failed": "The values are active, but the save failed. A restart restores the old configuration."
+    }
   }
 }

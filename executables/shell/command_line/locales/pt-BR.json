@@ -254,5 +254,16 @@
   "processes": {
     "exited": "A tarefa {arg0} terminou.",
     "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado. Uma tarefa que não verifica os sinais só para quando termina."
+  },
+  "ip": {
+    "address": {
+      "invalid_address": "Informe um endereço e um prefixo, por exemplo 192.168.1.10/24.",
+      "invalid_gateway": "O gateway não é válido.",
+      "gateway_outside": "O gateway não está na rede do endereço.",
+      "invalid_server": "O servidor DNS não é válido.",
+      "not_saved": "Estes valores não são salvos. Uma reinicialização restaura a configuração inicial.",
+      "apply_failed": "Não é possível aplicar os valores. A interface volta para DHCP. Uma reinicialização restaura a configuração inicial.",
+      "save_failed": "Os valores estão ativos, mas não foi possível salvá-los. Uma reinicialização restaura a configuração anterior."
+    }
   }
 }
