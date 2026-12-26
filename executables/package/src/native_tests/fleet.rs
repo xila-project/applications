@@ -7,6 +7,8 @@ use xila_package_manifest::{
     encode_fleet_list, encode_public_key,
 };
 
+mod power_cuts;
+
 const SOURCE: &str = "https://fleet.example";
 const FLEET: &str = "com.example.greenhouses";
 const LIST_PATH: &str = "/1/north.list";
