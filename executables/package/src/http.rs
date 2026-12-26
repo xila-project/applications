@@ -71,6 +71,18 @@ pub fn is_connection_failure(problem: &str) -> bool {
     problem.starts_with(CONNECTION)
 }
 
+/// Whether `problem` is a failed connection to the server of `url`. Another
+/// server can hold the archives of a registry.
+#[cfg(feature = "fleet")]
+pub fn is_connection_failure_to(url: &str, problem: &str) -> bool {
+    Url::parse(url).is_some_and(|url| {
+        problem
+            .strip_prefix(CONNECTION)
+            .and_then(|text| text.strip_prefix(url.host))
+            .is_some_and(|text| text.starts_with(" failed"))
+    })
+}
+
 fn request(url: &Url<'_>) -> String {
     format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: xila-package\r\nAccept: */*\r\nConnection: close\r\n\r\n",

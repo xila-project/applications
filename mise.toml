@@ -32,7 +32,7 @@ cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb88
 # The development dependencies of xila-wasm enable `package-services` in the workspace run.
 # These runs test the package command with all its options, then the refusal of an
 # installer without `package-services`.
-cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key
+cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused
 # The workspace run enables debugging. This run covers file transfer without it, and Control+C
 # during a program.

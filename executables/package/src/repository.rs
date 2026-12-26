@@ -106,7 +106,7 @@ pub(crate) async fn read_file(
 }
 
 /// Replace `path` atomically: write a sibling, then rename over it.
-async fn write_file(
+pub(crate) async fn write_file(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
     path: &str,
@@ -1162,6 +1162,28 @@ fn origin_of(found: &Match) -> Origin {
     }
 }
 
+/// The name of the only repository with the address `url`.
+#[cfg(feature = "fleet")]
+pub async fn with_address(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    url: &str,
+) -> Result<String, String> {
+    let mut found = None;
+    for name in names(vfs, task).await? {
+        // `package repository list` reports a damaged state.
+        if read(vfs, task, &name)
+            .await
+            .is_ok_and(|repository| repository.url == url)
+            // The two can have different root keys.
+            && found.replace(name).is_some()
+        {
+            return Err(format!("several repositories have the address {url}"));
+        }
+    }
+    found.ok_or_else(|| format!("no repository has the address {url}"))
+}
+
 /// Resolve `name` (optionally at `version`) in the configured repositories,
 /// verify everything from their root keys, download and install or upgrade it.
 #[allow(clippy::too_many_arguments)]
@@ -1173,10 +1195,16 @@ pub async fn install(
     version: Option<&str>,
     only: Option<&str>,
     mode: Mode,
+    #[cfg(feature = "fleet")] pinned_archive: Option<&str>,
 ) -> Result<Installed, String> {
     let vfs = context.virtual_file_system;
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(context, task, repositories, None, name, version).await?;
+    // The refusal comes before the download of the archive.
+    #[cfg(feature = "fleet")]
+    if pinned_archive.is_some_and(|sha256| found.entry.archive.sha256 != sha256) {
+        return Err("registry entry rejected: another archive than in the fleet list".into());
+    }
     let records = rotation_records(vfs, task, &found, None, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {

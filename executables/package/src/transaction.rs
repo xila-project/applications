@@ -366,6 +366,8 @@ mod tests {
             &["recover"],
             &["repository", "add", "community", "https://example.com"],
             &["repository", "remove", "community"],
+            #[cfg(feature = "fleet")]
+            &["fleet", "apply"],
         ] {
             let arguments = command
                 .iter()

@@ -8,6 +8,8 @@ extern crate std;
 mod cli;
 #[cfg(feature = "code-store")]
 pub mod code_store;
+#[cfg(feature = "fleet")]
+mod fleet;
 #[cfg(all(test, target_os = "linux"))]
 mod heap_probe;
 mod http;
@@ -318,6 +320,8 @@ async fn install_command(
                 version,
                 options.repository,
                 mode,
+                #[cfg(feature = "fleet")]
+                None,
             )
             .await?;
             format!(
@@ -479,6 +483,23 @@ async fn search_command(
     Ok(())
 }
 
+/// Finish or undo the failed change of `name`. Return whether the change is
+/// complete. An error stops the command, because the pending journal prevents
+/// each other change.
+#[cfg(any(feature = "package-updates", feature = "fleet"))]
+async fn recover_change(session: &mut transaction::Session, name: &str) -> Result<bool, String> {
+    // On a full file system, the recovery of the installer can fail. The
+    // download is deleted now, so there is more space.
+    let recovery = installation::recover(&mut session.storage, &transaction::LAYOUT).await;
+    #[cfg(feature = "package-services")]
+    services::recover(session).await;
+    recovery
+        .map(|recovery| install::completed(&recovery, name))
+        .map_err(|problem| {
+            format!("stopped after {name}, recovery failed: {problem}; run `sudo package recover`")
+        })
+}
+
 /// `package list --upgradable`, or `package upgrade --all` with a session.
 /// A failed package does not stop the others, but a failed recovery does.
 #[cfg(feature = "package-updates")]
@@ -521,31 +542,19 @@ async fn updates_command(
             Ok(Status::NoRepository) => format!("{name}: skipped, no recorded repository"),
             Ok(Status::Current) => format!("{name}: up to date"),
             Err(problem) => {
-                // On a full file system, the recovery of the installer can
-                // fail. The download is deleted now, so there is more space.
                 let recovered = match session.as_deref_mut() {
                     Some(session) => {
-                        let recovered =
-                            installation::recover(&mut session.storage, &transaction::LAYOUT).await;
+                        let recovered = recover_change(session, &name).await;
                         #[cfg(feature = "package-services")]
-                        {
-                            services::recover(session).await;
-                            write_report(standard, session).await?;
-                        }
+                        write_report(standard, session).await?;
                         recovered
                     }
-                    None => Ok(Default::default()),
+                    None => Ok(false),
                 };
-                let upgraded = match recovered {
-                    Ok(recovery) => install::completed(&recovery, &name),
-                    Err(cleanup) => {
-                        // The pending journal prevents every other upgrade.
-                        stopped = Some(format!(
-                            "stopped after {name}, recovery failed: {cleanup}; run `sudo package recover`"
-                        ));
-                        false
-                    }
-                };
+                let upgraded = recovered.unwrap_or_else(|problem| {
+                    stopped = Some(problem);
+                    false
+                });
                 if !upgraded {
                     failures += 1;
                     write_error_line(standard, &format!("package: {name}: {problem}")).await;
@@ -739,6 +748,8 @@ async fn change(
         | cli::Command::Info(_)
         | cli::Command::Search(_)
         | cli::Command::Repository(_) => Ok(()),
+        #[cfg(feature = "fleet")]
+        cli::Command::Fleet(_) => fleet::apply(standard, &mut session).await,
     }
 }
 
@@ -821,6 +832,10 @@ async fn run(
         }) => {
             repository_command(standard, cli::RepositoryOperation::List).await?;
         }
+        #[cfg(feature = "fleet")]
+        cli::Command::Fleet(cli::FleetCommand {
+            command: cli::FleetOperation::Status,
+        }) => fleet::status(standard, task).await?,
         command => {
             privilege::require_root(standard.context, task)?;
             let changed = change(

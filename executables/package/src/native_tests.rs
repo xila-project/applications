@@ -876,6 +876,8 @@ async fn a_package_with_services_is_refused() {
 #[cfg(feature = "code-store")]
 mod code_store;
 mod downgrade;
+#[cfg(feature = "fleet")]
+mod fleet;
 mod recovery;
 mod registry_files;
 #[cfg(feature = "package-services")]
