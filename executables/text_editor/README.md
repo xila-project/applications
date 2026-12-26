@@ -8,7 +8,10 @@ Choose **Open** or **Save as** to choose a file in the system file browser.
 **Folder** selects a directory and prepares a `new.txt` path there. Choose
 **New** to create the document. Use **Previous** and **Next** to move through
 4 KiB pages. A file that another program passes as the first argument
-opens at the start. **Save** writes the working copy to the current path, which appears
+opens at the start. If it does not open, Text Editor says why and uses the
+default path. A path without a file stays the current path. **Save** replaces a
+file only if the document came from it or was saved there. Otherwise it creates
+the file, or opens **Save as** if the file exists. **Save** writes the working copy to the current path, which appears
 in the file details. Cancelling the file browser keeps the document and path
 unchanged. Text Editor rejects files with invalid UTF-8 or NUL bytes. A failed
 save keeps the working copy available for retry.

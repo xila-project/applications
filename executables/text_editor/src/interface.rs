@@ -2,6 +2,7 @@ use crate::storage::{self, PAGE_BYTES, Page, WorkingCopy};
 use embedded_i18n::t;
 use std::{
     ffi::{CStr, CString},
+    io::ErrorKind,
     path::Path,
 };
 use wasm::*;
@@ -20,6 +21,9 @@ struct Interface {
     navigation: ObjectHandle,
     compact: bool,
     path: String,
+    /// Whether the document came from `path` or was saved there. Only then
+    /// does **Save** replace a file.
+    stored: bool,
     path_label: ObjectHandle,
     text: ObjectHandle,
     status: ObjectHandle,
@@ -203,11 +207,13 @@ impl Interface {
                 t!(c"controls.choose_folder"),
                 3,
             )?;
-            let file = std::env::args()
+            let mut file = std::env::args()
                 .nth(1)
                 .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024);
+            // The argument is the current path only if no file is there or the
+            // file opens.
             let path = file
-                .clone()
+                .take_if(|file| storage::is_missing(file))
                 .or_else(storage::default_path)
                 .unwrap_or_else(|| "/untitled.txt".into());
             let path_label = label_create(details)?;
@@ -249,6 +255,7 @@ impl Interface {
                 navigation,
                 compact,
                 path,
+                stored: false,
                 path_label,
                 text,
                 status,
@@ -384,6 +391,7 @@ impl Interface {
                 self.page_start = 0;
                 self.page_length = 0;
                 self.original_page.clear();
+                self.stored = false;
                 self.dirty = true;
                 self.working_unusable = false;
                 self.revision = self.revision.wrapping_add(1);
@@ -463,6 +471,7 @@ impl Interface {
                     return self.status(t!("errors.folder_path_too_long"));
                 };
                 self.set_path(destination)?;
+                self.stored = false;
                 self.status(t!("status.folder_selected"))
             }
         }
@@ -477,11 +486,15 @@ impl Interface {
                 self.page_start = 0;
                 self.page_length = 0;
                 self.original_page.clear();
+                self.stored = true;
                 self.dirty = false;
                 self.working_unusable = false;
                 self.revision = self.revision.wrapping_add(1);
                 self.show_page()?;
                 self.status(t!("status.opened"))?;
+            }
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                self.status(t!("errors.not_text"))?
             }
             Err(_) => self.status(t!("errors.open_failed"))?,
         }
@@ -496,20 +509,27 @@ impl Interface {
         if !self.commit_page()? {
             return Ok(());
         }
+        // The user named a destination in the file browser.
+        let replace = destination.is_some() || self.stored;
         let path = destination.as_deref().unwrap_or(&self.path);
         let save_result = match self.working.as_mut() {
-            Some(working) => working.save_to(path),
+            Some(working) => working.save_to(path, replace),
             None => return self.status(t!("status.open_or_create_first")),
         };
-        if save_result.is_ok() {
-            if let Some(path) = destination {
-                self.set_path(path)?;
+        match save_result {
+            Ok(()) => {
+                if let Some(path) = destination {
+                    self.set_path(path)?;
+                }
+                self.stored = true;
+                self.dirty = false;
+                self.revision = self.revision.wrapping_add(1);
+                self.status(t!("status.saved"))?;
             }
-            self.dirty = false;
-            self.revision = self.revision.wrapping_add(1);
-            self.status(t!("status.saved"))?;
-        } else {
-            self.status(t!("errors.save_failed_working_copy_preserved"))?;
+            Err(error) if !replace && error.kind() == ErrorKind::AlreadyExists => {
+                self.choose_path(FilePickerMode::SaveFile)?
+            }
+            Err(_) => self.status(t!("errors.save_failed_working_copy_preserved"))?,
         }
         Ok(())
     }

@@ -30,7 +30,8 @@
   },
   "errors": {
     "working_copy_creation_failed": "Nie udało się utworzyć kopii roboczej w tym katalogu",
-    "open_failed": "Nie udało się otworzyć - użyj pliku UTF-8 i sprawdź pamięć",
+    "open_failed": "Nie udało się otworzyć - sprawdź dostęp i wolne miejsce",
+    "not_text": "Nie otwarto - plik nie jest tekstem UTF-8",
     "save_failed_working_copy_preserved": "Nie udało się zapisać - kopia robocza zachowana; sprawdź ścieżkę i pamięć",
     "page_exceeds_byte_limit": "Tekst strony nie może przekraczać 4096 bajtów UTF-8",
     "edit_failed_close_again": "Edycja nie powiodła się - zamknij ponownie, aby odrzucić zmiany",

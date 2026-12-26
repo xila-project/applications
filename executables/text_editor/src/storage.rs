@@ -23,6 +23,13 @@ pub fn new_path(directory: &str) -> Option<String> {
 }
 const IO_BYTES: usize = 4096;
 
+/// Whether no file is at `path`. Each other answer, also an error, means that a
+/// file can be there.
+#[cfg(target_arch = "wasm32")]
+pub fn is_missing(path: &str) -> bool {
+    matches!(fs::metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+}
+
 pub struct WorkingCopy {
     file: Option<File>,
     path: PathBuf,
@@ -272,10 +279,29 @@ impl WorkingCopy {
         Ok(self.length)
     }
 
-    pub fn save_to(&mut self, target: impl AsRef<Path>) -> io::Result<()> {
+    /// Write the document to `target`. Without `replace`, a file that exists
+    /// stays as it is, and the error has the kind `AlreadyExists`.
+    pub fn save_to(&mut self, target: impl AsRef<Path>, replace: bool) -> io::Result<()> {
+        let target = target.as_ref();
         self.file().flush()?;
         self.file().seek(SeekFrom::Start(0))?;
-        let mut output = File::create(target)?;
+        // `create_new` leaves no time between the check and the creation.
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create(replace)
+            .truncate(replace)
+            .create_new(!replace)
+            .open(target)?;
+        let result = self.copy_to(&mut output);
+        if result.is_err() && !replace {
+            // The next save must not find the incomplete file of this one.
+            drop(output);
+            let _ = fs::remove_file(target);
+        }
+        result
+    }
+
+    fn copy_to(&mut self, output: &mut File) -> io::Result<()> {
         let mut remaining = self.length;
         let mut buffer = [0; IO_BYTES];
         while remaining > 0 {
@@ -352,7 +378,7 @@ mod tests {
                 .starts_with("shorté")
         );
         let saved = dir.join("saved.txt");
-        copy.save_to(&saved).unwrap();
+        copy.save_to(&saved, false).unwrap();
         assert_eq!(
             fs::read(saved).unwrap(),
             format!("shorté{}", "b".repeat(PAGE_BYTES * 3)).as_bytes()
@@ -370,21 +396,21 @@ mod tests {
         let mut copy = WorkingCopy::open(&source).unwrap();
         copy.replace_page(0, 5, &"a".repeat(PAGE_BYTES)).unwrap();
         let expanded = dir.join("expanded.txt");
-        copy.save_to(&expanded).unwrap();
+        copy.save_to(&expanded, false).unwrap();
         assert_eq!(
             fs::read(&expanded).unwrap(),
             format!("{}{tail}", "a".repeat(PAGE_BYTES)).as_bytes()
         );
         copy.replace_page(0, PAGE_BYTES, "x").unwrap();
         let contracted = dir.join("contracted.txt");
-        copy.save_to(&contracted).unwrap();
+        copy.save_to(&contracted, false).unwrap();
         assert_eq!(
             fs::read(&contracted).unwrap(),
             format!("x{tail}").as_bytes()
         );
         copy.replace_page(0, 1, &"y".repeat(PAGE_BYTES)).unwrap();
         let regrown = dir.join("regrown.txt");
-        copy.save_to(&regrown).unwrap();
+        copy.save_to(&regrown, false).unwrap();
         assert_eq!(
             fs::read(&regrown).unwrap(),
             format!("{}{tail}", "y".repeat(PAGE_BYTES)).as_bytes()
@@ -402,8 +428,14 @@ mod tests {
         assert_eq!(copy.read_page(0, &mut page).unwrap().length, 0);
         copy.replace_page(0, 0, "hello").unwrap();
         let saved = dir.join("new.txt");
-        copy.save_to(&saved).unwrap();
+        copy.save_to(&saved, false).unwrap();
         assert_eq!(fs::read(&saved).unwrap(), b"hello");
+        copy.replace_page(0, 5, "other").unwrap();
+        let error = copy.save_to(&saved, false).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&saved).unwrap(), b"hello");
+        copy.save_to(&saved, true).unwrap();
+        assert_eq!(fs::read(&saved).unwrap(), b"other");
         drop(copy);
         // Only the saved document remains once the working copy is dropped.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);

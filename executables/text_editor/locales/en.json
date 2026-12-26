@@ -30,7 +30,8 @@
   },
   "errors": {
     "working_copy_creation_failed": "Could not create a working copy in this directory",
-    "open_failed": "Open failed - use a UTF-8 text file and check storage",
+    "open_failed": "Open failed - check access and free storage",
+    "not_text": "Not opened - the file is not UTF-8 text",
     "save_failed_working_copy_preserved": "Save failed - working copy kept; check path and storage",
     "page_exceeds_byte_limit": "Page text must fit within 4096 UTF-8 bytes",
     "edit_failed_close_again": "Edit failed - close again to discard changes",

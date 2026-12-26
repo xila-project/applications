@@ -30,7 +30,8 @@
   },
   "errors": {
     "working_copy_creation_failed": "Arbeitskopie konnte in diesem Verzeichnis nicht erstellt werden",
-    "open_failed": "Öffnen fehlgeschlagen - UTF-8-Textdatei verwenden und Speicher prüfen",
+    "open_failed": "Öffnen fehlgeschlagen - Zugriff und freien Speicher prüfen",
+    "not_text": "Nicht geöffnet - die Datei ist kein UTF-8-Text",
     "save_failed_working_copy_preserved": "Speichern fehlgeschlagen - Arbeitskopie bleibt erhalten; Pfad und Speicher prüfen",
     "page_exceeds_byte_limit": "Der Seitentext darf höchstens 4096 UTF-8-Bytes umfassen",
     "edit_failed_close_again": "Bearbeitung fehlgeschlagen - zum Verwerfen der Änderungen erneut schließen",

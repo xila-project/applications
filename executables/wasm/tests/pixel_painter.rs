@@ -313,32 +313,45 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     }
     assert!(closed, "Pixel Painter did not close");
 
-    // A path argument, as the File Manager gives it, opens at the start.
-    let null = "/devices/standard_io/null";
-    let standard = xila::executable::Standard::open(&null, &null, &null, task, vfs, context)
+    // A path argument, as the File Manager gives it, opens at the start. Save
+    // as does not suggest to replace an argument that did not open.
+    File::write_to_path(vfs, task, other_path, b"broken")
         .await
         .unwrap();
-    let handle = xila::executable::execute(
-        context,
-        "/applications/executables/wasm",
-        vec![
-            "--developer-mode".into(),
-            "/applications/executables/pixel_painter".into(),
-            "--".into(),
-            path.into(),
-        ],
-        standard,
-        None,
-    )
-    .await
-    .unwrap();
-    status(manager, "status.opened").await;
-    manager
-        .with_lvgl(|lvgl| {
-            let window = manager.get_window_identifier(lvgl, 0)?;
-            manager.send_window_close_request(lvgl, window)
-        })
+    for (argument, expected) in [
+        (path, "status.opened"),
+        (other_path, "errors.invalid_file_drawing_preserved"),
+    ] {
+        let null = "/devices/standard_io/null";
+        let standard = xila::executable::Standard::open(&null, &null, &null, task, vfs, context)
+            .await
+            .unwrap();
+        let handle = xila::executable::execute(
+            context,
+            "/applications/executables/wasm",
+            vec![
+                "--developer-mode".into(),
+                "/applications/executables/pixel_painter".into(),
+                "--".into(),
+                argument.into(),
+            ],
+            standard,
+            None,
+        )
         .await
         .unwrap();
-    assert_eq!(handle.join().await, 0);
+        status(manager, expected).await;
+        // `path` is the default path, and the argument of the first start.
+        action(manager, 2).await;
+        select(manager, path, Selection::Cancel(other_path)).await;
+        xila::task::sleep(Duration::from_millis(30)).await;
+        manager
+            .with_lvgl(|lvgl| {
+                let window = manager.get_window_identifier(lvgl, 0)?;
+                manager.send_window_close_request(lvgl, window)
+            })
+            .await
+            .unwrap();
+        assert_eq!(handle.join().await, 0);
+    }
 }

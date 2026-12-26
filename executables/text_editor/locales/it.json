@@ -30,7 +30,8 @@
   },
   "errors": {
     "working_copy_creation_failed": "Impossibile creare una copia di lavoro in questa directory",
-    "open_failed": "Apertura non riuscita - usa un file di testo UTF-8 e controlla la memoria",
+    "open_failed": "Apertura non riuscita - controllare l'accesso e lo spazio libero",
+    "not_text": "Non aperto - il file non è testo UTF-8",
     "save_failed_working_copy_preserved": "Salvataggio non riuscito - copia di lavoro conservata; controlla percorso e memoria",
     "page_exceeds_byte_limit": "Il testo della pagina non deve superare 4096 byte UTF-8",
     "edit_failed_close_again": "Modifica non riuscita - chiudi di nuovo per scartare le modifiche",
