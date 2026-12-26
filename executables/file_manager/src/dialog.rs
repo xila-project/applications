@@ -17,7 +17,10 @@ impl FileManager {
             #[cfg(feature = "open-file")]
             Some(BrowseAction::Open(path)) => {
                 // The search state is large. Allocate it only while a file opens.
-                alloc::boxed::Box::pin(self.open_file(&path)).await
+                alloc::boxed::Box::pin(self.open_file(&path)).await;
+                // Drop a tap that arrived during the open. Without this, a
+                // double tap starts two times, or asks again after Cancel.
+                let _ = self.take_action().await;
             }
             _ => {}
         }

@@ -17,8 +17,23 @@ use crate::FileManager;
 
 const NULL_DEVICE: &str = "/devices/standard_io/null";
 
-/// The packages of Xila start with this identifier.
-const XILA_PACKAGES: &str = "dev.xila.";
+/// The most characters of the name of a shortcut that a question shows.
+const NAME_LENGTH: usize = 32;
+
+/// The name of a shortcut as a text of one short line. A package chooses it
+/// freely, and a line end or a NUL would hide the rest of the question.
+fn printable(name: &str) -> String {
+    name.chars()
+        .take(NAME_LENGTH)
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}
 
 impl FileManager {
     pub(super) async fn open_file(&mut self, path: &str) {
@@ -31,16 +46,15 @@ impl FileManager {
             self.show_message(&name, t!(c"open.no_application")).await;
             return;
         }
-        // One application starts without a question only if it comes with
-        // Xila or the user chose it for this type before. A package of another
-        // origin can list any type.
+        // One application starts without a question only if no package owns
+        // its shortcut, which only root writes, or the user chose its package
+        // for this type before. A package can list any type and can use any
+        // identifier.
         let mut known = false;
         if let [Opener { package, .. }] = openers.as_slice() {
             known = match package {
-                Some(package) if !package.starts_with(XILA_PACKAGES) => {
-                    self.is_chosen(package, &extension).await
-                }
-                _ => true,
+                Some(package) => self.is_chosen(package, &extension).await,
+                None => true,
             };
         }
         let index = if known {
@@ -61,7 +75,7 @@ impl FileManager {
     }
 
     /// Ask which application opens the file. The message gives the package of
-    /// each one, because a package chooses its name freely. A dialog has at
+    /// each one before its name, which the package chooses. A dialog has at
     /// most three buttons, so more than two applications take several dialogs.
     async fn choose_opener(&mut self, name: &CStr, openers: &[Opener]) -> Option<usize> {
         let mut first = 0;
@@ -71,14 +85,14 @@ impl FileManager {
             let mut message = String::from(t!("open.choose"));
             let mut labels = Vec::new();
             for opener in &rest[..shown] {
+                let name = printable(&opener.shortcut.name);
                 message.push('\n');
-                message.push_str(&opener.shortcut.name);
                 if let Some(package) = &opener.package {
-                    message.push_str(" (");
                     message.push_str(package);
-                    message.push(')');
+                    message.push_str(": ");
                 }
-                labels.push(CString::new(opener.shortcut.name.as_str()).unwrap_or_default());
+                message.push_str(&name);
+                labels.push(CString::new(name).unwrap_or_default());
             }
             let message = CString::new(message).unwrap_or_default();
             let more = rest.len() > shown;

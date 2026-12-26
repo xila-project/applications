@@ -6,7 +6,7 @@
 extern crate alloc;
 
 use alloc::{boxed::Box, string::String, vec::Vec};
-use core::ptr::null_mut;
+use core::{ffi::CStr, ptr::null_mut};
 use embassy_futures::select::{Either, select};
 use std::sync::Mutex;
 use xila::{
@@ -22,6 +22,28 @@ testing_support::instantiate_global_allocator!();
 const LIST: i32 = 2;
 const NOTES: i32 = 1;
 const OTHER: i32 = 2;
+
+/// The content of the message box of the visible dialog, if one is visible.
+///
+/// # Safety
+/// The caller must hold the graphics lock. `root` must be live.
+unsafe fn message_box(root: *mut lv_obj_t) -> Option<*mut lv_obj_t> {
+    // SAFETY: the dialog is the last child of the window, which holds the browser.
+    unsafe {
+        let backdrop = lv_obj_get_child(lv_obj_get_parent(root), -1);
+        (backdrop != root && !lv_obj_has_flag(backdrop, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN))
+            .then(|| lv_obj_get_child(backdrop, 0))
+    }
+}
+
+/// # Safety
+/// The caller must hold the graphics lock. `label` must be a live label.
+unsafe fn text(label: *mut lv_obj_t) -> String {
+    // SAFETY: see the function documentation.
+    unsafe { CStr::from_ptr(lv_label_get_text(label)) }
+        .to_string_lossy()
+        .into_owned()
+}
 
 /// The arguments of each start of [`Recorder`].
 static STARTS: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
@@ -61,32 +83,47 @@ impl Screen {
         .await;
     }
 
-    /// Wait for a dialog, then click its button `index`.
-    async fn dialog(&self, index: i32) {
+    /// Wait for a dialog whose button `index` shows `label`, then click the
+    /// button. Gives the message of the dialog.
+    async fn answer(&self, index: i32, label: &str) -> String {
         for _ in 0..100 {
             let found = self
                 .access(|root| {
                     // SAFETY: the graphics lock protects the window and the dialog.
                     unsafe {
-                        let backdrop = lv_obj_get_child(lv_obj_get_parent(root), -1);
-                        if backdrop == root
-                            || lv_obj_has_flag(backdrop, lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN)
-                        {
-                            return false;
+                        let message = message_box(root)?;
+                        let footer = lv_msgbox_get_footer(message);
+                        let button = lv_obj_get_child(footer, index);
+                        if button.is_null() || text(lv_obj_get_child(button, 0)) != label {
+                            return None;
                         }
-                        let message = lv_obj_get_child(backdrop, 0);
-                        let button = lv_obj_get_child(lv_msgbox_get_footer(message), index);
+                        let content = text(lv_obj_get_child(lv_msgbox_get_content(message), 0));
                         lv_obj_send_event(button, lv_event_code_t_LV_EVENT_CLICKED, null_mut());
-                        true
+                        Some(content)
                     }
                 })
                 .await;
-            if found {
+            if let Some(content) = found {
+                return content;
+            }
+            sleep().await;
+        }
+        panic!("expected a dialog with the button {label}");
+    }
+
+    /// Wait until a dialog is visible or not.
+    async fn dialog_is(&self, visible: bool) {
+        for _ in 0..100 {
+            // SAFETY: the graphics lock protects the window and the dialog.
+            let found = self
+                .access(|root| unsafe { message_box(root) }.is_some())
+                .await;
+            if found == visible {
                 return;
             }
             sleep().await;
         }
-        panic!("expected a visible dialog");
+        panic!("expected a dialog: {visible}");
     }
 }
 
@@ -151,7 +188,7 @@ async fn a_tap_opens_a_file_with_an_application_of_its_type() {
     .await
     .unwrap();
 
-    let package = "/applications/bundles/org.example.viewer";
+    let package = "/applications/bundles/dev.xila.viewer";
     ignore_already_exists_error(vfs.create_directory(task, &"/applications/bundles").await)
         .unwrap();
     for directory in ["", "/shortcuts", "/executables"] {
@@ -163,13 +200,13 @@ async fn a_tap_opens_a_file_with_an_application_of_its_type() {
         vfs,
         task,
         &[(
-            &"/applications/bundles/org.example.viewer/executables/viewer",
+            &"/applications/bundles/dev.xila.viewer/executables/viewer",
             Recorder
         )]
     )
     .await
     .unwrap();
-    let package_shortcut = "/applications/bundles/org.example.viewer/shortcuts/main.json";
+    let package_shortcut = "/applications/bundles/dev.xila.viewer/shortcuts/main.json";
     let viewer = r#"{"name":"Viewer","command":"@bundle/executables/viewer","arguments":[],"terminal":false,"icon_string":"","icon_color":[0,0,0],"file_extensions":["bin"]}"#;
 
     let mut manager = file_manager::FileManager::new(context, "/test")
@@ -187,7 +224,8 @@ async fn a_tap_opens_a_file_with_an_application_of_its_type() {
 
         // No application: a message, and no start.
         screen.tap(OTHER).await;
-        screen.dialog(0).await;
+        screen.answer(0, "OK").await;
+        screen.dialog_is(false).await;
 
         // Two applications: the user chooses the second one.
         File::write_to_path(
@@ -199,19 +237,57 @@ async fn a_tap_opens_a_file_with_an_application_of_its_type() {
         .await
         .unwrap();
         screen.tap(NOTES).await;
-        screen.dialog(2).await;
+        screen.answer(2, "Beta").await;
         assert_eq!(started(2).await, ["b", "/test/notes.txt"]);
 
-        // The only application of a type is a package of another origin: the
-        // first use asks, the next one does not.
+        // The only application of a type is a package. It asks at its first
+        // use, also with the prefix of Xila.
         File::write_to_path(vfs, task, package_shortcut, viewer.as_bytes())
             .await
             .unwrap();
         screen.tap(OTHER).await;
-        screen.dialog(1).await;
+        screen.dialog_is(true).await;
+        // The second tap of a double tap. It asks nothing after Cancel.
+        screen.tap(OTHER).await;
+        screen.answer(0, "Cancel").await;
+        screen.dialog_is(false).await;
+        for _ in 0..10 {
+            sleep().await;
+        }
+        screen.dialog_is(false).await;
+        assert_eq!(STARTS.lock().unwrap().len(), 2);
+        // Cancel records no choice, so the next tap asks again.
+        screen.tap(OTHER).await;
+        screen.answer(1, "Viewer").await;
         assert_eq!(started(3).await, ["/test/other.bin"]);
         screen.tap(OTHER).await;
         assert_eq!(started(4).await, ["/test/other.bin"]);
+
+        // Three applications take two dialogs. The name of the third one has a
+        // NUL and a line end, and is too long.
+        let hostile = viewer
+            .replace(
+                "Viewer",
+                r"Text\u0000\nViewer with a very long name that does not stop",
+            )
+            .replace(r#"["bin"]"#, r#"["txt"]"#);
+        File::write_to_path(
+            vfs,
+            task,
+            alloc::format!("{package}/shortcuts/text.json").as_str(),
+            hostile.as_bytes(),
+        )
+        .await
+        .unwrap();
+        screen.tap(NOTES).await;
+        screen.answer(2, "More").await;
+        let shown = "Text  Viewer with a very long na";
+        let message = screen.answer(2, shown).await;
+        assert_eq!(
+            message.lines().skip(1).collect::<Vec<_>>(),
+            ["Beta", &alloc::format!("dev.xila.viewer: {shown}")]
+        );
+        assert_eq!(started(5).await, ["/test/notes.txt"]);
     };
     let application = async { while manager.handle_events().await {} };
     let limit = task::Manager::sleep(core::time::Duration::from_secs(10));
