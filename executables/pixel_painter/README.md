@@ -19,7 +19,8 @@ is `<home>/applications/dev.xila.pixel-painter/data/drawing.xpnt` in the user's 
 for each user. You can also browse to a mounted SD card. Saving requires write
 permission for the destination.
 
-An optional first command-line argument supplies the initial path. After a
+An optional first command-line argument names a drawing, which opens at the
+start. After a
 successful Open or Save as, the next picker starts at that file. Cancelling the
 picker keeps the drawing and path unchanged.
 

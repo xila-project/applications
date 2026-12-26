@@ -23,5 +23,11 @@
     "rename": "Renomear",
     "source_remains": "A cópia está completa, mas a origem não foi removida por inteiro.",
     "transfer": "Transferir"
+  },
+  "open": {
+    "choose": "Abrir com",
+    "failed": "O aplicativo não foi iniciado.",
+    "more": "Mais",
+    "no_application": "Nenhum aplicativo abre este tipo de arquivo."
   }
 }

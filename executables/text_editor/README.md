@@ -7,7 +7,8 @@ Text Editor is a Xila WebAssembly application for creating and editing UTF-8 tex
 Choose **Open** or **Save as** to choose a file in the system file browser.
 **Folder** selects a directory and prepares a `new.txt` path there. Choose
 **New** to create the document. Use **Previous** and **Next** to move through
-4 KiB pages. **Save** writes the working copy to the current path, which appears
+4 KiB pages. A file that another program passes as the first argument
+opens at the start. **Save** writes the working copy to the current path, which appears
 in the file details. Cancelling the file browser keeps the document and path
 unchanged. Text Editor rejects files with invalid UTF-8 or NUL bytes. A failed
 save keeps the working copy available for retry.

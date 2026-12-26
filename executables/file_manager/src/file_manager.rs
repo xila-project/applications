@@ -57,7 +57,7 @@ impl FileManager {
                 return Err(error.into());
             }
         };
-        #[cfg(feature = "file-actions")]
+        #[cfg(any(feature = "file-actions", feature = "open-file"))]
         guard.with_lvgl(|lvgl| {
             // SAFETY: the browser is live under its owning window.
             unsafe { browser.as_ref() }.enable_actions(lvgl)
@@ -83,7 +83,7 @@ impl FileManager {
                 }
             }
         }
-        #[cfg(feature = "file-actions")]
+        #[cfg(any(feature = "file-actions", feature = "open-file"))]
         self.handle_action().await;
         // An action can take the close request from the queue. No event then follows it.
         if self.running {

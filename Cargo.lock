@@ -2624,6 +2624,7 @@ dependencies = [
  "xila-device",
  "xila-drivers-core",
  "xila-little-fs",
+ "xila-shell-shortcut",
  "xila-task",
  "xila-testing",
  "xila-testing-support",

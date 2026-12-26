@@ -23,5 +23,11 @@
     "rename": "Rinomina",
     "source_remains": "La copia è completa, ma l’origine non è stata rimossa del tutto.",
     "transfer": "Trasferisci"
+  },
+  "open": {
+    "choose": "Apri con",
+    "failed": "L’applicazione non si è avviata.",
+    "more": "Altro",
+    "no_application": "Nessuna applicazione apre questo tipo di file."
   }
 }

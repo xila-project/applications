@@ -23,5 +23,11 @@
     "rename": "Rename",
     "source_remains": "The copy is complete, but the source was not removed completely.",
     "transfer": "Transfer"
+  },
+  "open": {
+    "choose": "Open with",
+    "failed": "The application did not start.",
+    "more": "More",
+    "no_application": "No application opens this type of file."
   }
 }

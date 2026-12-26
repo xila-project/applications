@@ -23,5 +23,11 @@
     "rename": "重命名",
     "source_remains": "复制已完成，但源项目未完全删除。",
     "transfer": "传输"
+  },
+  "open": {
+    "choose": "打开方式",
+    "failed": "应用未能启动。",
+    "more": "更多",
+    "no_application": "没有应用可以打开此类型的文件。"
   }
 }

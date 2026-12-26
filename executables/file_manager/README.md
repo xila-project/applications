@@ -61,6 +61,32 @@ copies, then removes the source. If the source cannot be removed
 completely, a dialog tells you that the copy is complete. A directory
 that contains a mount point cannot be moved.
 
+## Open a file
+
+Enable the `open-file` Cargo feature to open a file with a tap, or with the
+select button.
+
+The File Manager reads the installed shortcuts at each tap and keeps no list
+of types. An application accepts a file when the `file_extensions` of its
+shortcut lists the extension. See
+[Shell shortcuts](../../documentation/shell-shortcuts.md#file-types).
+
+- One application accepts the type: it starts. If its package is not from
+  Xila (`dev.xila.*`), a dialog asks first. It does not ask again after you
+  chose the application for this type.
+- More than one: a dialog asks which one. With more than two, **More** shows
+  the next one.
+- None: a message tells you that no application opens this type.
+
+The question shows the package identifier of each application, because a
+package can choose any name. A shortcut that no package owns has none. The
+File Manager records a choice as an empty file, `<extension>-<package>`, in
+its configuration directory in your home directory.
+
+The File Manager does not run a `.wasm` file and does not install an `.xpk`
+archive. A `.wasm` file outside a package has no integrity check. An archive
+needs an approval of its package, which a file type cannot give.
+
 ## Limitations
 
 - The dialog does not show the total number of items or the total size.

@@ -275,9 +275,11 @@ impl Interface {
                 object_add_flag(files, ObjectFlag::Hidden)?;
             }
             Self::label(files, t!(c"controls.file"))?;
-            let path = std::env::args()
+            let file = std::env::args()
                 .nth(1)
-                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024)
+                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024);
+            let path = file
+                .clone()
                 .or_else(storage::default_path)
                 .unwrap_or_else(|| "/drawing.xpnt".into());
             for (text, action, variant) in [
@@ -332,6 +334,9 @@ impl Interface {
                 ui.show_page(0)?;
             }
             ui.status(t!("status.ready_white_erases"))?;
+            if let Some(file) = file {
+                ui.open(&file)?;
+            }
             ui.upload()?;
             Ok(ui)
         }
@@ -449,6 +454,22 @@ impl Interface {
         Ok(())
     }
 
+    /// Load the drawing at `path`. Returns whether the canvas changed. A file
+    /// that is not a drawing keeps the current drawing.
+    fn open(&mut self, path: &str) -> wasm::Result<bool> {
+        match storage::read(path) {
+            Ok(bytes) if self.drawing.replace_from_bytes(&bytes).is_ok() => {
+                self.path = path.into();
+                self.revision = self.revision.wrapping_add(1);
+                self.status(t!("status.opened"))?;
+                return Ok(true);
+            }
+            Ok(_) => self.status(t!("errors.invalid_file_drawing_preserved"))?,
+            Err(_) => self.status(t!("errors.open_failed"))?,
+        }
+        Ok(false)
+    }
+
     fn poll_picker(&mut self) -> wasm::Result<bool> {
         let (Some(picker), Some(mode)) = (self.picker, self.picker_mode) else {
             return Ok(false);
@@ -468,16 +489,7 @@ impl Interface {
         .to_str()
         .map_err(|_| -1)?;
         if mode == FilePickerMode::OpenFile {
-            match storage::read(path) {
-                Ok(bytes) if self.drawing.replace_from_bytes(&bytes).is_ok() => {
-                    self.path = path.into();
-                    self.revision = self.revision.wrapping_add(1);
-                    self.status(t!("status.opened"))?;
-                    return Ok(true);
-                }
-                Ok(_) => self.status(t!("errors.invalid_file_drawing_preserved"))?,
-                Err(_) => self.status(t!("errors.open_failed"))?,
-            }
+            return self.open(path);
         } else if storage::write(path, &self.drawing.encode()).is_ok() {
             self.path = path.into();
             self.drawing.mark_saved();

@@ -23,5 +23,11 @@
     "rename": "Renommer",
     "source_remains": "La copie est complète, mais la source n’a pas été entièrement supprimée.",
     "transfer": "Transférer"
+  },
+  "open": {
+    "choose": "Ouvrir avec",
+    "failed": "L’application n’a pas démarré.",
+    "more": "Plus",
+    "no_application": "Aucune application n’ouvre ce type de fichier."
   }
 }

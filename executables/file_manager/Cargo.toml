@@ -16,10 +16,21 @@ file-actions = [
   "xila/file_browser_actions",
   "xila/modal_dialog",
 ]
+# Open a tapped file with an application that lists its extension in its
+# shortcut.
+open-file = [
+  "dep:embassy-futures",
+  "dep:embedded-i18n",
+  "dep:xila_shell_shortcut",
+  "xila_shell_shortcut/file-types",
+  "xila/file_browser_actions",
+  "xila/modal_dialog",
+]
 
 [dependencies]
 embassy-futures = { workspace = true, optional = true }
 embedded-i18n = { workspace = true, optional = true }
+xila_shell_shortcut = { workspace = true, optional = true }
 xila = { workspace = true, default-features = true, features = [
   "graphics",
   "file_browser",
