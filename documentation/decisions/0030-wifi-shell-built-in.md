@@ -15,8 +15,9 @@ control commands through the virtual file system.
 
 Add a `wifi` built-in behind the `wifi-command` Cargo feature. Use the
 device control commands to scan, connect and report status. Leave profile
-writes to the driver. To forget a network, compare the first line in the
-Espressif profile with the requested name and remove the matching file.
+writes to the driver. To forget a network, compare the field `ssid` of
+the Espressif profile `/configuration/system/wifi.json` with the requested
+name and remove the matching file.
 
 Require root for connection changes and profile removal. Read passwords
 from standard input after confirming that terminal echo is off.
