@@ -1,6 +1,44 @@
 #![cfg(feature = "engine_wasmi")]
 //! Load-time integrity of installed package executables (applications#30).
-testing_support::instantiate_global_allocator!();
+
+use core::{alloc::GlobalAlloc, ptr::NonNull};
+use portable_atomic::{AtomicUsize, Ordering};
+use std::alloc::System;
+use xila::memory::{CapabilityFlags, Layout, ManagerTrait};
+
+/// An allocator that refuses each allocation of one size. The tests run at
+/// the same time, so the size must be one that no other test allocates.
+struct RefusingMemoryManager {
+    refused_size: AtomicUsize,
+}
+
+impl ManagerTrait for RefusingMemoryManager {
+    unsafe fn allocate(&self, _: CapabilityFlags, layout: Layout) -> Option<NonNull<u8>> {
+        if layout.size() == self.refused_size.load(Ordering::Relaxed) {
+            return None;
+        }
+        // SAFETY: The caller gives a layout with a size.
+        NonNull::new(unsafe { System.alloc(layout) })
+    }
+
+    unsafe fn deallocate(&self, pointer: NonNull<u8>, layout: Layout) {
+        // SAFETY: The block came from `System` with this layout.
+        unsafe { System.dealloc(pointer.as_ptr(), layout) };
+    }
+
+    fn get_used(&self) -> usize {
+        0
+    }
+
+    fn get_free(&self) -> usize {
+        isize::MAX as usize
+    }
+}
+
+static MEMORY_MANAGER: RefusingMemoryManager = RefusingMemoryManager {
+    refused_size: AtomicUsize::new(0),
+};
+xila::memory::instantiate_global_allocator!(&MEMORY_MANAGER);
 
 use manifest::{FORMAT_VERSION, MANIFEST_PATH, Manifest, ManifestFile, XilaVersion};
 use portable_atomic_util::Arc;
@@ -207,6 +245,30 @@ async fn package_executable_above_the_source_limit_is_refused_before_reading() {
         .await
         .unwrap(),
         binary
+    );
+}
+
+#[task::test]
+async fn a_failed_manifest_allocation_is_reported() {
+    const SIZE: usize = 40_001;
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    // The allocation fails before the runner reads the content.
+    install(file_system, task, Some(&vec![b' '; SIZE]), &guest()).await;
+
+    MEMORY_MANAGER.refused_size.store(SIZE, Ordering::Relaxed);
+    let result = read(file_system, task).await;
+    MEMORY_MANAGER.refused_size.store(0, Ordering::Relaxed);
+    assert_eq!(
+        result,
+        Err(IntegrityError::Limit(wasm::Limit::OutOfMemory {
+            bytes: SIZE
+        }))
     );
 }
 
