@@ -261,7 +261,7 @@ def validate_presentation(root: Path, application: str, presentation: object, sh
 def validate_shortcut(shortcut_file: Path, application: str) -> None:
     shortcut = json.loads(shortcut_file.read_text(encoding="utf-8"))
     required = {"$schema", "name", "command", "arguments", "terminal", "icon_string", "icon_color"}
-    if not isinstance(shortcut, dict) or set(shortcut) != required:
+    if not isinstance(shortcut, dict) or not required <= set(shortcut) <= required | {"file_extensions"}:
         raise SystemExit(f"invalid shortcut fields for {application}")
     if shortcut.get("$schema") != SHORTCUT_SCHEMA:
         raise SystemExit(f"invalid graphical Shell shortcut schema for {application}")
@@ -288,6 +288,14 @@ def validate_shortcut(shortcut_file: Path, application: str) -> None:
         type(component) is not int or component < 0 or component > 255 for component in color
     ):
         raise SystemExit(f"invalid shortcut RGB color for {application}")
+    extensions = shortcut.get("file_extensions", [])
+    if (
+        not isinstance(extensions, list)
+        or len(extensions) > 16
+        or any(not isinstance(value, str) or not re.fullmatch(r"[a-z0-9]{1,16}", value) for value in extensions)
+        or len(set(extensions)) != len(extensions)
+    ):
+        raise SystemExit(f"invalid shortcut file extensions for {application}")
     if shortcut_file.stat().st_size > 2048:
         raise SystemExit(f"shortcut exceeds graphical Shell read limit for {application}")
 

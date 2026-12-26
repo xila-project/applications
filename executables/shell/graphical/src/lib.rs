@@ -10,7 +10,6 @@ mod layout;
 #[cfg(feature = "session-lock")]
 mod lock;
 mod login;
-mod shortcut;
 mod views;
 
 extern crate alloc;

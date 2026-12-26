@@ -1,18 +1,49 @@
+//! The shortcuts of the graphical shell, in the format of
+//! `schemas/shell-shortcut.schema.json`.
+//!
+//! The graphical shell reads them for the desk. With the `file-types` feature,
+//! [`find_openers`] reads them to find the applications that open a file. No
+//! caller keeps them in memory.
+
+#![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
 use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use core::str::FromStr;
 use miniserde::{Deserialize, Serialize};
+use xila::executable::ExecutableContext;
 use xila::file_system::{AccessFlags, Path};
-use xila::graphics::color::Color;
+use xila::io_error;
 use xila::virtual_file_system::File;
-
-use crate::error::{Error, Result};
 
 const WEBASSEMBLY_RUNNER: &str = "/applications/executables/wasm";
 const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
 
+/// The directory of the shortcuts that no package owns.
 pub const SHORTCUT_PATH: &Path = Path::from_str("/configuration/shared/applications/shortcuts");
+
+/// Why a shortcut cannot be used.
+#[derive(Debug, Clone)]
+pub enum Error {
+    ReadFile(io_error::Kind),
+    InvalidUtf8(core::str::Utf8Error),
+    Deserialize(miniserde::Error),
+    /// A path of the shortcut is not permitted or too long.
+    Path,
+}
+
+pub type Result<T> = core::result::Result<T, Error>;
+
+#[cfg(feature = "file-types")]
+mod file_types;
+#[cfg(feature = "file-types")]
+pub use file_types::{Opener, find_openers};
 
 pub fn is_bundle_shortcut(filename: &str) -> bool {
     filename.strip_suffix(".json").is_some_and(|stem| {
@@ -31,7 +62,7 @@ pub fn bundle_root(path: &Path) -> Result<&Path> {
     path.go_parent()
         .filter(|parent| parent.get_file_name() == Some("shortcuts"))
         .and_then(Path::go_parent)
-        .ok_or(Error::FailedToGetShortcutFilePath)
+        .ok_or(Error::Path)
 }
 
 /// The application that shows the output of a shortcut with `"terminal": true`.
@@ -44,12 +75,24 @@ pub struct Shortcut {
     pub terminal: bool,
     pub arguments: Vec<String>,
     pub icon_string: String,
-    icon_color: [u8; 3],
+    pub icon_color: [u8; 3],
+    /// The extensions, without the period, of the files that the application
+    /// opens.
+    #[cfg(feature = "file-types")]
+    pub file_extensions: Option<Vec<String>>,
+}
+
+impl FromStr for Shortcut {
+    type Err = Error;
+
+    fn from_str(string: &str) -> Result<Self> {
+        miniserde::json::from_str(string).map_err(Error::Deserialize)
+    }
 }
 
 impl Shortcut {
     pub async fn read_from_path(
-        context: &'static xila::executable::ExecutableContext,
+        context: &'static ExecutableContext,
         path: &Path,
         buffer: &mut Vec<u8>,
     ) -> Result<Shortcut> {
@@ -59,7 +102,7 @@ impl Shortcut {
         let mut shortcut_file =
             File::open(virtual_file_system, task, path, AccessFlags::Read.into())
                 .await
-                .map_err(Error::FailedToReadShortcutFile)?;
+                .map_err(Error::ReadFile)?;
 
         buffer.resize(MAXIMUM_SHORTCUT_BYTES, 0);
         let read = async {
@@ -72,14 +115,14 @@ impl Shortcut {
                 length += count;
             }
             if shortcut_file.read(&mut [0]).await? != 0 {
-                return Err(xila::io_error::Kind::FileTooLarge);
+                return Err(io_error::Kind::FileTooLarge);
             }
             Ok(length)
         }
         .await;
         let closed = shortcut_file.close(virtual_file_system).await;
-        buffer.truncate(read.map_err(Error::FailedToReadShortcutFile)?);
-        closed.map_err(Error::FailedToReadShortcutFile)?;
+        buffer.truncate(read.map_err(Error::ReadFile)?);
+        closed.map_err(Error::ReadFile)?;
 
         let string = core::str::from_utf8(buffer).map_err(Error::InvalidUtf8)?;
 
@@ -89,21 +132,15 @@ impl Shortcut {
     }
 
     pub async fn read(
-        context: &'static xila::executable::ExecutableContext,
+        context: &'static ExecutableContext,
         entry_name: &str,
         buffer: &mut Vec<u8>,
     ) -> Result<Shortcut> {
-        let shortcut_file_path = SHORTCUT_PATH
-            .append(entry_name)
-            .ok_or(Error::FailedToGetShortcutFilePath)?;
+        let shortcut_file_path = SHORTCUT_PATH.append(entry_name).ok_or(Error::Path)?;
 
         let shortcut = Shortcut::read_from_path(context, &shortcut_file_path, buffer).await?;
 
         Ok(shortcut)
-    }
-
-    pub fn from_str(string: &str) -> Result<Self> {
-        miniserde::json::from_str(string).map_err(Error::FailedToDeserializeShortcut)
     }
 
     /// Resolve bundle-relative executable/asset arguments against the
@@ -117,7 +154,7 @@ impl Shortcut {
         if !owns(&self.command)
             && !(self.command == WEBASSEMBLY_RUNNER && self.arguments.first().is_some_and(owns))
         {
-            return Err(Error::FailedToGetShortcutFilePath);
+            return Err(Error::Path);
         }
         fn resolve(value: &str, bundle: &Path) -> Result<String> {
             let Some(relative) = value.strip_prefix("@bundle/") else {
@@ -129,12 +166,12 @@ impl Shortcut {
                     .split('/')
                     .any(|segment| segment.is_empty() || segment == "." || segment == "..")
             {
-                return Err(Error::FailedToGetShortcutFilePath);
+                return Err(Error::Path);
             }
             bundle
                 .append(relative)
                 .map(|path| path.as_str().to_string())
-                .ok_or(Error::FailedToGetShortcutFilePath)
+                .ok_or(Error::Path)
         }
         self.command = resolve(&self.command, bundle)?;
         for arg in &mut self.arguments {
@@ -156,14 +193,10 @@ impl Shortcut {
         arguments.insert(0, command);
         (TERMINAL_PATH.to_string(), arguments)
     }
-
-    pub fn get_icon_color(&self) -> Color {
-        Color::new(self.icon_color[0], self.icon_color[1], self.icon_color[2])
-    }
 }
 
 #[cfg(test)]
-mod shortcut_tests {
+mod tests {
     use super::*;
 
     #[test]
@@ -193,6 +226,52 @@ mod shortcut_tests {
         "icon_string": "Ca",
         "icon_color": [158, 158, 158]
     }"#;
+
+    #[cfg(feature = "file-types")]
+    #[test]
+    fn a_shortcut_opens_the_extensions_that_it_lists() {
+        let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
+        // A shortcut without the field opens no file.
+        assert!(!shortcut.opens("/notes.txt"));
+        shortcut.file_extensions = Some(alloc::vec!["txt".into(), "md".into()]);
+        for path in ["/notes.txt", "/a.b/NOTES.TXT", "/a b.md"] {
+            assert!(shortcut.opens(path), "{path}");
+        }
+        for path in [
+            "notes.txt",
+            "-o.txt",
+            "/notes",
+            "/.txt",
+            "/a.txt/b",
+            "/notes.txt2",
+        ] {
+            assert!(!shortcut.opens(path), "{path}");
+        }
+    }
+
+    #[cfg(feature = "file-types")]
+    #[test]
+    fn a_file_is_one_argument_that_the_runner_does_not_read() {
+        let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
+        shortcut.arguments.truncate(1);
+        shortcut.add_file("/a b");
+        assert_eq!(shortcut.arguments[1..], ["--", "/a b"]);
+
+        // The separator of the shortcut stays the only one.
+        let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
+        shortcut.add_file("/a");
+        assert_eq!(shortcut.arguments[1..], ["--", "hello", "/a"]);
+
+        // A native program gets the path directly.
+        let mut shortcut = Shortcut::from_str(SHORTCUT).unwrap();
+        shortcut.command = "/applications/executables/native".into();
+        shortcut.arguments.clear();
+        shortcut.terminal = true;
+        shortcut.add_file("/a");
+        let (command, arguments) = shortcut.take_launch();
+        assert_eq!(command, TERMINAL_PATH);
+        assert_eq!(arguments, ["/applications/executables/native", "/a"]);
+    }
 
     #[test]
     fn named_bundle_shortcuts_share_a_root() {
@@ -234,67 +313,67 @@ mod shortcut_tests {
             (
                 "dev.xila.calculator",
                 "calculator",
-                include_str!("../../../calculator/shortcuts/main.json"),
+                include_str!("../../../executables/calculator/shortcuts/main.json"),
             ),
             (
                 "dev.xila.clock",
                 "clock",
-                include_str!("../../../clock/shortcuts/main.json"),
+                include_str!("../../../executables/clock/shortcuts/main.json"),
             ),
             (
                 "dev.xila.weather",
                 "weather",
-                include_str!("../../../weather/shortcuts/main.json"),
+                include_str!("../../../executables/weather/shortcuts/main.json"),
             ),
             (
                 "dev.xila.pixel-painter",
                 "pixel_painter",
-                include_str!("../../../pixel_painter/shortcuts/main.json"),
+                include_str!("../../../executables/pixel_painter/shortcuts/main.json"),
             ),
             (
                 "dev.xila.tile-merge",
                 "tile_merge",
-                include_str!("../../../tile_merge/shortcuts/main.json"),
+                include_str!("../../../executables/tile_merge/shortcuts/main.json"),
             ),
             (
                 "dev.xila.serpent",
                 "serpent",
-                include_str!("../../../serpent/shortcuts/main.json"),
+                include_str!("../../../executables/serpent/shortcuts/main.json"),
             ),
             (
                 "dev.xila.text-editor",
                 "text_editor",
-                include_str!("../../../text_editor/shortcuts/main.json"),
+                include_str!("../../../executables/text_editor/shortcuts/main.json"),
             ),
             (
                 "dev.xila.synth",
                 "synth",
-                include_str!("../../../synth/shortcuts/main.json"),
+                include_str!("../../../executables/synth/shortcuts/main.json"),
             ),
             (
                 "dev.xila.digits",
                 "digits",
-                include_str!("../../../digits/shortcuts/main.json"),
+                include_str!("../../../executables/digits/shortcuts/main.json"),
             ),
             (
                 "dev.xila.dashboard",
                 "dashboard",
-                include_str!("../../../dashboard/shortcuts/main.json"),
+                include_str!("../../../executables/dashboard/shortcuts/main.json"),
             ),
             (
                 "dev.xila.home-assistant",
                 "home_assistant",
-                include_str!("../../../home_assistant/shortcuts/main.json"),
+                include_str!("../../../executables/home_assistant/shortcuts/main.json"),
             ),
             (
                 "dev.xila.shortcuts",
                 "shortcuts",
-                include_str!("../../../shortcuts/shortcuts/main.json"),
+                include_str!("../../../executables/shortcuts/shortcuts/main.json"),
             ),
             (
                 "dev.xila.hardware-lab",
                 "hardware_lab",
-                include_str!("../../../hardware_lab/shortcuts/main.json"),
+                include_str!("../../../executables/hardware_lab/shortcuts/main.json"),
             ),
         ] {
             let mut shortcut = Shortcut::from_str(source).unwrap();

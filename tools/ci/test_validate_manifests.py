@@ -132,6 +132,20 @@ class ValidateManifestsTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "only the packages in SERVICES"):
                 validate_manifests.validate_application(root, "clock")
 
+    def test_shortcut_file_extensions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, shortcut = write_fixture(root)
+            content = json.loads(shortcut.read_text(encoding="utf-8"))
+            content["file_extensions"] = ["txt", "md"]
+            shortcut.write_text(json.dumps(content), encoding="utf-8")
+            validate_manifests.validate_application(root, "clock")
+            for invalid in ("txt", [".txt"], ["TXT"], [""], [7], ["a", "a"], ["a" * 17]):
+                content["file_extensions"] = invalid
+                shortcut.write_text(json.dumps(content), encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "file extensions"):
+                    validate_manifests.validate_application(root, "clock")
+
     def test_repository_manifests_pass_validation(self):
         validate_manifests.validate_all(ROOT)
 

@@ -53,6 +53,16 @@
       },
       "minItems": 3,
       "maxItems": 3
+    },
+    "file_extensions": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]{1,16}$"
+      },
+      "description": "Extensions, without the period, of the files that the application opens. The File Manager adds the path of the file as the last argument. For the WebAssembly runner, it adds -- before the path if the arguments have none."
     }
   }
 }

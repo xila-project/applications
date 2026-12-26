@@ -21,7 +21,7 @@ impl core::fmt::Debug for ShortcutDirectoryFailure {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("ShortcutDirectoryFailure")
-            .field("path", &crate::shortcut::SHORTCUT_PATH.as_str())
+            .field("path", &xila_shell_shortcut::SHORTCUT_PATH.as_str())
             .field("creation", &self.creation)
             .field("opening", &self.opening)
             .finish()
@@ -65,6 +65,19 @@ impl Error {
 impl From<Error> for NonZeroUsize {
     fn from(error: Error) -> Self {
         error.get_discriminant().into()
+    }
+}
+
+impl From<xila_shell_shortcut::Error> for Error {
+    fn from(error: xila_shell_shortcut::Error) -> Self {
+        match error {
+            xila_shell_shortcut::Error::ReadFile(error) => Self::FailedToReadShortcutFile(error),
+            xila_shell_shortcut::Error::InvalidUtf8(error) => Self::InvalidUtf8(error),
+            xila_shell_shortcut::Error::Deserialize(error) => {
+                Self::FailedToDeserializeShortcut(error)
+            }
+            xila_shell_shortcut::Error::Path => Self::FailedToGetShortcutFilePath,
+        }
     }
 }
 

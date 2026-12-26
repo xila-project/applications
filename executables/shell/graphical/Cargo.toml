@@ -23,6 +23,7 @@ session-lock = ["dep:embassy-sync", "dep:settings", "settings/session-lock"]
 
 [dependencies]
 shell_authentication = { workspace = true }
+xila_shell_shortcut = { workspace = true }
 embassy-sync = { workspace = true, optional = true }
 portable-atomic-util = { workspace = true, optional = true }
 device = { workspace = true }
