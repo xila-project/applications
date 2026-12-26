@@ -504,6 +504,7 @@ async fn open(
             confinement_root: Some(target.root),
             directory: directory.into_synchronous_directory(),
             path: target.path,
+            cursor_cookie: 0,
             partial_entry: None,
         })
     } else {

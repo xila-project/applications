@@ -38,19 +38,24 @@ define_wasi_module! {
             if cookie != u64::MAX && !buffer.is_empty() {
                 // The memory file system uses a host-sized slot index.
                 let cookie = usize::try_from(cookie).map_err(|_| Error::Inval)? as u64;
-                // Cookies are opaque backend positions. The live cursor can
-                // continue at the last cookie without seeking from the start.
-                let mut position = directory.get_position().map_err(kind_error)?;
-                let mut partial = variant
-                    .partial_entry
-                    .take()
-                    .filter(|partial| partial.cookie == cookie && partial.next == position);
-                if partial.is_some() {
-                    position = cookie;
-                } else if position != cookie {
+                // Cookies are opaque backend positions. After an entry is added
+                // or removed, the live cursor stays at the correct entry, but
+                // its position and a seek to a position can be wrong. The host
+                // thus continues the live cursor for the last cookie that it
+                // gave, and seeks only for another cookie.
+                let cursor_cookie = core::mem::take(&mut variant.cursor_cookie);
+                let mut partial = variant.partial_entry.take().filter(|partial| partial.cookie == cookie);
+                // Cookie 0 starts a new scan.
+                let seek = if cookie == 0 {
+                    directory.get_position().map_err(kind_error)? != 0
+                } else {
+                    partial.is_none() && cookie != cursor_cookie as u64
+                };
+                if seek {
                     directory.set_position(cookie).map_err(kind_error)?;
-                    position = cookie;
                 }
+                let mut position = cookie;
+                variant.cursor_cookie = cookie as usize;
                 while written < buffer.len() {
                     let (entry, next) = match partial.take() {
                         Some(partial) => (partial.entry, partial.next),
@@ -59,6 +64,7 @@ define_wasi_module! {
                             (entry, directory.get_position().map_err(kind_error)?)
                         }
                     };
+                    variant.cursor_cookie = next as usize;
                     let name = entry.name.as_bytes();
                     let name_length = u32::try_from(name.len()).map_err(|_| Error::Overflow)?;
                     let record_length = RECORD_HEADER_LENGTH.checked_add(name.len()).ok_or(Error::Overflow)?;

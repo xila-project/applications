@@ -606,6 +606,20 @@ async fn fd_readdir_writes_whole_records_and_resumes_from_the_cookie() {
     assert_eq!(status, 0);
     assert_eq!(bytes, whole_bytes[..24]);
 
+    // A truncated first record, then cookie 0 again: the new scan returns each
+    // entry one time. The name of "." has 1 byte, so 24 bytes is the longest
+    // truncated first record.
+    for length in 1..=24 {
+        readdir(&mut guest, length, 0);
+        assert_eq!(partial_cookie(&mut guest, directory), None);
+        assert_eq!(readdir(&mut guest, 512, 0), (0, whole_bytes.clone()));
+    }
+    // Cookie 0 also drops the kept entry of a later record.
+    readdir(&mut guest, 24, 2);
+    assert_eq!(partial_cookie(&mut guest, directory), Some(2));
+    assert_eq!(readdir(&mut guest, 512, 0), (0, whole_bytes.clone()));
+    assert_eq!(partial_cookie(&mut guest, directory), None);
+
     // A record split at every byte offset of its header and name: the buffer is
     // always filled and holds a prefix of the record; the previous record's
     // cookie returns it whole.
@@ -679,6 +693,90 @@ async fn fd_readdir_resumes_at_memory_file_system_positions() {
     assert_eq!(second_page[0].2, "second");
     // Restore the same position after moving past it.
     assert_eq!(read(&mut guest, 512, cookie), second_page);
+}
+
+/// What a guest does between two pages of one scan.
+#[derive(Clone, Copy)]
+enum BetweenPages {
+    /// Remove the files of the last page, as `rm -r` does.
+    Remove,
+    /// Create a file that sorts before each listed file.
+    Create,
+}
+
+#[task::test]
+async fn fd_readdir_returns_each_entry_once_while_entries_are_removed_or_added() {
+    // xila-project/applications#330: after a removal or a creation, a LittleFS
+    // position no longer counts the entries before it. The cookie of the guest
+    // must still continue at the next entry.
+    let mut guest = Guest::new().await;
+    let names: Vec<String> = (0..40).map(|index| format!("entry-{index:03}")).collect();
+    // Three whole records, then three whole records and a truncated one.
+    let exact = 3 * (24 + 9);
+    let truncated = exact + 1;
+    for (case, (length, between_pages)) in [
+        (exact, BetweenPages::Remove),
+        (truncated, BetweenPages::Remove),
+        (exact, BetweenPages::Create),
+        (truncated, BetweenPages::Create),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let list = format!("list-{case}");
+        assert_eq!(guest.with_path("path_create_directory", ROOT, &list), 0);
+        for name in &names {
+            let path = format!("/sandbox/{list}/{name}");
+            File::write_to_path(guest.vfs, guest.task, path.as_str(), b"")
+                .await
+                .unwrap();
+        }
+        let directory = guest.open_directory(&list, right::FD_READDIR);
+        let mut listed = Vec::new();
+        let mut cookie = 0;
+        // The bound stops a scan that does not reach the end.
+        for page in 0..names.len() {
+            assert_eq!(
+                guest.call(
+                    "fd_readdir",
+                    &[i(directory), i(2000), i(length), l(cookie), i(1300)],
+                ),
+                0
+            );
+            let written = guest.u32_at(1300) as usize;
+            let bytes = guest.get(2000, written);
+            // Drop the truncated record at the end of a full page.
+            let mut whole = 0;
+            while let Some(header) = bytes.get(whole..whole + 24) {
+                let end =
+                    whole + 24 + u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
+                if end > bytes.len() {
+                    break;
+                }
+                whole = end;
+            }
+            for (next, _, name, _) in directory_records(&bytes[..whole]) {
+                cookie = next as i64;
+                if name.starts_with("entry-") {
+                    if let BetweenPages::Remove = between_pages {
+                        let path = format!("{list}/{name}");
+                        assert_eq!(guest.with_path("path_unlink_file", ROOT, &path), 0);
+                    }
+                    listed.push(name);
+                }
+            }
+            if written < length as usize {
+                break;
+            }
+            if let BetweenPages::Create = between_pages {
+                let path = format!("/sandbox/{list}/added-{page:03}");
+                File::write_to_path(guest.vfs, guest.task, path.as_str(), b"")
+                    .await
+                    .unwrap();
+            }
+        }
+        assert_eq!(listed, names, "case {case}");
+    }
 }
 
 #[task::test]
