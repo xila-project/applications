@@ -4,8 +4,8 @@
 - Date: 2026-12-23
 - Source: Recorded ([Applications #608](https://github.com/xila-project/applications/issues/608))
 - Crates: `xila-shell-authentication`, `xila-settings`, `xila-command-line-shell`
-- Review trigger: a `passwd` command or a third interface needs the operation
-  in Core ([Applications #296](https://github.com/xila-project/applications/issues/296))
+- Changed: 2026-12-26, the check and the change are one operation of Core
+- Review trigger: a third interface changes the own password
 
 ## Context
 
@@ -17,10 +17,17 @@ set-user-identifier permission does not give a user the root identity.
 
 `xila-shell-authentication` provides `run_as_root`, which runs one operation
 in a short-lived task with the root identity. `sudo` uses it to check a
-password. `change_own_password` uses it to check the current password against
-the retry limit of [0055](0055-share-shell-password-retry-limits.md) and then
-to set the new one. The user comes from the identity of the calling task. The
-caller cannot name a user.
+password. `change_own_password` uses it to change the password against the
+retry limit of [0055](0055-share-shell-password-retry-limits.md). The user
+comes from the identity of the calling task. The caller cannot name a user.
+
+One operation of Core, `verify_and_change_user_password`, checks the current
+password and sets the new one. It holds the lock of the accounts and finds the
+account by its identifier
+([Core #1525](https://github.com/xila-project/core/issues/1525)). `passwd` uses
+the same operation in a root task of its own
+([0089](0089-manage-accounts-with-linux-commands-in-the-shell.md)). The retry limit stays in
+Applications.
 
 ## Impact
 
@@ -37,8 +44,8 @@ caller cannot name a user.
 
 ## Rejected alternatives
 
-- A Core operation for the own password. It puts the privileged code in one
-  place, but it needs a Core change that no other caller needs yet.
+- Two operations of Core, one for the check and one for the change. An
+  administrator can change the account between them.
 - Records that their owner can write. A user could then also change the
   identifier, the group and the login state.
 - An elevation prompt. A user without administrator rights could still not
@@ -48,13 +55,6 @@ caller cannot name a user.
 
 The root account has no password record, so the tab refuses it.
 
-The check and the change are two operations of Core, and the change finds the
-account by its name. An administrator can change the account between them:
-
-- If the administrator renames the account and gives its name to another
-  account, the change sets the password of the other account.
-- If the administrator sets a new password, the change replaces it.
-
-A user cannot cause this alone, and the time between the two operations is
-short. [Core #1525](https://github.com/xila-project/core/issues/1525) tracks
-one operation that does both under one lock.
+If an administrator renames the account before the change, the change follows
+the account. If an administrator sets a new password first, the current
+password that the user gave is wrong, and the change stops.

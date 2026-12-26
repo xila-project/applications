@@ -2753,7 +2753,7 @@ async fn run_account_line(
 #[task::test]
 async fn passwd_checks_the_current_password_of_the_caller() {
     // The last two changes use a password with a character outside ASCII.
-    let input = "wrong\nsecret\nnew\nother\nsecret\nn\u{e9}w\nn\u{e9}w\nn\u{e9}w\n\u{e9}\n\u{e9}\n";
+    let input = "wrong\nnew\nnew\nsecret\nnew\nother\nsecret\nn\u{e9}w\nn\u{e9}w\nn\u{e9}w\n\u{e9}\n\u{e9}\n";
     let (mut shell, terminal, user, group) =
         sudo_shell("account_self", false, input.as_bytes()).await;
     let shell = &mut shell;
@@ -2775,29 +2775,37 @@ async fn passwd_checks_the_current_password_of_the_caller() {
 
 #[cfg(feature = "account-commands")]
 #[task::test]
-async fn passwd_changes_only_the_account_that_was_checked() {
+async fn passwd_changes_only_the_account_of_the_caller() {
     use embassy_futures::join::join;
     use xila::authentication::{management, user as accounts};
 
     // The password of the two new accounts.
     let other_password = || "o".repeat(5);
-    let attempt = "secret\nnew\nnew\n";
-    let input = attempt.repeat(2);
+    let input = "secret\nnew\nnew\nnew\nlast\nlast\n";
     let (mut shell, terminal, user, group) =
         sudo_shell("account_checked", false, input.as_bytes()).await;
     let shell = &mut shell;
     let (context, task) = (shell.context, shell.task);
-    let error = xila::authentication::Error::UnknownAccount;
-    let error = format!("{}\n", crate::Error::AccountChangeFailed(error));
+    let error = xila::authentication::Error::InvalidPassword;
+    let error = format!("{}\n", crate::Error::AuthenticationFailed(error));
 
-    // During the first attempt, the account gets another name. During the
-    // second one, one new account gets its identifier and one gets its name.
+    // During the first change, the account gets another name: the change follows
+    // the account. During the second one, one new account gets its identifier
+    // and one gets its name: the password of the caller is not theirs.
     for is_replaced in [false, true] {
-        // The confirmation prompt comes after the check of the current password.
-        let pause = terminal.read_count() + "secret\nnew\n".len();
+        // Core checks the current password after the last prompt.
+        let entered = if is_replaced {
+            "new\nlast\n"
+        } else {
+            "secret\nnew\n"
+        };
+        let pause = terminal.read_count() + entered.len();
         terminal.pause_after(pause);
         let administrator = async {
             terminal.wait_for_pause(pause).await;
+            // No prompt holds the reservation of a password check.
+            let now = context.time_manager.monotonic_now();
+            assert!(shell_authentication::Attempt::start(user, now).is_ok());
             let change = move |task| async move {
                 let context = xila::authentication::Context {
                     virtual_file_system: context.virtual_file_system,
@@ -2813,6 +2821,8 @@ async fn passwd_changes_only_the_account_that_was_checked() {
                     )
                     .await;
                 }
+                // The first change set this password.
+                accounts::authenticate_user(&context, "account_renamed", "new").await?;
                 management::delete_account(&context, "account_renamed", false).await?;
                 accounts::create_user(&context, "account_second", &other_password(), Some(user))
                     .await?;
@@ -2829,11 +2839,13 @@ async fn passwd_changes_only_the_account_that_was_checked() {
             xila::task::sleep(core::time::Duration::from_millis(1)).await;
         };
         let (output, ()) = join(
-            run_account_line(shell, (user, group), "passwd", 1),
+            run_account_line(shell, (user, group), "passwd", is_replaced.into()),
             administrator,
         )
         .await;
-        assert_eq!(output, error);
+        if is_replaced {
+            assert_eq!(output, error);
+        }
     }
 
     assert_eq!(terminal.unread(), b"");

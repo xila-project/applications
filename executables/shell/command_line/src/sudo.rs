@@ -342,12 +342,12 @@ pub(crate) enum RootOperation {
         user_name: String,
         password: Password,
     },
-    /// Do an account command. `checked` is the caller of `passwd` who gave the
-    /// current password.
+    /// Do an account command. `current` is the caller of `passwd` and the
+    /// password that they gave as the current one.
     #[cfg(feature = "account-commands")]
     Account {
         arguments: crate::accounts::Arguments,
-        checked: Option<UserIdentifier>,
+        current: Option<(UserIdentifier, Password)>,
         password: Password,
     },
 }
@@ -571,37 +571,18 @@ impl Shell {
 
     /// Ask the user `caller` for their own password with `prompt` and check it.
     ///
-    /// The retry limit is shared with every other password check of the user.
     /// The error comes with the outcome for the audit log.
-    pub(crate) async fn authenticate_caller(
+    async fn authenticate_caller(
         &mut self,
         caller: UserIdentifier,
         caller_name: &str,
         prompt: &str,
     ) -> core::result::Result<(), (Outcome, Error<'static>)> {
-        let time_manager = self.context.time_manager;
-        let attempt = match Attempt::start(caller, time_manager.monotonic_now()) {
-            Ok(attempt) => attempt,
-            Err(Refusal::LockedOut(remaining)) => {
-                // Rounded up, so that waiting that long is always enough.
-                let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
-                return Err((Outcome::LockedOut(remaining), Error::SudoLockedOut(seconds)));
-            }
-            Err(Refusal::Busy) => return Err((Outcome::Busy, Error::SudoBusy)),
-        };
-
-        let mut password = Password::new();
-        if let Err(error) = self.read_password(prompt, &mut password).await {
-            let outcome = match error {
-                Error::SudoEchoNotSuppressed(_) => Outcome::EchoNotSuppressed,
-                Error::SudoPasswordTooLong => Outcome::PasswordTooLong,
-                _ => Outcome::Aborted,
-            };
-            return Err((outcome, error));
-        }
+        let attempt = self.start_attempt(caller)?;
+        let password = self.read_caller_password(prompt).await?;
 
         // Counted before the check, and cleared only by a success.
-        attempt.record_failure(time_manager.monotonic_now());
+        attempt.record_failure(self.context.time_manager.monotonic_now());
         let operation = RootOperation::Authenticate {
             user_name: caller_name.into(),
             password,
@@ -622,6 +603,44 @@ impl Shell {
                 Err((Outcome::AuthenticationError, Error::FailedToExecuteCommand))
             }
         }
+    }
+
+    /// Reserve a password check of the user `caller`.
+    ///
+    /// The retry limit is shared with every other password check of the user.
+    /// The error comes with the outcome for the audit log.
+    pub(crate) fn start_attempt(
+        &self,
+        caller: UserIdentifier,
+    ) -> core::result::Result<Attempt, (Outcome, Error<'static>)> {
+        match Attempt::start(caller, self.context.time_manager.monotonic_now()) {
+            Ok(attempt) => Ok(attempt),
+            Err(Refusal::LockedOut(remaining)) => {
+                // Rounded up, so that waiting that long is always enough.
+                let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+                Err((Outcome::LockedOut(remaining), Error::SudoLockedOut(seconds)))
+            }
+            Err(Refusal::Busy) => Err((Outcome::Busy, Error::SudoBusy)),
+        }
+    }
+
+    /// Ask the caller for their own password with `prompt`.
+    ///
+    /// The error comes with the outcome for the audit log.
+    pub(crate) async fn read_caller_password(
+        &mut self,
+        prompt: &str,
+    ) -> core::result::Result<Password, (Outcome, Error<'static>)> {
+        let mut password = Password::new();
+        if let Err(error) = self.read_password(prompt, &mut password).await {
+            let outcome = match error {
+                Error::SudoEchoNotSuppressed(_) => Outcome::EchoNotSuppressed,
+                Error::SudoPasswordTooLong => Outcome::PasswordTooLong,
+                _ => Outcome::Aborted,
+            };
+            return Err((outcome, error));
+        }
+        Ok(password)
     }
 
     /// Write `prompt` and read a password into `password`.
@@ -729,12 +748,12 @@ impl Shell {
                     #[cfg(feature = "account-commands")]
                     RootOperation::Account {
                         arguments,
-                        checked,
+                        current,
                         password,
                     } => {
                         // Boxed, so that a password check does not reserve the
                         // memory of a change.
-                        Box::pin(arguments.apply(&context, checked, &password))
+                        Box::pin(arguments.apply(&context, current, &password))
                             .await
                             .map(RootOutput::Text)
                     }
