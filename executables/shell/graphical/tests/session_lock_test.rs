@@ -528,7 +528,7 @@ async fn only_the_password_opens_the_session_after_the_screen_turned_off() {
     observe_unchanged(async || assert!(!shown(manager, window.as_object()))).await;
 
     // The keypad alone opens the session.
-    form.set_password(manager, &String::new());
+    form.set_password(manager, &"a".repeat(0));
     // SAFETY: the form is live under the lock.
     with_lock(manager, || unsafe {
         lvgl::lv_group_focus_obj(form.password);
