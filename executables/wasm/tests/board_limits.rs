@@ -129,7 +129,7 @@ async fn board_limits_refuse_oversized_launches() {
 
     let table_growth = wat::parse_str(
         r#"(module
-          (table 1 funcref)
+          (table 1 2 funcref)
           (func (export "_start")
             ref.null func i32.const 1 table.grow i32.const 1 i32.ne
             if unreachable end
@@ -142,7 +142,7 @@ async fn board_limits_refuse_oversized_launches() {
     assert_eq!(execute(&standard, LIMITED, growth_path).await, 0);
 
     let oversized_table =
-        wat::parse_str(r#"(module (table 3 funcref) (func (export "_start")))"#).unwrap();
+        wat::parse_str(r#"(module (table 3 3 funcref) (func (export "_start")))"#).unwrap();
     let initial_path = "/applications/executables/table-initial.wasm";
     write(initial_path, &oversized_table).await;
     assert_eq!(execute(&standard, LIMITED, initial_path).await, REFUSED);
@@ -150,7 +150,7 @@ async fn board_limits_refuse_oversized_launches() {
 
     let default_table_growth = wat::parse_str(
         r#"(module
-          (table 65536 funcref)
+          (table 65536 65536 funcref)
           (func (export "_start")
             ref.null func i32.const 1 table.grow i32.const -1 i32.ne
             if unreachable end
@@ -163,7 +163,7 @@ async fn board_limits_refuse_oversized_launches() {
     assert_eq!(execute(&standard, DEFAULT, default_growth_path).await, 0);
 
     let oversized_default_table =
-        wat::parse_str(r#"(module (table 65537 funcref) (func (export "_start")))"#).unwrap();
+        wat::parse_str(r#"(module (table 65537 65537 funcref) (func (export "_start")))"#).unwrap();
     let default_initial_path = "/applications/executables/default-table-initial.wasm";
     write(default_initial_path, &oversized_default_table).await;
     assert_eq!(

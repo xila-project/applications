@@ -8,9 +8,9 @@ pub enum Error {
     Wasm(wasmi::Error),
     #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
     Wamr(wamr_rust_sdk::interpreter::Error),
-    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+    #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
     UnsupportedModule(&'static str),
-    #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+    #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
     InvalidModule(alloc::string::String),
     #[cfg(feature = "engine_wasmi")]
     Linker(wasmi::errors::LinkerError),
@@ -76,9 +76,9 @@ impl Display for Error {
         match self {
             #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::Wamr(error) => error.fmt(f),
-            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+            #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
             Self::UnsupportedModule(message) => write!(f, "unsupported module ({message})"),
-            #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
+            #[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
             Self::InvalidModule(message) => write!(f, "invalid module ({message})"),
             #[cfg(all(feature = "engine_wamr", not(target_arch = "wasm32")))]
             Self::FileSystem(error) => error.fmt(f),

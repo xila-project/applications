@@ -11,9 +11,9 @@ pub type WasmUsize = u32;
 pub type WasmUsize = u64;
 
 #[cfg(all(feature = "memory_32", not(feature = "memory_64")))]
-pub type WasmAdress = u32;
+pub type WasmAddress = u32;
 #[cfg(feature = "memory_64")]
-pub type WasmAdress = u64;
+pub type WasmAddress = u64;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -23,7 +23,7 @@ pub struct WasiVector<Word = WasmUsize> {
 }
 
 impl WasiVector {
-    pub fn new(buffer: WasmAdress, length: WasmUsize) -> Self {
+    pub fn new(buffer: WasmAddress, length: WasmUsize) -> Self {
         Self { buffer, length }
     }
 }

@@ -1,3 +1,6 @@
+//! The modules that a runner accepts. Every engine uses this check, so a module
+//! that starts on a computer also starts on a board.
+
 use alloc::string::ToString;
 use wasmparser::{ExternalKind, Parser, Payload};
 
@@ -7,10 +10,11 @@ use crate::host::{
     operations::memory_pages,
 };
 
-/// Apply the host's limits before WAMR instantiates or executes the module.
+/// Apply the host's limits before an engine instantiates or executes the module.
 /// Returns the maximum number of memory pages and the size in bytes of the
-/// linear memory block that WAMR reserves for them.
-pub(super) fn memory_block(source: &[u8], options: LaunchOptions) -> Result<(u32, usize)> {
+/// linear memory block for them. `memory64` says whether the engine runs
+/// 64-bit linear memory.
+pub(super) fn check(source: &[u8], options: LaunchOptions, memory64: bool) -> Result<(u32, usize)> {
     let mut maximum_pages = 0;
     let mut bytes = 0;
     for payload in Parser::new(0).parse_all(source) {
@@ -27,7 +31,7 @@ pub(super) fn memory_block(source: &[u8], options: LaunchOptions) -> Result<(u32
                 }
                 for memory in section {
                     let memory = memory.map_err(invalid_module)?;
-                    if memory.memory64 || memory.shared {
+                    if (memory.memory64 && !memory64) || memory.shared {
                         return Err(Error::UnsupportedModule("shared or 64-bit linear memory"));
                     }
                     let shift = memory.page_size_log2.unwrap_or(16);
@@ -35,7 +39,7 @@ pub(super) fn memory_block(source: &[u8], options: LaunchOptions) -> Result<(u32
                         return Err(Error::UnsupportedModule("linear memory page size"));
                     }
                     let page = 1u128 << shift;
-                    // Allocation requests in this WAMR profile have a 32-bit size.
+                    // Allocation requests of the WAMR profile have a 32-bit size.
                     maximum_pages = memory_pages(
                         memory,
                         page,
@@ -96,4 +100,28 @@ pub(super) fn check_import(module: &str, name: &str, graphics: bool) -> Result<(
 
 fn invalid_module(error: wasmparser::BinaryReaderError) -> Error {
     Error::InvalidModule(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_modules_are_refused_for_every_engine() {
+        let options = LaunchOptions::with_limits(64 * 1024, 128 * 1024, 16 * 1024, 4);
+        for module in [
+            "(module (func $start) (start $start))",
+            r#"(module (func (export "__wasm_call_ctors")))"#,
+            "(module (table 1 funcref))",
+            "(module (table 1 5 funcref))",
+            // No whole page fits the growth allowance (applications#767).
+            "(module (memory 0))",
+        ] {
+            let source = wat::parse_str(module).unwrap();
+            assert!(check(&source, options, false).is_err(), "{module}");
+        }
+        let source = wat::parse_str("(module (memory i64 1 1))").unwrap();
+        assert!(check(&source, options, false).is_err());
+        assert!(check(&source, options, true).is_ok());
+    }
 }

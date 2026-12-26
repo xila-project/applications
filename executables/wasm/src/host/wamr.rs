@@ -1,4 +1,3 @@
-mod admission;
 #[cfg(feature = "wamr_diagnostics")]
 mod diagnostics;
 #[cfg(feature = "graphics")]
@@ -30,6 +29,7 @@ use xila::{
 
 use super::{
     CallStatus, Engine, EngineSettings, ExecutionControl, GuestLaunch, LaunchOptions, Translation,
+    admission,
     error::{Error, Result},
     limits::Limit,
     operations::Stop,
@@ -221,7 +221,7 @@ fn prepare_bytes(
     mut bytes: super::integrity::ModuleBytes,
     options: LaunchOptions,
 ) -> Result<(LaunchRuntime, ())> {
-    let (maximum_pages, memory_block) = admission::memory_block(bytes.as_ref(), options)?;
+    let (maximum_pages, memory_block) = admission::check(bytes.as_ref(), options, false)?;
     let interpreter = Runtime::new(IMPORTS)?;
     if let super::integrity::ModuleBytes::File(source) = &mut bytes {
         interpreter.prepare_binary(source).map_err(load_error)?;
@@ -293,7 +293,7 @@ impl Engine for WamrEngine {
         options: LaunchOptions,
         _: EngineSettings,
     ) -> Result<(Self::Runtime, Self::Source)> {
-        let (maximum_pages, memory_block) = admission::memory_block(&bytes, options)?;
+        let (maximum_pages, memory_block) = admission::check(&bytes, options, false)?;
         let runtime = Runtime::new(IMPORTS)?;
         Ok((
             runtime,

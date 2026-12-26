@@ -292,6 +292,24 @@ A change that existing guests cannot use gets a new module name.
 states the rules. Both engines give an import that waits its result: a guest
 calls each function one time.
 
+## Modules that a runner accepts
+
+Both engines check each module in the same way (`src/host/admission.rs`), so a
+module that starts on a computer also starts on a board. The runner refuses:
+
+- a start function, and an export named `__wasm_call_ctors` or
+  `__post_instantiate`;
+- a table without a maximum, or with a maximum above the table limit;
+- more than one linear memory, a shared memory, and a page size other than 1
+  byte and 64 KiB;
+- a memory when no whole page fits the memory limit and the growth allowance,
+  unless its declared maximum is zero;
+- a 64-bit memory, except on Wasmi in a `memory_64` build.
+
+The engines still differ in the WebAssembly proposals that they run.
+[Record 0092](../../documentation/decisions/0092-check-a-module-in-the-same-way-on-each-engine.md)
+states the reasons.
+
 ## WASI Preview 1
 
 All 46 `wasi_snapshot_preview1` functions are provided, so any guest that links against the Preview 1 libc loads. Every
@@ -314,7 +332,7 @@ conformance tests (`src/host/wasi/conformance.rs`) run on both engines.
 
 | Import | Behavior |
 |---|---|
-| `fd_read`, `fd_write`, `fd_control` | Wait for the device when it is not ready. A descriptor with `NONBLOCK` returns `EAGAIN`, and so does a call in the start function on WAMR, which cannot wait. A transfer that waited moves at most 256 bytes |
+| `fd_read`, `fd_write`, `fd_control` | Wait for the device when it is not ready. A descriptor with `NONBLOCK` returns `EAGAIN`. A transfer that waited moves at most 256 bytes |
 | `fd_pread`, `fd_pwrite` | Read or write at an offset without using or moving the cursor; guest buffers are used directly (no allocation) and validated before any byte moves; a failure after progress reports the partial count. Standard streams are `ESPIPE`, directories `EISDIR`, wrong access mode `EBADF` |
 | `fd_tell` | Current cursor. `FD_SEEK` implies `FD_TELL`. Standard streams return `ESPIPE`. |
 | `fd_readdir` | Resumes from the backend position in the cookie. Writes the prefix of a record if the full record does not fit. The host keeps the entry of a partial record for the retry with the same cookie. Another cookie can require a backend seek. |
@@ -739,11 +757,6 @@ same call.
 The SDK does the write only after a suspension by an import with an `i32`
 result. After any other suspension, it refuses the write.
 
-WAMR runs the start function during the instantiation, and that call cannot
-stop. `fd_read`, `fd_write` and `fd_control` return `EAGAIN` there when the device
-is not ready. Any other WASI call that waits in a start function traps with a
-message that names this cause.
-
 Several WAMR guests can run at the same time. Each launch owns its SDK runtime
 and instance, and the runtimes share one interpreter. WAMR supports byte or
 64 KiB memory pages. Its graphics calls go to the same Core executor as the
@@ -757,8 +770,7 @@ default 12 KiB interpreter stack
 ([issue 424](https://github.com/xila-project/applications/issues/424)).
 `--translation` only affects Wasmi.
 
-WAMR does not support memory64, automatic initializers or browser hosts.
-Tables must declare a maximum within the board limit.
+WAMR does not support memory64 or browser hosts.
 
 ### Run from the code store
 

@@ -1,3 +1,5 @@
+#[cfg(any(feature = "engine_wasmi", feature = "engine_wamr"))]
+mod admission;
 #[cfg(feature = "code_store")]
 mod code_store;
 #[cfg(feature = "code_store")]
