@@ -316,8 +316,9 @@ async fn expected_content(
                 error => error,
             })?;
         // The index takes the bytes, so one copy of the manifest stays in memory.
+        // The installer verified them. They can have members of a later version.
         let manifest =
-            IndexedManifest::decode(bytes).map_err(|_| IntegrityError::InvalidManifest)?;
+            IndexedManifest::decode_signed(bytes).map_err(|_| IntegrityError::InvalidManifest)?;
         if manifest.name() != identifier {
             return Err(IntegrityError::PackageMismatch);
         }

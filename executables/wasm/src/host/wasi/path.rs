@@ -45,13 +45,12 @@ pub(crate) fn kind_to_filetype(kind: &Kind) -> u8 {
 /// from the statistics kind).
 ///
 /// `ctim` is the last file status change time, which Core reports in
-/// `Statistics::status`, not the creation time. `dev` stays 0: the Core
-/// `Statistics` carries no device or mount identifier yet (gap G14 in the
-/// review on xila-project/core#835), so `(dev, ino)` does not identify a file
-/// across mounts until a Core change adds the identifier.
+/// `Statistics::status`, not the creation time. `dev` is the identifier of the
+/// mount, from 1 to 255, or 0 for an entry on no mount such as a pipe. Two
+/// mounts can use the same inode, so a file needs both values.
 pub(crate) fn make_filestat(stats: &xila::file_system::Statistics, filetype: u8) -> Filestat {
     Filestat {
-        dev: 0,
+        dev: u64::from(stats.mount),
         ino: stats.inode,
         filetype,
         nlink: stats.links,
@@ -907,13 +906,13 @@ mod tests {
     }
 
     #[test]
-    fn make_filestat_reports_the_status_change_time_and_a_zero_dev() {
+    fn make_filestat_reports_the_status_change_time_and_the_mount() {
         use super::make_filestat;
         use xila::file_system::{Kind, Permissions, Statistics, Time};
         use xila::users::{GroupIdentifier, UserIdentifier};
         // The creation and status change times differ, so the test can tell
         // them apart in `ctim`.
-        let stats = Statistics::new(
+        let mut stats = Statistics::new(
             7,
             3,
             42,
@@ -926,8 +925,9 @@ mod tests {
             UserIdentifier::ROOT,
             GroupIdentifier::ROOT,
         );
+        stats.mount = 2;
         let filestat = make_filestat(&stats, 4);
-        assert_eq!(filestat.dev, 0);
+        assert_eq!(filestat.dev, 2);
         assert_eq!(filestat.ino, 7);
         assert_eq!(filestat.filetype, 4);
         assert_eq!(filestat.nlink, 3);

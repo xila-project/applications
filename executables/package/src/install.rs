@@ -844,13 +844,14 @@ pub async fn install_verified(
     installed
 }
 
-/// Read the manifest at the start of a local archive, without trusting it:
-/// it only names the registry entry that will authenticate the archive.
-pub async fn read_manifest(
+/// Read the name and the version in the manifest at the start of a local
+/// archive, without trusting it: they only select the registry entry that will
+/// authenticate the archive.
+pub async fn read_name_and_version(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     archive: &str,
-) -> Result<IndexedManifest, String> {
+) -> Result<(String, String), String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
         .await
         .map_err(|e| error("cannot open package archive", e))?;
@@ -881,7 +882,11 @@ pub async fn read_manifest(
                     if remaining == 0 {
                         // The index takes the bytes: no second copy exists.
                         let bytes = manifest.take().unwrap_or_default();
-                        return IndexedManifest::decode(bytes)
+                        // A signed manifest can have members of a later version.
+                        return IndexedManifest::decode_signed(bytes)
+                            .map(|manifest| {
+                                (manifest.name().to_string(), manifest.version().to_string())
+                            })
                             .map_err(|e| format!("invalid package manifest: {e:?}"));
                     }
                 }
@@ -898,7 +903,7 @@ pub async fn read_manifest(
     match (operation, close) {
         (Err(e), _) => Err(e),
         (Ok(_), Err(e)) => Err(e),
-        (Ok(manifest), Ok(())) => Ok(manifest),
+        (Ok(identity), Ok(())) => Ok(identity),
     }
 }
 
@@ -960,7 +965,7 @@ pub async fn installed_manifest(
     File::read_from_path(vfs, task, Path::from_str(&path), &mut bytes)
         .await
         .map_err(|e| error(&format!("cannot read {path}"), e))?;
-    IndexedManifest::decode(bytes)
+    IndexedManifest::decode_signed(bytes)
         .map(Some)
         .map_err(|e| format!("invalid manifest of {name}: {e:?}"))
 }

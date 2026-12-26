@@ -10,8 +10,8 @@ use alloc::{
     vec::Vec,
 };
 use console_protocol::{
-    EntryKind, Event, FailureCode, INTERRUPT, LineDecoder, MAXIMUM_DATA, MAXIMUM_LINE,
-    MAXIMUM_TEXT, Message, Services, VERSION, encode_frame,
+    EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
+    MAXIMUM_LINE, MAXIMUM_TEXT, Message, Services, VERSION, encode_frame, select_version,
 };
 use core::{
     future::Future,
@@ -155,7 +155,7 @@ fn terminal_error(error: io_error::Kind) -> String {
 async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
     // The block ends the greeting before the request loop.
     {
-        let welcome = session.welcome();
+        let welcome = session.welcome(VERSION);
         #[cfg(feature = "development_debugging")]
         let welcome = session.advertise_debugging(welcome).await;
         session.send(&welcome).await?;
@@ -339,9 +339,9 @@ fn removal_command(path: &str) -> String {
 }
 
 impl Session<'_> {
-    fn welcome(&self) -> Message<'static> {
+    fn welcome(&self, version: u8) -> Message<'static> {
         Message::Welcome {
-            version: VERSION,
+            version,
             privileged: self.privileged,
             maximum_data: MAXIMUM_DATA as u16,
             services: Services {
@@ -416,11 +416,24 @@ impl Session<'_> {
             self.abort_write().await;
         }
         let result = match message {
-            Message::Hello { version: VERSION } => {
-                let welcome = self.welcome();
-                #[cfg(feature = "development_debugging")]
-                let welcome = self.advertise_debugging(welcome).await;
-                return self.send(&welcome).await.map(|()| Flow::Continue);
+            Message::Hello {
+                minimum_version,
+                maximum_version,
+            } => {
+                let answer =
+                    match select_version(minimum_version, maximum_version, VERSION, VERSION) {
+                        Some(version) => {
+                            let welcome = self.welcome(version);
+                            #[cfg(feature = "development_debugging")]
+                            let welcome = self.advertise_debugging(welcome).await;
+                            welcome
+                        }
+                        None => Message::UnsupportedVersion {
+                            minimum_version: VERSION,
+                            maximum_version: VERSION,
+                        },
+                    };
+                return self.send(&answer).await.map(|()| Flow::Continue);
             }
             Message::End => {
                 self.send(&Message::Done).await?;
@@ -437,7 +450,7 @@ impl Session<'_> {
             },
             Message::WriteBegin { path, size, mode } => self.write_begin(path, size, mode).await,
             Message::WriteData { data } => self.write_data(data).await,
-            Message::WriteEnd { digest } => self.write_end(digest).await,
+            Message::WriteEnd { algorithm, digest } => self.write_end(algorithm, digest).await,
             Message::Remove { path } => self.remove(path).await,
             Message::Run { path, arguments } => self.run(path, arguments).await,
             #[cfg(feature = "development_debugging")]
@@ -570,7 +583,10 @@ impl Session<'_> {
             if count == 0 {
                 let digest: [u8; 32] = hasher.finalize().into();
                 break Ok(self
-                    .send(&Message::DataEnd { digest })
+                    .send(&Message::DataEnd {
+                        algorithm: HashAlgorithm::Sha256,
+                        digest,
+                    })
                     .await
                     .map(|()| Flow::Continue));
             }
@@ -740,7 +756,12 @@ impl Session<'_> {
         Ok(self.send(&Message::Done).await)
     }
 
-    async fn write_end(&mut self, digest: [u8; 32]) -> Result<Result<(), String>, Failure> {
+    async fn write_end(
+        &mut self,
+        algorithm: HashAlgorithm,
+        digest: [u8; 32],
+    ) -> Result<Result<(), String>, Failure> {
+        let HashAlgorithm::Sha256 = algorithm;
         let Some(write) = self.write.take() else {
             return Err((
                 FailureCode::InvalidRequest,

@@ -1381,12 +1381,7 @@ pub async fn install_archive(
     mode: Mode,
 ) -> Result<Installed, String> {
     let vfs = context.virtual_file_system;
-    // The block ends the storage of the manifest, which the future of the
-    // whole installation would otherwise keep.
-    let (name, version) = {
-        let manifest = install::read_manifest(vfs, task, archive).await?;
-        (manifest.name().to_string(), manifest.version().to_string())
-    };
+    let (name, version) = install::read_name_and_version(vfs, task, archive).await?;
     let (installed, repositories) = sources(vfs, task, &name, only, mode).await?;
     // Another repository would refuse the root of the directory, and the message
     // would not name the cause.

@@ -388,6 +388,7 @@ mod tests {
             polls: 1,
             busy_nanoseconds: 30,
             longest_poll_nanoseconds: 30,
+            runtime_memory: None,
         }
     }
 
