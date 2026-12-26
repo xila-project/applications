@@ -133,6 +133,37 @@ async fn local_registry_files_authorize_an_archive_without_a_request() {
     assert_eq!(device.installed_version().await.as_deref(), Some("1.1.0"));
 }
 
+/// A trusted key signed the member, so the device ignores it (package_manager
+/// decision record 0041).
+#[task::test]
+async fn a_signed_manifest_with_an_added_member_installs_and_upgrades() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    for (command, version) in [("install", "1.0.0"), ("upgrade", "1.1.0")] {
+        let mut release = Fixture::native(version, &developer);
+        release.added_member = true;
+        registry.publish(&[&release]);
+        copy(&device, &registry).await;
+        accept(&device, &registry, command, &release).await;
+    }
+}
+
+#[task::test]
+async fn an_unsigned_manifest_with_an_added_member_is_refused() {
+    let device = Device::new().await;
+    let developer = signer(1);
+    let mut release = Fixture::native("1.0.0", &developer);
+    release.signer = None;
+    release.added_member = true;
+    write(device.vfs, device.task, ARCHIVE, &release.archive()).await;
+    let words = ["install", ARCHIVE, "--allow-untrusted"];
+    let (succeeded, _, errors) = output(&device, &words).await;
+    assert!(!succeeded);
+    assert!(errors.contains("package rejected"), "{errors}");
+    assert!(device.is_clean().await);
+}
+
 #[task::test]
 async fn a_missing_or_changed_registry_file_is_refused() {
     let device = Device::new().await;

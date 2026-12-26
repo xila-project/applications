@@ -110,10 +110,7 @@ pub async fn warn_archive(
     change: Change,
 ) {
     let vfs = standard.context.virtual_file_system;
-    let name = install::read_manifest(vfs, task, archive)
-        .await
-        .map(|manifest| manifest.name().to_string());
-    if let Ok(name) = name {
+    if let Ok((name, _)) = install::read_name_and_version(vfs, task, archive).await {
         warn(standard, task, &name, change).await;
     }
 }

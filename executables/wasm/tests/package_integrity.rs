@@ -207,6 +207,22 @@ async fn valid_package_executable_is_verified_and_runs() {
 }
 
 #[task::test]
+async fn an_installed_manifest_with_an_added_member_is_accepted() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task = standard
+        .context
+        .task_manager
+        .get_current_task_identifier()
+        .await;
+    let binary = guest();
+    let text = String::from_utf8(manifest_for(IDENTIFIER, EXECUTABLE, &binary)).unwrap();
+    let manifest = text.replacen('{', r#"{"added":{"later":[1]},"#, 1);
+    install(file_system, task, Some(manifest.as_bytes()), &binary).await;
+    assert_eq!(run(&standard, &[PATH]).await, Ok(()));
+}
+
+#[task::test]
 async fn package_executable_above_the_source_limit_is_refused_before_reading() {
     let standard = testing::initialize(false, false).await;
     let file_system = standard.context.virtual_file_system;

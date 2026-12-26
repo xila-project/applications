@@ -70,6 +70,8 @@ pub(crate) struct Fixture<'a> {
     /// Service files: the path in the archive and the contents.
     services: &'a [(&'a str, &'a str)],
     capabilities: &'a [&'a str],
+    /// Add a member that this version does not know to the manifest.
+    added_member: bool,
 }
 
 impl<'a> Fixture<'a> {
@@ -87,6 +89,7 @@ impl<'a> Fixture<'a> {
             resources: 0,
             services: &[],
             capabilities: &[],
+            added_member: false,
         }
     }
 
@@ -152,12 +155,27 @@ impl<'a> Fixture<'a> {
             .iter()
             .map(|(path, bytes)| SourceFile { path, bytes })
             .collect();
-        let signature = self.signer.map(|signer| {
-            let json = xila_package_manifest::encode(&manifest).unwrap();
-            sign(signer, SIGNED_DOMAIN, json.as_bytes())
-        });
+        let json = xila_package_manifest::encode(&manifest).unwrap();
+        // The text has the same length, because the archive header holds it.
+        let start = "https://example.com\",\"added\":\"";
+        let schema = xila_package_manifest::SCHEMA_URL;
+        let added = format!("{start:a<width$}", width = schema.len());
+        let text = if self.added_member {
+            json.replacen(schema, &added, 1)
+        } else {
+            json.clone()
+        };
+        assert_eq!(text.len(), json.len());
+        let signature = self
+            .signer
+            .map(|signer| sign(signer, SIGNED_DOMAIN, text.as_bytes()));
         let mut archive = Vec::new();
         write_package(&mut archive, &manifest, &payloads, signature.as_deref()).unwrap();
+        let position = archive
+            .windows(json.len())
+            .position(|window| window == json.as_bytes())
+            .unwrap();
+        archive[position..position + text.len()].copy_from_slice(text.as_bytes());
         archive
     }
 }
