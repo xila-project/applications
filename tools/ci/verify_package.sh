@@ -58,9 +58,12 @@ application="$(basename "$manifest" .json)"
   "${archive%.xpk}.presentation.json"
 
 # The job that built the module wrote its inventory. Add the archive digest.
-python3 tools/ci/inventory.py release \
-  --inventory "${CI_WASM_DIRECTORY:?}/$application.cdx.json" \
-  --module "$CI_WASM_DIRECTORY/$application.wasm" --archive "$archive"
+# A native package has no inventory: no release publishes one.
+if [[ "$(jq -er .target "$manifest")" == wasm32-wasip1 ]]; then
+  python3 tools/ci/inventory.py release \
+    --inventory "${CI_WASM_DIRECTORY:?}/$application.cdx.json" \
+    --module "$CI_WASM_DIRECTORY/$application.wasm" --archive "$archive"
+fi
 echo "Verified $(basename "$archive") (SHA-256 $digest)"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {

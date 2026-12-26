@@ -3148,6 +3148,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-sys"
+version = "0.1.0"
+source = "git+https://github.com/xila-project/core?branch=main#12108dffc2f9667cd634fe3e08e1c33ac3bd50a5"
+dependencies = [
+ "xila-version",
+]
+
+[[package]]
 name = "xila-task"
 version = "0.1.0"
 source = "git+https://github.com/xila-project/core?branch=main#12108dffc2f9667cd634fe3e08e1c33ac3bd50a5"
@@ -3436,6 +3444,18 @@ dependencies = [
  "xila-virtual-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
+ "xila_http",
+]
+
+[[package]]
+name = "xila-web-server"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "xila",
+ "xila-sys",
+ "xila-testing",
+ "xila-testing-support",
  "xila_http",
 ]
 
