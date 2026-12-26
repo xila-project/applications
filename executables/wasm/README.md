@@ -327,9 +327,9 @@ conformance tests (`src/host/wasi/conformance.rs`) run on both engines.
 | `fd_fdstat_set_flags` | Replaces the status flags: append and nonblocking are honored, `DSYNC`/`RSYNC`/`SYNC` are `ENOTSUP`, unknown bits `EINVAL` |
 | `fd_fdstat_set_rights` | See Rights below |
 | `fd_renumber` | Atomically moves `fd` onto `to` and closes the old `to`. Both must be open (`EBADF`): the environment offers no `dup2`. Rights, the preopen name and the confinement root move with the descriptor |
-| `path_rename` | `rename_beneath` across two directory descriptors; renaming the base directory is `EBUSY`; a directory beneath itself is `EINVAL`; across mounts `EXDEV` |
+| `path_rename` | `rename_beneath` across two directory descriptors; renaming the base directory is `EBUSY`; a directory beneath itself is `EINVAL`; across mounts `EXDEV`; a link with an absolute target or a `..` component is `ENOTCAPABLE` |
 | `path_remove_directory` | Only empty directories (`ENOTEMPTY`, `ENOTDIR` for files and links, `EINVAL` for `.`) |
-| `path_link` | Hard links: neither the VFS backends nor LittleFS have them, so after confinement and existence checks a valid request is `ENOTSUP` (a directory source is `EPERM`, an existing target `EEXIST`, other mounts `EXDEV`) |
+| `path_link` | Hard links: LittleFS and the memory file system do not have them, so after confinement and existence checks a valid request is `ENOTSUP` (a directory source is `EPERM`, an existing target `EEXIST`, other mounts `EXDEV`). The host file system of the native runner has them. Without `SYMLINK_FOLLOW`, a source link with an absolute target or a `..` component is `ENOTCAPABLE` |
 | `proc_raise` | Default dispositions, since Preview 1 cannot install handlers: `chld`, `cont`, `urg`, `winch` return; `stop`/`tstp`/`ttin`/`ttou` are `ENOTSUP` (no job control); every other signal ends the guest like `proc_exit(128 + signal)`; numbers outside 1-30 are `EINVAL` |
 | `sock_accept`, `sock_recv`, `sock_send`, `sock_shutdown` | Preview 1 only operates on pre-opened sockets and Xila pre-opens none: `EBADF` for a closed descriptor, `ENOTSOCK` for any open one. Wiring a socket variant to Core's network subsystem is future work |
 

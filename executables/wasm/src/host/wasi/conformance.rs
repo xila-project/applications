@@ -1764,6 +1764,9 @@ async fn path_rename_cannot_reach_through_links_or_parents() {
     for (from, to) in [
         ("absolute/secret", "stolen"),
         ("parent/secret", "stolen"),
+        // The move of a link that leaves the sandbox.
+        ("absolute", "stolen"),
+        ("parent", "stolen"),
         ("chain/secret", "stolen"),
         ("../outside/secret", "stolen"),
         ("a", "absolute/planted"),
@@ -1885,10 +1888,12 @@ async fn path_link_checks_everything_and_reports_that_hard_links_are_unsupported
             "{from} -> {to}"
         );
     }
-    // Following the final link of the source would leave the preopen, not following links to it
-    // is fine: the link itself is inside.
-    assert_eq!(guest.link(1, "absolute", "b"), errno(Error::Notcapable));
-    assert_eq!(guest.link(0, "absolute", "b"), errno(Error::Notsup));
+    // Following the final link of the source leaves the preopen. A second name for the link itself
+    // is a move of the link, which is refused like a rename.
+    for link in ["absolute", "parent"] {
+        assert_eq!(guest.link(1, link, "b"), errno(Error::Notcapable));
+        assert_eq!(guest.link(0, link, "b"), errno(Error::Notcapable));
+    }
     let [pointer, length] = guest.text(0, "a");
     let [other, other_length] = guest.text(1, "b");
     assert_eq!(
@@ -2241,7 +2246,17 @@ async fn path_open_follows_chained_links_and_stops_at_loops() {
     guest.symlink("sub", "directory_first");
     guest.symlink("directory_first", "directory_second");
     // A link to a link in another directory, relative to its own directory.
-    guest.symlink("../third", "sub/back");
+    // A guest cannot make it.
+    let (target, link) = ("../third", "/sandbox/sub/back");
+    guest
+        .vfs
+        .create_symlink(
+            guest.task,
+            xila::file_system::Path::new(target),
+            xila::file_system::Path::new(link),
+        )
+        .await
+        .unwrap();
 
     // Every link of a chain is followed with SYMLINK_FOLLOW.
     for link in ["first", "second", "third", "sub/back"] {
@@ -2371,6 +2386,14 @@ async fn path_readlink_reads_links_and_rejects_everything_else() {
     assert_eq!(guest.readlink("missing", 64), Err(errno(Error::Noent)));
     // A cycle earlier in the path ends in ELOOP.
     assert_eq!(guest.readlink("cycle_a/inner", 64), Err(errno(Error::Loop)));
+
+    // A target that can leave the directory of the link is refused.
+    for target in ["../data", "/sandbox/data", "sub/../data"] {
+        assert_eq!(
+            guest.try_symlink(target, "sub/leaves"),
+            errno(Error::Notcapable)
+        );
+    }
 
     // An empty target names nothing, like POSIX `symlink("", link)`.
     assert_eq!(guest.try_symlink("", "empty"), errno(Error::Noent));
