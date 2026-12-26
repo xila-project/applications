@@ -69,6 +69,9 @@ static-address = ["network", "xila_network_control/static-address"]
 crash-command = ["xila/crash", "dep:base64"]
 # Enable only in firmware that never mounts a file system after boot.
 factory-reset = ["xila/recovery", "dep:device"]
+# The `gpio` command: read or drive a line node under `/devices/gpio`. Off by
+# default, so that boards without GPIO nodes leave it out.
+gpio-command = ["dep:device"]
 # The date, uptime and real_time_clock commands. Off on flash-constrained
 # boards such as the Nano 33 BLE, which builds this shell with
 # default-features = false.
@@ -100,6 +103,7 @@ shell_authentication = { workspace = true, features = ["test-harness"] }
 task = { workspace = true, features = ["test_harness"] }
 drivers_core = { workspace = true, features = ["log_device", "wifi_mock"] }
 drivers_peripherals = { workspace = true, features = [
+  "gpio",
   "power",
   "real-time-clock",
 ] }
