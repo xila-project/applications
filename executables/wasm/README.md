@@ -341,6 +341,10 @@ rights. `path_open` ignores bits outside the Preview 1 snapshot and returns
 It removes file-only base rights from new directories. The base mask selects
 the file access mode.
 
+A guest has at most 32 open descriptors. The standard streams and the
+preopened directories are part of this number. At the limit, `path_open` returns
+`EMFILE` and does not change the file system.
+
 `path_open` rejects unknown flag bits with `EINVAL` and unsupported
 synchronization flags with `ENOTSUP`. It applies append and nonblocking
 to files. Directory opens accept and drop `NONBLOCK`, which wasi-libc `opendir`
@@ -667,6 +671,7 @@ such as fs-verity.
 - [0059. Wait for devices in WASI descriptor calls](../../documentation/decisions/0059-wait-for-devices-in-wasi-descriptor-calls.md)
 - [0065. Share the MQTT frames between the guest API and the shell](../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
 - [0066. Give guests a TCP client with a deadline](../../documentation/decisions/0066-give-guests-a-tcp-client-with-a-deadline.md)
+- [0093. Limit the open descriptors of each guest](../../documentation/decisions/0093-limit-the-open-descriptors-of-each-guest.md)
 
 ## Engine selection
 
