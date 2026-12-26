@@ -154,4 +154,14 @@ fn memory_block_has_the_size_of_the_reservation() {
     assert_eq!(block("(module (memory 1))"), (2, 131_072));
     assert_eq!(block("(module (memory 1 1))"), (1, 65_536));
     assert_eq!(block("(module)"), (0, 0));
+    // A declared maximum above the memory limit is lowered to it.
+    assert_eq!(block("(module (memory 1 8))"), (2, 131_072));
+    // A declared minimum above the memory limit is refused.
+    assert!(matches!(
+        admission::memory_block(&wat::parse_str("(module (memory 3))").unwrap(), options),
+        Err(Error::Limit(Limit::MemorySize {
+            required: 196_608,
+            maximum: 131_072
+        }))
+    ));
 }
