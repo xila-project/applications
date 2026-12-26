@@ -42,6 +42,20 @@ struct PreparedCommand {
     standard: Standard<'static>,
 }
 
+/// Moves a value out of its heap block and frees the block.
+///
+/// A task keeps the values that its closure captures until it ends, two times:
+/// in the closure and in the future. The streams of a child shell therefore
+/// move to its task in a heap block. A plain `*value` in the task moves the
+/// streams, but frees the block only at the end of the task.
+#[expect(
+    clippy::boxed_local,
+    reason = "the function exists to free the block of its argument"
+)]
+fn unbox<T>(value: Box<T>) -> T {
+    *value
+}
+
 impl Shell {
     // Only the interactive shell owns the terminal. Scripts, pipeline
     // stages and background jobs must not replace its selection.
@@ -173,6 +187,7 @@ impl Shell {
         .map_err(Error::FailedToOpenFile)?;
         let directory = self.current_directory.clone();
         let previous = self.last_status;
+        let standard = Box::new(standard);
         self.context
             .task_manager
             .spawn(
@@ -180,7 +195,7 @@ impl Shell {
                 "Shell background command",
                 None,
                 move |_| async move {
-                    let mut child = Shell::new(standard).await;
+                    let mut child = Shell::new(unbox(standard)).await;
                     child.current_directory = directory;
                     child.last_status = previous;
                     match parser::parse(&source) {
@@ -290,8 +305,13 @@ impl Shell {
         }
         let mut handles = Vec::with_capacity(stage_count);
         let mut failure = None;
-        for command in prepared {
+        for PreparedCommand {
+            arguments,
+            standard,
+        } in prepared
+        {
             let directory = self.current_directory.clone();
+            let standard = Box::new(standard);
             match self
                 .context
                 .task_manager
@@ -300,7 +320,7 @@ impl Shell {
                     "Shell pipeline stage",
                     None,
                     move |_| async move {
-                        let mut child = Shell::new(command.standard).await;
+                        let mut child = Shell::new(unbox(standard)).await;
                         #[cfg(feature = "terminal-interrupt")]
                         if child
                             .context
@@ -312,7 +332,7 @@ impl Shell {
                             return 1;
                         }
                         child.current_directory = directory;
-                        let mut status = child.run_arguments(&command.arguments).await;
+                        let mut status = child.run_arguments(&arguments).await;
                         if child.standard.out().flush().await.is_err()
                             || child.standard.error().flush().await.is_err()
                         {
