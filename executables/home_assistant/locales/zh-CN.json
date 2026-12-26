@@ -24,11 +24,16 @@
     "missing_token": "没有令牌：请在设置中添加，或从文件导入",
     "network": "无网络连接",
     "not_found": "未找到 (404)",
+    "sign_in_blocked": "Home Assistant 阻止了此设备或用户",
+    "sign_in_ended": "访问已结束：请重新登录",
+    "sign_in_unavailable": "此处不支持密码登录：请使用令牌",
     "storage": "无法读取配置",
     "timeout": "Home Assistant未及时响应",
     "token_for_new_server": "要用于其他服务器，请重新输入令牌",
     "too_large": "响应过大",
-    "unauthorized": "Home Assistant 拒绝了该令牌 (401)"
+    "unauthorized": "Home Assistant 拒绝了该令牌 (401)",
+    "wrong_code": "验证码错误",
+    "wrong_password": "请检查用户名和密码"
   },
   "header": {
     "loading": "加载中...",

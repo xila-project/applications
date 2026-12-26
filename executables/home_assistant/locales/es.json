@@ -24,11 +24,16 @@
     "missing_token": "Sin token: añade uno en los ajustes o impórtalo desde un archivo",
     "network": "Sin conexión de red",
     "not_found": "No encontrado (404)",
+    "sign_in_blocked": "Home Assistant bloquea este dispositivo o usuario",
+    "sign_in_ended": "Acceso terminado: vuelve a iniciar sesión",
+    "sign_in_unavailable": "Sin inicio de sesión con contraseña aquí: usa un token",
     "storage": "No se pudo leer la configuración",
     "timeout": "Home Assistant no respondió a tiempo",
     "token_for_new_server": "Vuelve a introducir el token para usarlo con otro servidor",
     "too_large": "La respuesta es demasiado grande",
-    "unauthorized": "Home Assistant rechazó el token (401)"
+    "unauthorized": "Home Assistant rechazó el token (401)",
+    "wrong_code": "Código incorrecto",
+    "wrong_password": "Revisa el nombre de usuario y la contraseña"
   },
   "header": {
     "loading": "Cargando...",

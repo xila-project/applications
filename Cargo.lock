@@ -2743,6 +2743,7 @@ dependencies = [
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
+ "zeroize",
 ]
 
 [[package]]
