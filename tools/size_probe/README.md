@@ -31,14 +31,17 @@ mise run size:probe transfer    # the `transfer` command
 mise run size:probe transfer,transfer/terminal-interrupt
 mise run size:probe transfer,graphics  # the same, in a firmware with graphics
 mise run size:probe transfer_debugging # with console debugging and graphics
+mise run size:probe wasm        # the WebAssembly runner with WAMR
+mise run size:probe wasm,graphics      # the same, with the graphics import
 ```
 
 The cost of console debugging is the difference between `transfer_debugging`
 and `transfer,graphics`.
 
-The probe needs `clang`, to compile the C code, and `llvm-size`. It uses the
-dependency versions of the `Cargo.lock` of the repository. It reports `.text`,
-`.rodata`, `.data` and `.bss` in bytes.
+The probe needs `clang`, to compile the C code, and `llvm-size`. The feature
+`wasm` also needs CMake. The probe uses the dependency versions of the
+`Cargo.lock` of the repository. It reports `.text`, `.rodata`, `.data` and
+`.bss` in bytes.
 
 To compare a change, run the probe on the base revision and on the change, on
 the same machine. The figures do not compare with those of other probes, for
