@@ -37,7 +37,6 @@
   },
   "clock": {
     "controls": {
-      "close": "Fermer",
       "show_republican_date": "Afficher la date républicaine",
       "today": "Aujourd’hui",
       "toggle_hour_format": "12 / 24 heures"
@@ -68,6 +67,7 @@
   "tabs": {
     "alarm": "Alarme",
     "clock": "Horloge",
+    "date": "Date",
     "stopwatch": "Chronomètre",
     "timer": "Minuteur"
   },

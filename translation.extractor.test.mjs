@@ -43,7 +43,7 @@ test("supports arrow context arguments", () => {
 test("extracts select named arguments", () => {
   const result = extract('t!("tabs", select = selected);', clock);
   assert.deepEqual(result.keys.map(x => x.keyName), [
-    "tabs.alarm", "tabs.clock", "tabs.stopwatch", "tabs.timer",
+    "tabs.alarm", "tabs.clock", "tabs.date", "tabs.stopwatch", "tabs.timer",
   ]);
 });
 
@@ -87,7 +87,7 @@ test("ignores nested comments, strings, and unrelated macro names", () => {
 test("select extraction discovers variants that exist in catalogs", () => {
   const result = extract('translate_select!("tabs", selected)', clock);
   assert.deepEqual(result.keys.map(x => x.keyName), [
-    "tabs.alarm", "tabs.clock", "tabs.stopwatch", "tabs.timer",
+    "tabs.alarm", "tabs.clock", "tabs.date", "tabs.stopwatch", "tabs.timer",
   ]);
 });
 
