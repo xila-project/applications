@@ -33,6 +33,23 @@ the user closes the assistant once. The first account is in that group. The sess
 starts when the assistant closes. See the
 [Settings README](../../settings/README.md#first-boot-assistant).
 
+## Session lock
+
+With the `session-lock` Cargo feature, the Shell can lock the session when the
+screen turns off because nobody used it. The feature is off by default. Each user
+selects the lock in Settings, and it is off until then. See the
+[Settings README](../../settings/README.md#session-lock).
+
+While the session is locked, the applications run but they are not visible and
+get no input. The screen shows the status bar and a form. The password of the
+account that started the session opens it. Wrong passwords count in the retry
+limit of the login. If the password was removed after the user selected the
+lock, **Unlock** opens the session without a password.
+
+A screen without brightness control never turns off, so it never locks. The
+serial console is a separate session, and the lock does not cover it. Log out of
+the console, or prevent physical access to the port.
+
 ## Design decisions
 
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
@@ -40,3 +57,4 @@ starts when the assistant closes. See the
 - [0053. Report application failures on the desk](../../../documentation/decisions/0053-report-application-failures-on-the-desk.md)
 - [0056. Show the desk on a tap on the home indicator](../../../documentation/decisions/0056-show-the-desk-on-a-tap-on-the-home-indicator.md)
 - [0076. Keep rare graphical shell steps in blocks of their own](../../../documentation/decisions/0076-keep-rare-graphical-shell-steps-in-blocks-of-their-own.md)
+- [0094. Lock the session after the screen turned off](../../../documentation/decisions/0094-lock-the-session-after-the-screen-turned-off.md)

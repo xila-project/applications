@@ -223,6 +223,11 @@ impl Drop for Layout {
                     if window.is_null() {
                         break;
                     }
+                    // The next shell shows the windows after the password.
+                    #[cfg(feature = "session-lock")]
+                    if crate::lock::locked_user().is_some() {
+                        crate::views::show(window, false);
+                    }
                     lvgl::lv_obj_set_parent(window, screen);
                 }
                 lvgl::lv_obj_delete(self.header);
@@ -410,6 +415,16 @@ impl Layout {
     #[cfg(test)]
     pub(crate) fn body_object(&self) -> *mut lvgl::lv_obj_t {
         self.body
+    }
+
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn screen(&self) -> *mut lvgl::lv_obj_t {
+        self.window
+    }
+
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn header(&self) -> *mut lvgl::lv_obj_t {
+        self.header
     }
 
     /// The label that shows the name of the application in front.

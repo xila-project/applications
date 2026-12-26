@@ -36,6 +36,8 @@
   "appearance": {
     "status": {
       "applied_not_saved": "Darstellung übernommen, konnte aber nicht gespeichert werden.",
+      "lock_needs_password": "Legen Sie zuerst ein Passwort für dieses Konto fest.",
+      "lock_not_saved": "Die Sitzungssperre konnte nicht gespeichert werden.",
       "saved": "Darstellung gespeichert."
     },
     "colors": {
@@ -53,7 +55,8 @@
       "primary_color": "Primärfarbe",
       "screen_dim": "Bildschirm abdunkeln nach",
       "screen_off": "Bildschirm ausschalten nach",
-      "secondary_color": "Sekundärfarbe"
+      "secondary_color": "Sekundärfarbe",
+      "session_lock": "Sperren, wenn der Bildschirm ausgeht"
     },
     "keyboard": {
       "automatic": "Automatisch"

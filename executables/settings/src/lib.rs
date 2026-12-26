@@ -12,6 +12,8 @@ mod appearance;
 mod error;
 #[cfg(feature = "first-boot-assistant")]
 mod first_boot;
+#[cfg(feature = "session-lock")]
+mod session_lock;
 mod settings;
 mod tabs;
 
@@ -22,6 +24,8 @@ use alloc::boxed::Box;
 pub use error::*;
 #[cfg(feature = "first-boot-assistant")]
 pub use first_boot::*;
+#[cfg(feature = "session-lock")]
+pub use session_lock::*;
 pub use settings::*;
 
 use alloc::string::String;

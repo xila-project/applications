@@ -303,6 +303,27 @@ impl Stack {
     }
 }
 
+/// The group of the last modal below `object`. A modal that opened before or
+/// during the lock is the only owner of a group that the shell does not know.
+/// The search reads the live objects, because the modal can be gone.
+///
+/// # Safety
+///
+/// The caller holds the graphics lock and `object` is live.
+#[cfg(feature = "session-lock")]
+unsafe fn modal_group(object: Object, panels: &Panels) -> Option<*mut lvgl::lv_group_t> {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        let group = lvgl::lv_obj_get_group(object);
+        if !group.is_null() && !panels.owns_keypad(group) {
+            return Some(group);
+        }
+        (0..lvgl::lv_obj_get_child_count(object) as i32)
+            .rev()
+            .find_map(|index| modal_group(lvgl::lv_obj_get_child(object, index), panels))
+    }
+}
+
 unsafe fn prepare_window(window: Object) {
     // SAFETY: the caller keeps this window alive under the graphics lock.
     unsafe {
@@ -487,6 +508,27 @@ impl Desk {
 
     pub(crate) fn panels(&mut self) -> *mut Panels {
         &raw mut *self.views.panels
+    }
+
+    /// Hide the home indicator and the name of the application in front, while
+    /// the session is locked. After that, show the indicator and return the
+    /// keypad to a modal that is still open. [`Self::run`] does the rest.
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn set_locked(&mut self, _: &mut graphics::GraphicsGuard<'_>, locked: bool) {
+        let panels = &self.views.panels;
+        // SAFETY: the guard holds the graphics lock. The desk owns the panels,
+        // and the layout keeps the title and the screen.
+        unsafe {
+            views::show(panels.pill, !locked);
+            if locked {
+                self.titled = null_mut();
+                lvgl::lv_label_set_text(self.title, c"".as_ptr());
+            } else if let Some(group) =
+                modal_group(lvgl::lv_obj_get_screen(self.stack.parent), panels)
+            {
+                crate::lock::for_each_keypad(|device| lvgl::lv_indev_set_group(device, group));
+            }
+        }
     }
 
     #[inline(never)]

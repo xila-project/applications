@@ -26,6 +26,7 @@
     "actions": {
       "set_password": "パスワードを設定",
       "submit": "ログイン",
+      "unlock": "ロック解除",
       "create_account": "アカウントを作成"
     },
     "fields": {

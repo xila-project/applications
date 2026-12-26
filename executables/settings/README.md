@@ -64,6 +64,18 @@ Both default to **Never**. If the screen turns off before the dim timeout,
 it skips dimming. Input restores the selected brightness. The input that
 wakes a dark screen is withheld from the application.
 
+## Session lock
+
+The `session-lock` feature adds **Lock when the screen turns off** below these
+timeouts. Enable it with the feature of the same name of the
+[graphical shell](../shell/graphical/README.md#session-lock), which locks the
+session. The switch is off by default and applies to the present user. It has no
+effect while **Turn screen off after** is **Never**. An account without a
+password cannot turn it on.
+
+The file `.session_lock` in the home directory of the user holds the choice. The
+lock is on when the file exists, so an image can contain the file for an account.
+
 ## Network settings
 
 The `network-settings` feature enables the Network tab. It is on by default.

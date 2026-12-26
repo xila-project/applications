@@ -33,6 +33,8 @@ pub struct AppearanceTab {
     /// Present only when the screen has brightness control.
     #[cfg(feature = "screen_idle")]
     idle: IdleControls,
+    #[cfg(feature = "session-lock")]
+    lock: LockControl,
     #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
     keyboard_layout: *mut lvgl::lv_obj_t,
 }
@@ -47,6 +49,8 @@ enum Change {
     },
     #[cfg(feature = "screen_idle")]
     Idle,
+    #[cfg(feature = "session-lock")]
+    Lock(bool),
     #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
     KeyboardLayout,
 }
@@ -56,6 +60,14 @@ enum Change {
 struct IdleControls {
     dim: *mut lvgl::lv_obj_t,
     off: *mut lvgl::lv_obj_t,
+}
+
+/// The switch of the session lock and the stored choice.
+#[cfg(feature = "session-lock")]
+struct LockControl {
+    /// Present only when the screen has brightness control.
+    switch: *mut lvgl::lv_obj_t,
+    enabled: bool,
 }
 
 /// The timeouts that the dropdowns offer, in seconds. Zero is never.
@@ -114,6 +126,11 @@ impl AppearanceTab {
             idle: IdleControls {
                 dim: null_mut(),
                 off: null_mut(),
+            },
+            #[cfg(feature = "session-lock")]
+            lock: LockControl {
+                switch: null_mut(),
+                enabled: crate::session_lock_is_enabled(context, task).await,
             },
             #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
             keyboard_layout: null_mut(),
@@ -193,6 +210,11 @@ impl AppearanceTab {
                 self.idle.off = check(lvgl::lv_dropdown_create(row))?;
                 lvgl::lv_dropdown_set_options(self.idle.off, options.as_ptr());
                 lvgl::lv_obj_set_width(self.idle.off, width);
+                #[cfg(feature = "session-lock")]
+                {
+                    let row = super::setting_row(tab, t!(c"appearance.fields.session_lock"))?;
+                    self.lock.switch = check(lvgl::lv_switch_create(row))?;
+                }
             }
             #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
             {
@@ -258,6 +280,17 @@ impl AppearanceTab {
             && (event.is_target(self.idle.dim) || event.is_target(self.idle.off))
         {
             self.change_idle(event.is_target(self.idle.dim));
+            return true;
+        }
+        #[cfg(feature = "session-lock")]
+        if event.code == EventKind::ValueChanged
+            && !self.lock.switch.is_null()
+            && event.is_target(self.lock.switch)
+        {
+            // SAFETY: the switch is live and the caller holds the lock.
+            let enabled =
+                unsafe { lvgl::lv_obj_has_state(self.lock.switch, lvgl::LV_STATE_CHECKED) };
+            self.pending = Some(Change::Lock(enabled));
             return true;
         }
         #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
@@ -360,6 +393,11 @@ impl AppearanceTab {
                 let mut guard = graphics_manager.lock().await;
                 graphics_manager.set_screen_idle(&mut guard, self.appearance.screen_idle);
             }
+            #[cfg(feature = "session-lock")]
+            Change::Lock(enabled) => {
+                Box::pin(self.change_lock(graphics_manager, enabled)).await;
+                return;
+            }
             #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
             Change::KeyboardLayout => {
                 let layout = self.appearance.keyboard_layout;
@@ -368,6 +406,38 @@ impl AppearanceTab {
             }
         }
         self.save(graphics_manager).await;
+    }
+
+    /// Store the choice of the session lock. After a failure, the switch shows
+    /// the stored choice again.
+    #[cfg(feature = "session-lock")]
+    async fn change_lock(&mut self, graphics_manager: &'static graphics::Manager, enabled: bool) {
+        use crate::SessionLockError;
+
+        let task = self
+            .context
+            .task_manager
+            .get_current_task_identifier()
+            .await;
+        let result = crate::set_session_lock(self.context, task, enabled).await;
+        let (message, is_error) = match result {
+            Ok(()) => (t!(c"appearance.status.saved"), false),
+            Err(SessionLockError::PasswordNotSet) => {
+                (t!(c"appearance.status.lock_needs_password"), true)
+            }
+            Err(SessionLockError::Storage(error)) => {
+                xila::log::warning!("Could not save the choice of the session lock: {}", error);
+                (t!(c"appearance.status.lock_not_saved"), true)
+            }
+        };
+        self.lock.enabled = crate::session_lock_is_enabled(self.context, task).await;
+        let _guard = graphics_manager.lock().await;
+        // SAFETY: the guard holds the lock and the controls belong to the
+        // Settings window.
+        unsafe {
+            self.sync_controls();
+            self.set_status(message, is_error);
+        }
     }
 
     /// Keep an applied appearance, or restore the controls and report the
@@ -449,6 +519,10 @@ impl AppearanceTab {
                 let idle = self.appearance.screen_idle;
                 lvgl::lv_dropdown_set_selected(self.idle.dim, idle_position(idle.dim_seconds));
                 lvgl::lv_dropdown_set_selected(self.idle.off, idle_position(idle.off_seconds));
+            }
+            #[cfg(feature = "session-lock")]
+            if !self.lock.switch.is_null() {
+                lvgl::lv_obj_set_state(self.lock.switch, lvgl::LV_STATE_CHECKED, self.lock.enabled);
             }
             #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
             {
@@ -829,6 +903,7 @@ pub(crate) mod tests {
                     0
                 } else {
                     1 + 2 * u32::from(cfg!(feature = "screen_idle"))
+                        + u32::from(cfg!(feature = "session-lock"))
                 } + u32::from(cfg!(any(
                     feature = "keyboard-azerty",
                     feature = "keyboard-qwertz"

@@ -91,6 +91,9 @@ pub struct Login {
     /// The heading of the first account form, or null.
     heading: *mut lvgl::lv_obj_t,
     user: Option<UserIdentifier>,
+    /// The form opens the locked session of this account.
+    #[cfg(feature = "session-lock")]
+    locked_user: Option<UserIdentifier>,
     /// The first boot assistant and the new account that logs in when it
     /// closes.
     #[cfg(feature = "first-boot-assistant")]
@@ -140,10 +143,24 @@ impl Login {
 
         // - Lock the graphics
         let mut guard = graphics_manager.lock().await;
+        let mut login = Self::create(context, graphics_manager, &mut guard, build)?;
+        if creating_first_account {
+            login.start_first_account();
+        }
+        Ok(login)
+    }
+
+    /// Create the form in a new window.
+    fn create(
+        context: &'static xila::executable::ExecutableContext,
+        graphics_manager: &'static graphics::Manager,
+        guard: &mut graphics::GraphicsGuard<'_>,
+        build: impl FnOnce(&mut OwnedWindow, &mut graphics::GraphicsGuard<'_>) -> Result<LoginWidgets>,
+    ) -> Result<Self> {
         // - Create a window in a session
         let mut window = guard.with_lvgl(|lvgl| graphics_manager.create_window(lvgl))??;
 
-        let widgets = match build(&mut window, &mut guard) {
+        let widgets = match build(&mut window, guard) {
             Ok(widgets) => widgets,
             Err(error) => {
                 // Delete the window in the current session instead of letting
@@ -153,7 +170,7 @@ impl Login {
             }
         };
 
-        let mut login = Login {
+        Ok(Login {
             context,
             graphics_manager,
             window,
@@ -167,13 +184,63 @@ impl Login {
             creating_first_account: false,
             heading: core::ptr::null_mut(),
             user: None,
+            #[cfg(feature = "session-lock")]
+            locked_user: None,
             #[cfg(feature = "first-boot-assistant")]
             assistant: None,
-        };
-        if creating_first_account {
-            login.start_first_account();
+        })
+    }
+
+    /// Create the form that opens the locked session of `user`. It accepts
+    /// only the password of this account.
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn for_locked_session(
+        context: &'static xila::executable::ExecutableContext,
+        graphics_manager: &'static graphics::Manager,
+        guard: &mut graphics::GraphicsGuard<'_>,
+        user: UserIdentifier,
+    ) -> Result<Self> {
+        let mut login = Self::create(context, graphics_manager, guard, Self::build_widgets)?;
+        login.locked_user = Some(user);
+        let name = context
+            .users_manager
+            .get_user_name(user)
+            .unwrap_or_default();
+        let name = CString::new(name).unwrap_or_default();
+        // SAFETY: the guard holds the lock and the widgets are live. LVGL
+        // copies the texts.
+        unsafe {
+            // The name is information: the check does not read this field.
+            lvgl::lv_textarea_set_text(login.user_name_text_area, name.as_ptr());
+            lvgl::lv_obj_add_state(
+                login.user_name_text_area,
+                lvgl::lv_state_t_LV_STATE_DISABLED,
+            );
+            lvgl::lv_group_remove_obj(login.user_name_text_area);
+            lvgl::lv_label_set_text(login.button_label, t!(c"login.actions.unlock").as_ptr());
         }
         Ok(login)
+    }
+
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn window_object(&self) -> *mut lvgl::lv_obj_t {
+        self.window.as_object()
+    }
+
+    /// Empty the password field. The caller must not hold the graphics lock.
+    #[cfg(feature = "session-lock")]
+    pub(crate) async fn clear_password(&self) {
+        let _guard = self.graphics_manager.lock().await;
+        // SAFETY: the text area is live and the guard holds the lock.
+        unsafe { lvgl::lv_textarea_set_text(self.password_text_area, c"".as_ptr()) };
+    }
+
+    /// Give the keypad focus to the password. The caller holds the graphics
+    /// lock.
+    #[cfg(feature = "session-lock")]
+    pub(crate) fn focus_password(&self) {
+        // SAFETY: the text area is live and the caller holds the lock.
+        unsafe { lvgl::lv_group_focus_obj(self.password_text_area) };
     }
 
     fn build_widgets(
@@ -571,6 +638,8 @@ impl Login {
             self.read_fields()
         };
         let result = match fields {
+            #[cfg(feature = "session-lock")]
+            Ok(fields) if let Some(user) = self.locked_user => self.unlock(user, fields).await,
             Ok(mut fields) => self.check(&mut fields).await,
             Err(error) => Err(error),
         };
@@ -596,6 +665,64 @@ impl Login {
             self.print_error(error);
         }
         result
+    }
+
+    /// Check the password of the locked session. This function does not use
+    /// LVGL.
+    ///
+    /// Only root reads the account records, and the shell has the identity of
+    /// the user. The retry limit is the one of the login.
+    #[cfg(feature = "session-lock")]
+    async fn unlock(&mut self, user: UserIdentifier, fields: Fields) -> Result<()> {
+        use authentication::Error as AuthenticationError;
+
+        let context = self.context;
+        let task = context.task_manager.get_current_task_identifier().await;
+        let check = shell_authentication::run_as_root(
+            context.task_manager,
+            task,
+            "Session unlock",
+            move |task| async move {
+                // The account can have a new name since the start of the session.
+                let name = context.users_manager.get_user_name(user).map_err(|error| {
+                    LoginError::Authentication(AuthenticationError::FailedToGetUserIdentifier(
+                        error,
+                    ))
+                })?;
+                let authentication_context = authentication::Context {
+                    virtual_file_system: context.virtual_file_system,
+                    task_manager: context.task_manager,
+                    users_manager: context.users_manager,
+                    task,
+                };
+                shell_authentication::authenticate_login(
+                    &authentication_context,
+                    context.time_manager,
+                    &name,
+                    &fields.password,
+                )
+                .await
+            },
+        );
+        match check.await {
+            Some(Ok(authenticated)) if authenticated == user => {}
+            Some(Ok(_)) => {
+                return Err(Error::AuthenticationFailed(
+                    AuthenticationError::InvalidPassword,
+                ));
+            }
+            // The password was removed after the user selected the lock. A login
+            // could not open the session again, so it must not stay locked.
+            Some(Err(LoginError::Authentication(AuthenticationError::PasswordNotSet))) => {}
+            Some(Err(LoginError::Authentication(error))) => {
+                return Err(Error::AuthenticationFailed(error));
+            }
+            Some(Err(LoginError::Wait)) => return Err(Error::AuthenticationWait),
+            // The task did not start.
+            None => return Err(Error::FailedToSetTaskUser(xila::task::Error::TooManyTasks)),
+        }
+        // After a new start of the shell, its task needs the identity again.
+        self.start_session(user).await
     }
 
     /// Check the credentials and start the session. This function does not

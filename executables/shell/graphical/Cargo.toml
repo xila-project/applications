@@ -17,6 +17,9 @@ application-failures = [
 # Open the first boot assistant of Settings after the login screen creates the
 # first account. The features of `xila-settings` choose its steps.
 first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
+# Ask for the password of the account after the screen turned off, if the user
+# selected this in Settings. The screen needs brightness control.
+session-lock = ["dep:embassy-sync", "dep:settings", "settings/session-lock"]
 
 [dependencies]
 shell_authentication = { workspace = true }
