@@ -1,4 +1,4 @@
-//! The `host.xila_task_metrics` import on the WAMR engine, through a launched
+//! The `xila_v1.task_metrics` import on the WAMR engine, through a launched
 //! guest: `WamrEngine::call` and `WamrEngine::resume`.
 
 #![cfg(all(
@@ -68,8 +68,8 @@ async fn host_call_applies_task_metrics_policy() {
         r#"(module
             (import "wasi_snapshot_preview1" "fd_write"
                 (func $write (param i32 i32 i32 i32) (result i32)))
-            (import "host" "xila_task_metrics"
-                (func $metrics (param i32 i32 i32 i32 i32) (result i32)))
+            (import "xila_v1" "task_metrics"
+                (func $metrics (param i32 i32 i32 i32 i32 i32) (result i32)))
             (memory (export "memory") 1 1)
             (func (export "_start")
                 (memory.fill (i32.const 0) (i32.const 0xaa) (i32.const 1024))

@@ -17,6 +17,9 @@ pub const STATUS_UNAVAILABLE: i32 = 3;
 /// Host call status: a rate limit, contention or a full heap prevented a sample.
 /// No output changed.
 pub const STATUS_BUSY: i32 = 4;
+/// Host call status: the host does not write the record version that the guest
+/// asks for. No output changed.
+pub const STATUS_UNSUPPORTED_VERSION: i32 = 5;
 /// Maximum number of executor records the host writes per call.
 pub const EXECUTOR_RECORD_LIMIT: usize = 4;
 /// Maximum number of task records the host writes per call.

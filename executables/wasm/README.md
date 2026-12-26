@@ -154,7 +154,7 @@ Validators must enable the proposal too, for example
 
 ## Task metrics
 
-The host import `host.xila_task_metrics` gives every guest system executor
+The host import `xila_v1.task_metrics` gives every guest system executor
 totals. Both engines serve it with the same sampler
 (`src/host/metrics_call/sampling.rs`). An engine adapter stops the guest,
 and completes the sample before the guest resumes.
@@ -168,8 +168,9 @@ fn read(executors: &mut [ExecutorRecord], tasks: &mut [TaskRecord])
 ```
 
 The import has the signature
-`(header, executors, executor_capacity, tasks, task_capacity) -> status`.
-All five parameters have the guest pointer width. Capacities count records.
+`(record_version, header, executors, executor_capacity, tasks, task_capacity) -> status`.
+The record version is an `i32`: the layout that the guest reads. The other five
+parameters have the guest pointer width. Capacities count records.
 The little-endian records have no padding. The current record version is 1.
 
 | Record | Size | Fields in order |
@@ -184,6 +185,7 @@ The little-endian records have no padding. The current record version is 1.
 | 2 | An output range is invalid or overlaps another nonempty range |
 | 3 | Metrics are unavailable |
 | 4 | A rate limit, contention or a full heap prevented the sample. Retry later. |
+| 5 | The host does not write the record version that the guest asks for |
 
 The host validates the full output ranges before sampling. Empty record
 buffers are valid. Every output byte stays unchanged on any nonzero status,
@@ -274,10 +276,25 @@ the device can open it. A guest of another user gets
 `ErrorKind::PermissionDenied`. A WebAssembly service can open the device only if
 a service of its package has the network right `connect`.
 
+## Imports
+
+A guest can import two modules. `wasi_snapshot_preview1` holds the functions
+of WASI Preview 1. `xila_v1` holds all the functions that Xila adds:
+
+| Function | Use |
+|---|---|
+| `graphics_call` | One call of the [graphics interface](GRAPHICS_ABI.md). Only with the `graphics` feature |
+| `task_metrics` | [Task metrics](#task-metrics) |
+| `fd_control` | [Device control commands](#device-control-commands) |
+
+A change that existing guests cannot use gets a new module name.
+[Record 0091](../../documentation/decisions/0091-give-guests-one-versioned-import-module.md)
+states the rules. Both engines give an import that waits its result: a guest
+calls each function one time.
+
 ## WASI Preview 1
 
-All 46 `wasi_snapshot_preview1` functions are provided (plus the Xila-specific
-`fd_control`), so any guest that links against the Preview 1 libc loads. Every
+All 46 `wasi_snapshot_preview1` functions are provided, so any guest that links against the Preview 1 libc loads. Every
 path operation resolves beneath its preopened directory using Core's
 `*_beneath` VFS operations: `..` and absolute symlink targets are
 `ENOTCAPABLE`, and a directory opened by a guest keeps its preopen as its
@@ -334,12 +351,19 @@ open requires creation. A directory open cannot create or truncate.
 `fd_fdstat_get` reports both effective masks. `fd_fdstat_set_rights` can only
 remove rights. The call ignores reserved bits in the request. Operations
 that require a missing right return `ENOTCAPABLE`.
-The Xila `fd_control` import requires `FD_READ` for read commands and
-`FD_WRITE` for write commands. Commands with both or neither direction flag
-require both rights. The virtual file system also checks the file access mode
-for write commands.
-`fd_control` refuses `GET_MAIN_FUNCTION` with `ENOTSUP`, because its output
-is a host function address.
+### Device control commands
+
+`xila_v1.fd_control` sends a command to the device of a descriptor. It
+requires `FD_READ` for read commands and `FD_WRITE` for write commands.
+Commands with both or neither direction flag require both rights. The virtual
+file system also checks the file access mode for write commands.
+
+The host accepts only the commands of its list
+(`src/host/wasi/control.rs`): audio playback, GPIO lines, the status of the
+human interface emulation, neural network inference, 1-Wire search and
+selection, and the connection of a TCP client. It refuses all other commands
+with `ENOTSUP`, before the device gets them. A guest that needs one more
+command needs a change of the list and of record 0091.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so
@@ -689,8 +713,9 @@ targets. Its interpreter variant and page support come from the SDK features.
 See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md) (the evaluated proposal) and [decision 0047](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md) (the default).
 
 Build Calculator with `--target wasm32-wasip1`. Both engines provide
-`host.xila_graphics_call_retry`, so one Calculator package works on both.
-Rebuild graphics guests that use the previous import before installing them.
+`xila_v1.graphics_call`, so one Calculator package works on both.
+Rebuild graphics guests that use an import of another module before installing
+them.
 The WAMR Calculator tests need the release guest from `mise run build:applications`.
 Set `XILA_APPLICATIONS_DIRECTORY` to the absolute path of the directory with the
 released guests for `mise -E ci run ci:test-wamr`. With this variable, every
@@ -698,19 +723,13 @@ guest test uses the module of that directory and builds no guest.
 `mise -E ci run ci:test-released-guests` runs the guest tests on Wasmi with these
 modules.
 
-WAMR returns a retry status when it must wait. It stops before the next guest
-instruction, waits for the graphics lock or a window event with cancellation
-enabled, and resumes the guest. The SDK repeats the import with the original
-arguments. The host gives that call the completed status. If the arguments
-change, the host returns `InvalidValue`. Wasmi waits inside the host and
-returns the completed status on the first call.
-
-A WASI call that must wait does not return a retry status, because WASI guests
-do not repeat a call. The import keeps the pending operation and stops the
-guest before the next instruction. The engine completes the operation. Then it
-writes the status in place of the import result and resumes the guest. The SDK
-function `Instance::resume_with_result` does this write. No guest memory
-pointer is kept across the wait.
+An import that must wait (a graphics call, a window event, the task metrics or
+a WASI call) keeps the pending operation and stops the guest before the next
+instruction. The engine completes the operation. Then it writes the status in
+place of the import result and resumes the guest. The SDK function
+`Instance::resume_with_result` does this write. No guest memory pointer is
+kept across the wait. Wasmi waits inside the host and returns the status of the
+same call.
 
 The SDK does the write only after a suspension by an import with an `i32`
 result. After any other suspension, it refuses the write.

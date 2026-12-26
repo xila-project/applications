@@ -5,9 +5,10 @@ pub use core::ffi::c_void;
 pub const STATUS_BUFFER_TOO_SMALL: i32 = 9;
 pub const STATUS_END: i32 = 10;
 
-#[link(wasm_import_module = "host")]
+#[link(wasm_import_module = "xila_v1")]
 unsafe extern "C" {
-    pub fn xila_graphics_call_retry(
+    #[link_name = "graphics_call"]
+    pub fn xila_graphics_call(
         function: FunctionCall,
         argument_0: usize,
         argument_1: usize,
@@ -34,24 +35,19 @@ pub(super) unsafe fn call_raw(
     let mut words = [0; 7];
     words[..arguments.len()].copy_from_slice(arguments);
     let [a0, a1, a2, a3, a4, a5, a6] = words;
-    loop {
-        let status = unsafe {
-            xila_graphics_call_retry(
-                function,
-                a0,
-                a1,
-                a2,
-                a3,
-                a4,
-                a5,
-                a6,
-                arguments.len() as u32,
-                result,
-            )
-        };
-        if status != crate::GRAPHICS_RETRY {
-            break status;
-        }
+    unsafe {
+        xila_graphics_call(
+            function,
+            a0,
+            a1,
+            a2,
+            a3,
+            a4,
+            a5,
+            a6,
+            arguments.len() as u32,
+            result,
+        )
     }
 }
 

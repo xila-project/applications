@@ -1,35 +1,49 @@
 //! The calls and the expected outputs of the task metrics import. The tests of
 //! both engines use them, so the engines behave the same.
 
-use xila_task_metrics::{STATUS_BUSY, STATUS_INVALID_MEMORY, STATUS_SUCCESS, STATUS_UNAVAILABLE};
+use xila_task_metrics::{
+    STATUS_BUSY, STATUS_INVALID_MEMORY, STATUS_SUCCESS, STATUS_UNAVAILABLE,
+    STATUS_UNSUPPORTED_VERSION,
+};
 
-/// Five calls of `$metrics` with raw offsets in 32-bit or 64-bit guest memory.
+/// Six calls of `$metrics` with raw offsets in 32-bit or 64-bit guest memory.
 /// Call N stores its status at offset 4 * N.
 pub fn calls(word: &str) -> String {
     format!(
         r#"{word}.const 0
+        i32.const 1
         {word}.const 32 {word}.const 64 {word}.const 4
         {word}.const 256 {word}.const 4
         call $metrics
         i32.store
         {word}.const 4
+        i32.const 1
         {word}.const 384 {word}.const 640 {word}.const 1
         {word}.const 672 {word}.const 1
         call $metrics
         i32.store
         {word}.const 8
+        i32.const 1
         {word}.const 416 {word}.const 65520 {word}.const 1
         {word}.const 0 {word}.const 0
         call $metrics
         i32.store
         {word}.const 12
+        i32.const 1
         {word}.const 512 {word}.const 496 {word}.const 1
         {word}.const 576 {word}.const 1
         call $metrics
         i32.store
         {word}.const 16
+        i32.const 1
         {word}.const 448 {word}.const 704 {word}.const 1
         {word}.const 65520 {word}.const 1
+        call $metrics
+        i32.store
+        {word}.const 20
+        i32.const 2
+        {word}.const 448 {word}.const 704 {word}.const 1
+        {word}.const 576 {word}.const 1
         call $metrics
         i32.store"#
     )
@@ -41,10 +55,10 @@ pub fn calls(word: &str) -> String {
 pub fn check(bytes: &[u8], grant: bool, executor_identifier: &mut Option<u64>) {
     let word = |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
     let half = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-    let statuses = [0, 4, 8, 12, 16].map(|offset| half(offset) as i32);
+    let statuses = [0, 4, 8, 12, 16, 20].map(|offset| half(offset) as i32);
     if !cfg!(feature = "task_metrics") {
-        assert_eq!(statuses, [STATUS_UNAVAILABLE; 5]);
-        assert!(bytes[20..].iter().all(|&byte| byte == 0xaa));
+        assert_eq!(statuses, [STATUS_UNAVAILABLE; 6]);
+        assert!(bytes[24..].iter().all(|&byte| byte == 0xaa));
         return;
     }
     assert_eq!(
@@ -54,7 +68,8 @@ pub fn check(bytes: &[u8], grant: bool, executor_identifier: &mut Option<u64>) {
             STATUS_BUSY,
             STATUS_INVALID_MEMORY,
             STATUS_INVALID_MEMORY,
-            STATUS_INVALID_MEMORY
+            STATUS_INVALID_MEMORY,
+            STATUS_UNSUPPORTED_VERSION
         ]
     );
     assert!(bytes[384..].iter().all(|&byte| byte == 0xaa));

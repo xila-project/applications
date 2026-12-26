@@ -27,8 +27,10 @@ pub fn require_graphics(minimum_minor: u16, required_features: u64) -> Result<()
     let mut required = 0;
     let size = size_of::<AbiInformation>() as u32;
     unsafe { abi_information((&raw mut information).cast(), size, &mut required)? };
-    if required != size
-        || information.size != size
+    // A newer host can have a longer structure. The guest reads the part that
+    // it knows.
+    if required < size
+        || information.size < size
         || information.major != ABI_MAJOR
         || information.minor < minimum_minor
         || information.features & required_features != required_features

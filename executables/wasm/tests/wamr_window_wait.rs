@@ -22,7 +22,7 @@ use xila::{
 testing_support::instantiate_global_allocator!();
 
 #[task::test]
-async fn retry_abi_handles_window_event_timeout_and_stop() {
+async fn a_window_event_wait_handles_timeout_and_stop() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
     let context = support::context(&standard, Some(manager));
@@ -32,17 +32,13 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
 
     let source = wat::parse_str(format!(
         r#"(module
-        (import "host" "xila_graphics_call_retry" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+        (import "xila_v1" "graphics_call" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
         (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
         (memory 512 1024 (pagesize 1))
-        (func $wait (param $timeout i32) (result i32) (local $status i32)
-            (loop $retry
-                (local.set $status
-                    (call $call (i32.const {wait}) (i32.load (i32.const 16)) (local.get $timeout)
-                        (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
-                        (i32.const 2) (i32.const 0)))
-                (br_if $retry (i32.eq (local.get $status) (i32.const -1))))
-            (local.get $status))
+        (func $wait (param $timeout i32) (result i32)
+            (call $call (i32.const {wait}) (i32.load (i32.const 16)) (local.get $timeout)
+                (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+                (i32.const 2) (i32.const 0)))
         (func (export "_start")
             (if (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
                      (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 16))
@@ -129,7 +125,7 @@ async fn retry_abi_handles_window_event_timeout_and_stop() {
 }
 
 #[task::test]
-async fn retry_abi_completes_contended_call_once() {
+async fn a_contended_call_returns_its_result() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
     let context = support::context(&standard, Some(manager));
@@ -137,56 +133,46 @@ async fn retry_abi_completes_contended_call_once() {
     let task = context.task_manager.get_current_task_identifier().await;
     let path = "/lock.wasm";
 
-    for (result_address, expected) in [(16, 0), (32, GraphicsError::InvalidValue as i32)] {
-        let source = wat::parse_str(format!(
-            r#"(module
-            (import "host" "xila_graphics_call_retry" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
-            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-            (memory 512 1024 (pagesize 1))
-            (func $create (param $result i32) (result i32)
-                (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
-                    (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
-                    (local.get $result)))
-            (func (export "_start")
-                (if (i32.ne (call $create (i32.const 16)) (i32.const -1))
-                    (then (call $exit (i32.const 8))))
-                ;; The parked call completed before the retry: keep its handle.
-                (i32.store (i32.const 48) (i32.load (i32.const 16)))
-                (if (i32.ne (call $create (i32.const {result_address})) (i32.const {expected}))
-                    (then (call $exit (i32.const 9))))
-                (if (i32.or (i32.eqz (i32.load (i32.const 16))) (i32.load (i32.const 32)))
-                    (then (call $exit (i32.const 10))))
-                ;; A retry that ran the call again would create a second window.
-                (if (i32.ne (i32.load (i32.const 16)) (i32.load (i32.const 48)))
-                    (then (call $exit (i32.const 11))))
-                (call $exit (i32.const 20))))"#,
-            create = Function::WindowCreate.id(),
-        ))
+    // The guest calls one time. A parked call must give its status and its
+    // output to that call.
+    let source = wat::parse_str(format!(
+        r#"(module
+        (import "xila_v1" "graphics_call" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+        (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+        (memory 512 1024 (pagesize 1))
+        (func (export "_start")
+            (if (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
+                     (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 16))
+                (then (call $exit (i32.const 8))))
+            (if (i32.eqz (i32.load (i32.const 16)))
+                (then (call $exit (i32.const 10))))
+            (call $exit (i32.const 20))))"#,
+        create = Function::WindowCreate.id(),
+    ))
+    .unwrap();
+    File::write_to_path(context.virtual_file_system, task, path, &source)
+        .await
         .unwrap();
-        File::write_to_path(context.virtual_file_system, task, path, &source)
-            .await
-            .unwrap();
 
-        let mut guest = pin!(WasmExecutable::new(WamrEngine::DEFAULT).execute(
-            standard.duplicate().await.unwrap(),
-            vec!["--developer-mode".into(), path.into()],
-            Arc::new(ExecutionControl::new()),
-        ));
-        core::future::poll_fn(|context| {
-            let _guard = manager.try_lock().expect("graphics lock is free");
-            assert!(guest.as_mut().poll(context).is_pending());
-            Poll::Ready(())
-        })
-        .await;
-        let result = embassy_time::with_timeout(embassy_time::Duration::from_secs(3), guest)
-            .await
-            .expect("guest did not resume after releasing the graphics lock");
-        assert_eq!(result.unwrap_err().get(), 20);
-    }
+    let mut guest = pin!(WasmExecutable::new(WamrEngine::DEFAULT).execute(
+        standard.duplicate().await.unwrap(),
+        vec!["--developer-mode".into(), path.into()],
+        Arc::new(ExecutionControl::new()),
+    ));
+    core::future::poll_fn(|context| {
+        let _guard = manager.try_lock().expect("graphics lock is free");
+        assert!(guest.as_mut().poll(context).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    let result = embassy_time::with_timeout(embassy_time::Duration::from_secs(3), guest)
+        .await
+        .expect("guest did not resume after releasing the graphics lock");
+    assert_eq!(result.unwrap_err().get(), 20);
 }
 
 #[task::test]
-async fn retry_abi_stops_window_wait_parked_on_busy_lock() {
+async fn a_stop_ends_a_window_wait_parked_on_a_busy_lock() {
     let mut standard = testing::initialize(false, false).await;
     let manager = support::manager().await;
     let context = support::context(&standard, Some(manager));
@@ -196,17 +182,13 @@ async fn retry_abi_stops_window_wait_parked_on_busy_lock() {
 
     let source = wat::parse_str(format!(
         r#"(module
-        (import "host" "xila_graphics_call_retry" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+        (import "xila_v1" "graphics_call" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
         (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
         (memory 512 1024 (pagesize 1))
-        (func $wait (param $timeout i32) (result i32) (local $status i32)
-            (loop $retry
-                (local.set $status
-                    (call $call (i32.const {wait}) (i32.load (i32.const 16)) (local.get $timeout)
-                        (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
-                        (i32.const 2) (i32.const 0)))
-                (br_if $retry (i32.eq (local.get $status) (i32.const -1))))
-            (local.get $status))
+        (func $wait (param $timeout i32) (result i32)
+            (call $call (i32.const {wait}) (i32.load (i32.const 16)) (local.get $timeout)
+                (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+                (i32.const 2) (i32.const 0)))
         (func (export "_start")
             (if (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
                      (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 16))
@@ -280,10 +262,10 @@ async fn two_guests_run_and_end_independently() {
     // Create a window, wait for its first close request and exit.
     let source = wat::parse_str(format!(
         r#"(module
-        (import "host" "xila_graphics_call_retry" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+        (import "xila_v1" "graphics_call" (func $call (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
         (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
         (memory 512 1024 (pagesize 1))
-        (func (export "_start") (local $status i32)
+        (func (export "_start")
             (if (call $call (i32.const {create}) (i32.const 0) (i32.const 0) (i32.const 0)
                      (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 16))
                 (then (call $exit (i32.const 8))))
@@ -292,13 +274,10 @@ async fn two_guests_run_and_end_independently() {
                     (call $call (i32.const {pop}) (i32.load (i32.const 16)) (i32.const 1)
                         (i32.const 64) (i32.const 40) (i32.const 32) (i32.const 0) (i32.const 0)
                         (i32.const 5) (i32.const 0)))))
-            (loop $retry
-                (local.set $status
-                    (call $call (i32.const {wait}) (i32.load (i32.const 16)) (i32.const -1)
-                        (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
-                        (i32.const 2) (i32.const 0)))
-                (br_if $retry (i32.eq (local.get $status) (i32.const -1))))
-            (call $exit (i32.add (i32.const 20) (local.get $status)))))"#,
+            (call $exit (i32.add (i32.const 20)
+                (call $call (i32.const {wait}) (i32.load (i32.const 16)) (i32.const -1)
+                    (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)
+                    (i32.const 2) (i32.const 0))))))"#,
         create = Function::WindowCreate.id(),
         pop = Function::WindowPopEvent.id(),
         wait = Function::WindowWaitEvent.id(),

@@ -86,7 +86,7 @@ pub(super) fn memory_block(source: &[u8], options: LaunchOptions) -> Result<(u32
 /// import, which a graphical program needs and a board without a screen does
 /// not have.
 pub(super) fn check_import(module: &str, name: &str, graphics: bool) -> Result<()> {
-    if !graphics && module == "host" && name == "xila_graphics_call_retry" {
+    if !graphics && module == "xila_v1" && name == "graphics_call" {
         return Err(Error::UnsupportedModule(
             "it needs graphics, and this board has no graphics support",
         ));

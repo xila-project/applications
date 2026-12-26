@@ -34,8 +34,8 @@ async fn host_call_applies_task_metrics_policy() {
     };
     let wasm = wat::parse_str(format!(
         r#"(module
-            (import "host" "xila_task_metrics"
-                (func $metrics (param {word} {word} {word} {word} {word}) (result i32)))
+            (import "xila_v1" "task_metrics"
+                (func $metrics (param i32 {word} {word} {word} {word} {word}) (result i32)))
             (memory (export "memory") {memory_type} 1)
             (func (export "_start")
                 {calls}))"#,
@@ -158,11 +158,12 @@ async fn cancellation_discards_a_suspended_task_metrics_call() {
     let wasm = wat::parse_str(format!(
         r#"(module
             (import "test" "enter" (func $enter))
-            (import "host" "xila_task_metrics"
-                (func $metrics (param {word} {word} {word} {word} {word}) (result i32)))
+            (import "xila_v1" "task_metrics"
+                (func $metrics (param i32 {word} {word} {word} {word} {word}) (result i32)))
             (memory (export "memory") {memory_type} 1)
             (func (export "_start")
                 call $enter
+                i32.const 1
                 {word}.const 8 {word}.const 32 {word}.const 1 {word}.const 96 {word}.const 1
                 call $metrics
                 drop

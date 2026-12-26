@@ -72,6 +72,7 @@ wamr_diagnostics = [
 host_common = [
   "dep:portable-atomic-util",
   "dep:wasmparser",
+  "dep:device",
   "dep:xila",
   "dep:getargs-derive",
   "dep:getargs",

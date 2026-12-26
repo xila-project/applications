@@ -16,17 +16,19 @@ use xila::{
     virtual_file_system::{File, SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
 
-use super::rights::right;
 use super::conformance_backend::{Backend as _, Val};
+use super::rights::right;
 use crate::host::wasi::context::PartialEntry;
-use crate::host::wasi::{DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext};
+use crate::host::wasi::{
+    DirectoryVariant, Error, FileSystemItem, FileVariant, Prestat, WasiContext,
+};
 use xila::task;
 
 const WAT: &str = include_str!("all_imports.wat");
 /// The Preview 1 guest, with the Xila extension `fd_control`.
 fn guest_with_control() -> String {
     let import = r#"(module
-(import "wasi_snapshot_preview1" "fd_control"
+(import "xila_v1" "fd_control"
   (func $fd_control (param i32 i32 i32 i32 i32 i32) (result i32)))
 "#;
     let export = r#"(func (export "fd_control") (param i32 i32 i32 i32 i32 i32) (result i32)
@@ -494,7 +496,9 @@ async fn the_guest_imports_every_preview_one_function_and_each_one_is_provided()
         .lines()
         .filter_map(|line| line.trim().strip_prefix("(import "))
         .map(|import| {
-            let import = import.strip_prefix("\"wasi_snapshot_preview1\" \"").unwrap();
+            let import = import
+                .strip_prefix("\"wasi_snapshot_preview1\" \"")
+                .unwrap();
             assert!(import.contains("(func "));
             import[..import.find('"').unwrap()].into()
         })
@@ -719,8 +723,15 @@ async fn fd_readdir_truncates_a_name_longer_than_the_buffer() {
     // The retry uses the kept entry: a changed name in the host reaches the guest.
     readdir(&mut guest, 40, 2);
     let kept = "k".repeat(100);
-    partial_entry(&mut guest, directory).as_mut().unwrap().entry.name = kept.clone();
-    assert_eq!(directory_records(&readdir(&mut guest, 24 + 100, 2))[0].2, kept);
+    partial_entry(&mut guest, directory)
+        .as_mut()
+        .unwrap()
+        .entry
+        .name = kept.clone();
+    assert_eq!(
+        directory_records(&readdir(&mut guest, 24 + 100, 2))[0].2,
+        kept
+    );
 
     // Another cookie drops the entry that the host kept.
     readdir(&mut guest, 40, 2);
@@ -742,7 +753,9 @@ fn partial_entry(guest: &mut Guest, directory: i32) -> &mut Option<Box<PartialEn
 }
 
 fn partial_cookie(guest: &mut Guest, directory: i32) -> Option<u64> {
-    partial_entry(guest, directory).as_ref().map(|partial| partial.cookie)
+    partial_entry(guest, directory)
+        .as_ref()
+        .map(|partial| partial.cookie)
 }
 
 #[task::test]
@@ -1881,15 +1894,7 @@ async fn path_link_checks_everything_and_reports_that_hard_links_are_unsupported
     assert_eq!(
         guest.call(
             "path_link",
-            &[
-                i(99),
-                i(1),
-                pointer,
-                length,
-                i(ROOT),
-                other,
-                other_length
-            ]
+            &[i(99), i(1), pointer, length, i(ROOT), other, other_length]
         ),
         errno(Error::Badf)
     );
@@ -2802,7 +2807,12 @@ async fn poll_oneoff_sleeps_on_a_relative_clock_subscription() {
     let status = guest
         .call_waiting(
             "poll_oneoff",
-            &[i(SUBSCRIPTION as i32), i(EVENT as i32), i(1), i(COUNT as i32)],
+            &[
+                i(SUBSCRIPTION as i32),
+                i(EVENT as i32),
+                i(1),
+                i(COUNT as i32),
+            ],
         )
         .await;
     assert_eq!(status, 0);
@@ -2820,7 +2830,9 @@ async fn guest_with_pipe(
     state: xila::file_system::StateFlags,
 ) -> (Guest, File<'static>) {
     let mut guest = Guest::new().await;
-    let (reader, writer) = File::create_unnamed_pipe(guest.vfs, 64, state).await.unwrap();
+    let (reader, writer) = File::create_unnamed_pipe(guest.vfs, 64, state)
+        .await
+        .unwrap();
     let (item, other) = if descriptor == 0 {
         let file = reader.into_synchronous_file();
         (FileSystemItem::StandardInput(FileVariant { file }), writer)
@@ -2839,8 +2851,7 @@ const PIPE_TRANSFER: [Val; 3] = [Val::I32(1100), Val::I32(1), Val::I32(1108)];
 
 #[task::test]
 async fn a_nonblocking_read_of_an_empty_standard_input_is_try_again_without_suspension() {
-    let (mut guest, _writer) =
-        guest_with_pipe(0, xila::file_system::StateFlags::NonBlocking).await;
+    let (mut guest, _writer) = guest_with_pipe(0, xila::file_system::StateFlags::NonBlocking).await;
     let [vectors, count, moved] = PIPE_TRANSFER;
     assert_eq!(
         guest.call("fd_read", &[i(0), vectors, count, moved]),
@@ -2851,19 +2862,16 @@ async fn a_nonblocking_read_of_an_empty_standard_input_is_try_again_without_susp
 
 #[task::test]
 async fn a_blocking_read_of_standard_input_waits_for_the_bytes() {
-    let (mut guest, mut writer) =
-        guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
     guest.backend.wasi().files.get_mut(&0).unwrap().rights.1 = 0;
     let [vectors, count, moved] = PIPE_TRANSFER;
     let arguments = [i(0), vectors, count, moved];
-    let (status, written) = embassy_futures::join::join(
-        guest.call_waiting("fd_read", &arguments),
-        async {
+    let (status, written) =
+        embassy_futures::join::join(guest.call_waiting("fd_read", &arguments), async {
             xila::task::sleep(core::time::Duration::from_millis(20)).await;
             writer.write(b"typed").await
-        },
-    )
-    .await;
+        })
+        .await;
     assert_eq!(written, Ok(5));
     assert_eq!(status, 0);
     assert_eq!(guest.u32_at(1108), 5);
@@ -2888,8 +2896,7 @@ async fn a_blocking_read_of_standard_input_waits_for_the_bytes() {
 
 #[task::test]
 async fn a_blocking_write_waits_for_space() {
-    let (mut guest, mut reader) =
-        guest_with_pipe(1, xila::file_system::StateFlags::empty()).await;
+    let (mut guest, mut reader) = guest_with_pipe(1, xila::file_system::StateFlags::empty()).await;
     guest.put(1200, &[b'a'; 16]);
     let [vectors, count, moved] = PIPE_TRANSFER;
     let arguments = [i(1), vectors, count, moved];
@@ -2922,15 +2929,13 @@ async fn a_stop_during_a_wait_ends_the_call_and_closes_the_file() {
     let [vectors, count, moved] = PIPE_TRANSFER;
     let arguments = [i(0), vectors, count, moved];
     // The deadline makes the test fail when the host ignores the stop.
-    let outcome = embassy_futures::select::select(
-        guest.backend.run("fd_read", &arguments, false),
-        async {
+    let outcome =
+        embassy_futures::select::select(guest.backend.run("fd_read", &arguments, false), async {
             xila::task::sleep(core::time::Duration::from_millis(20)).await;
             control.request_stop();
             xila::task::sleep(core::time::Duration::from_secs(5)).await;
-        },
-    )
-    .await;
+        })
+        .await;
     let embassy_futures::select::Either::First(result) = outcome else {
         panic!("the stop did not end the wait");
     };
@@ -3005,7 +3010,10 @@ async fn empty_vectors_do_not_wait_and_are_skipped() {
     guest.put(1104, &16u32.to_le_bytes());
     for count in [0, 1] {
         guest.put(1108, &7u32.to_le_bytes());
-        assert_eq!(guest.call("fd_read", &[i(0), i(1092), i(count), i(1108)]), 0);
+        assert_eq!(
+            guest.call("fd_read", &[i(0), i(1092), i(count), i(1108)]),
+            0
+        );
         assert_eq!(guest.u32_at(1108), 0);
     }
     assert_eq!(guest.backend.suspensions(), 0);
@@ -3030,8 +3038,9 @@ struct SlowDevice {
     busy: bool,
 }
 
+// A command of the guest list with the read direction.
 const DOUBLE: xila::file_system::ControlCommandIdentifier =
-    xila::file_system::ControlCommandIdentifier::new_read::<u32, u32>(b'X', 9);
+    <device::audio::GET_WRITABLE as xila::file_system::ControlCommand>::IDENTIFIER;
 
 impl xila::file_system::MountOperations for SlowDevice {}
 impl xila::file_system::DirectCharacterDevice for SlowDevice {}
@@ -3108,7 +3117,10 @@ fn double_arguments() -> [Val; 6] {
 #[task::test]
 async fn a_blocking_control_waits_for_the_device() {
     let mut guest = guest_with_slow_device(false).await;
-    assert_eq!(guest.call_waiting("fd_control", &double_arguments()).await, 0);
+    assert_eq!(
+        guest.call_waiting("fd_control", &double_arguments()).await,
+        0
+    );
     assert_eq!(guest.u32_at(1216), 42);
     assert_eq!(guest.backend.suspensions(), 1);
 }
@@ -3303,7 +3315,9 @@ async fn random_get_fills_the_guest_buffer_in_fixed_chunks() {
     let mut guest = Guest::new().await;
     // No device: the call fails after its suspension.
     assert_eq!(
-        guest.call_waiting("random_get", &[i(BUFFER as i32), i(16)]).await,
+        guest
+            .call_waiting("random_get", &[i(BUFFER as i32), i(16)])
+            .await,
         errno(Error::Io)
     );
     for path in ["/devices", "/devices/random"] {

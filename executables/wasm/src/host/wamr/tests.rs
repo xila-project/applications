@@ -1,7 +1,7 @@
 extern crate std;
 
 use super::*;
-use wamr_rust_sdk::interpreter::Error as InterpreterError;
+use wamr_rust_sdk::interpreter::{Arguments, Caller, Error as InterpreterError};
 
 struct Recursion {
     source: Arc<[u8]>,
@@ -114,12 +114,12 @@ fn native_stack_margin_is_capped_at_half_the_stack() {
 
 #[test]
 fn a_runner_without_graphics_refuses_the_graphics_import() {
-    let refusal = admission::check_import("host", "xila_graphics_call_retry", false);
+    let refusal = admission::check_import("xila_v1", "graphics_call", false);
     assert!(
         matches!(refusal, Err(Error::UnsupportedModule(message)) if message.contains("no graphics"))
     );
-    assert!(admission::check_import("host", "xila_graphics_call_retry", true).is_ok());
-    assert!(admission::check_import("host", "xila_task_metrics", false).is_ok());
+    assert!(admission::check_import("xila_v1", "graphics_call", true).is_ok());
+    assert!(admission::check_import("xila_v1", "task_metrics", false).is_ok());
 }
 
 #[test]

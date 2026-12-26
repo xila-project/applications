@@ -1,10 +1,11 @@
-//! Generic WASI descriptor operations not exposed by `std`.
+//! Descriptor control commands, which WASI and `std` do not provide.
 
-/// Runs a file-system-specific control command on an open descriptor.
+/// Runs a file-system-specific control command on an open descriptor. The host
+/// accepts only the commands of its list and returns `ENOTSUP` for all others.
 ///
 /// `input` and `output` must point to guest memory, use 16-byte-aligned
 /// storage, and not overlap. The host validates both spans and limits payloads
-/// to 256 bytes. The command is opaque to WASI and forwarded to the file.
+/// to 256 bytes.
 ///
 /// # Safety
 ///
@@ -20,26 +21,17 @@ pub unsafe fn fd_control(
     output: *mut u8,
     output_length: u32,
 ) -> i32 {
-    #[link(wasm_import_module = "wasi_snapshot_preview1")]
+    #[link(wasm_import_module = "xila_v1")]
     unsafe extern "C" {
         fn fd_control(
             fd: i32,
             command: u32,
-            input: u32,
+            input: *const u8,
             input_length: u32,
-            output: u32,
+            output: *mut u8,
             output_length: u32,
         ) -> i32;
     }
 
-    unsafe {
-        fd_control(
-            fd,
-            command,
-            input as usize as u32,
-            input_length,
-            output as usize as u32,
-            output_length,
-        )
-    }
+    unsafe { fd_control(fd, command, input, input_length, output, output_length) }
 }

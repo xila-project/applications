@@ -17,9 +17,10 @@ use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
 use wamr_rust_sdk::interpreter::Error as InterpreterError;
+#[cfg(not(feature = "task_metrics"))]
+use wamr_rust_sdk::interpreter::{Arguments, Caller};
 use wamr_rust_sdk::interpreter::{
-    Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
-    Module as RuntimeModule, Runtime,
+    Call, HostFunction, HostModule, Instance as RuntimeInstance, Module as RuntimeModule, Runtime,
 };
 use xila::{
     executable::ExecutableContext,
@@ -40,16 +41,11 @@ use super::{
 
 /// The imports of the engine. [`IMPORTS`] adds the WASI functions.
 pub(crate) const HOST_MODULE: HostModule<State> = HostModule {
-    name: c"host",
+    name: c"xila_v1",
     functions: &[
         #[cfg(feature = "graphics")]
-        HostFunction::new(
-            c"xila_graphics_call_retry",
-            c"(iiiiiiiiii)i",
-            graphics::call,
-        ),
-        HostFunction::new(c"xila_task_metrics", c"(iiiii)i", task_metrics_call),
-        HostFunction::new(c"hello", c"(i)", hello),
+        HostFunction::new(c"graphics_call", c"(iiiiiiiiii)i", graphics::call),
+        HostFunction::new(c"task_metrics", c"(iiiiii)i", task_metrics_call),
     ],
 };
 
@@ -104,11 +100,6 @@ impl State {
 #[cfg(not(feature = "task_metrics"))]
 fn task_metrics_call(_: Caller<'_, State>, _: Arguments<'_>) -> i32 {
     xila_task_metrics::STATUS_UNAVAILABLE
-}
-
-fn hello(_caller: Caller<'_, State>, arguments: Arguments<'_>) -> i32 {
-    xila::log::information!("Hello from WebAssembly! Got {}", arguments.i32(0).unwrap());
-    0
 }
 
 /// Returns the boundary of the native stack that runs guests on an ESP32 or
@@ -415,13 +406,11 @@ impl Engine for WamrEngine {
         }
         #[cfg(feature = "graphics")]
         if let Some(pending) = instance.data_mut().graphics.pending.take() {
-            graphics::complete_pending(instance, pending).await?;
-        } else {
-            task::yield_now().await;
+            let call = graphics::resume(instance, pending, guest.instruction_limit).await?;
+            return classify_call(instance.data(), call);
         }
-        #[cfg(not(feature = "graphics"))]
+        // The instruction budget stopped the guest.
         task::yield_now().await;
-
         instance.data().stop().check()?;
         let call = instance.resume(guest.instruction_limit);
         classify_call(instance.data(), call)
