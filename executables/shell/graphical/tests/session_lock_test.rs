@@ -11,7 +11,7 @@ testing_support::instantiate_global_allocator!();
 mod support;
 
 use core::{
-    ptr::null_mut,
+    ptr::{NonNull, null_mut},
     task::{Context, Poll},
 };
 use device::screen::{
@@ -28,7 +28,7 @@ use xila::{
         MountOperations, Size,
     },
     graphics::{
-        self, ScreenState,
+        self, ScreenState, Window,
         appearance::ScreenIdle,
         input::{Key, State},
         lvgl,
@@ -218,6 +218,13 @@ impl Form {
         with_lock(manager, || unsafe {
             core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(self.password)).count_bytes()
         })
+    }
+
+    /// Whether the shell read each event of the window of the form.
+    fn has_no_event(self, manager: &graphics::Manager) -> bool {
+        let window = NonNull::new(self.window.cast()).unwrap();
+        // SAFETY: the form is live under the lock.
+        with_lock(manager, || unsafe { Window::peek_event(window).is_none() })
     }
 
     async fn click(self, manager: &graphics::Manager) {
@@ -535,8 +542,11 @@ async fn only_the_password_opens_the_session_after_the_screen_turned_off() {
     });
     let password = testing::administrator_password();
     manager.inject_text(password).await.unwrap();
-    wait_for("the text of the password", async || {
-        (form.password_length(manager) == password.len()).then_some(())
+    // The window of the form queues one event for each typed character and drops
+    // `Enter` when its queue is full: wait until the shell read them.
+    wait_for("the shell to read the text of the password", async || {
+        (form.password_length(manager) == password.len() && form.has_no_event(manager))
+            .then_some(())
     })
     .await;
     manager.inject_key_press(Key::Next).await.unwrap();
