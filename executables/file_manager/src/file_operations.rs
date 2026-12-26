@@ -17,23 +17,53 @@ const PRIVATE_DIRECTORY: Permissions = match Permissions::from_octal(0o700) {
     None => unreachable!(),
 };
 
-/// The state that a long operation shares with the dialog that shows it.
+/// The part of an operation that runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Stage {
+    /// The action that the user selected.
+    #[default]
+    Action,
+    /// A move across file systems removes its source after the complete copy.
+    RemoveSource,
+    /// A copy that failed removes what it created. This stage does not stop.
+    Cleanup,
+}
+
+/// The state that a long operation shares with the dialog that shows it. The counters only grow.
 #[derive(Default)]
 pub(super) struct Progress {
     /// The user asked to stop.
     pub cancelled: Cell<bool>,
-    /// A copy that failed removes what it created. This step does not stop.
-    pub cleanup: Cell<bool>,
+    pub stage: Cell<Stage>,
+    /// Complete entries of the copy.
+    pub copied: Cell<u32>,
+    /// Bytes that the copy wrote.
+    pub bytes: Cell<u64>,
+    /// Entries that a deletion, or a later stage of a copy or a move, removed.
+    pub removed: Cell<u32>,
 }
 
 impl Progress {
+    fn count(counter: &Cell<u32>) {
+        counter.set(counter.get() + 1);
+    }
+
     /// Let other tasks and the dialog run, then stop a cancelled operation.
     async fn step(&self) -> Result<()> {
         yield_now().await;
-        if self.cancelled.get() && !self.cleanup.get() {
+        if self.cancelled.get() && self.stage.get() != Stage::Cleanup {
             return Err(io_error::Kind::Interrupted);
         }
         Ok(())
+    }
+
+    /// The entries that the present stage copied or removed.
+    pub fn items(&self) -> u32 {
+        match self.stage.get() {
+            // A copy removes nothing in this stage, and a deletion copies nothing.
+            Stage::Action => self.copied.get() + self.removed.get(),
+            Stage::RemoveSource | Stage::Cleanup => self.removed.get(),
+        }
     }
 
     /// Whether `error` comes from the cancellation.
@@ -86,8 +116,13 @@ impl Files<'_> {
         loop {
             self.2.step().await?;
             match self.0.remove(self.1, Path::from_str(&path)).await {
-                Ok(()) if path.len() == root_length => return Ok(()),
-                Ok(()) => path.truncate(split(&path).0.len()),
+                Ok(()) => {
+                    Progress::count(&self.2.removed);
+                    if path.len() == root_length {
+                        return Ok(());
+                    }
+                    path.truncate(split(&path).0.len());
+                }
                 Err(io_error::Kind::DirectoryNotEmpty) => {
                     // Try removal before descending. The VFS rejects removal
                     // of a mount or its ancestors before it checks emptiness.
@@ -152,9 +187,11 @@ impl Files<'_> {
 
         let mut created = false;
         if let Err(error) = self.copy_tree(&source, &destination, &mut created).await {
-            self.2.cleanup.set(true);
-            if created && self.delete(destination).await.is_err() {
-                return Err(Error::CopyRemains(error));
+            if created {
+                self.2.stage.set(Stage::Cleanup);
+                if self.delete(destination).await.is_err() {
+                    return Err(Error::CopyRemains(error));
+                }
             }
             return Err(if self.2.stopped(error) {
                 Error::CopyCancelled
@@ -163,6 +200,7 @@ impl Files<'_> {
             });
         }
         if move_entry {
+            self.2.stage.set(Stage::RemoveSource);
             self.delete(source).await.map_err(Error::SourceRemains)?;
         }
         Ok(())
@@ -217,6 +255,10 @@ impl Files<'_> {
             }
 
             *created = true;
+            // A directory counts below, when its content is complete.
+            if statistics.kind != Kind::Directory {
+                Progress::count(&self.2.copied);
+            }
 
             // Keep one directory cursor per ancestor and one open directory.
             // MAX_PATH bounds the depth, independent of the number of entries.
@@ -243,6 +285,7 @@ impl Files<'_> {
                 self.0
                     .set_permissions(self.1, destination.as_str(), permissions)
                     .await?;
+                Progress::count(&self.2.copied);
                 source.truncate(split(&source).0.len());
                 destination.truncate(split(&destination).0.len());
             }
@@ -296,6 +339,7 @@ impl Files<'_> {
                     }
                     remaining = &remaining[written..];
                 }
+                self.2.bytes.set(self.2.bytes.get() + size as u64);
             }
             output.flush().await?;
             output.close(self.0).await?;
@@ -304,8 +348,12 @@ impl Files<'_> {
         .await;
         // A part of a file must not look complete. When the removal fails, the caller removes
         // the tree again and reports what remains.
-        if result.is_err() && opened && self.0.remove(self.1, destination).await.is_err() {
-            *created = true;
+        if result.is_err() && opened {
+            self.2.stage.set(Stage::Cleanup);
+            match self.0.remove(self.1, destination).await {
+                Ok(()) => Progress::count(&self.2.removed),
+                Err(_) => *created = true,
+            }
         }
         result
     }
@@ -592,6 +640,7 @@ mod tests {
         for path in ["/tree/first", "/tree/second"] {
             File::write_to_path(vfs, task, path, &bytes).await.unwrap();
         }
+        let mut actual = Vec::new();
         let exists = async |path: &str| {
             vfs.get_link_statistics_for_task(task, &Path::from_str(path))
                 .await
@@ -603,11 +652,18 @@ mod tests {
         let files = Files(vfs, task, &progress);
         let copy = files.transfer("/tree/first", "/target", false);
         assert!(matches!(
-            cancel(&progress, copy, async || exists("/target/first").await).await,
+            cancel(&progress, copy, async || progress.bytes.get() > 0).await,
             Err(Error::CopyCancelled)
         ));
+        assert!(progress.bytes.get() < bytes.len() as u64);
+        assert_eq!(progress.copied.get(), 0);
+        assert_eq!(progress.removed.get(), 1);
+        assert_eq!(progress.stage.get(), Stage::Cleanup);
         assert!(!exists("/target/first").await);
-        assert!(exists("/tree/first").await);
+        File::read_from_path(vfs, task, "/tree/first", &mut actual)
+            .await
+            .unwrap();
+        assert_eq!(actual, bytes);
 
         let progress = Progress::default();
         let files = Files(vfs, task, &progress);
@@ -631,9 +687,18 @@ mod tests {
             files.transfer("/tree", "/small", true).await,
             Err(Error::FileSystem(io_error::Kind::NoSpace))
         ));
+        assert!(progress.bytes.get() > 0);
+        // One file is complete. The directory is not: its second file has no space.
+        assert_eq!(progress.copied.get(), 1);
+        assert_eq!(progress.removed.get(), 3);
+        assert_eq!(progress.stage.get(), Stage::Cleanup);
         assert!(!exists("/small/tree").await);
-        assert!(exists("/tree/first").await);
-        assert!(exists("/tree/second").await);
+        for path in ["/tree/first", "/tree/second"] {
+            File::read_from_path(vfs, task, path, &mut actual)
+                .await
+                .unwrap();
+            assert_eq!(actual, bytes);
+        }
 
         // A copy onto the parent of the source finds its own name and removes nothing.
         vfs.create_directory(task, &"/tree/tree").await.unwrap();
@@ -647,11 +712,82 @@ mod tests {
         let progress = Progress::default();
         let files = Files(vfs, task, &progress);
         let deletion = files.delete(String::from("/tree"));
-        let result = cancel(&progress, deletion, async || {
-            !exists("/tree/first").await || !exists("/tree/second").await
-        })
-        .await;
+        let result = cancel(&progress, deletion, async || progress.removed.get() > 0).await;
         assert_eq!(result, Err(io_error::Kind::Interrupted));
+        assert_eq!(progress.removed.get(), 1);
         assert!(exists("/tree").await);
+    }
+
+    #[task::test]
+    async fn a_move_counts_forward_and_a_cancelled_one_keeps_each_file() {
+        let context = testing::initialize(false, false).await.context;
+        let vfs = context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
+        for path in ["/tree", "/external"] {
+            vfs.create_directory(task, &path).await.unwrap();
+        }
+        let external = little_fs::FileSystem::new_format(
+            MemoryDevice::<512>::new_static(1024 * 512),
+            little_fs::Options::new(256),
+        )
+        .unwrap();
+        vfs.mount_file_system(external, "/external", task)
+            .await
+            .unwrap();
+        let bytes = vec![63; COPY_BUFFER_SIZE * 8];
+        for path in ["/tree/first", "/tree/second"] {
+            File::write_to_path(vfs, task, path, &bytes).await.unwrap();
+        }
+
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        let changes = Cell::new(0);
+        let observer = async {
+            let mut last = (0, 0, 0);
+            loop {
+                let now = (
+                    progress.copied.get(),
+                    progress.bytes.get(),
+                    progress.removed.get(),
+                );
+                assert!(now.0 >= last.0 && now.1 >= last.1 && now.2 >= last.2);
+                if now != last {
+                    changes.set(changes.get() + 1);
+                }
+                last = now;
+                yield_now().await;
+            }
+        };
+        let transfer = files.transfer("/tree", "/external", true);
+        assert!(matches!(
+            select(transfer, observer).await,
+            Either::First(Ok(()))
+        ));
+        // The observer sees the blocks one by one, not only the end of the operation.
+        assert!(changes.get() > 8);
+        assert_eq!(progress.stage.get(), Stage::RemoveSource);
+        assert_eq!(progress.copied.get(), 3);
+        assert_eq!(progress.bytes.get(), 2 * bytes.len() as u64);
+        assert_eq!(progress.removed.get(), 3);
+
+        // A move back that stops during the removal of its source keeps the complete copy.
+        let progress = Progress::default();
+        let files = Files(vfs, task, &progress);
+        let transfer = files.transfer("/external/tree", "/", true);
+        assert!(matches!(
+            cancel(&progress, transfer, async || progress.removed.get() > 0).await,
+            Err(Error::SourceRemains(io_error::Kind::Interrupted))
+        ));
+        assert_eq!(progress.removed.get(), 1);
+        let mut actual = Vec::new();
+        for path in ["/tree/first", "/tree/second"] {
+            File::read_from_path(vfs, task, path, &mut actual)
+                .await
+                .unwrap();
+            assert_eq!(actual, bytes);
+        }
+        vfs.get_link_statistics_for_task(task, &Path::from_str("/external/tree"))
+            .await
+            .unwrap();
     }
 }
