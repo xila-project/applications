@@ -786,15 +786,6 @@ impl Interface {
                     break;
                 }
             }
-            if !self.close_requested
-                && let Some(settings) = &mut self.settings
-            {
-                let mut context = Context {
-                    storage: self.storage.as_ref(),
-                    close_requested: &mut self.close_requested,
-                };
-                unsafe { settings.poll_import(&mut context)? };
-            }
             // Do not start a refresh, which can block until the network
             // timeout, once the window must close.
             if self.close_requested {
@@ -814,13 +805,7 @@ impl Interface {
             if self.settings.is_none() {
                 self.update_status()?;
             }
-            let timeout = if self
-                .settings
-                .as_ref()
-                .is_some_and(|settings| settings.is_importing())
-            {
-                50
-            } else if self.settings.is_some() {
+            let timeout = if self.settings.is_some() {
                 WAIT_WITHOUT_TIME_LIMIT
             } else {
                 let now = Instant::now();

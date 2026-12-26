@@ -16,43 +16,23 @@ pub struct Saved<'a> {
     pub endpoint: Option<&'a Endpoint>,
 }
 
-/// The token that the user gave on this settings screen.
-#[derive(Clone, Copy)]
-pub enum Input<'a> {
-    /// The text of the token field, empty when the user typed nothing.
-    Typed(&'a str),
-    /// The token read from a file the user chose.
-    Imported(&'a str),
-}
-
-/// The token of a request to `endpoint`: the input, or else the saved token.
-/// `saved` is `None` when there is none, or when the user deletes it.
-///
-/// The saved token stays with its server. This also holds for an imported
-/// token that equals it, because the user can choose the token file itself,
-/// or a copy of it, without knowing the token.
+/// The token of a request to `endpoint`: the typed one, or else the saved one.
+/// `typed` is the text of the token field. `saved` is `None` when there is none,
+/// or when the user deletes it. The saved token stays with its server.
 pub fn select<'a>(
-    input: Input<'a>,
+    typed: &'a str,
     saved: Option<Saved<'a>>,
     endpoint: &Endpoint,
 ) -> Result<&'a str> {
-    let moved = |saved: Saved<'_>| saved.endpoint != Some(endpoint);
-    let token = match (input, input_text(input), saved) {
-        (_, "", None) => return Err(Error::MissingToken),
-        (_, "", Some(saved)) if moved(saved) => return Err(Error::TokenForNewServer),
-        (_, "", Some(saved)) => saved.token,
-        (Input::Imported(_), token, Some(saved)) if token == saved.token && moved(saved) => {
+    let token = match (typed.trim(), saved) {
+        ("", None) => return Err(Error::MissingToken),
+        ("", Some(saved)) if saved.endpoint != Some(endpoint) => {
             return Err(Error::TokenForNewServer);
         }
-        (_, token, _) => token,
+        ("", Some(saved)) => saved.token,
+        (token, _) => token,
     };
     validate_token(token).map(|()| token)
-}
-
-fn input_text(input: Input<'_>) -> &str {
-    match input {
-        Input::Typed(text) | Input::Imported(text) => text.trim(),
-    }
 }
 
 #[cfg(test)]
@@ -70,7 +50,7 @@ mod tests {
             token: "secret",
             endpoint: Some(&home),
         });
-        let empty = Input::Typed(" ");
+        let empty = " ";
         assert_eq!(select(empty, saved, &home), Ok("secret"));
         // A trailing slash names the same server.
         assert_eq!(
@@ -88,20 +68,8 @@ mod tests {
                 Err(Error::TokenForNewServer),
                 "{url}"
             );
-            assert_eq!(
-                select(Input::Imported("secret"), saved, &endpoint(url)),
-                Err(Error::TokenForNewServer),
-                "{url}"
-            );
             // A token that the user knows can go anywhere.
-            assert_eq!(
-                select(Input::Typed("secret"), saved, &endpoint(url)),
-                Ok("secret")
-            );
-            assert_eq!(
-                select(Input::Imported("other"), saved, &endpoint(url)),
-                Ok("other")
-            );
+            assert_eq!(select("secret", saved, &endpoint(url)), Ok("secret"));
         }
     }
 
@@ -112,10 +80,7 @@ mod tests {
             token: "secret",
             endpoint: None,
         });
-        assert_eq!(
-            select(Input::Typed(""), saved, &home),
-            Err(Error::TokenForNewServer)
-        );
+        assert_eq!(select("", saved, &home), Err(Error::TokenForNewServer));
     }
 
     #[test]
@@ -125,14 +90,8 @@ mod tests {
             token: "secret",
             endpoint: Some(&home),
         });
-        assert_eq!(select(Input::Typed(" new "), saved, &home), Ok("new"));
-        assert_eq!(
-            select(Input::Typed("two words"), saved, &home),
-            Err(Error::ImportInvalid)
-        );
-        assert_eq!(
-            select(Input::Typed(""), None, &home),
-            Err(Error::MissingToken)
-        );
+        assert_eq!(select(" new ", saved, &home), Ok("new"));
+        assert_eq!(select("two words", saved, &home), Err(Error::InvalidToken));
+        assert_eq!(select("", None, &home), Err(Error::MissingToken));
     }
 }
