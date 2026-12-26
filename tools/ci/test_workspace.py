@@ -9,6 +9,7 @@ import tempfile
 import tomllib
 import unittest
 
+from inventory import validate_manifests
 from locked_revision import locked_revision
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -194,7 +195,7 @@ class ApplicationPolicy(unittest.TestCase):
     def test_packaging_of_all_applications_continues_after_a_failure(self):
         result = self.run_packaging('all', 'false')
         self.assertEqual(result.returncode, 1)
-        for application in (*GUESTS, 'modbus_mqtt', 'sensor_node'):
+        for application in (*GUESTS, 'modbus_mqtt', 'sensor_node', 'web_server'):
             self.assertIn(f'ci:stage-package {application} ', result.stdout)
         self.assertNotIn('ci:verify-package clock', result.stdout)
         self.assertIn('::error::packaging failed for: clock\n', result.stdout)
@@ -352,6 +353,10 @@ class ApplicationPolicy(unittest.TestCase):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
         self.assertIn('mise run ci:abi', ci)
         self.assertNotIn('dtolnay/rust-toolchain', ci)
+
+    def test_the_native_programs_are_packaged(self):
+        names = [f"xila-{name.replace('_', '-')}" for name in validate_manifests.NATIVE_SERVICES]
+        self.assertEqual(manifest('mise.toml')['tasks']['build:native']['run'].split()[2:], names)
 
     def test_workspace_actions_share_one_pinned_revision(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()

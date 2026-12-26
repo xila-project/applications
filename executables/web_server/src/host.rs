@@ -6,7 +6,7 @@ use xila_sys::{
     TcpListener, XILA_ADDRESS_IPV4, XILA_DIRECTORY_NO_FOLLOW, XILA_KIND_FILE, XILA_OPEN_NO_FOLLOW,
     XILA_OPEN_NON_BLOCKING, XILA_OPEN_READ, XILA_POLL_ERR, XILA_POLL_HUP, XILA_POLL_IN,
     XILA_POLL_OUT, XILA_POLL_TCP, XILA_POLL_TCP_LISTENER, XILA_RIGHT_READ, XILA_SHUTDOWN_WRITE,
-    XilaStartup, XilaSystemTable,
+    XILA_STATISTICS_NO_FOLLOW, XilaStartup, XilaSystemTable,
 };
 
 const NANOSECONDS_PER_MILLISECOND: u64 = 1_000_000;
@@ -52,6 +52,11 @@ impl<'a> Host<'a> {
         // SAFETY: the entry checked the table.
         let table = unsafe { &*startup.system_table };
         Self { startup, table }
+    }
+
+    /// The version of Xila that runs: the major and the minor number.
+    pub(crate) fn version(self) -> (u16, u16) {
+        ((self.table.version >> 16) as u16, self.table.version as u16)
     }
 
     /// The time since the start of the device.
@@ -143,10 +148,7 @@ impl<'a> Directory<'a> {
             pointer,
             size: 0,
         };
-        let mut statistics = Statistics {
-            size: size_of::<Statistics>() as u32,
-            ..Statistics::default()
-        };
+        let mut statistics = new_statistics();
         // SAFETY: the file is live and the output is local.
         check(unsafe { (table.file_get_statistics)(pointer, &mut statistics) })?;
         if statistics.kind != XILA_KIND_FILE {
@@ -154,6 +156,24 @@ impl<'a> Directory<'a> {
         }
         file.size = statistics.file_size;
         Ok(file)
+    }
+
+    pub(crate) fn has_entry(&self, name: &[u8]) -> bool {
+        let (table, mut statistics) = (self.host.table, new_statistics());
+        let (path, length) = (name.as_ptr().cast(), name.len());
+        let flags = XILA_STATISTICS_NO_FOLLOW;
+        // SAFETY: as for `open_directory`.
+        let status = unsafe {
+            (table.directory_get_statistics)(self.pointer, path, length, flags, &mut statistics)
+        };
+        status == Status::Ok
+    }
+}
+
+fn new_statistics() -> Statistics {
+    Statistics {
+        size: size_of::<Statistics>() as u32,
+        ..Statistics::default()
     }
 }
 

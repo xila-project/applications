@@ -1,5 +1,7 @@
 [vars]
 rust_version = "1.100.0"
+# The version of Core, for the native programs only. `tools/build_native.sh` compares them.
+nightly_version = "nightly-2026-10-12"
 node_version = "24.22.0"
 taplo_version = "0.10.0"
 nextest_version = "0.9.148"
@@ -17,6 +19,16 @@ run = "cargo check --locked --target wasm32-wasip1 -p xila-calculator -p xila-cl
 description = "Build and size-optimize the WASI application artifacts"
 tools."aqua:WebAssembly/binaryen" = "{{ vars.binaryen_version }}"
 run = "bash tools/build_applications.sh xila-calculator xila-clock xila-weather xila-pixel-painter xila-tile-merge xila-serpent xila-text-editor xila-synth xila-digits xila-story-writer xila-dashboard xila-home-assistant xila-shortcuts xila-hardware-lab xila-modbus-mqtt xila-sensor-node"
+
+[tasks."build:native"]
+description = "Build and check the native programs that packages install"
+tools.rust = { version = "{{ vars.nightly_version }}", profile = "minimal", components = [
+  "rust-src",
+], targets = [
+  "thumbv7em-none-eabihf",
+  "riscv32imac-unknown-none-elf",
+] }
+run = "bash tools/build_native.sh xila-web-server"
 
 [tasks."build:inventory"]
 description = "Write the component inventory (CycloneDX) of each built WASI application"
