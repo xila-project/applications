@@ -19,6 +19,7 @@ The shell has nine built-in commands with the names and the common options of Li
 3. **Passwords.** No option takes a password. The shell uses the prompt of `sudo`: it reads only from a terminal whose echo is off, and it erases the buffer. `passwd` for the own account first checks the current password, with the retry limit that login and `sudo` share.
 4. **Root task.** Each change runs in a task of its own with the root identity, and the task ends with the change. The shell task keeps its identity. Control+C does not stop a change that started.
 5. **Rules in Core.** Core refuses the removal of the last administrator, a reserved group and a primary group. The shell prints the error of Core. Only one message is different: when the home of a new account exists, the message names `/users/NAME`, because the error of Core has no path.
+6. **One copy of the code.** One table and one parser read the arguments of all commands. The check of a password for `sudo` and `passwd` and all changes are operations of one task. `passwd -S` reads one account record, not the list of all accounts. `id` and `groups` do not use `users::Manager::get_user_groups`, because it links the code of a tree that no other command needs. Settings and the login do not use this task, so a board without these commands grows by less than 100 bytes.
 
 Differences from Linux:
 
@@ -36,5 +37,5 @@ Differences from Linux:
 ## Impact on the design priorities
 
 - RAM: no static data. The state of a command exists only while it runs.
-- Flash memory: 45,960 bytes for the nine commands in a shell without its other default features. `passwd`, `id` and `groups` take 19,008 of these bytes. Measured on 25 December 2026 for `thumbv7em-none-eabihf` with `tools/size_probe`. Each board crate decides if it enables the feature. Without it, the shell has no code for these commands.
+- Flash memory: `passwd`, `id` and `groups` take 12,008 bytes in a shell without its other default features, and 12,800 bytes in an image with the features of a display board. Before the rule "One copy of the code", they took 19,632 and 20,032 bytes. The shared root task costs 80 and 32 bytes in the same images without the commands. Measured on 26 December 2026 for `thumbv7em-none-eabihf` with the code of `tools/size_probe`. The larger image has the shell, the graphical login, Settings and the package installer with the features of the WT32-SC01. Each board crate decides if it enables the feature. Without it, the shell has no code for these commands.
 - Security: a password is never in the arguments, the environment or the log. `sudo` logs the caller and the command.

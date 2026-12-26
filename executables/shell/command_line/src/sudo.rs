@@ -27,6 +27,8 @@ use crate::{
     execution::write_all,
     resolver::{self, resolve},
 };
+#[cfg(feature = "account-commands")]
+use alloc::boxed::Box;
 use alloc::{
     string::{String, ToString},
     vec::Vec,
@@ -119,7 +121,7 @@ enum Command {
     #[cfg(feature = "time-zone-command")]
     TimeZone,
     #[cfg(feature = "account-commands")]
-    Account(crate::accounts::Command),
+    Account(crate::accounts::Arguments),
 }
 
 /// Result of one `sudo` or account command, as written to the system log.
@@ -332,11 +334,29 @@ pub(crate) fn wipe(bytes: &mut Vec<u8>) {
     bytes.clear();
 }
 
-/// Outcome of checking a password in the authentication task.
-enum Verification {
-    Accepted(UserIdentifier),
-    Rejected(authentication::Error),
-    Failed,
+/// What a root task of the Shell does. The code of a task exists again for each
+/// type of future, so all operations have one type.
+pub(crate) enum RootOperation {
+    /// Check the password of a user.
+    Authenticate {
+        user_name: String,
+        password: Password,
+    },
+    /// Do an account command. `checked` is the caller of `passwd` who gave the
+    /// current password.
+    #[cfg(feature = "account-commands")]
+    Account {
+        arguments: crate::accounts::Arguments,
+        checked: Option<UserIdentifier>,
+        password: Password,
+    },
+}
+
+/// The result of a [`RootOperation`].
+pub(crate) enum RootOutput {
+    User(UserIdentifier),
+    #[cfg(feature = "account-commands")]
+    Text(String),
 }
 
 impl Shell {
@@ -422,11 +442,13 @@ impl Shell {
             }
             #[cfg(feature = "account-commands")]
             Some(crate::commands::UserCommandKind::Account(kind)) => {
-                if let Err(error) = crate::accounts::check(kind, command, target, true) {
-                    audit(Outcome::InvalidUsage);
-                    return Err(error);
+                match crate::accounts::check(kind, command, target, true) {
+                    Ok(arguments) => Command::Account(arguments),
+                    Err(error) => {
+                        audit(Outcome::InvalidUsage);
+                        return Err(error);
+                    }
                 }
-                Command::Account(kind)
             }
             Some(_) => {
                 audit(Outcome::BuiltIn);
@@ -512,11 +534,8 @@ impl Shell {
                 }
             },
             #[cfg(feature = "account-commands")]
-            Command::Account(kind) => {
-                if let Err(error) = self
-                    .run_account_command(kind, command, target, &mut None)
-                    .await
-                {
+            Command::Account(arguments) => {
+                if let Err(error) = self.run_account_command(arguments, target, &mut None).await {
                     audit(Outcome::Completed(error.command_status()));
                     return Err(error);
                 }
@@ -583,19 +602,23 @@ impl Shell {
 
         // Counted before the check, and cleared only by a success.
         attempt.record_failure(time_manager.monotonic_now());
-        match self.verify_password(caller_name.into(), password).await {
-            Verification::Accepted(identifier) if identifier == caller => {
+        let operation = RootOperation::Authenticate {
+            user_name: caller_name.into(),
+            password,
+        };
+        match self.run_as_root(operation).await {
+            Some(Ok(RootOutput::User(identifier))) if identifier == caller => {
                 attempt.record_success();
                 Ok(())
             }
-            Verification::Rejected(error @ authentication::Error::InvalidPassword) => {
+            Some(Err(error @ authentication::Error::InvalidPassword)) => {
                 Err((Outcome::WrongPassword, Error::AuthenticationFailed(error)))
             }
-            Verification::Rejected(error) => Err((
+            Some(Err(error)) => Err((
                 Outcome::AuthenticationError,
                 Error::AuthenticationFailed(error),
             )),
-            Verification::Accepted(_) | Verification::Failed => {
+            Some(Ok(_)) | None => {
                 Err((Outcome::AuthenticationError, Error::FailedToExecuteCommand))
             }
         }
@@ -667,44 +690,58 @@ impl Shell {
         }
     }
 
-    /// Check `password` for `user_name`. The password is erased when the
-    /// check ends, or when the task cannot be started.
+    /// Run `operation` in a task of [`shell_authentication::run_as_root`] and
+    /// wait for it. Return `None` when the task cannot start.
     ///
-    /// Account records are readable by root only, so the check runs in a task
-    /// of [`shell_authentication::run_as_root`]; the Shell's task keeps its
-    /// identity.
-    async fn verify_password(&self, user_name: String, password: Password) -> Verification {
+    /// Account records are readable by root only. The Shell's task keeps its
+    /// identity. A password in `operation` is erased when the operation ends,
+    /// or when the task cannot be started.
+    pub(crate) async fn run_as_root(
+        &self,
+        operation: RootOperation,
+    ) -> Option<authentication::Result<RootOutput>> {
         let context = self.context;
         let task_manager = context.task_manager;
         shell_authentication::run_as_root(
             task_manager,
             self.task,
-            "Shell sudo authentication",
+            "Shell root operation",
             move |task| async move {
-                // A password that is not UTF-8 cannot match any account.
-                let Some(text) = password.as_str() else {
-                    return Verification::Rejected(authentication::Error::InvalidPassword);
-                };
-                let authentication_context = authentication::Context {
+                let context = authentication::Context {
                     virtual_file_system: context.virtual_file_system,
                     task_manager,
                     users_manager: context.users_manager,
                     task,
                 };
-                match authentication::user::authenticate_user(
-                    &authentication_context,
-                    &user_name,
-                    text,
-                )
-                .await
-                {
-                    Ok(identifier) => Verification::Accepted(identifier),
-                    Err(error) => Verification::Rejected(error),
+                match operation {
+                    RootOperation::Authenticate {
+                        user_name,
+                        password,
+                    } => {
+                        // A password that is not UTF-8 cannot match any account.
+                        let Some(text) = password.as_str() else {
+                            return Err(authentication::Error::InvalidPassword);
+                        };
+                        authentication::user::authenticate_user(&context, &user_name, text)
+                            .await
+                            .map(RootOutput::User)
+                    }
+                    #[cfg(feature = "account-commands")]
+                    RootOperation::Account {
+                        arguments,
+                        checked,
+                        password,
+                    } => {
+                        // Boxed, so that a password check does not reserve the
+                        // memory of a change.
+                        Box::pin(arguments.apply(&context, checked, &password))
+                            .await
+                            .map(RootOutput::Text)
+                    }
                 }
             },
         )
         .await
-        .unwrap_or(Verification::Failed)
     }
 }
 

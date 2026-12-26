@@ -1535,6 +1535,26 @@ impl LoginTerminalState {
         *self.pause_after.lock().unwrap() = None;
     }
 
+    /// Wait until the Shell has read `expected` bytes, which it must not exceed.
+    async fn wait_for_pause(&self, expected: usize) {
+        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(5);
+        loop {
+            let actual = self.read_count();
+            assert!(
+                actual <= expected,
+                "Shell read {actual} bytes. Expected a pause at {expected} bytes."
+            );
+            if actual == expected {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Shell timed out waiting for the pause at {expected} bytes. Read {actual} bytes."
+            );
+            xila::task::sleep(core::time::Duration::from_millis(1)).await;
+        }
+    }
+
     /// Number of bytes read so far.
     fn read_count(&self) -> usize {
         self.input.lock().unwrap().1.len()
@@ -1752,25 +1772,9 @@ async fn login_goes_back_to_the_normal_login_when_another_login_creates_the_firs
     let task = shell.task;
 
     let (first_result, other_user) = join(shell.authenticate(), async {
-        // Wait until the Shell has read the first two lines and is at the
-        // confirmation prompt.
-        let expected = first_form.len();
-        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(5);
-        loop {
-            let actual = state.read_count();
-            assert!(
-                actual <= expected,
-                "Shell read {actual} bytes. Expected a pause at {expected} bytes."
-            );
-            if actual == expected {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "Shell timed out waiting for the pause at {expected} bytes. Read {actual} bytes."
-            );
-            xila::task::sleep(core::time::Duration::from_millis(1)).await;
-        }
+        // The Shell has read the first two lines and is at the confirmation
+        // prompt.
+        state.wait_for_pause(first_form.len()).await;
         let authentication_context = xila::authentication::Context {
             virtual_file_system: context.virtual_file_system,
             task_manager: context.task_manager,
@@ -2767,6 +2771,101 @@ async fn passwd_checks_the_current_password_of_the_caller() {
         run_account_line(shell, (user, group), "passwd", 0).await;
     }
     assert_eq!(terminal.echo_per_byte(), vec![false; input.len()]);
+}
+
+#[cfg(feature = "account-commands")]
+#[task::test]
+async fn passwd_changes_only_the_account_that_was_checked() {
+    use embassy_futures::join::join;
+    use xila::authentication::{management, user as accounts};
+
+    // The password of the two new accounts.
+    let other_password = || "o".repeat(5);
+    let attempt = "secret\nnew\nnew\n";
+    let input = attempt.repeat(2);
+    let (mut shell, terminal, user, group) =
+        sudo_shell("account_checked", false, input.as_bytes()).await;
+    let shell = &mut shell;
+    let (context, task) = (shell.context, shell.task);
+    let error = xila::authentication::Error::UnknownAccount;
+    let error = format!("{}\n", crate::Error::AccountChangeFailed(error));
+
+    // During the first attempt, the account gets another name. During the
+    // second one, one new account gets its identifier and one gets its name.
+    for is_replaced in [false, true] {
+        // The confirmation prompt comes after the check of the current password.
+        let pause = terminal.read_count() + "secret\nnew\n".len();
+        terminal.pause_after(pause);
+        let administrator = async {
+            terminal.wait_for_pause(pause).await;
+            let change = move |task| async move {
+                let context = xila::authentication::Context {
+                    virtual_file_system: context.virtual_file_system,
+                    task_manager: context.task_manager,
+                    users_manager: context.users_manager,
+                    task,
+                };
+                if !is_replaced {
+                    return management::rename_account(
+                        &context,
+                        "account_checked",
+                        "account_renamed",
+                    )
+                    .await;
+                }
+                management::delete_account(&context, "account_renamed", false).await?;
+                accounts::create_user(&context, "account_second", &other_password(), Some(user))
+                    .await?;
+                accounts::create_user(&context, "account_renamed", &other_password(), None)
+                    .await
+                    .map(|_| ())
+            };
+            shell_authentication::run_as_root(context.task_manager, task, "Change", change)
+                .await
+                .unwrap()
+                .unwrap();
+            terminal.resume();
+            // Poll the Shell again.
+            xila::task::sleep(core::time::Duration::from_millis(1)).await;
+        };
+        let (output, ()) = join(
+            run_account_line(shell, (user, group), "passwd", 1),
+            administrator,
+        )
+        .await;
+        assert_eq!(output, error);
+    }
+
+    assert_eq!(terminal.unread(), b"");
+    become_root(shell);
+    let context = xila::authentication::Context {
+        virtual_file_system: context.virtual_file_system,
+        task_manager: context.task_manager,
+        users_manager: context.users_manager,
+        task,
+    };
+    // Neither new account has the new password.
+    for name in ["account_second", "account_renamed"] {
+        accounts::authenticate_user(&context, name, &other_password())
+            .await
+            .unwrap();
+    }
+}
+
+#[cfg(feature = "account-commands")]
+#[task::test]
+async fn passwd_refuses_a_new_password_that_is_not_text() {
+    let input = b"secret\n\xff\n\xff\nsecret\nnew\nnew\n";
+    let (mut shell, terminal, user, group) = sudo_shell("account_text", false, input).await;
+    let shell = &mut shell;
+
+    assert_eq!(
+        run_account_line(shell, (user, group), "passwd", 1).await,
+        format!("{}\n", crate::Error::InvalidUtf8Input)
+    );
+    // The current password did not change.
+    run_account_line(shell, (user, group), "passwd", 0).await;
+    assert_eq!(terminal.unread(), b"");
 }
 
 #[cfg(feature = "account-commands")]
