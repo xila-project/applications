@@ -52,6 +52,24 @@ pub struct Options<'a> {
     pub allow_services: bool,
 }
 
+/// Reinstall the previous version recorded in the origin of one package.
+#[cfg(feature = "package-rollback")]
+#[derive(Debug, Clone, PartialEq, Eq, GetArgs)]
+pub struct Rollback<'a> {
+    /// Package name, e.g. dev.xila.clock.
+    pub name: &'a str,
+    /// Local archive only: path to the previous .xpk file.
+    pub archive: Option<&'a str>,
+    /// Local archive only: verify with the pinned developer public key file.
+    #[arg(long = "public-key")]
+    pub public_key: Option<&'a str>,
+    /// Accept the services of the package: they start at each boot and run as a
+    /// user of their own.
+    #[cfg(feature = "package-services")]
+    #[arg(long = "allow-services")]
+    pub allow_services: bool,
+}
+
 /// What `Install::package` designates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
@@ -200,6 +218,9 @@ pub enum Command<'a> {
         /// Package name, e.g. dev.xila.clock.
         name: &'a str,
     },
+    /// Reinstall the previous version recorded in the origin of a package.
+    #[cfg(feature = "package-rollback")]
+    Rollback(Rollback<'a>),
     /// Finish or undo an interrupted package operation.
     Recover,
     /// List installed application bundles.
@@ -474,5 +495,59 @@ mod tests {
         assert!(Cli::HELP.contains("recover"));
         assert!(Cli::HELP.contains("info"));
         assert!(Cli::HELP.contains("search"));
+        #[cfg(feature = "package-rollback")]
+        assert!(Cli::HELP.contains("rollback"));
+        #[cfg(not(feature = "package-rollback"))]
+        assert!(!Cli::HELP.contains("rollback"));
+    }
+
+    #[cfg(feature = "package-rollback")]
+    #[test]
+    fn rollback_command_parses_repository_and_local_forms() {
+        let input = args(&["rollback", "dev.xila.clock"]);
+        assert_eq!(
+            parse(&input),
+            Ok(Command::Rollback(Rollback {
+                name: "dev.xila.clock",
+                archive: None,
+                public_key: None,
+                #[cfg(feature = "package-services")]
+                allow_services: false,
+            }))
+        );
+        let input = args(&[
+            "rollback",
+            "dev.xila.clock",
+            "/temporary/old.xpk",
+            "--public-key",
+            "/temporary/dev.pub",
+        ]);
+        assert_eq!(
+            parse(&input),
+            Ok(Command::Rollback(Rollback {
+                name: "dev.xila.clock",
+                archive: Some("/temporary/old.xpk"),
+                public_key: Some("/temporary/dev.pub"),
+                #[cfg(feature = "package-services")]
+                allow_services: false,
+            }))
+        );
+        assert!(parse(&args(&["rollback"])).is_err());
+        assert!(parse(&args(&["rollback", "dev.xila.clock", "--allow-untrusted"])).is_err());
+        assert!(
+            parse(&args(&[
+                "rollback",
+                "dev.xila.clock",
+                "--rotation",
+                "/2.json"
+            ]))
+            .is_err()
+        );
+    }
+
+    #[cfg(not(feature = "package-rollback"))]
+    #[test]
+    fn rollback_is_absent_without_the_feature() {
+        assert!(parse(&args(&["rollback", "dev.xila.clock"])).is_err());
     }
 }

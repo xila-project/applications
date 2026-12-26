@@ -295,7 +295,7 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
     for expected in [
         "example.xila.first: no repository has the address",
         "example.xila.foreign: example.xila.foreign 1.0.0 not found for",
-        "example.xila.changed: registry entry rejected: another archive",
+        "example.xila.changed: another archive than the pinned one",
         "example.xila.unlisted: example.xila.unlisted 1.0.0 not found for",
         "example.xila.native: example.xila.native was installed from a local archive",
         "failed packages: 5",
@@ -543,6 +543,36 @@ async fn removals_run_only_when_no_installation_failed() {
     let (succeeded, _, errors) = output(&device, local).await;
     assert!(succeeded, "{errors}");
     assert!(errors.contains("from a local archive"), "{errors}");
+}
+
+#[cfg(feature = "package-rollback")]
+#[task::test]
+async fn a_rollback_says_what_the_next_check_does() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let old = named(FIRST, "1.0.0", &developer);
+    let new = named(FIRST, "2.0.0", &developer);
+    registry.publish(&[&old, &new]);
+    for (number, release) in [(2, &old), (3, &new)] {
+        publish(&registry, &list(number, &[release]));
+        package(&mut device.standard, APPLY).await.unwrap();
+    }
+    let rollback = &["rollback", FIRST];
+    let (succeeded, _, errors) = output(&device, rollback).await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.contains("the next check restores"), "{errors}");
+    assert_eq!(version(&device, FIRST).await.as_deref(), Some("1.0.0"));
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(version(&device, FIRST).await.as_deref(), Some("2.0.0"));
+
+    let removal = FleetList {
+        remove: alloc::vec![FIRST.into()],
+        ..list(4, &[])
+    };
+    enrol(&device, &removal, false).await;
+    let (succeeded, _, errors) = output(&device, rollback).await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.contains("the next check removes it"), "{errors}");
 }
 
 #[cfg(feature = "package-updates")]
