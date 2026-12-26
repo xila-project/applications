@@ -20,7 +20,7 @@ for each user. You can also browse to a mounted SD card. Saving requires write
 permission for the destination.
 
 An optional first command-line argument names a drawing, which opens at the
-start. If it does not open, **Save as** suggests the default path. The default
+start. The File Manager uses it. If it does not open, **Save as** suggests the default path. The default
 path can name an existing drawing, and **Save as** replaces it. After a
 successful Open or Save as, the next picker starts at that file. Cancelling the
 picker keeps the drawing and path unchanged.
