@@ -437,9 +437,10 @@ pub(crate) mod tests {
                 .users_manager
                 .get_user_identifier("administrator")
                 .unwrap();
+            let guest = crate::tabs::network::tests::add_guest(context);
             for (user, found) in [
                 (administrator, true),
-                (UserIdentifier::new(1001), false),
+                (guest, false),
                 (UserIdentifier::ROOT, true),
             ] {
                 context.task_manager.set_user(task, user).unwrap();

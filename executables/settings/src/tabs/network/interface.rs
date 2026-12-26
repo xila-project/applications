@@ -578,9 +578,10 @@ mod tests {
             .users_manager
             .get_user_identifier("administrator")
             .unwrap();
+        let guest = crate::tabs::network::tests::add_guest(context);
         let graphics_manager = graphics::ffi_manager();
 
-        for (user, can_change) in [(UserIdentifier::new(1001), false), (administrator, true)] {
+        for (user, can_change) in [(guest, false), (administrator, true)] {
             tasks.set_user(task, user).unwrap();
             let interfaces = NetworkTab::new(context).read_interfaces().await.unwrap();
             assert_eq!(interfaces.len(), 1);

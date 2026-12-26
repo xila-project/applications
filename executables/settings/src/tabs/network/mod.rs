@@ -370,7 +370,20 @@ pub(crate) mod wifi;
 
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod tests {
-    use xila::{file_system::Permissions, users::names::SUDO_GROUP_IDENTIFIER};
+    use xila::{
+        file_system::Permissions,
+        users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER},
+    };
+
+    /// Register an account that is only in its own group. An open needs the
+    /// primary group of the user, thus an identifier alone is not sufficient.
+    pub(crate) fn add_guest(context: &xila::executable::ExecutableContext) -> UserIdentifier {
+        let (user, group) = (UserIdentifier::new(1001), GroupIdentifier::new(1001));
+        let users = context.users_manager;
+        users.add_group(group, "guest", &[user]).unwrap();
+        users.add_user(user, "guest", group, "/").unwrap();
+        user
+    }
 
     /// Let each user read the node, and only root and the `sudo` group change
     /// it. The task runs as root.
