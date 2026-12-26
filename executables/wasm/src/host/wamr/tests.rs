@@ -1,7 +1,7 @@
 extern crate std;
 
 use super::*;
-use wamr_rust_sdk::interpreter::Error as InterpreterError;
+use wamr_rust_sdk::interpreter::{Arguments, Caller, Error as InterpreterError};
 
 struct Recursion {
     source: Arc<[u8]>,

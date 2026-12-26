@@ -17,9 +17,10 @@ use core::num::NonZeroU32;
 
 use portable_atomic_util::Arc;
 use wamr_rust_sdk::interpreter::Error as InterpreterError;
+#[cfg(not(feature = "task_metrics"))]
+use wamr_rust_sdk::interpreter::{Arguments, Caller};
 use wamr_rust_sdk::interpreter::{
-    Arguments, Call, Caller, HostFunction, HostModule, Instance as RuntimeInstance,
-    Module as RuntimeModule, Runtime,
+    Call, HostFunction, HostModule, Instance as RuntimeInstance, Module as RuntimeModule, Runtime,
 };
 use xila::{
     executable::ExecutableContext,
