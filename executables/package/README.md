@@ -367,14 +367,15 @@ sudo package fleet apply
 package fleet status
 ```
 
-Two files in `/configuration/system/packages/` put the device in a fleet:
+Three files in `/configuration/system/packages/` put the device in a fleet:
 
 | File | Content |
 |---|---|
 | `fleet.json` | The address, the fleet, the group, the public key, and the approval of services |
 | `fleet.list` | The last accepted list with its signature |
+| `fleet.credential` | Optional: the value of the `Authorization` header for the fleet source |
 
-`xila-package fleet device` writes them on a computer, after it verified the
+`xila-package fleet device` writes the first two on a computer, after it verified the
 list. It also shows the packages, because the device asks no question: the owner of the
 fleet key can select the programs of this device. An installation still needs a
 configured repository, its signed entry and the package key.
@@ -395,11 +396,35 @@ Without `fleet.json`, the device is in no fleet. `mv` gives the complete file it
 one step, so a power cut during the copies leaves the device outside the fleet. Then do
 the steps again.
 
+If the fleet source asks for a credential, add these steps. Before you move the files,
+make a directory on the device that no other user can read:
+
+```text
+mkdir /temporary/fleet
+chmod 0700 /temporary/fleet
+```
+
+Move `fleet.credential` to this directory. Before the step with `mv`, copy it into a file
+that already has the mode 0600, because `cp` keeps the mode of an existing file. Then
+remove the first copy:
+
+```text
+sudo touch fleet.credential
+sudo chmod 0600 fleet.credential
+sudo cp /temporary/fleet/fleet.credential fleet.credential
+sudo rm /temporary/fleet/fleet.credential
+```
+
+The device sends the credential only to the fleet source, and refuses each redirect of
+this source. A device in another fleet must leave it first: the device could otherwise
+send the new credential to the earlier fleet source.
+
 To leave the fleet, remove `fleet.json` first. The packages stay:
 
 ```text
 sudo rm /configuration/system/packages/fleet.json
 sudo rm /configuration/system/packages/fleet.list
+sudo rm /configuration/system/packages/fleet.credential
 ```
 
 The device verifies `fleet.list` with the key of `fleet.json` at each check:
@@ -431,12 +456,15 @@ that differs from the list, it reads the root, the index and the registry entry 
 each with its signature: six HTTPS requests, then the archive. The index can have up to
 256 KiB. A refused package repeats these requests at each check. A refusal after the
 download, for example of its services, also repeats the archive. If the index does not
-contain the version, there are only four requests. A package without a difference sends no request.
+contain the version, there are only four requests. A package without a difference sends no
+request.
 
-The command does not yet remove the packages that the list names for removal, and it
-refuses a list of another fleet key. It does not restart the device and sends no
-credential to the fleet source. `package upgrade --all` can change a package of the list,
-and the next `apply` restores the version of the list.
+When another key signed the list, the command follows the records in `rotations/`
+from the saved key. It saves a new key only with an accepted list of this key.
+
+The command does not yet remove the packages that the list names for removal. It does not
+restart the device. `package upgrade --all` can change a package of the list, and the next
+`apply` restores the version of the list.
 
 `status` uses no network. It compares the saved list with the installed packages.
 

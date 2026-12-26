@@ -4,13 +4,17 @@
 //! The key selects packages. It authorizes nothing: an installation still needs
 //! the root key of a configured repository, the entry and the package key.
 //!
-//! Two files hold the state of the device. `xila-package fleet device` writes
+//! Three files hold the state of the device. `xila-package fleet device` writes
 //! [`CONFIGURATION`] and the first [`LIST`] on a computer, and root or the
 //! storage image puts them here. Without [`CONFIGURATION`], the device is in no
 //! fleet. [`LIST`] is the last accepted list with its signature. It is also the
 //! limit that refuses an older list. Decision record 0082 gives the reasons.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use xila::{
     executable::{ExecutableContext, Standard},
     task::TaskIdentifier,
@@ -22,8 +26,9 @@ use xila_package_manager::{
     trust,
 };
 use xila_package_manifest::{
-    FleetConfiguration, FleetList, MAX_MANIFEST_BYTES, Origin, SemanticVersion,
-    decode_fleet_configuration, fleet_list_path,
+    FleetConfiguration, FleetList, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, Origin, PackageKey,
+    SIGNATURE_SUFFIX, SemanticVersion, decode_fleet_configuration, encode_fleet_configuration,
+    fleet_list_path, fleet_rotation_path,
 };
 
 use crate::{
@@ -34,6 +39,9 @@ use crate::{
 
 pub const CONFIGURATION: &str = "/configuration/system/packages/fleet.json";
 pub const LIST: &str = "/configuration/system/packages/fleet.list";
+/// The value of the `Authorization` header for the fleet source.
+pub const CREDENTIAL: &str = "/configuration/system/packages/fleet.credential";
+const MAX_CREDENTIAL_BYTES: usize = 1024;
 
 const NO_LIST: &str = "the fleet has no saved list; run `sudo package fleet apply`";
 const NO_FLEET: &str = "This device is in no fleet.";
@@ -60,7 +68,31 @@ fn fleet(configuration: &FleetConfiguration) -> Fleet<'_> {
     }
 }
 
-/// Download `path` from the fleet source. Nothing verifies the file here.
+fn rejected(problem: trust::Error) -> String {
+    format!("the fleet list is rejected: {problem}")
+}
+
+/// The value of the `Authorization` header in [`CREDENTIAL`]. No message
+/// contains it.
+async fn credential(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+) -> Result<Option<String>, String> {
+    let Some(bytes) = repository::read_file(vfs, task, CREDENTIAL, MAX_CREDENTIAL_BYTES).await?
+    else {
+        return Ok(None);
+    };
+    let value = String::from_utf8(bytes).unwrap_or_default();
+    let value = value.trim_end();
+    // Another character could add a header to the request.
+    if value.is_empty() || !value.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+        return Err(format!("{CREDENTIAL} has no valid header value"));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// Download `path` from the fleet source, with the credential of the device.
+/// Nothing verifies the file here.
 async fn download(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
@@ -69,15 +101,20 @@ async fn download(
     limit: usize,
 ) -> Result<Vec<u8>, String> {
     let url = format!("{}/{path}", configuration.address);
-    http::get_bytes(vfs, task, &url, limit).await
+    let credential = credential(vfs, task).await?;
+    http::get_private(vfs, task, &url, credential, limit).await
 }
 
-/// Read the list of the fleet source and make it the saved list. A check without
-/// a change writes nothing.
+/// Read the list of the fleet source and make it the saved list. Follow the
+/// changes of the fleet key. A check without a change writes nothing.
+///
+/// The key is saved before the list, and only with an accepted list. After a
+/// power cut between the two, the new key refuses the saved list, and the next
+/// check reads the new one.
 async fn update_list(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
-    configuration: &FleetConfiguration,
+    configuration: &mut FleetConfiguration,
 ) -> Result<FleetList, String> {
     // Release the saved list before the connection opens. A missing file reads
     // as an empty one, which has no signature.
@@ -98,16 +135,54 @@ async fn update_list(
         }
     };
     let path = fleet_list_path(&configuration.group).map_err(|_| "invalid group name")?;
-    let file = download(vfs, task, configuration, &path, MAX_LIST_FILE_BYTES).await?;
-    let list = fleet(configuration)
-        .verify_list(&file, floor.as_ref())
-        .map_err(|problem| format!("the fleet list is rejected: {problem}"))?;
+    let limit = MAX_LIST_FILE_BYTES;
+    let file = download(vfs, task, configuration, &path, limit).await?;
+    let mut key_changed = false;
+    let list = loop {
+        let problem = match fleet(configuration).verify_list(&file, floor.as_ref()) {
+            Ok(list) => break list,
+            Err(problem) => problem,
+        };
+        if problem != trust::Error::InvalidSignature {
+            return Err(rejected(problem));
+        }
+        // Each record needs a signature of the key before it, and the library
+        // limits the generation. So the server cannot make this loop endless.
+        configuration.key = next_key(vfs, task, configuration)
+            .await
+            .map_err(|detail| format!("{detail}; {}", rejected(problem)))?;
+        key_changed = true;
+    };
+    if key_changed {
+        save(vfs, task, configuration).await?;
+    }
     if !floor.is_some_and(|floor| {
         floor.generation == list.key_generation && floor.version == list.version
     }) {
         repository::write_file(vfs, task, LIST, &file).await?;
     }
     Ok(list)
+}
+
+/// The key that the record of the next generation gives.
+async fn next_key(
+    vfs: &'static VirtualFileSystem,
+    task: TaskIdentifier,
+    configuration: &FleetConfiguration,
+) -> Result<PackageKey, String> {
+    let path = fleet_rotation_path(configuration.key.generation.saturating_add(1));
+    let limit = MAX_ROTATION_BYTES;
+    let bytes = download(vfs, task, configuration, &path, limit).await?;
+    let key = configuration.key.public_key_bytes();
+    let limit = trust::signature_limit(key.ok());
+    let signed = path.clone() + SIGNATURE_SUFFIX;
+    let signature = download(vfs, task, configuration, &signed, limit).await?;
+    fleet(configuration)
+        .next_key(trust::SignedRotation {
+            bytes: &bytes,
+            signature: &signature,
+        })
+        .map_err(|problem| format!("{path} rejected: {problem}"))
 }
 
 /// The result of a check.
@@ -149,8 +224,8 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
     let context = standard.context;
     let vfs = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
-    let configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
-    let list = update_list(vfs, task, &configuration).await?;
+    let mut configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
+    let list = update_list(vfs, task, &mut configuration).await?;
     let mut check = Check {
         version: list.version,
         ..Check::default()
@@ -230,6 +305,15 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
         }
     }
     Ok(check)
+}
+
+async fn save(
+    vfs: &VirtualFileSystem,
+    task: TaskIdentifier,
+    configuration: &FleetConfiguration,
+) -> Result<(), String> {
+    let text = encode_fleet_configuration(configuration).map_err(|_| "invalid fleet")?;
+    repository::write_file(vfs, task, CONFIGURATION, text.as_bytes()).await
 }
 
 /// The last accepted list. A list that the stored key did not sign, or for
