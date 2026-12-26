@@ -31,6 +31,7 @@ use error::*;
 use portable_atomic_util::Arc;
 use xila::executable::{ExecutableContext, Standard};
 use xila::graphics;
+use xila::io_error::Kind;
 use xila::log;
 use xila::task::{self, TaskIdentifier};
 use xila::virtual_file_system::ItemStatic;
@@ -51,25 +52,41 @@ pub const SHORTCUT: &str = r#"
 ///
 /// `/devices` is writable by every user, unlike `/devices/standard_io`, which
 /// only root may change. One node per task also keeps terminals independent.
-fn device_path(task: TaskIdentifier) -> String {
-    alloc::format!("/devices/terminal_{task}")
+/// `index` is above 0 only if the names before it are not available.
+fn device_path(task: TaskIdentifier, index: u32) -> String {
+    match index {
+        0 => alloc::format!("/devices/terminal_{task}"),
+        _ => alloc::format!("/devices/terminal_{task}_{index}"),
+    }
 }
 
+/// Mount `device` at the first available name, and set `index` to its index.
 async fn mount_and_open(
     task: TaskIdentifier,
     device: &'static TerminalDevice,
     context: &'static ExecutableContext,
+    index: &mut u32,
 ) -> Result<Standard<'static>> {
     let virtual_file_system = context.virtual_file_system;
-    let path = device_path(task);
+    let path = loop {
+        let path = device_path(task, *index);
+
+        // A stale node may remain if an earlier terminal had this identifier.
+        // Only its owner and root can remove it.
+        let _ = virtual_file_system.remove(task, &path.as_str()).await;
+
+        match virtual_file_system
+            .mount_static(task, &path.as_str(), ItemStatic::CharacterDevice(device))
+            .await
+        {
+            Err(Kind::AlreadyExists) => *index += 1,
+            result => {
+                result?;
+                break path;
+            }
+        }
+    };
     let path = path.as_str();
-
-    // A stale node may remain if an earlier terminal reused this identifier.
-    let _ = virtual_file_system.remove(task, &path).await;
-
-    virtual_file_system
-        .mount_static(task, &path, ItemStatic::CharacterDevice(device))
-        .await?;
 
     let standard = Standard::open(&path, &path, &path, task, virtual_file_system, context).await?;
 
@@ -86,14 +103,15 @@ async fn inner_main(
     let device: &'static TerminalDevice =
         Box::leak(Box::new(TerminalDevice::new(terminal.clone())));
 
-    let result = run_shell(task, &terminal, device, context, arguments).await;
+    let mut index = 0;
+    let result = run_shell(task, &terminal, device, context, arguments, &mut index).await;
 
     // A program can still use the terminal, so the window is deleted here. This
     // also ends the input of the child shell, after a stop request too.
     terminal.shut_down().await;
     device.release();
 
-    let path = device_path(task);
+    let path = device_path(task, index);
     let _ = Box::pin(context.virtual_file_system.remove(task, &path.as_str())).await;
 
     result
@@ -109,13 +127,14 @@ async fn run_shell(
     device: &'static TerminalDevice,
     context: &'static ExecutableContext,
     arguments: Vec<String>,
+    index: &mut u32,
 ) -> Result<()> {
     let task_manager = context.task_manager;
 
     // The launch has a large state, and the loop below lasts as long as the
     // window. The block of the launch is free before the loop starts.
     Box::pin(async move {
-        let standard = mount_and_open(task, device, context).await?;
+        let standard = mount_and_open(task, device, context, index).await?;
 
         xila::executable::execute(
             context,
