@@ -34,7 +34,7 @@ A shortcut has the optional member `file_extensions`. The File Manager reads the
 ## Impact on the design priorities
 
 - RAM: no static data. The search holds one buffer of at most 2 KB and the matching shortcuts.
-- Flash memory: the reader gets one more member, and the File Manager gets the search. The pull requests give the measured sizes.
+- Flash memory: the reader gets one more member, and the File Manager gets the search. Their size is not measured.
 - CPU time: each opening of a file reads each installed shortcut one time.
 - Security: a package can offer itself for a type. With the present runner, which opens `/` for each program, the program has the permissions of the user with or without the type.
 
