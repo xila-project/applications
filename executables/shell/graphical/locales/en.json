@@ -37,6 +37,9 @@
     },
     "title": "Create your account"
   },
+  "notification": {
+    "not_verified": "Not verified: {source}"
+  },
   "overview": {
     "title": "Open applications",
     "application": "Application"

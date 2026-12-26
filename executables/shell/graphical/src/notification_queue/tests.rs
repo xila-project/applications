@@ -43,7 +43,7 @@ async fn open_as(
 /// Read each message and return the lines of its record.
 async fn drain(reader: &mut File<'_>) -> Vec<Vec<String>> {
     let mut messages = Vec::new();
-    let mut buffer = [0; 512];
+    let mut buffer = [0; MAXIMUM_RECORD_LENGTH];
     loop {
         let length = reader.read(&mut buffer).await.unwrap();
         if length == 0 {
@@ -306,4 +306,41 @@ async fn only_root_reads_the_messages() {
     // The shell opens the node as root, then becomes the user of the session.
     assert_eq!(titles(&mut reader).await, ["title"]);
     close(context, [writer, reader]).await;
+}
+
+#[test]
+fn a_record_gives_its_parts() {
+    let notification = Notification::parse(b"21000\nweather\nRain\nIn one hour").unwrap();
+    assert_eq!(notification.level, Level::Warning);
+    assert_eq!(notification.user, 1000);
+    assert_eq!(notification.source, "weather");
+    assert_eq!(notification.title, "Rain");
+    assert_eq!(notification.text, "In one hour");
+    assert_eq!(notification.get_package(), None);
+}
+
+#[test]
+fn only_the_prefix_gives_a_package() {
+    let notification = Notification::parse(b"10\npackage/clock\nTime\n").unwrap();
+    assert_eq!(notification.level, Level::Error);
+    assert_eq!(notification.get_package(), Some("clock"));
+    assert_eq!(notification.text, "");
+}
+
+#[test]
+fn a_damaged_record_is_refused() {
+    for record in [
+        &b""[..],
+        b"0",
+        b"40\na\nb\nc",
+        b"3",
+        b"3user\na\nb\nc",
+        b"370000\na\nb\nc",
+        b"30\na\nb",
+        b"30\na\nb\nc\nd",
+        b"30\na\n\xff\nc",
+    ] {
+        assert_eq!(Notification::parse(record), None, "{record:?}");
+    }
+    assert_eq!(Level::from_digit(b'3'), Some(Level::Information));
 }

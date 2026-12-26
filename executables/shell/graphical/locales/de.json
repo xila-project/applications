@@ -37,6 +37,9 @@
     },
     "title": "Erstellen Sie Ihr Konto"
   },
+  "notification": {
+    "not_verified": "Nicht verifiziert: {source}"
+  },
   "overview": {
     "title": "Geöffnete Anwendungen",
     "application": "Anwendung"

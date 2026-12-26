@@ -12,6 +12,8 @@ mod lock;
 mod login;
 #[cfg(feature = "notifications")]
 mod notification_queue;
+#[cfg(feature = "notifications")]
+mod notifications;
 mod views;
 
 extern crate alloc;
@@ -128,6 +130,8 @@ pub struct Shell {
     lock: Option<Box<lock::Lock>>,
     #[cfg(feature = "session-lock")]
     screen_is_off: bool,
+    #[cfg(feature = "notifications")]
+    notifications: Option<Box<notifications::Notifications>>,
     layout: Layout,
 }
 
@@ -146,6 +150,8 @@ impl Shell {
         #[cfg(feature = "session-lock")]
         if let Some(user) = lock::locked_user() {
             let mut shell = Self::with_layout(standard.context, layout.await?);
+            #[cfg(feature = "notifications")]
+            shell.open_notifications().await;
             shell.cover_session(user).await;
             return Ok(shell);
         }
@@ -168,7 +174,16 @@ impl Shell {
 
         let mut shell = Self::with_layout(context, layout);
         shell.login = Some(login);
+        #[cfg(feature = "notifications")]
+        shell.open_notifications().await;
         Ok(shell)
+    }
+
+    /// Open the notifications while the shell is root: before the login, or before
+    /// the form of a session that is already locked.
+    #[cfg(feature = "notifications")]
+    async fn open_notifications(&mut self) {
+        self.notifications = notifications::Notifications::open(self.context).await;
     }
 
     fn with_layout(context: &'static xila::executable::ExecutableContext, layout: Layout) -> Self {
@@ -183,6 +198,8 @@ impl Shell {
             lock: None,
             #[cfg(feature = "session-lock")]
             screen_is_off: false,
+            #[cfg(feature = "notifications")]
+            notifications: None,
         }
     }
 
@@ -212,6 +229,23 @@ impl Shell {
             }
         }
         Ok(())
+    }
+
+    /// Show the next message in an open session. Without a session that the user can
+    /// see, close the banner and leave the messages in the queue.
+    #[cfg(feature = "notifications")]
+    fn update_notifications(&mut self, task: task::TaskIdentifier) {
+        if let Some(notifications) = &mut self.notifications {
+            let is_open = self.desk.is_some();
+            #[cfg(feature = "session-lock")]
+            let is_open = is_open && self.lock.is_none();
+            let user = if is_open {
+                self.context.task_manager.get_user(task).ok()
+            } else {
+                None
+            };
+            notifications.run(user, self.layout.get_windows_parent());
+        }
     }
 
     /// Replace the login with the desktop of `user`.
@@ -282,6 +316,11 @@ impl Shell {
         if let Some(desk) = &mut self.desk {
             desk.set_locked(&mut guard, true);
         }
+        // The banner is above the form. Close it before LVGL draws the form.
+        #[cfg(feature = "notifications")]
+        if let Some(notifications) = &self.notifications {
+            notifications.close(&mut guard);
+        }
         self.lock = Some(Box::new(lock::Lock::new(&mut guard, &self.layout, user)));
     }
 
@@ -325,6 +364,9 @@ impl Shell {
             if let (Some(desk), Some(home)) = (&mut self.desk, &mut self.home) {
                 desk.run(home).await;
             }
+
+            #[cfg(feature = "notifications")]
+            self.update_notifications(shell_task);
 
             task::sleep(Duration::from_millis(50)).await;
         }
@@ -2278,6 +2320,229 @@ mod tests {
                 shell.update_lock(task).await.unwrap();
                 assert!(shell.lock.is_none());
                 assert_eq!(locked_user(), None);
+            }
+        }
+
+        #[cfg(feature = "notifications")]
+        mod notifications {
+            use super::*;
+            use crate::notification_queue::PATH;
+            use std::{ffi::CStr, string::String};
+            use xila::{
+                executable::ExecutableContext, file_system::AccessFlags, users::UserIdentifier,
+                virtual_file_system::File,
+            };
+
+            /// Post `message` as the program `name` of `user`, then become root again.
+            async fn post(
+                context: &'static ExecutableContext,
+                user: UserIdentifier,
+                name: &str,
+                message: &str,
+            ) {
+                let manager = context.task_manager;
+                let task = manager.get_current_task_identifier().await;
+                manager.set_user(task, user).unwrap();
+                manager.set_name(task, name.into()).unwrap();
+                let mut file = File::open(
+                    context.virtual_file_system,
+                    task,
+                    PATH,
+                    AccessFlags::Write.into(),
+                )
+                .await
+                .unwrap();
+                file.write(message.as_bytes()).await.unwrap();
+                manager.set_user(task, UserIdentifier::ROOT).unwrap();
+            }
+
+            /// Run one pass as `user` and return the texts of the visible banner.
+            async fn run(shell: &mut Shell, user: UserIdentifier) -> Vec<String> {
+                let manager = shell.context.task_manager;
+                let task = manager.get_current_task_identifier().await;
+                manager.set_user(task, user).unwrap();
+                shell.update_notifications(task);
+                manager.set_user(task, UserIdentifier::ROOT).unwrap();
+
+                let banner = shell.notifications.as_ref().unwrap().banner();
+                let _guard = graphics::ffi_manager().lock().await;
+                if banner.is_null() {
+                    return Vec::new();
+                }
+                // SAFETY: the guard protects the live banner and its labels.
+                unsafe {
+                    lvgl::lv_obj_update_layout(banner);
+                    (0..lvgl::lv_obj_get_child_count(banner) as i32)
+                        .map(|index| {
+                            let label = lvgl::lv_obj_get_child(banner, index);
+                            let text = CStr::from_ptr(lvgl::lv_label_get_text(label));
+                            text.to_str().unwrap().into()
+                        })
+                        .collect()
+                }
+            }
+
+            async fn tap(shell: &Shell) {
+                let banner = shell.notifications.as_ref().unwrap().banner();
+                let _guard = graphics::ffi_manager().lock().await;
+                // SAFETY: the guard protects the live banner.
+                unsafe {
+                    lvgl::lv_obj_send_event(
+                        banner,
+                        lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                        null_mut(),
+                    );
+                }
+            }
+
+            async fn overlays() -> u32 {
+                let _guard = graphics::ffi_manager().lock().await;
+                // SAFETY: the guard protects the layer.
+                unsafe { lvgl::lv_obj_get_child_count(lvgl::lv_layer_top()) }
+            }
+
+            #[task::test]
+            async fn an_open_session_shows_one_message_at_a_time() {
+                let standard = testing::initialize(false, false).await;
+                let context = standard.context;
+                headless_graphics_manager().await;
+                let task = context.task_manager.get_current_task_identifier().await;
+                crate::mount_notifications(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                let users = context.users_manager;
+                let user = users.get_user_identifier("administrator").unwrap();
+                let group = users.get_user_primary_group(user).unwrap();
+                let other = UserIdentifier::new(1999);
+                users.add_user(other, "other", group, "/").unwrap();
+
+                let baseline = overlays().await;
+                let mut shell = Shell::new(standard).await.unwrap();
+                post(
+                    context,
+                    user,
+                    "package/dev.example.clock",
+                    "1Alarm\nWake up",
+                )
+                .await;
+                post(context, other, "clock", "3Private").await;
+                post(context, user, "dev.example.clock", "3False alarm").await;
+
+                // Before the login, the messages wait.
+                assert!(run(&mut shell, UserIdentifier::ROOT).await.is_empty());
+                assert_eq!(overlays().await, baseline);
+                shell.start_desktop().await.unwrap();
+
+                let texts = run(&mut shell, user).await;
+                assert!(texts[0].ends_with(" dev.example.clock"));
+                assert!(!texts[0].contains("Not verified"));
+                assert_eq!(texts[1..], ["Alarm", "Wake up"]);
+                // The next message waits until the banner closes.
+                assert_eq!(run(&mut shell, user).await, texts);
+
+                tap(&shell).await;
+                // The shell discards the message of another user.
+                assert!(run(&mut shell, user).await.is_empty());
+                let texts = run(&mut shell, user).await;
+                assert!(texts[0].ends_with(" Not verified: dev.example.clock"));
+                assert_eq!(texts[1..], ["False alarm"]);
+
+                // Without a session, the banner closes and the next message waits.
+                post(context, user, "clock", "2Later").await;
+                shell.home = None;
+                shell.desk = None;
+                assert!(run(&mut shell, user).await.is_empty());
+                assert_eq!(overlays().await, baseline);
+                assert!(run(&mut shell, user).await.is_empty());
+                shell.start_desktop().await.unwrap();
+                assert_eq!(run(&mut shell, user).await[1..], ["Later"]);
+
+                // The end of the shell deletes the banner and the home indicator.
+                drop(shell);
+                assert_eq!(overlays().await, baseline);
+            }
+
+            #[cfg(feature = "session-lock")]
+            #[task::test]
+            async fn a_locked_session_shows_no_notification() {
+                shell_authentication::reset_for_tests();
+                let standard = testing::initialize(false, false).await;
+                let next_standard = standard.duplicate().await.unwrap();
+                let context = standard.context;
+                headless_graphics_manager().await;
+                let task_manager = context.task_manager;
+                let task = task_manager.get_current_task_identifier().await;
+                crate::mount_notifications(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                let user = context
+                    .users_manager
+                    .get_user_identifier("administrator")
+                    .unwrap();
+                let mut shell = Shell::new(standard).await.unwrap();
+                shell.start_desktop().await.unwrap();
+                post(context, user, "clock", "1Visible").await;
+                assert_eq!(run(&mut shell, user).await.len(), 2);
+
+                // The lock closes the banner before the next pass of the shell.
+                shell.cover_session(user).await;
+                assert!(shell.notifications.as_ref().unwrap().banner().is_null());
+                post(context, user, "clock", "1Waiting").await;
+                assert!(run(&mut shell, user).await.is_empty());
+                shell.unlock_session(task).await.unwrap();
+                assert_eq!(run(&mut shell, user).await[1..], ["Waiting"]);
+
+                // A new shell for the locked session has the notifications too.
+                shell.cover_session(user).await;
+                post(context, user, "clock", "1Next").await;
+                drop(shell);
+                let mut shell = Shell::new(next_standard).await.unwrap();
+                assert!(shell.lock.is_some());
+                assert!(run(&mut shell, user).await.is_empty());
+                task_manager.set_user(task, user).unwrap();
+                shell.unlock_session(task).await.unwrap();
+                assert_eq!(run(&mut shell, user).await[1..], ["Next"]);
+            }
+
+            #[task::test]
+            async fn a_long_text_has_two_lines() {
+                let standard = testing::initialize(false, false).await;
+                let context = standard.context;
+                headless_graphics_manager().await;
+                let task = context.task_manager.get_current_task_identifier().await;
+                crate::mount_notifications(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                let mut shell = Shell::new(standard).await.unwrap();
+                shell.start_desktop().await.unwrap();
+                let message = std::format!("2{}\n{}", "Title ".repeat(8), "Wide ".repeat(25));
+                post(context, UserIdentifier::ROOT, "clock", &message).await;
+                assert_eq!(run(&mut shell, UserIdentifier::ROOT).await.len(), 3);
+
+                let banner = shell.notifications.as_ref().unwrap().banner();
+                let _guard = graphics::ffi_manager().lock().await;
+                // SAFETY: the guard protects the live banner and its labels.
+                unsafe {
+                    for (index, lines) in [(0, 1), (1, 1), (2, 2)] {
+                        let label = lvgl::lv_obj_get_child(banner, index);
+                        let part = lvgl::lv_part_t_LV_PART_MAIN;
+                        let font = lvgl::lv_obj_get_style_text_font(label, part);
+                        let space = lvgl::lv_obj_get_style_text_line_space(label, part);
+                        assert_eq!(
+                            lvgl::lv_obj_get_height(label),
+                            lines * lvgl::lv_font_get_line_height(font) + (lines - 1) * space,
+                            "label {index}"
+                        );
+                    }
+                }
+            }
+
+            #[task::test]
+            async fn a_shell_without_the_queue_starts() {
+                let standard = testing::initialize(false, false).await;
+                headless_graphics_manager().await;
+                let shell = Shell::new(standard).await.unwrap();
+                assert!(shell.notifications.is_none());
             }
         }
 

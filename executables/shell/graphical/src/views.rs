@@ -995,7 +995,7 @@ pub(crate) unsafe fn identifier(button: Object) -> usize {
     }
 }
 
-fn checked<T>(pointer: *mut T) -> Result<*mut T> {
+pub(crate) fn checked<T>(pointer: *mut T) -> Result<*mut T> {
     NonNull::new(pointer)
         .map(NonNull::as_ptr)
         .ok_or(Error::FailedToCreateObject)
