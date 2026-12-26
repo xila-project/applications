@@ -16,7 +16,7 @@
 
 use xila::executable::ExecutableContext;
 
-use super::{Error, WasiContext, path::PendingPathCall, poll_memory::ClockPoll};
+use super::{Error, WasiContext, path::PendingPathCall, poll_memory::PollRequest};
 use crate::host::{error::Result, operations::Stop, translation::GuestMemory};
 
 /// The guest of a WASI call, as an engine gives it.
@@ -57,8 +57,8 @@ pub(crate) trait WasiCaller {
 pub enum Pending {
     /// `sched_yield`: let the other tasks run.
     Yield,
-    /// `poll_oneoff` with clock subscriptions.
-    ClockPoll(ClockPoll),
+    /// `poll_oneoff`: wait for a clock or a descriptor.
+    Poll(PollRequest),
     /// An operation on the virtual file system: a path call, the open of the
     /// random device for `random_get`, or a device operation that waits
     /// (`device_wait`).
@@ -92,7 +92,7 @@ pub(crate) async fn complete<C: WasiCaller>(caller: &mut C, pending: Pending) ->
             xila::task::yield_throttled().await;
             Ok(0)
         }
-        Pending::ClockPoll(poll) => super::poll::complete(caller, poll).await,
+        Pending::Poll(request) => super::poll::complete(caller, request).await,
         Pending::Path(operation) => {
             let result =
                 crate::host::operations::wait_for_operation(caller.stop(), operation.0).await?;
