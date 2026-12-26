@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "Brillo",
       "dark_mode": "Modo oscuro",
+      "high_contrast": "Alto contraste",
       "keyboard_layout": "Distribución del teclado",
       "primary_color": "Color principal",
       "screen_dim": "Atenuar la pantalla después de",

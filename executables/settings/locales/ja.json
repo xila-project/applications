@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "明るさ",
       "dark_mode": "ダークモード",
+      "high_contrast": "ハイコントラスト",
       "keyboard_layout": "キーボード配列",
       "primary_color": "メインカラー",
       "screen_dim": "画面を暗くするまでの時間",

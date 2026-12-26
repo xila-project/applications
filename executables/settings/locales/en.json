@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "Brightness",
       "dark_mode": "Dark mode",
+      "high_contrast": "High contrast",
       "keyboard_layout": "Keyboard layout",
       "primary_color": "Primary color",
       "screen_dim": "Dim screen after",

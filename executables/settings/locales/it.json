@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "Luminosità",
       "dark_mode": "Modalità scura",
+      "high_contrast": "Contrasto elevato",
       "keyboard_layout": "Layout della tastiera",
       "primary_color": "Colore primario",
       "screen_dim": "Riduci la luminosità dopo",

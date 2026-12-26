@@ -124,6 +124,7 @@ cargo clippy --locked --all-targets \
   xila-graphical-shell/first-boot-assistant,\
   xila-graphical-shell/session-lock,\
   xila-settings/factory-reset,\
+  xila-settings/high-contrast,\
   xila-settings/screen_idle,\
   xila-shell-shortcut/file-types,\
   xila-terminal/terminal-interrupt,\

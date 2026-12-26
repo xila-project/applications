@@ -38,6 +38,16 @@ rename. If saving fails, the selected appearance still applies for this session
 and Settings displays an error. Reboot persistence requires a persistent backing
 disk; an in-memory or newly formatted disk starts with the default appearance.
 
+## High contrast
+
+The `high-contrast` Cargo feature adds **High contrast** to the Appearance tab.
+It is off by default and enables the
+[high contrast palette](https://github.com/xila-project/core/blob/main/subsystems/graphics/README.md#high-contrast-palette)
+of Core. The switch applies to the light mode and to the dark mode. While it is
+on, the palette replaces the primary and secondary colors, so their controls are
+disabled. The saved colors come back when the switch is off. A board must enable
+this feature of Settings: the Core feature alone does not add the switch.
+
 ## On-screen keyboard layout
 
 The `keyboard-azerty` and `keyboard-qwertz` features add **Keyboard layout** to
