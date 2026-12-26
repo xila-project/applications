@@ -44,7 +44,7 @@ static CONTROLLER: GpioMock<2> = GpioMock::new([FULL_LINE, NO_PULL_LINE]);
 async fn run(context: &'static ExecutableContext, arguments: &[&str]) -> (bool, String, String) {
     let task = context.task_manager.get_current_task_identifier().await;
     let input = File::open(
-        &context.virtual_file_system,
+        context.virtual_file_system,
         task,
         "/devices/standard_io/null",
         AccessFlags::Read.into(),
@@ -59,7 +59,7 @@ async fn run_with_input(
     arguments: &[&str],
     input: File<'static>,
 ) -> (bool, String, String) {
-    let filesystem = &context.virtual_file_system;
+    let filesystem = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let flags = Flags::new(
         AccessFlags::READ_WRITE,
@@ -89,7 +89,7 @@ async fn run_with_input(
 }
 
 async fn read_to_string(context: &'static ExecutableContext, path: &str) -> String {
-    let filesystem = &context.virtual_file_system;
+    let filesystem = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let mut file = File::open(filesystem, task, path, AccessFlags::Read.into())
         .await
@@ -110,7 +110,7 @@ async fn write_and_interrupt(
     level: &str,
     expected_high: bool,
 ) {
-    let filesystem = &context.virtual_file_system;
+    let filesystem = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let line = LineId::new(0);
 
@@ -171,7 +171,7 @@ async fn write_and_interrupt(
 async fn write_and_type(context: &'static ExecutableContext, key: u8) {
     let line = LineId::new(0);
     let (reader, mut writer) = File::create_unnamed_pipe(
-        &context.virtual_file_system,
+        context.virtual_file_system,
         16,
         xila::file_system::StateFlags::from_bits_truncate(0),
     )
@@ -210,7 +210,7 @@ async fn gpio_reads_writes_validates_and_stops_on_interrupt() {
 
     let standard = testing::initialize(false, false).await;
     let context = standard.context;
-    let filesystem = &context.virtual_file_system;
+    let filesystem = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let line0 = LineId::new(0);
 
