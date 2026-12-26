@@ -1092,7 +1092,7 @@ async fn fd_filestat_set_times_applies_exactly_the_requested_fields() {
 }
 
 #[task::test]
-async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
+async fn filestat_reports_the_status_change_time_and_the_mount() {
     let mut guest = Guest::new().await;
     let fd = guest.file_with("f", b"data");
     // Distinct access and modification times, so every timestamp field of the
@@ -1116,7 +1116,8 @@ async fn filestat_reports_the_status_change_time_and_a_zero_dev() {
         (111, 222)
     );
     let check_filestat = |guest: &mut Guest, buffer: usize| {
-        assert_eq!(guest.u64_at(buffer), 0, "dev stays 0");
+        assert_ne!(statistics.mount, 0);
+        assert_eq!(guest.u64_at(buffer), u64::from(statistics.mount), "dev");
         assert_eq!(guest.u64_at(buffer + 8), statistics.inode, "ino");
         assert_eq!(guest.get(buffer + 16, 1)[0], 4, "filetype");
         assert_eq!(guest.u64_at(buffer + 24), statistics.links, "nlink");
