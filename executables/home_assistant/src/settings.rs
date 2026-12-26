@@ -1,7 +1,6 @@
 //! Settings screen: the server connection, the long-lived access token (typed
-//! in a field hidden until Show is pressed, or imported from a file such as one
-//! on an SD card; a saved token never shows again) and the entity list with a picker on the
-//! server. It edits a draft of the configuration and writes the same files as
+//! in a field; a saved token never shows again) and the entity list with a picker
+//! on the server. It edits a draft of the configuration and writes the same files as
 //! the terminal route when saved.
 
 use embedded_i18n::t;
@@ -10,20 +9,19 @@ use home_assistant::{
     configuration::{
         Configuration, DEFAULT_REFRESH_SECONDS, Invalid, MAXIMUM_ENTITIES, is_valid_entity_id,
     },
-    credential::{self, Input, Saved},
+    credential::{self, Saved},
     error::Error,
     net::{Endpoint, device::Devices},
     picker::{self, Entry},
     storage::{MAXIMUM_TOKEN_LENGTH, Storage},
     text::{error_message, invalid_message},
 };
-use std::{path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
+use std::{string::String, thread::sleep, time::Duration, vec::Vec};
 use wasm::*;
 
 use crate::widgets::*;
 
 const ERROR_COLOR: u32 = 0xEF4444;
-const SUCCESS_COLOR: u32 = 0x22C55E;
 const MUTED_COLOR: u32 = 0x71717A;
 
 pub struct Context<'a> {
@@ -46,7 +44,6 @@ enum Action {
     ToggleToken,
     ReplaceToken,
     DeleteToken,
-    Import,
     AddManual,
     OpenPicker,
     PickerBack,
@@ -93,12 +90,8 @@ pub struct Settings {
     /// The saved token and the server of the saved configuration.
     saved_token: Option<String>,
     saved_endpoint: Option<Endpoint>,
-    /// The token of the imported file. It never goes into the field.
-    imported: Option<String>,
     /// The user asked to delete the saved token; Save does it.
     delete_token: bool,
-    import_picker: Option<ObjectHandle>,
-    import_pending: bool,
     entities_section: ObjectHandle,
     entities_content: ObjectHandle,
     manual_field: ObjectHandle,
@@ -195,7 +188,6 @@ impl Settings {
             caption(root, t!("settings.token"))?;
             let token_section = flex(root, FlexFlow::Column)?;
             let token_content = container(token_section)?;
-            let import_row = flex(root, FlexFlow::Row)?;
             paragraph(root, t!("settings.token_help_create"), FONT_SMALL)?;
             paragraph(root, t!("settings.token_help_terminal"), FONT_SMALL)?;
 
@@ -220,20 +212,13 @@ impl Settings {
                 token_hint: 0,
                 saved_token: token.map(String::from),
                 saved_endpoint,
-                imported: None,
                 delete_token: false,
-                import_picker: None,
-                import_pending: false,
                 entities_section,
                 entities_content,
                 manual_field,
                 picker: None,
                 actions,
             };
-            settings.actions.push((
-                button(import_row, t!("settings.import"), OUTLINE)?,
-                Action::Import,
-            ));
             settings.build_token(false)?;
             settings.build_entities()?;
             Ok(settings)
@@ -408,10 +393,6 @@ impl Settings {
         } else {
             unsafe { field_text(self.token_field)? }
         };
-        let input = match &self.imported {
-            Some(token) if typed.trim().is_empty() => Input::Imported(token),
-            _ => Input::Typed(&typed),
-        };
         let saved = self
             .saved_token
             .as_deref()
@@ -420,7 +401,7 @@ impl Settings {
                 token,
                 endpoint: self.saved_endpoint.as_ref(),
             });
-        Ok(credential::select(input, saved, endpoint).map(String::from))
+        Ok(credential::select(&typed, saved, endpoint).map(String::from))
     }
 
     /// Shows a message and lets the display catch up before a blocking call.
@@ -444,62 +425,6 @@ impl Settings {
                 *context.close_requested = true;
                 return Ok(());
             }
-        }
-    }
-
-    unsafe fn choose_import_file(&mut self) -> wasm::Result<()> {
-        let mode = FilePickerMode::OpenFile as u32;
-        let initial = if Path::new("/media/sd_card").is_dir() {
-            c"/media/sd_card/home_assistant_token.txt"
-        } else {
-            c"/"
-        };
-        unsafe {
-            if let Some(picker) = self.import_picker {
-                file_picker_reset(picker, mode, initial.as_ptr())?;
-            } else {
-                self.import_picker = Some(file_picker_create(self.root, mode, initial.as_ptr())?);
-            }
-        }
-        self.import_pending = true;
-        Ok(())
-    }
-
-    pub fn is_importing(&self) -> bool {
-        self.import_pending
-    }
-
-    pub unsafe fn poll_import(&mut self, context: &mut Context<'_>) -> wasm::Result<()> {
-        let Some(picker) = self.import_picker.filter(|_| self.import_pending) else {
-            return Ok(());
-        };
-        let status = unsafe { file_picker_get_status(picker)? };
-        if status == FilePickerStatus::Pending as u32 {
-            return Ok(());
-        }
-        self.import_pending = false;
-        if status != FilePickerStatus::Selected as u32 {
-            return Ok(());
-        }
-        let mut buffer = Vec::new();
-        let path = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
-            file_picker_get_path(picker, output, capacity, required)
-        })?
-        .to_str()
-        .map_err(|_| -1)?;
-        let result = Storage::read_token_file(path);
-        unsafe { self.drain_events(context)? };
-        match result {
-            Ok(token) => {
-                self.imported = Some(token);
-                unsafe {
-                    if self.token_field != 0 {
-                        set_field_bounded(self.token_field, "", MAXIMUM_TOKEN_LENGTH as u32)?;
-                    }
-                    self.show_message(t!("settings.imported"), SUCCESS_COLOR)
-                }
-            }
-            Err(error) => unsafe { self.show_message(&error_message(&error), ERROR_COLOR) },
         }
     }
 
@@ -746,9 +671,6 @@ impl Settings {
         target: ObjectHandle,
         context: &mut Context<'_>,
     ) -> wasm::Result<Outcome> {
-        if self.import_pending {
-            return Ok(Outcome::Stay);
-        }
         unsafe {
             if code == EventCode::ValueChanged as u32 {
                 if let Some(picker) = &self.picker
@@ -799,10 +721,8 @@ impl Settings {
                 Action::ReplaceToken => self.build_token(true)?,
                 Action::DeleteToken => {
                     self.delete_token = true;
-                    self.imported = None;
                     self.build_token(false)?;
                 }
-                Action::Import => self.choose_import_file()?,
                 Action::AddManual => {
                     let text = field_text(self.manual_field)?.trim().to_string();
                     if is_valid_entity_id(&text)

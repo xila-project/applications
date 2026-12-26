@@ -21,8 +21,6 @@ pub const TOKEN_FILE: &str = "token";
 const MAXIMUM_CONFIGURATION_SIZE: u64 = 16 * 1024;
 /// Largest token accepted.
 pub const MAXIMUM_TOKEN_LENGTH: usize = 512;
-/// Largest import file read: only its first non-empty line is used.
-const MAXIMUM_IMPORT_SIZE: u64 = 4 * 1024;
 
 /// A token is sent in a header or a request body: printable ASCII only, so
 /// that no character can end the line or break the body.
@@ -40,10 +38,10 @@ pub fn validate_token(token: &str) -> Result<()> {
         return Err(Error::MissingToken);
     }
     if token.len() > MAXIMUM_TOKEN_LENGTH {
-        return Err(Error::ImportTooLong);
+        return Err(Error::TokenTooLong);
     }
     if !is_valid_token(token) {
-        return Err(Error::ImportInvalid);
+        return Err(Error::InvalidToken);
     }
     Ok(())
 }
@@ -138,31 +136,6 @@ impl Storage {
         }
     }
 
-    /// Reads a token from a file the user points at, such as one on an SD
-    /// card: the first non-empty line, trimmed of spaces, its line end and a
-    /// leading byte order mark. The source file is only read, never changed.
-    /// The token passes the same rules as the token file, and each refusal
-    /// says which rule broke.
-    pub fn read_token_file(path: &str) -> Result<String> {
-        let file = fs::File::open(path).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Error::ImportMissing,
-            _ => Error::ImportRead,
-        })?;
-        let mut bytes = Vec::new();
-        file.take(MAXIMUM_IMPORT_SIZE)
-            .read_to_end(&mut bytes)
-            .map_err(|_| Error::ImportRead)?;
-        // The read may stop in the middle of a character at the limit; the
-        // first line is before it, so a lossy tail does not matter.
-        let text = String::from_utf8_lossy(&bytes);
-        let text = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
-        let line = text.lines().map(str::trim).find(|line| !line.is_empty());
-        match line {
-            None => Err(Error::ImportEmpty),
-            Some(line) => validate_token(line).map(|()| String::from(line)),
-        }
-    }
-
     /// Writes a temporary file, then renames it over `name`, so a failed
     /// write leaves the previous file in place.
     fn write(&self, name: &str, contents: &[u8]) -> Result<()> {
@@ -226,11 +199,11 @@ mod tests {
         assert!(!path.join(".configuration.json.new").exists());
 
         assert_eq!(storage.save_token("  "), Err(Error::MissingToken));
-        assert_eq!(storage.save_token("two words"), Err(Error::ImportInvalid));
-        assert_eq!(storage.save_token("héllo"), Err(Error::ImportInvalid));
+        assert_eq!(storage.save_token("two words"), Err(Error::InvalidToken));
+        assert_eq!(storage.save_token("héllo"), Err(Error::InvalidToken));
         assert_eq!(
             storage.save_token(&"a".repeat(MAXIMUM_TOKEN_LENGTH + 1)),
-            Err(Error::ImportTooLong)
+            Err(Error::TokenTooLong)
         );
         // A token file written by hand is checked as well: it must not carry
         // a header line of its own.
@@ -262,56 +235,6 @@ mod tests {
             fs::read_to_string(path.join(CONFIGURATION_FILE)).unwrap(),
             "{"
         );
-        fs::remove_dir_all(path).unwrap();
-    }
-
-    #[test]
-    fn reads_a_token_from_an_import_file() {
-        let path = directory("import");
-        let file = path.join("token.txt");
-        fs::create_dir_all(&path).unwrap();
-
-        assert_eq!(
-            Storage::read_token_file(path.join("missing.txt").to_str().unwrap()),
-            Err(Error::ImportMissing)
-        );
-        fs::write(&file, "\n  \n").unwrap();
-        assert_eq!(
-            Storage::read_token_file(file.to_str().unwrap()),
-            Err(Error::ImportEmpty)
-        );
-        // The first non-empty line, trimmed of spaces and its line end.
-        fs::write(&file, "\n  glsa_token  \r\nsecond line\n").unwrap();
-        assert_eq!(
-            Storage::read_token_file(file.to_str().unwrap()).unwrap(),
-            "glsa_token"
-        );
-        // The source file is not changed.
-        assert_eq!(
-            fs::read_to_string(&file).unwrap(),
-            "\n  glsa_token  \r\nsecond line\n"
-        );
-        // A leading byte order mark is trimmed.
-        fs::write(&file, "\u{FEFF}glsa_token\n").unwrap();
-        assert_eq!(
-            Storage::read_token_file(file.to_str().unwrap()).unwrap(),
-            "glsa_token"
-        );
-        for (contents, expected) in [
-            ("two words\n", Error::ImportInvalid),
-            ("tab\tbed\n", Error::ImportInvalid),
-            ("héllo\n", Error::ImportInvalid),
-            (
-                &format!("{}\n", "a".repeat(MAXIMUM_TOKEN_LENGTH + 1)),
-                Error::ImportTooLong,
-            ),
-        ] {
-            fs::write(&file, contents).unwrap();
-            assert_eq!(
-                Storage::read_token_file(file.to_str().unwrap()),
-                Err(expected)
-            );
-        }
         fs::remove_dir_all(path).unwrap();
     }
 }

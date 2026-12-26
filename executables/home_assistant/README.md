@@ -66,13 +66,7 @@ holds:
   again: the settings show "Token set" with **Replace** and **Delete** actions.
   **Replace** opens an empty field, and the saved token stays until you save
   another one. **Delete** removes the saved token when you save. Show and Hide
-  act only on the text that you type, and the token is never logged. **Import
-  from file** opens the system file browser. It starts at
-  `/media/sd_card/home_assistant_token.txt` if the SD card directory exists,
-  or at the root of the filesystem. Import trims and validates the
-  first non-empty line of the selected file. The imported token does not go
-  into the field. Choose **Save** to store it. The source file stays unchanged. Cancelling the file browser
-  keeps the token and the other settings unchanged;
+  act only on the text that you type, and the token is never logged;
 - **Entities:** the ordered list of entity identifiers, with buttons to add
   an identifier by hand, remove an entry, and move an entry up or down. An
   "add from the server" button opens a picker that lists the areas of the
@@ -87,8 +81,7 @@ Saving writes the `token` file and then `configuration.json`, each atomically
 
 A saved token stays with its server. If the scheme, host, port or base path of
 the URL differs from the saved configuration, you must give the token again,
-before you save and before the picker reads from the server. This also applies
-to an imported file that holds the saved token.
+before you save and before the picker reads from the server.
 
 ## Files
 
@@ -148,17 +141,6 @@ To revoke it later, delete it under **Profile -> Security -> Long-Lived
 Access Tokens**; the application then gets 401 answers and shows the token
 error.
 
-### Reading the token from an SD card
-
-Only the WT32-SC01 Plus has a microSD slot. The card must hold LittleFS: a
-FAT card is not mounted. The firmware probes the card once, at boot, and
-mounts it at `/media/sd_card`, so insert the card before starting the
-device. The card must be formatted as LittleFS by Xila; see the board
-documentation in xila-project/platforms for how to format it. Then put the
-token in
-`/media/sd_card/home_assistant_token.txt` on the card, for example from a
-computer. In the settings, choose **Import from file** and select that file.
-
 ### Writing the files over the serial shell
 
 Start Home Assistant once, so that the runner creates its directory. Then,
@@ -182,12 +164,8 @@ The token travels in an `Authorization: Bearer` header on every request.
 It is never written to logs or error messages. The settings screen does not
 show a saved token, and does not send it to a new server. The file sits in the
 owner-only configuration directory. The settings have no lock: a person at the
-screen can still change the entity list, delete the token, or import a file
-that the user can read. After **Delete** and **Save**, the application no
-longer knows the old token, so it accepts a copy of it for any server. Remove
-token files from removable media after the import. A URL that starts with
-`http://`
-sends it unencrypted: use it only on a network you trust.
+screen can still change the entity list or delete the token. A URL that starts with
+`http://` sends it unencrypted: use it only on a network you trust.
 
 Use an HTTPS endpoint and a platform build that verifies server
 certificates. The network device checks the name from the Home Assistant
