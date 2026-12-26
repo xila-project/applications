@@ -54,10 +54,11 @@ pub enum Error<'a> {
     /// `sudo -u USER time_zone VALUE` where USER is not root.
     #[cfg(feature = "time-zone-command")]
     TimeZoneTargetNotRoot,
-    /// Arguments of a `sudo` command that failed the check before the prompt.
-    /// The text is already rendered, because the parse error borrows the arguments.
-    #[cfg(feature = "time-zone-command")]
-    SudoInvalidArguments(alloc::string::String),
+    /// Arguments of `sudo time_zone` or of an account command that failed the
+    /// check before the prompt. The text is already rendered, because the parse
+    /// error borrows the arguments.
+    #[cfg(any(feature = "time-zone-command", feature = "account-commands"))]
+    InvalidArguments(alloc::string::String),
     FailedToSetPermissions(xila::io_error::Kind),
     FailedToGetTaskUser(task::Error),
     ExitStatus(NonZeroUsize),
@@ -155,6 +156,15 @@ pub enum Error<'a> {
     #[cfg(feature = "process-control")]
     FailedToStopTask(task::Error),
     AuthenticationWait,
+    /// An account command failed in Core.
+    #[cfg(feature = "account-commands")]
+    AccountChangeFailed(authentication::Error),
+    /// This account command needs root.
+    #[cfg(feature = "account-commands")]
+    AccountRootRequired(alloc::string::String),
+    /// `passwd` without a name, run by root or by `sudo`.
+    #[cfg(feature = "account-commands")]
+    AccountNameRequired,
 }
 
 impl<A: getargs::Argument> From<getargs::Error<A>> for Error<'_> {
@@ -476,8 +486,8 @@ impl Display for Error<'_> {
             Error::TimeZoneTargetNotRoot => {
                 write!(formatter, "{}", t!("time_zone.errors.target_not_root"))
             }
-            #[cfg(feature = "time-zone-command")]
-            Error::SudoInvalidArguments(message) => write!(formatter, "{message}"),
+            #[cfg(any(feature = "time-zone-command", feature = "account-commands"))]
+            Error::InvalidArguments(message) => write!(formatter, "{message}"),
             Error::FailedToSetTimeZone(error) => {
                 write!(
                     formatter,
@@ -599,6 +609,18 @@ impl Display for Error<'_> {
             Error::Wifi(error) => write!(formatter, "{error}"),
             #[cfg(feature = "mqtt-command")]
             Error::Mqtt(error) => write!(formatter, "{error}"),
+            #[cfg(feature = "account-commands")]
+            Error::AccountChangeFailed(error) => write!(formatter, "{error}"),
+            #[cfg(feature = "account-commands")]
+            Error::AccountRootRequired(command) => write!(
+                formatter,
+                "{}",
+                t!("errors.account_root_required", arg0 = command.as_str())
+            ),
+            #[cfg(feature = "account-commands")]
+            Error::AccountNameRequired => {
+                write!(formatter, "{}", t!("errors.account_name_required"))
+            }
             Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {
                 write!(

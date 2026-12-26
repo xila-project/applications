@@ -1,7 +1,9 @@
 {
   "authentication": {
+    "password_changed": "密码已更改。",
     "prompts": {
       "confirm_password": "确认新密码：",
+      "current_password": "当前密码：",
       "new_password": "新密码：",
       "password": "密码： ",
       "username": "用户名： ",
@@ -33,6 +35,8 @@
     }
   },
   "errors": {
+    "account_name_required": "请提供账户名称：passwd NAME。",
+    "account_root_required": "{arg0} 需要 root 权限。请使用 sudo {arg0}。",
     "authentication_wait": "请稍等后再试。",
     "argument_parsing_error": "参数解析错误：{arg0}",
     "authentication_failed": "身份验证失败：{arg0}",

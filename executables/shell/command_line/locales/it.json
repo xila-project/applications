@@ -1,7 +1,9 @@
 {
   "authentication": {
+    "password_changed": "Password modificata.",
     "prompts": {
       "confirm_password": "Conferma la nuova password: ",
+      "current_password": "Password attuale: ",
       "new_password": "Nuova password: ",
       "password": "Password: ",
       "username": "Nome utente: ",
@@ -34,6 +36,8 @@
     }
   },
   "errors": {
+    "account_name_required": "Indica il nome dell’account: passwd NAME.",
+    "account_root_required": "{arg0} richiede i privilegi di root. Usa sudo {arg0}.",
     "authentication_wait": "Attendi prima di riprovare.",
     "argument_parsing_error": "Errore nell'analisi degli argomenti: {arg0}",
     "authentication_failed": "Autenticazione non riuscita: {arg0}",

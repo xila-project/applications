@@ -53,7 +53,7 @@ pub(crate) fn setting_for(value: &str) -> core::result::Result<Setting, local_ti
 pub(crate) fn validate_sudo_arguments(arguments: &[String], target: UserIdentifier) -> Result<()> {
     let mut options = getargs::Options::new(arguments.iter().map(String::as_str));
     let parsed = TimeZoneArguments::parse(&mut options)
-        .map_err(|error| Error::SudoInvalidArguments(Error::ArgumentParsing(error).to_string()))?;
+        .map_err(|error| Error::InvalidArguments(Error::ArgumentParsing(error).to_string()))?;
     if parsed.list || parsed.value.is_empty() {
         return Ok(());
     }

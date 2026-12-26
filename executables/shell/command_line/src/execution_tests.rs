@@ -2721,6 +2721,120 @@ async fn sudo_time_zone_checks_the_target_and_the_arguments_before_prompting() {
     assert_eq!(shell_identity(&shell), (user, group));
 }
 
+/// Run each line as `user`, which must end with `status`, and return the text
+/// that it wrote to standard output or, after a failure, to standard error.
+#[cfg(feature = "account-commands")]
+async fn run_account_line(
+    shell: &mut Shell,
+    (user, group): (xila::users::UserIdentifier, xila::users::GroupIdentifier),
+    line: &str,
+    status: usize,
+) -> String {
+    let before = (
+        sudo_output(shell).await.len(),
+        sudo_errors(shell).await.len(),
+    );
+    let tasks = shell.context.task_manager;
+    tasks.set_user(shell.task, user).unwrap();
+    tasks.set_group(shell.task, group).unwrap();
+    let result = shell.execute_line(line).await.unwrap();
+    assert_eq!(shell_identity(shell), (user, group), "{line}");
+    let output = sudo_output(shell).await.split_off(before.0);
+    let errors = sudo_errors(shell).await.split_off(before.1);
+    assert_eq!(result, status, "{line}: {output}{errors}");
+    if status == 0 { output } else { errors }
+}
+
+#[cfg(feature = "account-commands")]
+#[task::test]
+async fn passwd_checks_the_current_password_of_the_caller() {
+    // The last two changes use a password with a character outside ASCII.
+    let input = "wrong\nsecret\nnew\nother\nsecret\nn\u{e9}w\nn\u{e9}w\nn\u{e9}w\n\u{e9}\n\u{e9}\n";
+    let (mut shell, terminal, user, group) =
+        sudo_shell("account_self", false, input.as_bytes()).await;
+    let shell = &mut shell;
+
+    let error = xila::authentication::Error::InvalidPassword;
+    assert_eq!(
+        run_account_line(shell, (user, group), "passwd", 1).await,
+        format!("{}\n", crate::Error::AuthenticationFailed(error))
+    );
+    assert_eq!(
+        run_account_line(shell, (user, group), "passwd", 1).await,
+        format!("{}\n", crate::Error::PasswordsDoNotMatch)
+    );
+    for _ in 0..2 {
+        run_account_line(shell, (user, group), "passwd", 0).await;
+    }
+    assert_eq!(terminal.echo_per_byte(), vec![false; input.len()]);
+}
+
+#[cfg(feature = "account-commands")]
+#[task::test]
+async fn an_administrator_changes_locks_and_reads_the_password_of_an_account() {
+    let input = b"secret\nnew\nnew\n";
+    let (mut shell, terminal, user, group) = sudo_shell("account_owner", true, input).await;
+    let shell = &mut shell;
+    let root = (
+        xila::users::UserIdentifier::ROOT,
+        xila::users::GroupIdentifier::ROOT,
+    );
+    let context = xila::authentication::Context {
+        virtual_file_system: shell.context.virtual_file_system,
+        task_manager: shell.context.task_manager,
+        users_manager: shell.context.users_manager,
+        task: shell.task,
+    };
+    become_root(shell);
+    let identifier = Some(xila::users::UserIdentifier::new(1501));
+    xila::authentication::user::create_user(&context, "account_other", "old", identifier)
+        .await
+        .unwrap();
+
+    for line in [
+        "passwd account_other",
+        "sudo -u account_owner passwd",
+        "sudo passwd",
+        "sudo passwd -l",
+        "id account_missing",
+    ] {
+        run_account_line(shell, (user, group), line, 1).await;
+    }
+    for line in ["passwd account_missing", "passwd root"] {
+        run_account_line(shell, root, line, 1).await;
+    }
+    // Each refusal came before a prompt.
+    assert_eq!(terminal.unread(), input);
+
+    run_account_line(shell, root, "passwd -l account_other", 0).await;
+    for (line, output) in [
+        ("passwd -S account_other", "account_other L\n"),
+        ("id -u account_other", "1501\n"),
+        ("groups account_other", "account_other : account_other\n"),
+        (
+            "id account_other",
+            "uid=1501(account_other) gid=1501(account_other) groups=1501(account_other)\n",
+        ),
+    ] {
+        assert_eq!(
+            run_account_line(shell, root, line, 0).await,
+            output,
+            "{line}"
+        );
+    }
+    let groups = run_account_line(shell, (user, group), "id -Gn", 0).await;
+    assert_eq!(groups, "account_owner sudo\n");
+
+    // `sudo` asks for the password of the caller, then `passwd` asks two times.
+    run_account_line(shell, (user, group), "sudo passwd account_other", 0).await;
+    assert_eq!(terminal.echo_per_byte(), vec![false; input.len()]);
+    let output = run_account_line(shell, root, "passwd -S account_other", 0).await;
+    assert_eq!(output, "account_other P\n");
+    xila::authentication::user::authenticate_user(&context, "account_other", "new")
+        .await
+        .unwrap();
+}
+
 #[task::test]
 async fn sudo_runs_the_command_as_root_without_echo_and_keeps_the_shell_identity() {
     let (mut shell, state, user, group) = sudo_shell("sudo_success", true, b"secret\n").await;
