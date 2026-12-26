@@ -860,8 +860,11 @@ async fn rotation_records(
             .trusted
             .check_package_role(&current)
             .map_err(|problem| rejected(&found.repository.name, &found.entry.name, problem))?;
-        for generation in key.generation..found.entry.package_key.generation {
-            let path = trust::rotation_path(&found.entry.name, generation + 1);
+        let offered = found.entry.package_key.generation;
+        let generations = trust::rotation_generations(key.generation, offered)
+            .map_err(|problem| rejected(&found.repository.name, &found.entry.name, problem))?;
+        for generation in generations {
+            let path = trust::rotation_path(&found.entry.name, generation);
             let (bytes, signature) = fetch_signed(
                 vfs,
                 task,

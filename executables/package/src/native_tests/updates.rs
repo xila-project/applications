@@ -417,6 +417,22 @@ async fn requires_the_installed_key_to_authorize_a_rotation() {
     assert_eq!(origin.package_key, Some(pin(2, &next)));
 }
 
+#[task::test]
+async fn an_upgrade_accepts_at_most_32_rotations() {
+    let (device, mut registry) = setup(&[NAME]).await;
+    let next = signer(2);
+    let release = Fixture::native("2.0.0", &next);
+    // With 32 rotations, the first record is requested. With 33, none is.
+    for (generation, expected) in [(33, "/2.json"), (34, "rejected")] {
+        registry.key_generation = generation;
+        registry.publish(&[&release]);
+        let (succeeded, _, errors) = output(&device, UPGRADE).await;
+        assert!(!succeeded && errors.contains(expected), "{errors}");
+        assert_eq!(registry.pages.lock().unwrap().archive_requests, 0);
+        installed(&device, NAME, "1.0.0").await;
+    }
+}
+
 /// The first failure is in the activation. The recovery of the installer then
 /// completes it, or fails too and leaves it to the recovery of the command.
 #[task::test]

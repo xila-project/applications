@@ -695,6 +695,8 @@ struct Registry {
     firmware_keys: Vec<NamedKey>,
     /// The name and version of each withdrawn entry.
     withdrawn: Vec<(&'static str, &'static str)>,
+    /// The generation of each published developer key without a rotation.
+    key_generation: u32,
     /// Each published root with its signature. `publish` serves them all.
     roots: BTreeMap<u64, (Vec<u8>, Vec<u8>)>,
 }
@@ -755,6 +757,7 @@ impl Registry {
             repository_signer: 9,
             firmware_keys: Vec::new(),
             withdrawn: Vec::new(),
+            key_generation: 1,
             roots: BTreeMap::new(),
         }
     }
@@ -828,6 +831,7 @@ impl Registry {
         for fixture in fixtures {
             let archive = fixture.archive();
             let mut entry = registry_entry(fixture, &archive);
+            entry.package_key.generation = self.key_generation;
             if let Some(previous) = fixture.previous {
                 entry.package_key.generation = 2;
                 let path = xila_package_manager::trust::rotation_path(fixture.name, 2);

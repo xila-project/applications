@@ -42,7 +42,7 @@ key, then its repository key and signed registry entry. The entry supplies the
 package key for manifest verification. The manifest supplies each file hash.
 The installer stores the package key in the installed origin. To upgrade to a
 new key, it requires every signed rotation from the installed generation to
-the offered generation.
+the offered generation. One upgrade accepts at most 32 rotations.
 
 - `package install NAME` resolves the package in the configured repositories
   and downloads the archive the registry entry pins (SHA-256 and size). It
@@ -517,7 +517,8 @@ contain the version, there are only four requests. A package without a differenc
 request.
 
 When another key signed the list, the command follows the records in `rotations/`
-from the saved key. It saves a new key only with an accepted list of this key.
+from the saved key, at most 32 in one check. It saves a new key only with an accepted
+list of this key.
 
 `status` uses no network. It compares the saved list with the installed packages.
 It also shows `restart-needed` when a service runs a program that is not installed

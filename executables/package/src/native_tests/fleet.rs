@@ -493,6 +493,30 @@ async fn a_device_follows_the_changes_of_the_fleet_key() {
 }
 
 #[task::test]
+async fn one_check_follows_at_most_32_changes_of_the_fleet_key() {
+    let (mut device, registry) = member(false).await;
+    for generation in 2..=34 {
+        rotate(&registry, generation);
+    }
+    // The limit starts again at the saved key.
+    for (key_generation, accepted) in [(34, false), (33, true), (34, true)] {
+        let list = FleetList {
+            key_generation,
+            ..list(1, &[])
+        };
+        publish(&registry, &list);
+        let result = package(&mut device.standard, APPLY).await;
+        assert_eq!(result.is_ok(), accepted, "{result:?}");
+        if let Err(problem) = result {
+            assert!(problem.contains("34.json rejected"), "{problem}");
+        }
+        let fleet = configuration(device.vfs, device.task).await.unwrap();
+        let expected = if accepted { key_generation } else { 1 };
+        assert_eq!(fleet.unwrap().key, pin(expected, &fleet_key(expected)));
+    }
+}
+
+#[task::test]
 async fn removals_run_only_when_no_installation_failed() {
     let (mut device, mut registry) = member(false).await;
     let developer = signer(1);

@@ -214,7 +214,9 @@ async fn update_list(
     let path = fleet_list_path(&configuration.group).map_err(|_| "invalid group name")?;
     let limit = MAX_LIST_FILE_BYTES;
     let file = download(vfs, task, configuration, &path, limit).await?;
-    let mut key_changed = false;
+    // The library limits the number of records after this generation. So the
+    // server cannot make the loop endless.
+    let saved_generation = configuration.key.generation;
     let list = loop {
         let problem = match fleet(configuration).verify_list(&file, floor.as_ref()) {
             Ok(list) => break list,
@@ -223,14 +225,11 @@ async fn update_list(
         if problem != trust::Error::InvalidSignature {
             return Err(rejected(problem));
         }
-        // Each record needs a signature of the key before it, and the library
-        // limits the generation. So the server cannot make this loop endless.
-        configuration.key = next_key(vfs, task, configuration)
+        configuration.key = next_key(vfs, task, configuration, saved_generation)
             .await
             .map_err(|detail| format!("{detail}; {}", rejected(problem)))?;
-        key_changed = true;
     };
-    if key_changed {
+    if configuration.key.generation != saved_generation {
         save(vfs, task, configuration).await?;
     }
     if !floor.is_some_and(|floor| {
@@ -241,11 +240,13 @@ async fn update_list(
     Ok(list)
 }
 
-/// The key that the record of the next generation gives.
+/// The key that the record of the next generation gives. `saved` is the generation
+/// of the key that the device saved before this check.
 async fn next_key(
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     configuration: &FleetConfiguration,
+    saved: u32,
 ) -> Result<PackageKey, String> {
     let path = fleet_rotation_path(configuration.key.generation.saturating_add(1));
     let limit = MAX_ROTATION_BYTES;
@@ -254,11 +255,12 @@ async fn next_key(
     let limit = trust::signature_limit(key.ok());
     let signed = path.clone() + SIGNATURE_SUFFIX;
     let signature = download(vfs, task, configuration, &signed, limit).await?;
+    let record = trust::SignedRotation {
+        bytes: &bytes,
+        signature: &signature,
+    };
     fleet(configuration)
-        .next_key(trust::SignedRotation {
-            bytes: &bytes,
-            signature: &signature,
-        })
+        .next_key(saved, record)
         .map_err(|problem| format!("{path} rejected: {problem}"))
 }
 
