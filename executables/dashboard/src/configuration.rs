@@ -262,7 +262,8 @@ impl Configuration {
     }
 }
 
-/// Accepts `http://` and `https://` URLs with a host and no spaces.
+/// Accepts `http://` and `https://` URLs with a host, no spaces and no
+/// `?`, `#` or `@`, which a request line or header could misread.
 pub fn validate_url(url: &str) -> core::result::Result<(), Invalid> {
     let rest = url
         .strip_prefix("https://")
@@ -270,9 +271,11 @@ pub fn validate_url(url: &str) -> core::result::Result<(), Invalid> {
         .ok_or(Invalid::Url)?;
     let host = rest.split('/').next().unwrap_or("");
     if host.is_empty()
-        || url
-            .chars()
-            .any(|character| character.is_whitespace() || character.is_control())
+        || url.chars().any(|character| {
+            character.is_whitespace()
+                || character.is_control()
+                || matches!(character, '?' | '#' | '@')
+        })
     {
         return Err(Invalid::Url);
     }
