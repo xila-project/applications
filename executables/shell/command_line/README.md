@@ -354,6 +354,9 @@ When the device has no account, login first prints an account setup prompt.
 Enter a user name, a password, and the password confirmation. The new account
 is added to the `sudo` group and the Shell starts its session after creation.
 
+The login reads the user name and the password as UTF-8 text of at most 256
+bytes. A line that is not UTF-8 or is too long is read to its end and refused.
+
 `sudo [-u USER] COMMAND [ARGUMENT]...` runs a command as root or as
 `USER`. For example, run `sudo package install dev.xila.text-editor`.
 

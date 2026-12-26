@@ -64,6 +64,8 @@ pub enum Error<'a> {
     Syntax(crate::tokenizer::SyntaxError),
     FailedToWriteFile(xila::io_error::Kind),
     LineTooLong,
+    /// A login line that is not UTF-8 text.
+    InvalidUtf8Input,
     FailedToRename(xila::io_error::Kind),
     FailedToCreateSymbolicLink(xila::io_error::Kind),
     FailedToReadSymbolicLink(xila::io_error::Kind),
@@ -215,6 +217,9 @@ impl Display for Error<'_> {
                 )
             }
             Error::LineTooLong => write!(formatter, "{}", t!("errors.line_too_long")),
+            Error::InvalidUtf8Input => {
+                write!(formatter, "{}", t!("errors.invalid_utf_8_input"))
+            }
             Error::FailedToRename(error) => {
                 write!(
                     formatter,
