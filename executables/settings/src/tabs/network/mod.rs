@@ -19,7 +19,7 @@ use xila::{
     network::{self, InterfaceKind},
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
-use xila_network_retry::read_when_free;
+use xila_network_control::read_when_free;
 
 pub struct NetworkTab {
     context: &'static xila::executable::ExecutableContext,

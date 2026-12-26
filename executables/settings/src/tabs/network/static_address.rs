@@ -16,8 +16,8 @@ use xila::{
     log,
     virtual_file_system::File,
 };
-pub(super) use xila_network_retry::static_address::Request;
-use xila_network_retry::static_address::{
+pub(super) use xila_network_control::static_address::Request;
+use xila_network_control::static_address::{
     Configuration, Invalid, apply, can_save, check, read, save_configuration,
 };
 

@@ -16,7 +16,7 @@ use xila::{
     internationalization::t,
     virtual_file_system::File,
 };
-use xila_network_retry::read_when_free;
+use xila_network_control::read_when_free;
 
 pub(crate) struct WifiPanel {
     file: File<'static>,

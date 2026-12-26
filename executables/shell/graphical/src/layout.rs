@@ -10,7 +10,7 @@ use xila::log;
 use xila::network;
 use xila::network::InterfaceKind;
 use xila::virtual_file_system::{Directory, File};
-use xila_network_retry::read_when_free;
+use xila_network_control::read_when_free;
 
 // Only the local time of day is displayed. Bound calendar conversion
 // independently of the signed timestamp range, including far-future and

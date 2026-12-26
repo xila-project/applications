@@ -1,5 +1,5 @@
 [package]
-name = "xila-network-retry"
+name = "xila-network-control"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,4 +23,4 @@ xila = { workspace = true, default-features = false, features = ["network"], opt
 embassy-futures = { workspace = true }
 
 [lib]
-name = "xila_network_retry"
+name = "xila_network_control"
