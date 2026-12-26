@@ -2023,3 +2023,96 @@ async fn an_oversized_record_is_refused_before_it_is_read_whole() {
     assert!(storage.read(path, 299).await.is_err());
     assert_eq!(storage.read("/temporary/none", 300).await.unwrap(), None);
 }
+
+#[task::test]
+async fn install_prints_the_command_for_each_program_of_a_package() {
+    let device = Device::new().await;
+    let developer = signer(1);
+    let archive_path = format!("/temporary/{NAME}.xpk");
+
+    let mut native = Fixture::native("1.0.0", &developer);
+    native.second_program = Some(PROGRAM);
+    write(device.vfs, device.task, &archive_path, &native.archive()).await;
+    let (succeeded, text, errors) = output(
+        &device,
+        &["install", &archive_path, "--public-key", KEY_PATH],
+    )
+    .await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.is_empty(), "{errors}");
+    let lines: Vec<&str> = text.lines().collect();
+    let (first, rest) = lines.split_first().expect("status line");
+    assert!(
+        first.starts_with(&format!("Installed {NAME} 1.0.0 (")),
+        "{text}"
+    );
+    let hello = format!("/applications/bundles/{NAME}/executables/hello");
+    let world = format!("/applications/bundles/{NAME}/executables/world");
+    assert_eq!(rest, [hello.as_str(), world.as_str()]);
+
+    let wasm = Fixture::webassembly("1.1.0", &developer);
+    write(device.vfs, device.task, &archive_path, &wasm.archive()).await;
+    let (succeeded, text, errors) = output(
+        &device,
+        &["upgrade", &archive_path, "--public-key", KEY_PATH],
+    )
+    .await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.is_empty(), "{errors}");
+    let lines: Vec<&str> = text.lines().collect();
+    let (first, rest) = lines.split_first().expect("status line");
+    assert!(
+        first.starts_with(&format!("Upgraded {NAME} from 1.0.0 to 1.1.0 (")),
+        "{text}"
+    );
+    let expected = format!(
+        "{} /applications/bundles/{NAME}/executables/hello.wasm",
+        crate::WEBASSEMBLY_RUNTIME
+    );
+    assert_eq!(rest, [expected.as_str()]);
+}
+
+#[task::test]
+async fn prints_nothing_for_a_package_without_a_program() {
+    const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
+    let device = Device::new().await;
+    let developer = signer(1);
+
+    for file in ["shortcuts/main.json", "executables/hello.wasm"] {
+        let mut manifest = Fixture::native("1.0.0", &developer).manifest();
+        manifest.files = alloc::vec![describe(file, b"data")];
+        let encoded = xila_package_manifest::encode(&manifest)
+            .unwrap()
+            .into_bytes();
+        let indexed = xila_package_manifest::IndexedManifest::decode(encoded).unwrap();
+
+        let mut files = Vec::new();
+        for path in PATHS {
+            write(device.vfs, device.task, path, b"").await;
+            let path = Path::from_str(path);
+            let access = AccessFlags::READ_WRITE.into();
+            files.push(
+                File::open(device.vfs, device.task, path, access)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let [input, output, errors] = files.try_into().ok().unwrap();
+        let mut standard = Standard::new(device.standard.context, input, output, errors);
+        crate::write_manifest_programs(&mut standard, NAME, &indexed)
+            .await
+            .unwrap();
+        standard.out().flush().await.unwrap();
+
+        let mut bytes = Vec::new();
+        File::read_from_path(
+            device.vfs,
+            device.task,
+            Path::from_str(PATHS[1]),
+            &mut bytes,
+        )
+        .await
+        .unwrap();
+        assert!(bytes.is_empty(), "{file}: {bytes:?}");
+    }
+}

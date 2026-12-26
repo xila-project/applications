@@ -206,6 +206,59 @@ async fn repository_command(
     Ok(())
 }
 
+/// The path of the WebAssembly runtime, the only program that runs a module.
+/// The name of a file does not show its format: Core reads its first bytes.
+pub(crate) const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
+
+/// The command that starts `file` in the bundle `name`, if it is a program of
+/// a native or WebAssembly package.
+fn program_command(name: &str, native: bool, file: &str) -> Option<String> {
+    if !xila_package_manifest::is_bundle_executable(file) || file.ends_with(".wasm") == native {
+        return None;
+    }
+    let root = install::INSTALLED_ROOT;
+    if native {
+        Some(format!("{root}/{name}/{file}"))
+    } else {
+        Some(format!("{WEBASSEMBLY_RUNTIME} {root}/{name}/{file}"))
+    }
+}
+
+/// Write one command line for each program of `manifest`.
+async fn write_manifest_programs(
+    standard: &mut Standard<'static>,
+    name: &str,
+    manifest: &xila_package_manifest::IndexedManifest,
+) -> Result<(), String> {
+    let native = install::is_native(manifest.target());
+    for file in manifest.files() {
+        let file = file.map_err(|error| format!("invalid package manifest: {error:?}"))?;
+        if let Some(command) = program_command(name, native, &file.path) {
+            write_line(standard, &command).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Write the command for each program of the installed package `name`.
+/// A manifest read failure is a warning because the package is already installed.
+async fn write_program_paths(
+    standard: &mut Standard<'static>,
+    vfs: &'static xila::virtual_file_system::VirtualFileSystem,
+    task: TaskIdentifier,
+    name: &str,
+) -> Result<(), String> {
+    let manifest = match install::installed_manifest(vfs, task, name).await {
+        Ok(Some(manifest)) => manifest,
+        Ok(None) => return Ok(()),
+        Err(problem) => {
+            write_error_line(standard, &format!("package: warning: {problem}")).await;
+            return Ok(());
+        }
+    };
+    write_manifest_programs(standard, name, &manifest).await
+}
+
 fn describe(installed: &install::Installed) -> String {
     match &installed.activated {
         Activated::Installed => format!("Installed {} {}", installed.name, installed.version),
@@ -301,7 +354,7 @@ async fn install_command(
         )
         .await?;
     }
-    let line = match target {
+    let (name, line) = match target {
         cli::Target::Package { name, version } => {
             if options.public_key.is_some()
                 || options.allow_untrusted
@@ -324,11 +377,12 @@ async fn install_command(
                 None,
             )
             .await?;
-            format!(
+            let line = format!(
                 "{} from {} (verified from its root key: entry, publisher, signature and hashes).",
                 describe(&installed.installed),
                 installed.repository
-            )
+            );
+            (installed.installed.name, line)
         }
         cli::Target::Archive(archive) => {
             if options.allow_untrusted || options.public_key.is_some() {
@@ -347,7 +401,7 @@ async fn install_command(
                     mode,
                 )
                 .await?;
-                if options.allow_untrusted {
+                let line = if options.allow_untrusted {
                     #[allow(unused_mut)]
                     let mut line = format!(
                         "{} (publisher NOT authenticated; hashes verified).",
@@ -363,7 +417,8 @@ async fn install_command(
                         "{} (manifest signature with the given key and payload hashes verified).",
                         describe(&installed)
                     )
-                }
+                };
+                (installed.name, line)
             } else {
                 let installed = repository::install_archive(
                     session,
@@ -375,17 +430,20 @@ async fn install_command(
                     mode,
                 )
                 .await?;
-                format!(
+                let line = format!(
                     "{} (verified through {}: entry, publisher, signature and hashes).",
                     describe(&installed.installed),
                     installed.repository
-                )
+                );
+                (installed.installed.name, line)
             }
         }
     };
     #[cfg(feature = "package-services")]
     write_report(standard, session).await?;
-    write_line(standard, &line).await
+    write_line(standard, &line).await?;
+    drop(line);
+    write_program_paths(standard, vfs, task, &name).await
 }
 
 /// `package info`: the installed copy offline, or the repositories' entries.
