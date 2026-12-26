@@ -100,6 +100,12 @@ portable-atomic = { version = "1", default-features = false }
 embedded-io = { version = "0.7", features = ["alloc"] }
 getargs-derive = "=0.1.0"
 
+# Cargo gives debug information to a build dependency only when a normal
+# dependency also uses it. This occurs in the tests and not in Clippy, and LVGL
+# then compiles two times. The test profile inherits this setting.
+[profile.dev.build-override]
+debug = false
+
 [workspace]
 resolver = "3"
 members = [
@@ -142,6 +148,7 @@ members = [
   "libraries/shell_authentication",
   "libraries/task_metrics",
   "libraries/wasm_response",
+  "tools/feature_unification",
   "tools/wasm_guest_build",
 ]
 

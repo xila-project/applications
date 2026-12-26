@@ -1,0 +1,28 @@
+# Cargo selects dependency features for the packages of one command. Two `-p`
+# commands can thus select different features for the build dependencies of
+# `lvgl-rust-sys`, and LVGL then compiles again. The commands of the WAMR job
+# add `-p` with this package, so that they share one LVGL build. Core has the
+# same package (xila-project/core#1404).
+#
+# Name only features of the build dependencies of `lvgl-rust-sys`. Do not add a
+# dependency on a Xila package: each command must keep its own features.
+# No package depends on this one, so it is not in a firmware.
+[package]
+name = "xila-feature-unification"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[build-dependencies]
+bitflags = { version = "2", default-features = false, features = ["std"] }
+syn = { version = "2", default-features = false, features = ["fold"] }
+
+# The package has no code that uses them: the dependencies only name features.
+[lints.cargo]
+unused_dependencies = "allow"
