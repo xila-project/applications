@@ -301,4 +301,33 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
             .iter()
             .any(|name| name.starts_with(".xila-text-editor-"))
     );
+
+    // A path argument, as the File Manager gives it, opens at the start.
+    let null = "/devices/standard_io/null";
+    let standard = xila::executable::Standard::open(&null, &null, &null, task, vfs, context)
+        .await
+        .unwrap();
+    let handle = xila::executable::execute(
+        context,
+        "/applications/executables/wasm",
+        vec![
+            "--developer-mode".into(),
+            "/applications/executables/text_editor".into(),
+            "--".into(),
+            destination.into(),
+        ],
+        standard,
+        None,
+    )
+    .await
+    .unwrap();
+    wait_label(manager, &localization::text("text_editor", "status.opened")).await;
+    manager
+        .with_lvgl(|lvgl| {
+            let window = manager.get_window_identifier(lvgl, 0)?;
+            manager.send_window_close_request(lvgl, window)
+        })
+        .await
+        .unwrap();
+    assert_eq!(handle.join().await, 0);
 }

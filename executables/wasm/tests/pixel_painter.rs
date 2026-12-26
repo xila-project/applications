@@ -295,6 +295,7 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
         .await
         .unwrap();
     let mut join = core::pin::pin!(handle.join());
+    let mut closed = false;
     for _ in 0..400 {
         if let Poll::Ready(exit) = poll_fn(|cx| Poll::Ready(join.as_mut().poll(cx))).await {
             assert_eq!(exit, 0);
@@ -305,9 +306,39 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
                     .unwrap(),
                 0
             );
-            return;
+            closed = true;
+            break;
         }
         xila::task::sleep(Duration::from_millis(5)).await;
     }
-    panic!("Pixel Painter did not close");
+    assert!(closed, "Pixel Painter did not close");
+
+    // A path argument, as the File Manager gives it, opens at the start.
+    let null = "/devices/standard_io/null";
+    let standard = xila::executable::Standard::open(&null, &null, &null, task, vfs, context)
+        .await
+        .unwrap();
+    let handle = xila::executable::execute(
+        context,
+        "/applications/executables/wasm",
+        vec![
+            "--developer-mode".into(),
+            "/applications/executables/pixel_painter".into(),
+            "--".into(),
+            path.into(),
+        ],
+        standard,
+        None,
+    )
+    .await
+    .unwrap();
+    status(manager, "status.opened").await;
+    manager
+        .with_lvgl(|lvgl| {
+            let window = manager.get_window_identifier(lvgl, 0)?;
+            manager.send_window_close_request(lvgl, window)
+        })
+        .await
+        .unwrap();
+    assert_eq!(handle.join().await, 0);
 }

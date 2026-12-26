@@ -119,6 +119,7 @@ cargo clippy --locked --all-targets \
   xila-command-line-shell/log-command,\
   xila-command-line-shell/mqtt-command,\
   xila-file-manager/file-actions,\
+  xila-file-manager/open-file,\
   xila-format/storage-format,\
   xila-graphical-shell/first-boot-assistant,\
   xila-graphical-shell/session-lock,\
@@ -225,6 +226,9 @@ cargo nextest run --locked -p xila-graphical-shell --features application-failur
 # The workspace command enables the file types of the shortcuts. These check the reader without them.
 cargo clippy --locked -p xila-shell-shortcut --all-targets -- -D warnings
 cargo nextest run --locked -p xila-shell-shortcut
+# The workspace command enables both features of the File Manager. This one enables only one.
+cargo clippy --locked -p xila-file-manager --all-targets --features open-file,xila/graphics_rendering_xrgb8888 -- -D warnings
+cargo nextest run --locked -p xila-file-manager --features open-file,xila/graphics_rendering_xrgb8888
 """
 
 [tasks."ci:localization"]

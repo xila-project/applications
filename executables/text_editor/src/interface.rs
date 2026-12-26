@@ -203,9 +203,11 @@ impl Interface {
                 t!(c"controls.choose_folder"),
                 3,
             )?;
-            let path = std::env::args()
+            let file = std::env::args()
                 .nth(1)
-                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024)
+                .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024);
+            let path = file
+                .clone()
                 .or_else(storage::default_path)
                 .unwrap_or_else(|| "/untitled.txt".into());
             let path_label = label_create(details)?;
@@ -265,6 +267,9 @@ impl Interface {
             };
             ui.status(t!("file_path.picker_instructions"))?;
             ui.show_page()?;
+            if let Some(file) = file {
+                ui.open_document(&file)?;
+            }
             ui.refresh_title()?;
             Ok(ui)
         }

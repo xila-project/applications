@@ -23,5 +23,11 @@
     "rename": "Umbenennen",
     "source_remains": "Die Kopie ist vollständig, aber die Quelle wurde nicht vollständig entfernt.",
     "transfer": "Übertragen"
+  },
+  "open": {
+    "choose": "Öffnen mit",
+    "failed": "Die Anwendung wurde nicht gestartet.",
+    "more": "Mehr",
+    "no_application": "Keine Anwendung öffnet diesen Dateityp."
   }
 }
