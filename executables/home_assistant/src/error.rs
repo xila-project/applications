@@ -20,16 +20,10 @@ pub enum Error {
     NotFound,
     /// 401 on the template endpoint: it needs an administrator account.
     AdminNeeded,
-    /// The import file does not exist.
-    ImportMissing,
-    /// The import file exists but could not be read.
-    ImportRead,
-    /// The import file holds no token.
-    ImportEmpty,
-    /// The imported token holds characters a header cannot carry.
-    ImportInvalid,
-    /// The imported token is longer than the limit.
-    ImportTooLong,
+    /// The token holds characters a header cannot carry.
+    InvalidToken,
+    /// The token is longer than the limit.
+    TokenTooLong,
     /// Any other unexpected HTTP status.
     Http(u16),
     /// The response is not the JSON that was expected.

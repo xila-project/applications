@@ -9,8 +9,6 @@
 #[path = "support/applications.rs"]
 mod applications;
 testing_support::instantiate_global_allocator!();
-#[path = "support/file_browser.rs"]
-mod file_browser;
 #[path = "support/localization.rs"]
 mod localization;
 #[path = "support/graphics.rs"]
@@ -673,10 +671,6 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        Self::with_files(&[]).await
-    }
-
-    async fn with_files(files: &[(&str, &[u8])]) -> Self {
         let mut standard = testing::initialize(false, false).await;
         let manager = support::manager().await;
         let context = support::context(&standard, Some(manager));
@@ -703,17 +697,6 @@ impl Fixture {
             )
             .await
             .unwrap();
-
-        for &(path, contents) in files {
-            xila::virtual_file_system::File::write_to_path(
-                virtual_file_system,
-                task,
-                path,
-                contents,
-            )
-            .await
-            .unwrap();
-        }
 
         let administrator = context
             .users_manager
@@ -847,45 +830,19 @@ async fn cancelling_settings_without_token_shows_configured_cards() {
 }
 
 #[task::test]
-async fn imports_token_and_displays_configured_entities() {
-    let fixture = Fixture::with_files(&[
-        ("/b.txt", b"two words\n"),
-        ("/e.txt", b"\n"),
-        ("/t.txt", b"imported-token\n"),
-    ])
-    .await;
+async fn accepts_token_and_displays_configured_entities() {
+    let fixture = Fixture::new().await;
     let manager = fixture.manager;
     fixture.configure(None).await;
     let guest = fixture.launch().await;
     wait_label(manager, &text("settings.title")).await;
     wait_settings_ready(manager).await;
 
-    use file_browser::{Selection, select};
-
-    let import_path = "/";
-    let import = text("settings.import");
-    tap(manager, &import).await;
-    select(manager, import_path, Selection::Reject("/x.txt")).await;
-    select(manager, "/x.txt", Selection::Cancel("/t.txt")).await;
-    xila::task::sleep(Duration::from_millis(60)).await;
-    wait_field_text(manager, &text("settings.token"), "").await;
-    for (path, message) in [
-        ("/b.txt", "errors.import_invalid"),
-        ("/e.txt", "errors.import_empty"),
-        ("/t.txt", "settings.imported"),
-    ] {
-        tap(manager, &import).await;
-        select(manager, import_path, Selection::Confirm(path)).await;
-        wait_label(manager, &text(message)).await;
-    }
-    // The imported token never goes into the field, so Show cannot reveal it.
-    wait_field_text(manager, &text("settings.token"), "").await;
-    tap(manager, &import).await;
-    select(manager, import_path, Selection::Cancel("/b.txt")).await;
-    xila::task::sleep(Duration::from_millis(60)).await;
-    wait_field_text(manager, &text("settings.token"), "").await;
-    assert_eq!(fixture.read_file("/t.txt").await, b"imported-token\n");
-
+    let token = text("settings.token");
+    type_into(manager, &token, "two words").await;
+    tap(manager, &text("settings.save")).await;
+    wait_label(manager, &text("errors.invalid_token")).await;
+    type_into(manager, &token, "typed-token").await;
     tap(manager, &text("settings.save")).await;
     for label in [
         "Living room",
@@ -902,11 +859,11 @@ async fn imports_token_and_displays_configured_entities() {
     wait_switch(manager, true).await;
     wait_refresh_finished(manager).await;
     assert_media_glyphs(manager).await;
-    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"imported-token");
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"typed-token");
     close_and_join(manager, guest).await;
 
     let requests = fixture.server.requests(4);
-    assert_state_requests(&requests, "imported-token");
+    assert_state_requests(&requests, "typed-token");
     for (request, path) in requests.iter().zip([
         "GET /api/states/light.living_room ",
         "GET /api/states/sensor.outdoor_temperature ",
@@ -923,7 +880,7 @@ async fn imports_token_and_displays_configured_entities() {
 async fn toggle_calls_service_then_refreshes() {
     let fixture = Fixture::new().await;
     let manager = fixture.manager;
-    let guest = fixture.launch_configured(b"imported-token").await;
+    let guest = fixture.launch_configured(b"typed-token").await;
 
     fixture.server.hold_next_response();
     tap_switch(manager).await;
@@ -936,7 +893,7 @@ async fn toggle_calls_service_then_refreshes() {
         post.starts_with("POST /api/services/light/toggle HTTP/1.1\r\n"),
         "{post}"
     );
-    assert!(post.contains("\r\nAuthorization: Bearer imported-token\r\n"));
+    assert!(post.contains("\r\nAuthorization: Bearer typed-token\r\n"));
     assert!(
         post.ends_with("\r\n\r\n{\"entity_id\":\"light.living_room\"}"),
         "{post}"
@@ -950,7 +907,7 @@ async fn failed_service_shows_error_after_refresh() {
     let fixture = Fixture::new().await;
     let manager = fixture.manager;
     fixture.server.state.lock().unwrap().fail_service_calls = true;
-    let guest = fixture.launch_configured(b"imported-token").await;
+    let guest = fixture.launch_configured(b"typed-token").await;
 
     fixture.server.hold_next_response();
     tap_switch(manager).await;
@@ -1083,7 +1040,7 @@ async fn cancelling_token_edit_keeps_saved_token() {
 
 #[task::test]
 async fn saved_token_is_not_sent_to_another_server() {
-    let fixture = Fixture::with_files(&[("/t.txt", b"saved-token\n")]).await;
+    let fixture = Fixture::new().await;
     let manager = fixture.manager;
     let guest = fixture.launch_configured(b"saved-token").await;
     let url = text("settings.url");
@@ -1096,12 +1053,8 @@ async fn saved_token_is_not_sent_to_another_server() {
     tap(manager, &text("settings.cancel")).await;
     wait_no_label(manager, &text("settings.title")).await;
 
-    // A file that holds the saved token is not a new input either.
     fixture.open_settings().await;
     type_into(manager, &url, "http://other.local").await;
-    tap(manager, &text("settings.import")).await;
-    file_browser::select(manager, "/", file_browser::Selection::Confirm("/t.txt")).await;
-    wait_label(manager, &text("settings.imported")).await;
     tap(manager, &text("settings.add_from_server")).await;
     wait_label(manager, &refused).await;
     wait_settings_ready(manager).await;
