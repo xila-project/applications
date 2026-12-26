@@ -2129,6 +2129,7 @@ mod tests {
         mod session_lock {
             use super::*;
             use crate::{lock::locked_user, views::visible};
+            use alloc::ffi::CString;
 
             /// Open a desktop with one window, then lock its session.
             async fn locked_shell() -> (Shell, graphics::OwnedWindow) {
@@ -2171,6 +2172,78 @@ mod tests {
                         }
                     })
                     .unwrap()
+            }
+
+            fn wrong_password() -> CString {
+                CString::new("a".repeat(8)).unwrap()
+            }
+
+            async fn submit(shell: &mut Shell, password: &core::ffi::CStr) -> Option<Error> {
+                let context = shell.context;
+                let lock = shell.lock.as_mut().unwrap();
+                assert!(!lock.run(context).await);
+                let form = lock.form().unwrap();
+                form.set_fields(c"administrator", password, c"").await;
+                form.authenticate().await.err()
+            }
+
+            /// Open the session, so that the next test starts without a lock.
+            async fn unlock(shell: &mut Shell) {
+                let password = CString::new(testing::administrator_password()).unwrap();
+                assert!(submit(shell, &password).await.is_none());
+                let task = shell
+                    .context
+                    .task_manager
+                    .get_current_task_identifier()
+                    .await;
+                shell.update_lock(task).await.unwrap();
+                assert!(shell.lock.is_none());
+                assert_eq!(locked_user(), None);
+            }
+
+            #[task::test]
+            async fn a_new_shell_keeps_the_session_locked() {
+                let (shell, window) = locked_shell().await;
+                let user = locked_user();
+                assert!(user.is_some());
+                drop(shell);
+                assert_eq!(locked_user(), user);
+                assert!(!is_shown(window.as_object()));
+
+                let standard = testing::initialize(false, false).await;
+                let mut shell = Shell::new(standard).await.unwrap();
+                assert!(shell.login.is_none() && shell.desk.is_none());
+                assert!(matches!(
+                    submit(&mut shell, &wrong_password()).await,
+                    Some(Error::AuthenticationFailed(
+                        xila::authentication::Error::InvalidPassword
+                    ))
+                ));
+                assert!(!is_shown(window.as_object()));
+
+                // The desk is in front after a new start. It shows the window later.
+                unlock(&mut shell).await;
+                assert!(shell.desk.is_some() && shell.home.is_some());
+                assert!(is_shown(shell.layout.get_windows_parent()));
+            }
+
+            #[task::test]
+            async fn the_lock_has_the_retry_limit_of_the_login() {
+                let (mut shell, _window) = locked_shell().await;
+                for _ in 0..3 {
+                    assert!(matches!(
+                        submit(&mut shell, &wrong_password()).await,
+                        Some(Error::AuthenticationFailed(_))
+                    ));
+                }
+                // The right password must wait too.
+                let password = CString::new(testing::administrator_password()).unwrap();
+                assert!(matches!(
+                    submit(&mut shell, &password).await,
+                    Some(Error::AuthenticationWait)
+                ));
+                shell_authentication::reset_for_tests();
+                unlock(&mut shell).await;
             }
 
             /// No login could open the session again, so one touch opens it.
