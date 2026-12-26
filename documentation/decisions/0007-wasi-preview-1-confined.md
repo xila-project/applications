@@ -12,7 +12,7 @@ Guests are untrusted code. A Wasm guest could reach files outside its preopened 
 
 ## Decision
 
-The host provides all 46 `wasi_snapshot_preview1` functions plus the Xila-specific `fd_control`. So any guest that links against the Preview 1 libc loads. Before pull request #92, a guest whose C library merely referenced a missing import failed to load under Wasmi. Every path operation resolves beneath its preopened directory through Core's confined `*_beneath` virtual file system operations. `..`, absolute link targets and chained links that leave the preopen return `ENOTCAPABLE`. A guest-created link with an absolute target is refused immediately. A directory the guest opens keeps its original preopen as its confinement root. So replacing it with a link later cannot widen access. Preopens are resolved once at startup. And `path_open` looks up the final component atomically. So a rename between check and open cannot change the outcome. Descriptors carry rights that only shrink.
+The host provides all 46 `wasi_snapshot_preview1` functions plus the Xila-specific `fd_control`. So any guest that links against the Preview 1 libc loads. Before pull request #92, a guest whose C library merely referenced a missing import failed to load under Wasmi. Every path operation resolves beneath its preopened directory through Core's confined `*_beneath` virtual file system operations. `..`, absolute link targets and chained links that leave the preopen return `ENOTCAPABLE`. A guest cannot create a link with an absolute target or with a `..` component in its target. It also cannot rename such a link, or make a hard link to it, when another program created it. A target with `..` can stay inside at first and leave after a rename of the link or of a directory above it. Core still confines the guest, but other programs follow the link with their own access. A directory the guest opens keeps its original preopen as its confinement root. So replacing it with a link later cannot widen access. Preopens are resolved once at startup. And `path_open` looks up the final component atomically. So a rename between check and open cannot change the outcome. Descriptors carry rights that only shrink.
 
 Each descriptor stores its base and inheriting rights alongside its handle.
 This keeps the rights with the handle when a guest renumbers it and removes the
@@ -54,7 +54,7 @@ for write commands.
 
 ## Consequences
 
-Guests get a POSIX-like file interface without access outside their preopen. Sockets stay unopened (`sock_*` returns errors) until a runner parameter preopens them. WASI-NN is not provided. The neural-network loader is used through the native device interface instead.
+Guests get a POSIX-like file interface without access outside their preopen. A guest can still rename a directory that contains such a link of another program, because the rename does not search the directory. An archive with links such as `../lib/x` does not unpack completely in a guest. Sockets stay unopened (`sock_*` returns errors) until a runner parameter preopens them. WASI-NN is not provided. The neural-network loader is used through the native device interface instead.
 
 ## References
 

@@ -337,21 +337,48 @@ async fn remove(
     )
 }
 
+/// Reads the target of a link, without following it.
+#[inline(never)]
+async fn read_link(vfs: &VirtualFileSystem, link: &Confined) -> Result<Vec<u8>, Error> {
+    // A failed reservation is ENOMEM, not a panic.
+    let mut target = Vec::new();
+    target
+        .try_reserve_exact(MAXIMUM_PATH_BYTES)
+        .map_err(|_| Error::Nomem)?;
+    target.resize(MAXIMUM_PATH_BYTES, 0);
+    let length = vfs
+        .read_symlink_beneath(link.task, link.relative()?, &mut target, &link.root)
+        .await
+        .map_err(kind_error)?;
+    target.truncate(length);
+    Ok(target)
+}
+
+/// Refuses to give another name to a link that a guest cannot make. Another
+/// program can have made it.
+#[inline(never)]
+async fn check_moved_entry(vfs: &VirtualFileSystem, source: &Confined) -> Result<(), Error> {
+    use xila::io_error::Kind;
+    // Most entries are not links. An empty buffer tells this without an
+    // allocation, because it is too short for the target of a link.
+    match vfs
+        .read_symlink_beneath(source.task, source.relative()?, &mut [], &source.root)
+        .await
+    {
+        Ok(_) | Err(Kind::InvalidArgument) => Ok(()),
+        Err(Kind::NameTooLong) => check_link_target(&read_link(vfs, source).await?),
+        // The entry can be a link that leaves the directory.
+        Err(error) => Err(kind_error(error)),
+    }
+}
+
 #[inline(never)]
 async fn rename(
     vfs: &VirtualFileSystem,
     source: Confined,
     destination: Confined,
 ) -> Result<Completion, Error> {
-    // Another program can have made a link that a guest cannot make.
-    let mut target = alloc::vec![0; 4096];
-    if let Ok(length) = vfs
-        .read_symlink_beneath(source.task, source.relative()?, &mut target, &source.root)
-        .await
-    {
-        check_link_target(&target[..length])?;
-    }
-    drop(target);
+    check_moved_entry(vfs, &source).await?;
     unit_completion(
         vfs.rename_beneath(
             source.task,
@@ -371,6 +398,9 @@ async fn link(
     destination: Confined,
     follow: bool,
 ) -> Result<Completion, Error> {
+    if !follow {
+        check_moved_entry(vfs, &source).await?;
+    }
     let result = vfs
         .link_beneath(
             source.task,
@@ -446,16 +476,10 @@ async fn readlink(
     buffer: GuestSlice<u8>,
     used: GuestPointer<WasmUsize>,
 ) -> Result<Completion, Error> {
-    let mut bytes = alloc::vec![0; 4096];
-    let length = vfs
-        .read_symlink_beneath(target.task, target.relative()?, &mut bytes, &target.root)
-        .await
-        .map_err(kind_error)?;
-    bytes.truncate(length);
     Ok(Completion::Readlink {
         buffer,
         used,
-        target: bytes,
+        target: read_link(vfs, &target).await?,
     })
 }
 
@@ -724,9 +748,11 @@ define_wasi_module! {
         })
     }
 
-    // Xila's file systems have no hard links (LittleFS cannot represent
-    // them), so after the paths are confined and checked a valid request is
-    // ENOTSUP rather than a copy that would silently diverge.
+    // LittleFS and the memory file system have no hard links. There, after the
+    // paths are confined and checked, a valid request is ENOTSUP rather than a
+    // copy that would silently diverge. The host file system of the native
+    // runner has them. Without SYMLINK_FOLLOW it links the link itself, so this
+    // is a move of the link, with the same check as a rename.
     fn path_link(caller, fd: i32, lookup: i32, path_ptr: WasmUsize, path_len: WasmUsize, new_fd: i32, new_path_ptr: WasmUsize, new_path_len: WasmUsize) -> i32 {
         wrap_function!({
             let (path_len, new_path_len) = check_path_lengths(path_len, new_path_len)?;
