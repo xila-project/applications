@@ -29,6 +29,8 @@ use alloc::{
     vec::Vec,
 };
 use core::num::NonZeroUsize;
+#[cfg(feature = "fleet")]
+pub use fleet::schedule::start as start_fleet;
 #[cfg(feature = "package-updates")]
 pub use repository::updates::{CheckError, count_upgrades};
 use xila::executable::Standard;

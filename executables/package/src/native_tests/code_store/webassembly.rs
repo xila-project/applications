@@ -351,3 +351,26 @@ async fn rollback_retires_the_new_image_and_prepares_the_previous_one() {
     assert_eq!(index.store.next_active(0).unwrap().unwrap().0, restored);
     assert_eq!(index.store.next_active(restored), Ok(None));
 }
+
+/// The task has no command around it that prepares the images. A check without a
+/// change does not prepare them again.
+#[cfg(feature = "fleet")]
+#[task::test]
+async fn the_task_of_a_fleet_prepares_the_module() {
+    use crate::fleet::schedule::run_check;
+
+    let (device, mut registry) = fleet::member(true).await;
+    let developer = signer(1);
+    let mut release = Fixture::webassembly("1.0.0", &developer);
+    release.program_bytes = FIRST;
+    registry.publish(&[&release]);
+    fleet::publish(&registry, &fleet::list(2, &[&release]));
+    let context = device.standard.context;
+    let index = Index::blank();
+    let check = async || run_check(context, device.task, None, index).await.is_ok();
+    assert!(check().await);
+    index.check(FIRST);
+    index.selected.borrow_mut().clear();
+    assert!(check().await);
+    assert!(index.is_empty());
+}

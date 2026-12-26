@@ -667,7 +667,7 @@ async fn developer_key(
 pub(crate) const CAPABILITIES_REFUSED: &str =
     "package requests capabilities; installation policy is not implemented";
 
-const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
+pub(crate) const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
 
 /// Where an archive comes from, and what authenticates it.
 pub enum Source<'a> {

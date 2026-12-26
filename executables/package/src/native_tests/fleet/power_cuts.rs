@@ -132,3 +132,87 @@ async fn the_next_check_completes_the_list_after_each_power_cut() {
     }
     assert_eq!(saved_keys, [1, 2], "the cuts cover both keys");
 }
+
+/// The installer closes the journal of the bundle before it writes the service files.
+/// After a cut between the two, the boot starts no service and the check finds no
+/// difference. The repair must then cause the restart.
+#[cfg(feature = "package-services")]
+#[task::test]
+async fn a_power_cut_before_the_service_files_causes_a_restart() {
+    use crate::fleet::RESTART_NEEDED;
+    use xila::lifecycle::{Action, POWER_DEVICE_PATH, SYSTEM};
+
+    const CONTENTS: &str = r#"{"executable":"/logger"}"#;
+    let (mut cuts, device) = Cuts::new().await;
+    let (vfs, task) = (device.vfs, device.task);
+    // The check opens these streams. Files replace the devices of the board.
+    let streams = "/devices/standard_io";
+    vfs.create_directory(task, &streams).await.ok();
+    for name in ["null", "output", "error"] {
+        write(vfs, task, &format!("{streams}/{name}"), b"").await;
+    }
+
+    let developer = signer(1);
+    let release = Fixture {
+        services: &[("services/logger.json", CONTENTS)],
+        ..Fixture::native("1.0.0", &developer)
+    };
+    let mut registry = Registry::mount(&device).await;
+    registry.publish(&[&release]);
+    enrol(&device, &list(1, &[]), true).await;
+    publish(&registry, &list(2, &[&release]));
+
+    let service = format!("{}/{NAME}.logger.json", xila::services::DIRECTORY.as_str());
+    let writes = cuts.record(&registry).await;
+    let mut previous = None;
+    let mut interrupted = 0;
+    for (count, write) in writes.iter().enumerate() {
+        let device = cuts.replay(write).await;
+        let (vfs, task) = (device.vfs, device.task);
+        let mut storage = transaction::VirtualStorage::new(vfs, task);
+        // Core starts only a service whose file is complete.
+        let file = storage.read(&service, 1024).await.ok().flatten();
+        let starts = file.as_deref() == Some(CONTENTS.as_bytes());
+        let journal = storage.exists(transaction::JOURNAL).await.ok();
+        let bundles = storage.list(install::INSTALLED_ROOT).await.unwrap();
+        let services = storage.list(xila::services::DIRECTORY.as_str()).await;
+        let is_interrupted =
+            !starts && journal == Some(false) && bundles.iter().any(|name| name == NAME);
+        let state = Some((file, journal, bundles, services.unwrap_or_default()));
+        if state == previous {
+            continue;
+        }
+        previous = state;
+
+        // A boot clears the static data.
+        RESTART_NEEDED.store(false, Ordering::Relaxed);
+        Registry::mount_client(&device, registry.pages).await;
+        if is_interrupted {
+            interrupted += 1;
+            // Without this device, the requests of the other cuts fail. The lifecycle
+            // accepts one request in each process.
+            vfs.mount_character_device(task, POWER_DEVICE_PATH, Power)
+                .await
+                .unwrap();
+        }
+        crate::fleet::schedule::repair(
+            device.standard.context,
+            task,
+            #[cfg(feature = "code-store")]
+            code_store::Index::blank(),
+        )
+        .await;
+        if is_interrupted {
+            assert!(RESTART_NEEDED.load(Ordering::Relaxed), "{count} writes");
+        }
+        assert!(check(&device).await, "{count} writes");
+        if is_interrupted {
+            assert_eq!(SYSTEM.action(), Some(Action::Restart), "{count} writes");
+        }
+        let file = storage.read(&service, 1024).await.unwrap();
+        assert_eq!(file.as_deref(), Some(CONTENTS.as_bytes()), "{count} writes");
+        let is_needed = RESTART_NEEDED.load(Ordering::Relaxed);
+        assert!(starts || is_needed, "{count} writes");
+    }
+    assert_ne!(interrupted, 0, "no cut came before the service files");
+}
