@@ -232,6 +232,48 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
     assert_eq!(device.installed_version().await.as_deref(), Some("6.0.0"));
 }
 
+/// The administrator approved a WebAssembly service with the limits of its
+/// runtime, so a native program in its place needs the option again.
+#[task::test]
+async fn an_upgrade_to_a_native_service_needs_an_approval() {
+    let device = Device::new().await;
+    let developer = signer(1);
+    let version = |version: &str, service| fixture(version, &developer, &[service]).archive();
+    let module = (
+        LOGGER.0,
+        r#"{"executable":"/applications/executables/wasm","arguments":["/a.wasm"]}"#,
+    );
+    let other_module = (
+        LOGGER.0,
+        r#"{"executable":"/applications/executables/wasm","arguments":["/b.wasm"]}"#,
+    );
+    let archive = version("1.0.0", module);
+    run(&device, &archive, &allowed(INSTALL)).await.unwrap();
+    run(&device, &version("2.0.0", other_module), &UPGRADE)
+        .await
+        .unwrap();
+    assert_eq!(installed(&device).await, expected(&[other_module]));
+
+    let archive = version("3.0.0", LOGGER);
+    let problem = run(&device, &archive, &UPGRADE).await.unwrap_err();
+    let native = "A native program can take full control of the device.";
+    for part in [ALLOWED, native] {
+        assert!(problem.contains(part), "{problem}");
+    }
+    assert_eq!(installed(&device).await, expected(&[other_module]));
+    assert_eq!(device.installed_version().await.as_deref(), Some("2.0.0"));
+    run(&device, &archive, &allowed(UPGRADE)).await.unwrap();
+    assert_eq!(installed(&device).await, expected(&[LOGGER]));
+
+    // The approval of a native service stays, also for a module.
+    for (number, service) in [("4.0.0", NEW_LOGGER), ("5.0.0", module)] {
+        run(&device, &version(number, service), &UPGRADE)
+            .await
+            .unwrap();
+        assert_eq!(installed(&device).await, expected(&[service]));
+    }
+}
+
 #[task::test]
 async fn an_unauthenticated_package_needs_the_approval_each_time() {
     let device = Device::new().await;

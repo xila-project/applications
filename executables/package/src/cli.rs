@@ -45,8 +45,8 @@ pub struct Options<'a> {
     /// Use this repository when several provide the package.
     #[arg(long)]
     pub repository: Option<&'a str>,
-    /// Accept the services of the package: they start at each boot and run as
-    /// root.
+    /// Accept the services of the package: they start at each boot and run as a
+    /// user of their own.
     #[cfg(feature = "package-services")]
     #[arg(long = "allow-services")]
     pub allow_services: bool,

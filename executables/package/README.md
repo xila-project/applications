@@ -497,7 +497,8 @@ start with the WebAssembly runtime.
 - A newer version keeps the approval if the origin pins a package key and the
   version has only services that are installed, with the same or fewer network
   rights. The program and the arguments of a service can change. A new service,
-  a new network right and `--allow-downgrade` need the option again.
+  a new network right, a native program in place of the WebAssembly runtime and
+  `--allow-downgrade` need the option again.
   `package upgrade --all` does not accept the option.
 - An upgrade and a removal keep the home. To delete the data, delete the files of
   the user in `/data/shared` first, then the home. If a later version or another
