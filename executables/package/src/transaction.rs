@@ -174,9 +174,11 @@ impl Drop for PackageLock {
     }
 }
 
+pub const BUSY_PROBLEM: &str = "another package operation is running";
+
 pub fn lock() -> Result<PackageLock, String> {
     if BUSY.swap(true, Ordering::Acquire) {
-        return Err("another package operation is running".to_string());
+        return Err(BUSY_PROBLEM.to_string());
     }
     Ok(PackageLock)
 }
@@ -209,6 +211,9 @@ pub struct Session {
     /// Lines about services that the command did not print yet.
     #[cfg(feature = "package-services")]
     pub report: Vec<String>,
+    /// What the check of the fleet found, for the report to the owner.
+    #[cfg(feature = "fleet-report")]
+    pub findings: crate::fleet::report::Findings,
 }
 
 #[cfg(any(feature = "fleet", feature = "package-rollback"))]
@@ -256,6 +261,8 @@ pub async fn begin(
         pinned_archive: None,
         #[cfg(feature = "package-services")]
         report: Vec::new(),
+        #[cfg(feature = "fleet-report")]
+        findings: Default::default(),
     };
     repository::ensure_directory(vfs, task, install::INSTALLED_ROOT).await?;
     repository::ensure_directory(vfs, task, repository::ORIGINS).await?;

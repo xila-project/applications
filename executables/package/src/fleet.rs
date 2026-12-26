@@ -10,6 +10,9 @@
 //! fleet. [`LIST`] is the last accepted list with its signature. It is also the
 //! limit that refuses an older list. Decision record 0082 gives the reasons.
 
+#[cfg(feature = "fleet-report")]
+pub mod report;
+
 use alloc::{
     format,
     string::{String, ToString},
@@ -123,6 +126,7 @@ pub async fn warn_archive(
 pub(crate) static RESTART_NEEDED: AtomicBool = AtomicBool::new(false);
 
 const NO_LIST: &str = "the fleet has no saved list; run `sudo package fleet apply`";
+const REJECTED: &str = "the fleet list is rejected: ";
 const NO_FLEET: &str = "This device is in no fleet.";
 
 /// The fleet of this device, or `None`.
@@ -148,7 +152,7 @@ fn fleet(configuration: &FleetConfiguration) -> Fleet<'_> {
 }
 
 fn rejected(problem: trust::Error) -> String {
-    format!("the fleet list is rejected: {problem}")
+    format!("{REJECTED}{problem}")
 }
 
 /// The value of the `Authorization` header in [`CREDENTIAL`]. No message
@@ -318,7 +322,12 @@ async fn check(
     let vfs = context.virtual_file_system;
     let task = context.task_manager.get_current_task_identifier().await;
     let mut configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
-    let list = update_list(vfs, task, &mut configuration).await?;
+    let list = update_list(vfs, task, &mut configuration).await;
+    #[cfg(feature = "fleet-report")]
+    {
+        session.findings.list = Some(list.as_ref().map(|_| ()).map_err(String::clone));
+    }
+    let list = list?;
     let mut check = Check {
         generation: list.key_generation,
         version: list.version,
@@ -404,6 +413,8 @@ async fn check(
                 }
                 Err(problem) => {
                     check.failures += 1;
+                    #[cfg(feature = "fleet-report")]
+                    session.findings.failed(name, &problem);
                     // A device can wait 15 seconds for each request.
                     if http::is_connection_failure_to(&registry.url, &problem) {
                         repository = Err(format!(
@@ -440,6 +451,10 @@ async fn check(
             )
         {
             RESTART_NEEDED.store(true, Ordering::Relaxed);
+        }
+        #[cfg(feature = "fleet-report")]
+        if let Err(problem) = &removed {
+            session.findings.failed(name, problem);
         }
         removed?;
         let line = format!("Removed {name}; its user data is kept.");
@@ -496,8 +511,12 @@ pub async fn saved_list(
     let file = repository::read_file(vfs, task, LIST, MAX_LIST_FILE_BYTES)
         .await?
         .ok_or(NO_LIST)?;
+    verify_saved(configuration, &file)
+}
+
+fn verify_saved(configuration: &FleetConfiguration, file: &[u8]) -> Result<FleetList, String> {
     fleet(configuration)
-        .verify_list(&file, None)
+        .verify_list(file, None)
         .map_err(|problem| format!("the saved list is not usable: {problem}"))
 }
 

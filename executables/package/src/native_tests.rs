@@ -571,6 +571,22 @@ struct Pages {
     /// The path that answers with a redirect to another server.
     #[cfg(feature = "fleet")]
     redirected: Option<&'static str>,
+    /// The URL and the document of each `POST`.
+    #[cfg(feature = "fleet-report")]
+    documents: Vec<(String, String)>,
+    /// The receiver of the reports sends nothing, or repeats `100 Continue`. The
+    /// device removes each interim answer, so the installer reads nothing.
+    #[cfg(feature = "fleet-report")]
+    receiver: Option<Unfinished>,
+    #[cfg(feature = "fleet-report")]
+    waits: Option<Unfinished>,
+}
+
+#[cfg(feature = "fleet-report")]
+#[derive(Clone, Copy)]
+enum Unfinished {
+    Silent,
+    Continue,
 }
 
 /// The HTTPS client device, backed by `Pages`: every request written starts
@@ -583,11 +599,20 @@ impl DirectCharacterDevice for Client {}
 impl DirectBaseOperations for Client {
     fn read(
         &self,
-        _: &mut Context<'_>,
+        #[cfg_attr(not(feature = "fleet-report"), expect(unused_variables))] context: &mut Context<
+            '_,
+        >,
         buffer: &mut [u8],
         _: Size,
     ) -> Poll<xila::io_error::Result<usize>> {
         let mut pages = self.0.lock().unwrap();
+        #[cfg(feature = "fleet-report")]
+        if let Some(waits) = pages.waits {
+            if matches!(waits, Unfinished::Continue) {
+                context.waker().wake_by_ref();
+            }
+            return Poll::Pending;
+        }
         if let Some(head) = pages.head.take() {
             buffer[..head.len()].copy_from_slice(head);
             return Poll::Ready(Ok(head.len()));
@@ -626,6 +651,23 @@ impl DirectBaseOperations for Client {
         {
             let url = format!("https://{host}{path}");
             pages.authorized.push((url, value.into()));
+        }
+        #[cfg(feature = "fleet-report")]
+        {
+            pages.waits = None;
+        }
+        #[cfg(feature = "fleet-report")]
+        if request.starts_with("POST ") {
+            pages.waits = pages.receiver;
+            if let Some((manager, task)) = pages.terminate.take() {
+                let signal = task::signal::Signal::Termination;
+                manager.send_signal(task, signal).unwrap();
+            }
+            let (head, document) = request.split_once("\r\n\r\n").unwrap();
+            let length = format!("\r\nContent-Length: {}", document.len());
+            assert!(head.ends_with(&length), "{head}");
+            let url = format!("https://{host}{path}");
+            pages.documents.push((url, document.into()));
         }
         if path.strip_prefix('/') == Some(INDEX_PATH) {
             pages.index_requests += 1;

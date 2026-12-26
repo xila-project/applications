@@ -1,4 +1,7 @@
 //! A fleet source on the test server, and the commands of a device of the fleet.
+#[cfg(feature = "fleet-report")]
+mod report;
+
 use super::*;
 use crate::fleet::{CONFIGURATION, CREDENTIAL, LIST, configuration, saved_list};
 use xila_package_manifest::{
@@ -288,6 +291,8 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
     unknown[0].url = "https://unknown.example".into();
     wanted.registries.insert(0, unknown.remove(0));
     publish(&registry, &wanted);
+    #[cfg(feature = "fleet-report")]
+    report::receive(&device, &registry).await;
 
     let (succeeded, text, errors) = output(&device, APPLY).await;
     assert!(!succeeded);
@@ -301,6 +306,20 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
         "failed packages: 5",
     ] {
         assert!(errors.contains(expected), "{expected}: {errors}");
+    }
+    #[cfg(feature = "fleet-report")]
+    {
+        let report = report::last(&registry).unwrap();
+        let words = [
+            "registry-unknown",
+            "not-listed",
+            "verification-failed",
+            "not-listed",
+            "other-source",
+        ];
+        assert_eq!(report::reasons(&report), words);
+        assert_eq!(report.packages[4].version, "1.0.0");
+        assert_eq!(report.result, "incomplete");
     }
     let requests = {
         let pages = registry.pages.lock().unwrap();
@@ -642,8 +661,20 @@ async fn services_need_the_approval_of_the_fleet() {
         let (mut device, mut registry) = member(approved).await;
         registry.publish(&[&release]);
         publish(&registry, &list(2, &[&release]));
+        #[cfg(feature = "fleet-report")]
+        report::receive(&device, &registry).await;
         let (succeeded, _, errors) = output(&device, APPLY).await;
         assert_eq!(succeeded, approved, "{errors}");
+        #[cfg(feature = "fleet-report")]
+        {
+            let report = report::last(&registry).unwrap();
+            let expected: (&str, &[&str]) = if approved {
+                ("restart-needed", &[])
+            } else {
+                ("incomplete", &["services-refused"])
+            };
+            assert_eq!((&*report.result, &*report::reasons(&report)), expected);
+        }
         if succeeded {
             let (_, text, _) = output(&device, STATUS).await;
             assert!(text.contains("restart-needed"), "{text}");

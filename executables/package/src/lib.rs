@@ -782,6 +782,7 @@ async fn change(
     standard: &mut Standard<'static>,
     command: cli::Command<'_>,
     #[cfg(feature = "stored-native-programs")] index: &'static dyn code_store::ImageIndex,
+    #[cfg(feature = "fleet-report")] report: &mut Option<fleet::report::Report>,
 ) -> Result<(), String> {
     let vfs = standard.context.virtual_file_system;
     let task = standard
@@ -793,7 +794,17 @@ async fn change(
         let _lock = transaction::lock()?;
         return repository_command(standard, command).await;
     }
-    let mut session = transaction::begin(vfs, task).await?;
+    let session = transaction::begin(vfs, task).await;
+    // A failed recovery stops each check, so the owner must see it. Another
+    // package command that runs is not a problem.
+    #[cfg(feature = "fleet-report")]
+    if let (cli::Command::Fleet(_), Err(problem)) = (&command, &session)
+        && problem != transaction::BUSY_PROBLEM
+    {
+        let findings = fleet::report::Findings::stopped(problem);
+        *report = fleet::report::prepare(standard.context, task, findings).await;
+    }
+    let mut session = session?;
     #[cfg(feature = "stored-native-programs")]
     {
         session.index = Some(index);
@@ -906,7 +917,15 @@ async fn change(
         | cli::Command::Search(_)
         | cli::Command::Repository(_) => Ok(()),
         #[cfg(feature = "fleet")]
-        cli::Command::Fleet(_) => fleet::apply(standard, &mut session).await,
+        cli::Command::Fleet(_) => {
+            let result = fleet::apply(standard, &mut session).await;
+            #[cfg(feature = "fleet-report")]
+            {
+                let findings = core::mem::take(&mut session.findings);
+                *report = fleet::report::prepare(standard.context, task, findings).await;
+            }
+            result
+        }
     }
 }
 
@@ -1004,16 +1023,28 @@ async fn run(
         }) => fleet::status(standard, task).await?,
         command => {
             privilege::require_root(standard.context, task)?;
+            #[cfg(feature = "fleet-report")]
+            let mut report = None;
             let changed = change(
                 standard,
                 command,
                 #[cfg(feature = "stored-native-programs")]
                 index,
+                #[cfg(feature = "fleet-report")]
+                &mut report,
             )
             .await;
             // Also after a failure, which can leave a completed or recovered change.
             #[cfg(feature = "code-store")]
             let _ = code_store::reconcile(vfs, task, index).await;
+            #[cfg(feature = "fleet-report")]
+            if let Some(report) = report {
+                // Show the result before the request, which can take some time.
+                let _ = standard.out().flush().await;
+                // On the heap only while it runs.
+                let send = fleet::report::send(standard.context, task, report);
+                alloc::boxed::Box::pin(send).await;
+            }
             changed?;
         }
     }
