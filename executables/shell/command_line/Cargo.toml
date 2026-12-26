@@ -16,7 +16,7 @@ authentication = { workspace = true, optional = true, features = [
 base64 = { version = "0.22", default-features = false, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
-xila_network_retry = { workspace = true, optional = true }
+xila_network_control = { workspace = true, optional = true }
 embedded-i18n = { workspace = true }
 device = { workspace = true, optional = true }
 time_zone = { workspace = true, optional = true }
@@ -59,7 +59,7 @@ completion = ["line-editing"]
 # The `find`, `grep`, `head`, `tail`, `tree` and `wc` commands. Boards with
 # little flash memory can leave them out.
 file-utilities = []
-network = ["xila/network", "dep:xila_http", "dep:xila_network_retry"]
+network = ["xila/network", "dep:xila_http", "dep:xila_network_control"]
 # The `crash` command: list, show, export and clear crash reports. Off on
 # flash-constrained boards, which build this shell without it.
 crash-command = ["xila/crash", "dep:base64"]

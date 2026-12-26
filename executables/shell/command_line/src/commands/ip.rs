@@ -8,7 +8,7 @@ use xila::{
     network::{GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE},
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
-use xila_network_retry::read_when_free;
+use xila_network_control::read_when_free;
 
 use super::{CommandContext, UserCommand};
 

@@ -1,0 +1,28 @@
+[package]
+name = "xila-network-control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Network logic that the applications share"
+
+[lints]
+workspace = true
+
+[features]
+# Validation, application and persistence of a static IPv4 address.
+static-address = ["xila"]
+
+[dependencies]
+io_error = { workspace = true }
+task = { workspace = true }
+xila = { workspace = true, default-features = false, features = [
+  "network",
+], optional = true }
+
+[dev-dependencies]
+embassy-futures = { workspace = true }
+
+[lib]
+name = "xila_network_control"

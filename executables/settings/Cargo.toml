@@ -20,7 +20,7 @@ embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 time_zone = { workspace = true }
 shell_authentication = { workspace = true }
-xila_network_retry = { workspace = true, optional = true }
+xila_network_control = { workspace = true, optional = true }
 installer = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
@@ -38,10 +38,10 @@ task = { workspace = true, features = ["test_harness"] }
 
 [features]
 default = ["network-settings", "time-zone-offset-form"]
-network-settings = ["xila/network", "dep:xila_network_retry"]
+network-settings = ["xila/network", "dep:xila_network_control"]
 # A static IPv4 address for an interface. Enable also
 # `xila/network_persistent_configuration` to keep it after a restart.
-static-address = ["network-settings"]
+static-address = ["network-settings", "xila_network_control/static-address"]
 # Dim and turn off the screen when idle. Needs `xila/screen_idle` in Core.
 screen_idle = ["xila/screen_idle"]
 # The choice to lock the session after the screen turned off. Enable it with the

@@ -76,7 +76,7 @@ shell_authentication = { package = "xila-shell-authentication", path = "librarie
 key_names = { package = "xila-key-names", path = "libraries/key_names" }
 mqtt_frames = { package = "xila-mqtt-frames", path = "libraries/mqtt_frames" }
 mqtt_service = { package = "xila-mqtt-service", path = "libraries/mqtt_service" }
-xila_network_retry = { package = "xila-network-retry", path = "libraries/network_retry" }
+xila_network_control = { package = "xila-network-control", path = "libraries/network_control" }
 xila_task_metrics = { package = "xila-task-metrics", path = "libraries/task_metrics" }
 wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_response" }
 
@@ -138,7 +138,7 @@ members = [
   "libraries/key_names",
   "libraries/mqtt_frames",
   "libraries/mqtt_service",
-  "libraries/network_retry",
+  "libraries/network_control",
   "libraries/shell_authentication",
   "libraries/task_metrics",
   "libraries/wasm_response",
