@@ -145,6 +145,55 @@ async fn fill_disk(filesystem: &VirtualFileSystem, task: task::TaskIdentifier, p
     filler.close(filesystem).await.unwrap();
 }
 
+/// Start Text Editor with `path` as its argument.
+async fn start(
+    context: &'static xila::executable::ExecutableContext,
+    task: task::TaskIdentifier,
+    path: &str,
+) -> task::JoinHandle<isize> {
+    let null = "/devices/standard_io/null";
+    let standard = xila::executable::Standard::open(
+        &null,
+        &null,
+        &null,
+        task,
+        context.virtual_file_system,
+        context,
+    )
+    .await
+    .unwrap();
+    xila::executable::execute(
+        context,
+        "/applications/executables/wasm",
+        vec![
+            "--developer-mode".into(),
+            "/applications/executables/text_editor".into(),
+            "--".into(),
+            path.into(),
+        ],
+        standard,
+        None,
+    )
+    .await
+    .unwrap()
+}
+
+async fn close_window(manager: &Manager) {
+    manager
+        .with_lvgl(|lvgl| {
+            let window = manager.get_window_identifier(lvgl, 0)?;
+            manager.send_window_close_request(lvgl, window)
+        })
+        .await
+        .unwrap();
+}
+
+/// Close the window of Text Editor and wait for its end.
+async fn close(manager: &Manager, handle: task::JoinHandle<isize>) {
+    close_window(manager).await;
+    assert_eq!(handle.join().await, 0);
+}
+
 #[task::test]
 async fn guest_opens_pages_edits_and_saves_large_file() {
     let mut standard = testing::initialize(false, false).await;
@@ -303,31 +352,94 @@ async fn guest_opens_pages_edits_and_saves_large_file() {
     );
 
     // A path argument, as the File Manager gives it, opens at the start.
-    let null = "/devices/standard_io/null";
-    let standard = xila::executable::Standard::open(&null, &null, &null, task, vfs, context)
-        .await
-        .unwrap();
-    let handle = xila::executable::execute(
-        context,
-        "/applications/executables/wasm",
-        vec![
-            "--developer-mode".into(),
-            "/applications/executables/text_editor".into(),
-            "--".into(),
-            destination.into(),
-        ],
-        standard,
-        None,
-    )
-    .await
-    .unwrap();
+    let handle = start(context, task, destination).await;
     wait_label(manager, &localization::text("text_editor", "status.opened")).await;
-    manager
-        .with_lvgl(|lvgl| {
-            let window = manager.get_window_identifier(lvgl, 0)?;
-            manager.send_window_close_request(lvgl, window)
-        })
+    close(manager, handle).await;
+
+    // New and Save do not replace a file that did not open. A path without a
+    // file is the one that Save writes.
+    let binary = "/users/root/applications/text_editor/data/binary.txt";
+    let missing = "/users/root/applications/text_editor/data/missing.txt";
+    File::write_to_path(vfs, task, binary, b"\xff\0binary")
         .await
         .unwrap();
-    assert_eq!(handle.join().await, 0);
+    for (argument, status, saved) in [
+        (binary, "errors.not_text", initial),
+        (missing, "file_path.picker_instructions", missing),
+    ] {
+        let handle = start(context, task, argument).await;
+        wait_label(manager, &localization::text("text_editor", status)).await;
+        action(manager, "controls.new_file").await;
+        wait_label(
+            manager,
+            &localization::text("text_editor", "file_path.new_file_default_name"),
+        )
+        .await;
+        xila::task::sleep(Duration::from_millis(30)).await;
+        action(manager, "controls.save_file").await;
+        wait_label(manager, &localization::text("text_editor", "status.saved")).await;
+        File::read_from_path(vfs, task, saved, &mut source_contents)
+            .await
+            .unwrap();
+        assert_eq!(source_contents, b"");
+        close(manager, handle).await;
+    }
+    File::read_from_path(vfs, task, binary, &mut source_contents)
+        .await
+        .unwrap();
+    assert_eq!(source_contents, b"\xff\0binary");
+
+    // Save does not replace a file that the document did not come from. It
+    // opens Save as: for the default file that did not open, an older default
+    // file, a file that another program created, and `new.txt` after Folder.
+    let later = "/users/root/applications/text_editor/data/later.txt";
+    let new = "/users/root/applications/text_editor/data/new.txt";
+    let data = "/users/root/applications/text_editor/data";
+    File::write_to_path(vfs, task, initial, b"\xff")
+        .await
+        .unwrap();
+    for (argument, status, target, content) in [
+        (initial, "errors.not_text", initial, &b"\xff"[..]),
+        (binary, "errors.not_text", initial, b"older"),
+        (later, "file_path.picker_instructions", later, b"other"),
+        (missing, "status.opened", new, b"kept"),
+    ] {
+        let handle = start(context, task, argument).await;
+        wait_label(manager, &localization::text("text_editor", status)).await;
+        File::write_to_path(vfs, task, target, content)
+            .await
+            .unwrap();
+        if target == new {
+            action(manager, "controls.choose_folder").await;
+            select(manager, data, Selection::Confirm(data)).await;
+            wait_label(
+                manager,
+                &localization::text("text_editor", "status.folder_selected"),
+            )
+            .await;
+            xila::task::sleep(Duration::from_millis(30)).await;
+        }
+        action(manager, "controls.new_file").await;
+        wait_label(
+            manager,
+            &localization::text("text_editor", "file_path.new_file_default_name"),
+        )
+        .await;
+        xila::task::sleep(Duration::from_millis(30)).await;
+        action(manager, "controls.save_file").await;
+        select(manager, target, Selection::Cancel(destination)).await;
+        xila::task::sleep(Duration::from_millis(30)).await;
+        File::read_from_path(vfs, task, target, &mut source_contents)
+            .await
+            .unwrap();
+        assert_eq!(source_contents, content);
+        // The new document is not saved, so the first request only warns.
+        close_window(manager).await;
+        wait_label(
+            manager,
+            &localization::text("text_editor", "warnings.unsaved_close_again"),
+        )
+        .await;
+        close(manager, handle).await;
+    }
 }

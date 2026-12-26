@@ -30,7 +30,8 @@
   },
   "errors": {
     "working_copy_creation_failed": "このディレクトリに作業用コピーを作成できませんでした",
-    "open_failed": "開けませんでした。UTF-8 テキストファイルとストレージを確認してください",
+    "open_failed": "開けませんでした - アクセス権と空き容量を確認してください",
+    "not_text": "開いていません - UTF-8 テキストではありません",
     "save_failed_working_copy_preserved": "保存に失敗しました。作業用コピーは保持されています。パスとストレージを確認してください",
     "page_exceeds_byte_limit": "ページのテキストは UTF-8 で 4096 バイト以内にしてください",
     "edit_failed_close_again": "編集に失敗しました。変更を破棄するにはもう一度閉じてください",

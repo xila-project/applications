@@ -275,11 +275,13 @@ impl Interface {
                 object_add_flag(files, ObjectFlag::Hidden)?;
             }
             Self::label(files, t!(c"controls.file"))?;
-            let file = std::env::args()
+            let mut file = std::env::args()
                 .nth(1)
                 .filter(|path| path.starts_with('/') && !path.ends_with('/') && path.len() < 1024);
+            // The argument is the path to save to only if no file is there or
+            // the file opens. A save must not replace a file that did not open.
             let path = file
-                .clone()
+                .take_if(|file| storage::is_missing(file))
                 .or_else(storage::default_path)
                 .unwrap_or_else(|| "/drawing.xpnt".into());
             for (text, action, variant) in [

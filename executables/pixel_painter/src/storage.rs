@@ -11,6 +11,13 @@ pub fn default_path() -> Option<String> {
         .map(|directory| format!("{directory}/drawing.xpnt"))
 }
 
+/// Whether no file is at `path`. Each other answer, also an error, means that a
+/// file can be there.
+#[cfg(target_arch = "wasm32")]
+pub fn is_missing(path: &str) -> bool {
+    matches!(fs::metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+}
+
 pub fn read(path: &str) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(FILE_SIZE + 1);
     fs::File::open(path)?
