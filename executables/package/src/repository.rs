@@ -21,10 +21,11 @@ use xila::{
 use xila_package_manager::installation::{self, Mode, Storage};
 use xila_package_manager::trust::{self, PolicyFloor, SignedRotation, TrustedRoot};
 use xila_package_manifest::{
-    INDEX_PATH, Index, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, NamedKey, ORIGIN_FORMAT_VERSION,
-    ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository, SIGNATURE_SUFFIX, Suite,
-    SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key, decode_repository, decode_rotation,
-    decode_sha256, encode_public_key, index_packages, index_versions, root_version_path,
+    INDEX_PATH, Index, MAX_DEVICE_INDEX_BYTES, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, NamedKey,
+    ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository,
+    SIGNATURE_SUFFIX, Suite, SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key,
+    decode_repository, decode_rotation, decode_sha256, encode_public_key, index_packages,
+    index_versions, root_version_path,
 };
 use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
 
@@ -39,8 +40,6 @@ pub mod updates;
 
 pub const REPOSITORIES: &str = "/configuration/system/packages/repositories";
 pub const ORIGINS: &str = "/configuration/system/packages/installed";
-/// Largest index accepted on a device (the format allows more).
-const MAX_INDEX_BYTES: usize = 256 * 1024;
 
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
     format!("{context}: {detail}")
@@ -660,7 +659,7 @@ async fn synchronize(
         repository,
         files,
         INDEX_PATH,
-        MAX_INDEX_BYTES,
+        MAX_DEVICE_INDEX_BYTES,
         trusted.repository_signature_limit(),
     )
     .await?;
