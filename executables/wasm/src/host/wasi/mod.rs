@@ -7,6 +7,7 @@ mod conformance_wasmi {
     extern crate std;
     type Backend = super::conformance_backend::wasmi::Wasmi;
     include!("conformance.rs");
+    include!("conformance_limits.rs");
 }
 #[cfg(all(
     test,
@@ -19,6 +20,7 @@ mod conformance_wamr {
     extern crate std;
     type Backend = super::conformance_backend::wamr::Wamr;
     include!("conformance.rs");
+    include!("conformance_limits.rs");
 
     // The cases below exist on WAMR only.
 

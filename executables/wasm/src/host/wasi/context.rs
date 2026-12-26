@@ -14,6 +14,10 @@ use xila::{
 
 /// Largest descriptor number a Preview 1 call can return (`i32::MAX`).
 const MAXIMUM_DESCRIPTOR: u32 = i32::MAX as u32;
+/// The most descriptors that a guest has open, the standard streams and the
+/// preopened directories included. A TCP client holds about 2.5 KiB and an MQTT
+/// session about 7.2 KiB on a 32-bit target (record 0093).
+pub(crate) const MAXIMUM_OPEN_DESCRIPTORS: usize = 32;
 
 pub struct WasiContext {
     pub files: BTreeMap<u32, Descriptor>,
@@ -109,10 +113,14 @@ impl WasiContext {
     }
 
     /// The number that `insert_descriptor` gives next, or `None` if no number
-    /// below 2^31 is free. Preview 1 returns descriptors as signed 32-bit
-    /// values. `path_open` checks this before it opens the path, so a full
-    /// table never changes the file system (xila-project/applications#338).
+    /// below 2^31 is free or the guest is at `MAXIMUM_OPEN_DESCRIPTORS`.
+    /// Preview 1 returns descriptors as signed 32-bit values. `path_open` checks
+    /// this before it opens the path, so a full table never changes the file
+    /// system (xila-project/applications#338).
     pub(crate) fn available_descriptor(&self) -> Option<u32> {
+        if self.files.len() >= MAXIMUM_OPEN_DESCRIPTORS {
+            return None;
+        }
         let mut fd = self.next_fd;
         // Descriptors are only ever created here, but a table filled directly
         // (tests, embedders) may already hold the next number.
