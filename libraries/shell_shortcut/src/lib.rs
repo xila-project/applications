@@ -15,6 +15,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use core::str::FromStr;
 use miniserde::{Deserialize, Serialize};
 use xila::executable::ExecutableContext;
 use xila::file_system::{AccessFlags, Path};
@@ -81,6 +82,14 @@ pub struct Shortcut {
     pub file_extensions: Option<Vec<String>>,
 }
 
+impl FromStr for Shortcut {
+    type Err = Error;
+
+    fn from_str(string: &str) -> Result<Self> {
+        miniserde::json::from_str(string).map_err(Error::Deserialize)
+    }
+}
+
 impl Shortcut {
     pub async fn read_from_path(
         context: &'static ExecutableContext,
@@ -132,10 +141,6 @@ impl Shortcut {
         let shortcut = Shortcut::read_from_path(context, &shortcut_file_path, buffer).await?;
 
         Ok(shortcut)
-    }
-
-    pub fn from_str(string: &str) -> Result<Self> {
-        miniserde::json::from_str(string).map_err(Error::Deserialize)
     }
 
     /// Resolve bundle-relative executable/asset arguments against the
