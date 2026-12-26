@@ -2,6 +2,7 @@
 
 use std::ffi::CString;
 use wasm::*;
+use zeroize::Zeroizing;
 
 /// shadcn button variants, numbered as `lv_theme_shadcn_variant_t`.
 pub const PRIMARY: u32 = 0;
@@ -149,6 +150,26 @@ pub unsafe fn field_text(area: ObjectHandle) -> wasm::Result<String> {
         textarea_get_text(area, output, capacity, required)
     })?;
     Ok(text.to_string_lossy().into_owned())
+}
+
+/// The text of a field that holds a secret. The copies in the guest are
+/// overwritten when they drop.
+pub unsafe fn secret_text(area: ObjectHandle) -> wasm::Result<Zeroizing<String>> {
+    let mut buffer = Zeroizing::new(Vec::new());
+    let text = read_graphics_string(&mut buffer, |output, capacity, required| unsafe {
+        textarea_get_text(area, output, capacity, required)
+    })?;
+    Ok(Zeroizing::new(text.to_string_lossy().into_owned()))
+}
+
+/// Empties a field that holds a secret of `length` bytes. It first sets a text
+/// of the same length, so that the old one is overwritten when the allocator of
+/// the host gives the same block again.
+pub unsafe fn clear_secret(area: ObjectHandle, length: usize, maximum: u32) -> wasm::Result<()> {
+    unsafe {
+        set_field_bounded(area, &"*".repeat(length), maximum)?;
+        set_field_bounded(area, "", maximum)
+    }
 }
 
 pub unsafe fn is_checked(object: ObjectHandle) -> wasm::Result<bool> {

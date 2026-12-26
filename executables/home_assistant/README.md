@@ -8,9 +8,10 @@ firmware.
 
 ![Home Assistant settings with the server and token fields](screenshots/main.png)
 
-The device talks to the Home Assistant REST API over the network with a
-long-lived access token. It is set up from its own settings screen: the URL
-of the server, the token, and the entities to show.
+The device talks to the Home Assistant REST API over the network. It is set
+up from its own settings screen: the URL of the server, a sign-in with a user
+name and a password, and the entities to show. A long-lived access token can
+replace the sign-in.
 
 ## Screen
 
@@ -51,7 +52,11 @@ of the server, the token, and the entities to show.
 - **Errors:** the header shows the error of the last refresh, and each card
   shows its own error. A server that cannot be reached shows a network error,
   a refused token shows the 401 error, and an entity that does not exist
-  shows the 404 error on its card. The application keeps running.
+  shows the 404 error on its card. The application keeps running. After a
+  network error, the periodic refresh continues. After a refused token, it stops,
+  because Home Assistant counts each refused request as a failed sign-in and can
+  ban the address of the device. Choose the reload button for one new attempt, or
+  give another token or another address in the settings.
 
 ## Settings
 
@@ -62,6 +67,10 @@ holds:
 
 - **Connection:** the base URL of the Home Assistant server and the refresh
   period in seconds;
+- **Sign in:** the user name and the password of a Home Assistant user, and the
+  code of the second factor when Home Assistant asks for it. See
+  [Signing in](#signing-in). The section is hidden while a token is set.
+  **Replace** shows it again;
 - **Advanced:** the long-lived access token. A saved token is never shown
   again: the settings show "Token set" with **Replace** and **Delete** actions.
   **Replace** opens an empty field, and the saved token stays until you save
@@ -86,8 +95,8 @@ Saving writes the `token` file and then `configuration.json`, each atomically
 (a temporary file, then a rename), and returns to the cards.
 
 A saved token stays with its server. If the scheme, host, port or base path of
-the URL differs from the saved configuration, you must give the token again,
-before you save and before the picker reads from the server. This also applies
+the URL differs from the saved configuration, you must sign in or give the token
+again, before you save and before the picker reads from the server. This also applies
 to an imported file that holds the saved token.
 
 ## Files
@@ -100,8 +109,9 @@ It holds:
 
 - `configuration.json`: the URL of the Home Assistant server, the refresh
   period in seconds, and the ordered list of the entity identifiers to show;
-- `token`: the long-lived access token alone, on one line: printable ASCII
-  without spaces, at most 512 bytes. A file that holds anything else is
+- `token`: the token alone, on one line: printable ASCII without spaces, at
+  most 512 bytes. `refresh:` and a refresh token come from a sign-in. Any other
+  text is a long-lived access token. A file that holds anything else is
   treated as having no token, since the token is sent in a request header.
 
 A hand-written configuration looks like this:
@@ -137,7 +147,40 @@ The fields are:
   `light.living_room`. Each identifier holds a domain and an object
   identifier, in lowercase, separated by a dot. At most 24 entities show.
 
-### Creating the token
+### Signing in
+
+1. Enter the URL of the server, the user name and the password, then choose
+   **Sign in**. **Save** and **Add from the server** also sign in first when a
+   password is in its field.
+2. If the user has a second factor, enter its code, then choose **Sign in**
+   again. Home Assistant accepts the code for 5 minutes.
+3. Add the entities, then choose **Save**.
+
+The device uses the
+[login interface](https://contributors.home-assistant.io/core/internals/auth-api/) of Home
+Assistant to get its own refresh token. **Save** stores only this token. The
+device exchanges it for an access token of 30 minutes, which stays in memory.
+
+- **Which users:** the users of Home Assistant itself. The sign-in does not
+  support other login providers, such as `command_line` or
+  `trusted_networks`. Use a long-lived access token for them.
+- **Wrong password:** Home Assistant shows a notification for each failed
+  sign-in. If `login_attempts_threshold` is set, it bans the address of the
+  device after this number of failures. To remove the ban, delete the address
+  from `ip_bans.yaml` and restart Home Assistant.
+- **Expiry:** Home Assistant 2024.2 and later deletes a refresh token that was
+  not used for 90 days. The device then shows an error and stops its requests.
+  Sign in again in the settings.
+- **Tokens that stay on the server:** the application does not delete a refresh
+  token on the server. A sign-in without **Save**, a second sign-in, and
+  **Delete** each leave one in the list. It ends after 90 days without use, or
+  when you delete it there.
+- **A lost device:** in Home Assistant, open **Profile**, then **Security**,
+  then **Refresh tokens**, and delete the entry `https://www.xila.dev/`. All
+  devices of the user have the same name in this list. The creation date and the
+  last address identify one device. This access ends immediately.
+
+### Creating a long-lived access token
 
 1. In Home Assistant, open **Profile**, then **Security**, then **Long-Lived
    Access Tokens** (at the bottom of the page) and choose **Create Token**.
@@ -145,8 +188,8 @@ The fields are:
    keep it in a safe place.
 
 To revoke it later, delete it under **Profile -> Security -> Long-Lived
-Access Tokens**; the application then gets 401 answers and shows the token
-error.
+Access Tokens**; the application then gets a 401 answer, shows the token
+error and stops its requests.
 
 ### Reading the token from an SD card
 
@@ -178,16 +221,27 @@ that sends it: feed the command from a private file.
 
 ## Security
 
-The token travels in an `Authorization: Bearer` header on every request.
-It is never written to logs or error messages. The settings screen does not
-show a saved token, and does not send it to a new server. The file sits in the
-owner-only configuration directory. The settings have no lock: a person at the
+The token travels in an `Authorization: Bearer` header on every request. The
+refresh token travels only when the device gets a new access token.
+No token is written to logs or error messages.
+
+The application sends the password one time and never stores or logs it. It
+overwrites its own copies after use. The HTTP device of the system and the text
+field also hold copies for a short time. The application cannot make sure that
+these are overwritten.
+
+The settings screen does not show a saved token, and does not send it to a new
+server. The code of the second factor goes only to the server that asked for
+it. The file sits in the owner-only configuration directory. The settings have
+no lock: a person at the
 screen can still change the entity list, delete the token, or import a file
 that the user can read. After **Delete** and **Save**, the application no
 longer knows the old token, so it accepts a copy of it for any server. Remove
 token files from removable media after the import. A URL that starts with
-`http://`
-sends it unencrypted: use it only on a network you trust.
+`http://` sends the password and the tokens unencrypted, and any device that
+reads the network traffic can use them: use it only on a network you trust.
+A separate Home Assistant user for the devices limits the damage. A user that is
+not an administrator can sign in, but cannot use the entity picker.
 
 Use an HTTPS endpoint and a platform build that verifies server
 certificates. The network device checks the name from the Home Assistant
@@ -231,3 +285,4 @@ device.
 - [0016. Share the JSON and HTTP response readers of the guests](../../documentation/decisions/0016-shared-wasm-response-readers.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
+- [0101. Sign in to Home Assistant and store a refresh token](../../documentation/decisions/0101-sign-in-to-home-assistant-and-store-a-refresh-token.md)

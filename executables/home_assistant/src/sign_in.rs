@@ -146,8 +146,8 @@ pub struct Access {
     renewal: Option<Instant>,
     /// The server refused an access token, and the next one is its only retry.
     retried: bool,
-    /// The stored token that the server refused, and the reason.
-    refused: Option<(String, Error)>,
+    /// The server that refused a stored token, the token and the reason.
+    refused: Option<(Endpoint, String, Error)>,
 }
 
 impl Access {
@@ -159,7 +159,7 @@ impl Access {
         endpoint: &Endpoint,
         stored: &'a str,
     ) -> Result<&'a str> {
-        if let Some(error) = self.refusal(stored) {
+        if let Some(error) = self.refusal(endpoint, stored) {
             return Err(error.clone());
         }
         let Some(refresh) = stored.strip_prefix(REFRESH_PREFIX) else {
@@ -172,7 +172,7 @@ impl Access {
             let grant = format!("grant_type=refresh_token&refresh_token={refresh}");
             if let Err(error) = self.request(connector, endpoint, &grant) {
                 if matches!(error, Error::SignInEnded | Error::SignInBlocked) {
-                    self.refused = Some((String::from(stored), error.clone()));
+                    self.refused = Some((endpoint.clone(), String::from(stored), error.clone()));
                 }
                 return Err(error);
             }
@@ -184,18 +184,18 @@ impl Access {
     /// Records a 401 answer to a request with the access token of `stored`. A
     /// sign-in gets one new access token, because a change of the clock of the
     /// server also ends the present one.
-    pub fn refuse(&mut self, stored: &str) {
+    pub fn refuse(&mut self, endpoint: &Endpoint, stored: &str) {
         self.renewal = None;
         if self.retried || !stored.starts_with(REFRESH_PREFIX) {
-            self.refused = Some((String::from(stored), Error::Unauthorized));
+            self.refused = Some((endpoint.clone(), String::from(stored), Error::Unauthorized));
         }
         self.retried = true;
     }
 
     /// Why the server refused the `stored` token, `None` if it did not.
-    pub fn refusal(&self, stored: &str) -> Option<&Error> {
-        let (token, error) = self.refused.as_ref()?;
-        (token == stored).then_some(error)
+    pub fn refusal(&self, endpoint: &Endpoint, stored: &str) -> Option<&Error> {
+        let (server, token, error) = self.refused.as_ref()?;
+        (server == endpoint && token == stored).then_some(error)
     }
 
     /// Permits one new attempt with a refused token.
@@ -529,9 +529,9 @@ mod tests {
                 );
             }
             assert_eq!(connector.requests.len(), 1);
-            assert_eq!(access.refusal(STORED), Some(&expected));
+            assert_eq!(access.refusal(&endpoint(), STORED), Some(&expected));
             // Another token is not refused.
-            assert_eq!(access.refusal("head.long.sign"), None);
+            assert_eq!(access.refusal(&endpoint(), "head.long.sign"), None);
             access.retry();
             assert_eq!(
                 access.bearer(&mut connector, &endpoint(), STORED),
@@ -541,11 +541,17 @@ mod tests {
 
         // A long-lived access token has the same state.
         let mut access = Access::default();
-        access.refuse("head.long.sign");
+        access.refuse(&endpoint(), "head.long.sign");
         let mut offline = recorder(&[]);
         assert_eq!(
             access.bearer(&mut offline, &endpoint(), "head.long.sign"),
             Err(Error::Unauthorized)
+        );
+        // Another server did not refuse it: the user can correct the address.
+        let other = Endpoint::parse("http://other.local:8123").unwrap();
+        assert_eq!(
+            access.bearer(&mut offline, &other, "head.long.sign"),
+            Ok("head.long.sign")
         );
         access.retry();
         assert_eq!(
@@ -567,8 +573,8 @@ mod tests {
             let mut access = Access::default();
             let mut connector = recorder(&answers);
             access.bearer(&mut connector, &endpoint(), STORED).unwrap();
-            access.refuse(STORED);
-            assert_eq!(access.refusal(STORED), None);
+            access.refuse(&endpoint(), STORED);
+            assert_eq!(access.refusal(&endpoint(), STORED), None);
             if answers.contains(&FAULT) {
                 assert_eq!(
                     access.bearer(&mut connector, &endpoint(), STORED),
@@ -576,7 +582,7 @@ mod tests {
                 );
             }
             access.bearer(&mut connector, &endpoint(), STORED).unwrap();
-            access.refuse(STORED);
+            access.refuse(&endpoint(), STORED);
             assert_eq!(
                 access.bearer(&mut connector, &endpoint(), STORED),
                 Err(Error::Unauthorized)
@@ -600,7 +606,7 @@ mod tests {
                 access.bearer(&mut recorder(&answers), &endpoint(), STORED),
                 Err(expected)
             );
-            assert_eq!(access.refusal(STORED), None);
+            assert_eq!(access.refusal(&endpoint(), STORED), None);
             assert_eq!(
                 access.bearer(&mut server(&[RENEWED]), &endpoint(), STORED),
                 Ok("head.new.sign")

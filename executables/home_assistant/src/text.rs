@@ -77,7 +77,7 @@ mod tests {
         assert_eq!(error_message(&Error::Http(502)), "Home Assistant error 502");
         assert_eq!(
             error_message(&Error::MissingToken),
-            "No token: add one in the settings or import it from a file"
+            "No token: sign in or add one in the settings"
         );
         assert_eq!(
             error_message(&Error::AdminNeeded),
