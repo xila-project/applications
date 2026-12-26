@@ -259,13 +259,20 @@ async fn a_large_file_is_served_in_parts() {
 }
 
 #[task::test]
-async fn the_status_shows_the_time_since_the_start() {
+async fn the_status_shows_the_version_only_on_demand() {
     let service = start().await;
     let status = service.get("/status").await;
     let (head, body) = status.split_once("\r\n\r\n").unwrap();
     assert!(head.contains("Content-Type: application/json"), "{head}");
     let body = body.strip_prefix("{\"seconds_since_start\":").unwrap();
     assert!(body.strip_suffix('}').unwrap().parse::<u64>().is_ok());
+
+    let files = service.context.virtual_file_system;
+    File::write_to_path(files, service.task, "/home/show-version", b"")
+        .await
+        .unwrap();
+    let status = service.get("/status").await;
+    assert!(status.contains(",\"version\":\""), "{status}");
     service.assert_no_error().await;
 }
 

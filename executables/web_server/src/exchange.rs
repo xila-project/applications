@@ -12,6 +12,9 @@ use xila_http::server::{EMPTY_HEADER, RequestHead, parse_request_head};
 const BUFFER_SIZE: usize = 1024;
 /// A browser that loads a page again sends about 10 fields.
 const MAXIMUM_FIELDS: usize = 16;
+/// `/status` shows the version of Xila only if this entry exists in the home of
+/// the service: the version shows an attacker which defects exist.
+const SHOW_VERSION: &[u8] = b"show-version";
 /// The answer to each request that the service refuses, also a damaged one.
 const NOT_FOUND: &[u8] =
     b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
@@ -47,7 +50,7 @@ fn answer(host: Host<'_>, home: &Directory<'_>, connection: &mut Connection<'_>)
     match content {
         Content::Status => {
             let mut body = [0; 64];
-            let body = write_status(host, &mut body)?;
+            let body = write_status(host, home, &mut body)?;
             let head = write_head(&mut buffer, b"application/json", body.len() as u64)?;
             connection.send(head)?;
             if has_body {
@@ -100,10 +103,22 @@ fn write_head<'a>(buffer: &'a mut [u8], media_type: &[u8], size: u64) -> Option<
     Some(text.finish())
 }
 
-fn write_status<'a>(host: Host<'_>, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
+fn write_status<'a>(
+    host: Host<'_>,
+    home: &Directory<'_>,
+    buffer: &'a mut [u8],
+) -> Option<&'a [u8]> {
     let mut text = Text::new(buffer);
     text.push(b"{\"seconds_since_start\":")?;
     text.push_number(host.milliseconds().ok()? / 1000)?;
+    if home.has_entry(SHOW_VERSION) {
+        let (major, minor) = host.version();
+        text.push(b",\"version\":\"")?;
+        text.push_number(major.into())?;
+        text.push(b".")?;
+        text.push_number(minor.into())?;
+        text.push(b"\"")?;
+    }
     text.push(b"}")?;
     Some(text.finish())
 }
