@@ -10,6 +10,8 @@ mod layout;
 #[cfg(feature = "session-lock")]
 mod lock;
 mod login;
+#[cfg(feature = "notifications")]
+mod notification_queue;
 mod views;
 
 extern crate alloc;
@@ -39,6 +41,8 @@ use xila::graphics;
 use xila::task;
 use xila::users::UserIdentifier;
 
+#[cfg(feature = "notifications")]
+pub use notification_queue::mount as mount_notifications;
 #[doc(hidden)]
 pub use views::navigation_height;
 

@@ -20,6 +20,9 @@ first-boot-assistant = ["dep:settings", "settings/first-boot-assistant"]
 # Ask for the password of the account after the screen turned off, if the user
 # selected this in Settings. The screen needs brightness control.
 session-lock = ["dep:embassy-sync", "dep:settings", "settings/session-lock"]
+# The queue `/devices/notifications` for messages to the user. The board mounts it
+# with `mount_notifications`.
+notifications = ["dep:embassy-sync", "xila/device_opener"]
 
 [dependencies]
 shell_authentication = { workspace = true }
