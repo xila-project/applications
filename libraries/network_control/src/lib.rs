@@ -6,6 +6,13 @@
 #[cfg(feature = "static-address")]
 pub mod static_address;
 
+// A command of the workspace passes `--features xila/<feature>` to all the
+// selected packages. This also enables the optional dependency `xila` here,
+// without `static-address`. The crate then has no use for it, and the lint for
+// unused dependencies stops the build.
+#[cfg(all(feature = "xila", not(feature = "static-address")))]
+use xila as _;
+
 use io_error::{Kind, Result};
 
 /// The reads that [`read_when_free`] tries before it reports the busy stack.

@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # Validation, application and persistence of a static IPv4 address.
-static-address = ["dep:xila"]
+static-address = ["xila"]
 
 [dependencies]
 io_error = { workspace = true }
