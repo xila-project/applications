@@ -129,6 +129,82 @@ async fn stops_on_a_termination_request() {
     device.close(virtual_file_system).await.unwrap();
 }
 
+/// Only the owner of an entry of a shared directory can remove it, so the node
+/// of another user stays, and the terminal takes the next name.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[task::test]
+async fn takes_the_next_name_if_a_node_of_another_user_has_the_first_one() {
+    use core::time::Duration;
+    use xila::executable::{ExecutableTrait, mount_executables};
+    use xila::file_system::Permissions;
+    use xila::io_error::Kind;
+    use xila::virtual_file_system::ItemStatic;
+
+    let standard = testing::initialize(true, false).await;
+    let context = standard.context;
+    let task_manager = context.task_manager;
+    let virtual_file_system = context.virtual_file_system;
+    let parent = task_manager.get_current_task_identifier().await;
+    mount_executables!(
+        context,
+        virtual_file_system,
+        parent,
+        &[(
+            &"/applications/executables/command_line_shell",
+            command_line_shell::ShellExecutable
+        ),]
+    )
+    .await
+    .unwrap();
+    virtual_file_system
+        .set_permissions(parent, "/devices", Permissions::SHARED_DIRECTORY)
+        .await
+        .unwrap();
+    let user = context
+        .users_manager
+        .get_user_identifier("administrator")
+        .unwrap();
+
+    let (application, identifier) = task_manager
+        .spawn(parent, "Terminal", None, async move |task| {
+            let path = alloc::format!("/devices/terminal_{task}");
+            virtual_file_system
+                .mount_static(
+                    task,
+                    &path.as_str(),
+                    ItemStatic::CharacterDevice(&drivers_core::NullDevice),
+                )
+                .await
+                .unwrap();
+            task_manager.set_user(task, user).unwrap();
+            terminal::TerminalExecutable::main(standard, vec!["true".into()]).await
+        })
+        .await
+        .unwrap();
+    let first = alloc::format!("/devices/terminal_{identifier}");
+    let next = alloc::format!("{first}_1");
+    let owner = async |path: &str| {
+        let statistics = virtual_file_system.get_statistics(&path).await;
+        statistics.map(|statistics| statistics.user)
+    };
+    for _ in 0..500 {
+        if application.is_finished() || owner(&next).await.is_ok() {
+            break;
+        }
+        task::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(owner(&next).await, Ok(user));
+    assert!(!application.is_finished());
+
+    task_manager
+        .send_signal(identifier, task::signal::Signal::Termination)
+        .unwrap();
+    assert!(application.join().await.is_ok());
+    assert_eq!(owner(&next).await, Err(Kind::NotFound));
+    assert_ne!(owner(&first).await, Ok(user));
+    assert!(owner(&first).await.is_ok());
+}
+
 /// Whether a label at or below `object` contains `text`. The caller holds the
 /// graphics lock.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
