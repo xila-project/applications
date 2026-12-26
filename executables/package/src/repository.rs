@@ -1159,6 +1159,8 @@ fn origin_of(found: &Match) -> Origin {
         version: found.entry.version.clone(),
         archive_sha256: found.entry.archive.sha256.clone(),
         package_key: Some(found.entry.package_key.clone()),
+        previous_version: None,
+        previous_archive_sha256: None,
     }
 }
 
@@ -1195,16 +1197,10 @@ pub async fn install(
     version: Option<&str>,
     only: Option<&str>,
     mode: Mode,
-    #[cfg(feature = "fleet")] pinned_archive: Option<&str>,
 ) -> Result<Installed, String> {
     let vfs = context.virtual_file_system;
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(context, task, repositories, None, name, version).await?;
-    // The refusal comes before the download of the archive.
-    #[cfg(feature = "fleet")]
-    if pinned_archive.is_some_and(|sha256| found.entry.archive.sha256 != sha256) {
-        return Err("registry entry rejected: another archive than in the fleet list".into());
-    }
     let records = rotation_records(vfs, task, &found, None, installed.as_ref(), mode).await?;
     let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {
@@ -1224,6 +1220,9 @@ async fn apply(
     archive: Option<&str>,
     mode: Mode,
 ) -> Result<install::Installed, String> {
+    // The refusal comes before the download of the archive.
+    #[cfg(any(feature = "fleet", feature = "package-rollback"))]
+    session.check_archive(&found.entry.archive.sha256)?;
     let rotations = signed_rotations(records);
     let downloaded = archive.is_none().then(install::new_download_path);
     let path = archive.or(downloaded.as_deref()).unwrap_or_default();

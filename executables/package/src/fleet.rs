@@ -259,7 +259,7 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
                         Mode::UpgradeOrDowngrade
                     };
                     let version = Some(package.version.as_str());
-                    let archive = Some(package.archive_sha256.as_str());
+                    session.pinned_archive = Some(package.archive_sha256.clone());
                     repository::install(
                         session,
                         context,
@@ -268,7 +268,6 @@ async fn check(standard: &mut Standard<'static>, session: &mut Session) -> Resul
                         version,
                         Some(repository),
                         mode,
-                        archive,
                     )
                     .await
                 }

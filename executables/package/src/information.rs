@@ -109,6 +109,10 @@ pub fn installed(
     ];
     if let Some(origin) = origin {
         extra.push(("archive sha256:", origin.archive_sha256.clone()));
+        #[cfg(feature = "package-rollback")]
+        if let Some((version, sha256)) = origin.previous() {
+            extra.push(("previous:", format!("{version} ({sha256})")));
+        }
     }
     Ok(render(&Details::from(manifest), &extra))
 }
@@ -262,6 +266,8 @@ mod tests {
                 )
                 .unwrap(),
             ),
+            previous_version: None,
+            previous_archive_sha256: None,
         };
         let lines = installed(&manifest(), Some(&origin)).unwrap();
         assert_eq!(lines[0], "name:           dev.xila.clock");
@@ -288,6 +294,19 @@ mod tests {
             Some("unknown (no origin record)")
         );
         assert_eq!(value(&lines, "archive sha256:"), None);
+
+        #[cfg(feature = "package-rollback")]
+        {
+            let mut upgraded = origin;
+            upgraded.version = "0.2.0".into();
+            upgraded.previous_version = Some("0.1.0".into());
+            upgraded.previous_archive_sha256 = Some("e".repeat(64));
+            let lines = installed(&manifest(), Some(&upgraded)).unwrap();
+            assert_eq!(
+                value(&lines, "previous:"),
+                Some(format!("0.1.0 ({})", "e".repeat(64)).as_str())
+            );
+        }
     }
 
     #[test]
