@@ -113,6 +113,7 @@ cargo clippy --locked --all-targets \
   --features \
   xila-activity/heap_statistics,\
   xila-command-line-shell/factory-reset,\
+  xila-command-line-shell/gpio-command,\
   xila-command-line-shell/log-command,\
   xila-command-line-shell/mqtt-command,\
   xila-file-manager/file-actions,\
@@ -209,8 +210,11 @@ cargo nextest run --locked -p xila-command-line-shell --lib --features terminal-
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features line-editing -- -D warnings
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features line-editing
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features factory-reset -E "test(factory_reset)"
+cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features gpio-command -- -D warnings
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features log-command -- -D warnings
 cargo clippy --locked -p xila-command-line-shell --all-targets --no-default-features --features mqtt-command -- -D warnings
+cargo nextest run --locked -p xila-command-line-shell --no-default-features --features gpio-command --test gpio
+cargo nextest run --locked -p xila-command-line-shell --no-default-features --features gpio-command,terminal-interrupt --test gpio
 cargo nextest run --locked -p xila-command-line-shell --no-default-features --features log-command
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 cargo clippy --locked -p xila-graphical-shell --all-targets --features application-failures,xila/graphics_rendering_xrgb8888 -- -D warnings

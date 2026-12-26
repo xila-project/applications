@@ -120,12 +120,13 @@ pub enum Error<'a> {
     #[cfg(feature = "time-commands")]
     RealTimeClockNotValid,
     /// Unknown subcommand of a command that takes one.
-    #[cfg(feature = "time-commands")]
+    #[cfg(any(feature = "time-commands", feature = "gpio-command"))]
     InvalidSubcommand(&'static str),
     /// A control command on a device node failed.
     #[cfg(any(
         feature = "time-commands",
         feature = "log-command",
+        feature = "gpio-command",
         feature = "static-address"
     ))]
     FailedToControlDevice(xila::io_error::Kind),
@@ -591,7 +592,7 @@ impl Display for Error<'_> {
             Error::RealTimeClockNotValid => {
                 write!(formatter, "{}", t!("errors.real_time_clock_not_valid"))
             }
-            #[cfg(feature = "time-commands")]
+            #[cfg(any(feature = "time-commands", feature = "gpio-command"))]
             Error::InvalidSubcommand(command) => write!(
                 formatter,
                 "{}",
@@ -600,6 +601,7 @@ impl Display for Error<'_> {
             #[cfg(any(
                 feature = "time-commands",
                 feature = "log-command",
+                feature = "gpio-command",
                 feature = "static-address"
             ))]
             Error::FailedToControlDevice(error) => write!(

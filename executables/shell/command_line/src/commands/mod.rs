@@ -19,6 +19,8 @@ pub(crate) mod execute;
 mod exit;
 #[cfg(feature = "file-utilities")]
 mod find;
+#[cfg(feature = "gpio-command")]
+mod gpio;
 #[cfg(feature = "file-utilities")]
 mod grep;
 #[cfg(feature = "file-utilities")]
@@ -167,6 +169,8 @@ pub enum UserCommandKind {
     Concatenate,
     #[cfg(feature = "crash-command")]
     Crash,
+    #[cfg(feature = "gpio-command")]
+    Gpio,
     #[cfg(feature = "file-utilities")]
     Grep,
     Statistics,
@@ -284,6 +288,8 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
         UserCommandKind::Concatenate,
         "Usage: cat [FILE]...\nPrint file contents.",
     ),
+    #[cfg(feature = "gpio-command")]
+    ("gpio", UserCommandKind::Gpio, gpio::GpioArguments::HELP),
     #[cfg(feature = "file-utilities")]
     (
         "grep",
@@ -492,6 +498,8 @@ where
         UserCommandKind::Concatenate => {
             Box::pin(ConcatenateCommand.execute(context, options, paths))
         }
+        #[cfg(feature = "gpio-command")]
+        UserCommandKind::Gpio => Box::pin(gpio::GpioCommand.execute(context, options, paths)),
         #[cfg(feature = "file-utilities")]
         UserCommandKind::Grep => Box::pin(GrepCommand.execute(context, options, paths)),
         UserCommandKind::Statistics => Box::pin(StatisticsCommand.execute(context, options, paths)),
@@ -709,6 +717,8 @@ mod tests {
             ("ip", UserCommandKind::Ip),
             #[cfg(feature = "wifi-command")]
             ("wifi", UserCommandKind::Wifi),
+            #[cfg(feature = "gpio-command")]
+            ("gpio", UserCommandKind::Gpio),
             #[cfg(feature = "mqtt-command")]
             ("mqtt", UserCommandKind::Mqtt),
         ] {

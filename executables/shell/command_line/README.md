@@ -21,6 +21,27 @@ restart the device manually.
 Enable this feature only in firmware that never mounts a file system after
 boot and supports restart. Use firmware recovery at boot on other boards.
 
+## GPIO command
+
+The optional `gpio-command` Cargo feature adds `gpio`. It operates line nodes
+under `/devices/gpio` with the `CONFIGURE` control command of Core and binary
+one-byte reads and writes.
+
+| Command | Effect |
+|---|---|
+| `gpio read LINE [--pull up\|down]` | Configures the line as input, prints `0` or `1`, and closes the node. |
+| `gpio write LINE 0\|1` | Configures the line as output and holds the level until the command stops. |
+
+A line returns to high impedance when its last descriptor closes, so
+`gpio write` keeps the node open until Control+C or a termination signal stops
+the command. Without the `terminal-interrupt` feature, a line of standard input
+(Enter or Control+C) stops it too. Each node accepts one opening; a second open
+fails while the line is held.
+
+"Failed to send the control command" with an input/output error means that the
+controller refused the request, for example a pull resistor that the line does
+not have, or a line that another driver uses.
+
 ## Log command
 
 The optional `log-command` Cargo feature adds `log`. It reads the device node
