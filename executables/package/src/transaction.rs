@@ -191,9 +191,26 @@ pub struct Session {
     /// The code store for the programs of a native package.
     #[cfg(feature = "stored-native-programs")]
     pub index: Option<&'static dyn crate::code_store::ImageIndex>,
+    /// The only archive that the next installation accepts, as a lowercase
+    /// hexadecimal SHA-256: the one of the fleet list, or the replaced one.
+    #[cfg(any(feature = "fleet", feature = "package-rollback"))]
+    pub pinned_archive: Option<String>,
     /// Lines about services that the command did not print yet.
     #[cfg(feature = "package-services")]
     pub report: Vec<String>,
+}
+
+#[cfg(any(feature = "fleet", feature = "package-rollback"))]
+impl Session {
+    /// Refuse an archive that is not the pinned one.
+    pub fn check_archive(&self, sha256: &str) -> Result<(), String> {
+        match &self.pinned_archive {
+            Some(expected) if expected != sha256 => {
+                Err("another archive than the pinned one".into())
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Take the package lock, create the package directories and recover.
@@ -212,6 +229,8 @@ pub async fn begin(
         discarded_key_package: None,
         #[cfg(feature = "stored-native-programs")]
         index: None,
+        #[cfg(any(feature = "fleet", feature = "package-rollback"))]
+        pinned_archive: None,
         #[cfg(feature = "package-services")]
         report: Vec::new(),
     };
@@ -287,6 +306,8 @@ mod tests {
                 generation: 1,
                 public_key: "ed25519:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
             }),
+            previous_version: None,
+            previous_archive_sha256: None,
         }
     }
 
@@ -362,6 +383,8 @@ mod tests {
         for command in [
             &["install", "dev.xila.clock"][..],
             &["upgrade", "dev.xila.clock"],
+            #[cfg(feature = "package-rollback")]
+            &["rollback", "dev.xila.clock"],
             &["remove", "dev.xila.clock"],
             &["recover"],
             &["repository", "add", "community", "https://example.com"],
