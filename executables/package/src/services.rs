@@ -23,6 +23,7 @@ use xila_package_manager::installation::{self, RECORD_SUFFIX, Storage};
 use xila_package_manifest::IndexedManifest;
 
 use crate::{
+    WEBASSEMBLY_RUNTIME,
     install::{self, Installed},
     transaction::{JOURNAL, LAYOUT, Session, VirtualStorage},
 };
@@ -197,10 +198,6 @@ pub async fn check(
     }
     Ok(services)
 }
-
-/// The path of the WebAssembly runtime, the only program that runs a module.
-/// The name of a file does not show its format: Core reads its first bytes.
-const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
 
 /// The user of the services, what each one starts, and what they can do. The
 /// quotes escape the characters that change a terminal.
