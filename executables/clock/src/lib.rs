@@ -295,8 +295,8 @@ impl Alarm {
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub twelve_hour: bool,
-    /// Show the French Republican date below the date.
-    pub republican_date: bool,
+    /// Show each date in the French Republican calendar.
+    pub republican_calendar: bool,
     pub alarm: Option<Alarm>,
 }
 
@@ -305,7 +305,7 @@ impl Settings {
     pub fn encode(&self) -> [u8; SETTINGS_SIZE] {
         let mut bytes = [0; SETTINGS_SIZE];
         bytes[..4].copy_from_slice(b"CLK1");
-        bytes[4] = u8::from(self.twelve_hour) | u8::from(self.republican_date) << 1;
+        bytes[4] = u8::from(self.twelve_hour) | u8::from(self.republican_calendar) << 1;
         if let Some(alarm) = self.alarm {
             bytes[5] = 1;
             bytes[6] = alarm.hour;
@@ -323,7 +323,7 @@ impl Settings {
         }
         let mut settings = Self {
             twelve_hour: bytes[4] & 1 != 0,
-            republican_date: bytes[4] & 2 != 0,
+            republican_calendar: bytes[4] & 2 != 0,
             alarm: None,
         };
         if bytes[5] != 0 {
