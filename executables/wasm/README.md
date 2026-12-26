@@ -666,6 +666,11 @@ option (off by default), unverified and with the caller's permissions:
 wasm --developer-mode /temporary/application.wasm
 ```
 
+After the checks of a managed executable, the runner gives its task the name
+`package/<package>`. A device that uses the program that opens it gets this name. The
+task of an unmanaged executable keeps the name of the runner, because its file
+name is not verified.
+
 `--developer-mode` never relaxes the checks on managed executables. This is
 load-time validation, once per load; it is not a runtime integrity guarantee
 such as fs-verity.

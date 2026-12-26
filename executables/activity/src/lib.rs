@@ -23,6 +23,7 @@ use core::{num::NonZeroUsize, time::Duration};
 use interface::{Action, View};
 use model::{Config, MemorySample};
 use xila::executable::{self, ExecutableContext, ExecutableTrait, Standard};
+use xila::file_system::PACKAGE_NAME_PREFIX;
 use xila::task::TaskIdentifier;
 #[cfg(feature = "process-control")]
 use xila::{
@@ -155,7 +156,11 @@ fn name_tasks(sampler: &mut load::Sampler, manager: &xila::task::Manager) {
         let name = manager
             .get_name(TaskIdentifier::from(identifier as usize))
             .ok();
-        sampler.tasks_mut().set_name(index, name.as_deref());
+        // The prefix would leave little space for the package identifier.
+        let name = name
+            .as_deref()
+            .map(|name| name.strip_prefix(PACKAGE_NAME_PREFIX).unwrap_or(name));
+        sampler.tasks_mut().set_name(index, name);
     }
 }
 

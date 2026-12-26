@@ -35,7 +35,8 @@ The tasks card lists the five busiest tasks of the last window, each with its
 name and its share of the time of its executor. A task needs at least one
 percent to appear. The card shows `...` until two samples exist, and a message
 when no task reaches one percent. A task name that Core does not return appears
-as `#` and the task identifier. Names are cut at 24 bytes.
+as `#` and the task identifier. The task of a WebAssembly package has the package
+identifier as its name. Names are cut at 24 bytes.
 
 Windows smaller than 560×360 use a denser layout and scroll.
 
