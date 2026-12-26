@@ -12,8 +12,10 @@ use xila::{
         STORES_CONFIGURATION,
     },
     users::UserIdentifier,
-    virtual_file_system::File,
+    virtual_file_system::{File, SynchronousFile},
 };
+
+use crate::read_when_free;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Configuration {
@@ -97,28 +99,39 @@ pub fn check(
 }
 
 /// Read the present IPv4 configuration of an interface.
-pub async fn read(file: &mut File<'_>) -> xila::io_error::Result<Configuration> {
+pub async fn read(file: &mut File<'_>) -> Result<Configuration> {
+    let file = file.as_synchronous_file_mut();
+    let mut configuration = Configuration::default();
+    read_when_free(&mut || {
+        configuration = read_once(file)?;
+        Ok(())
+    })
+    .await?;
+    Ok(configuration)
+}
+
+fn read_once(file: &mut SynchronousFile<'_>) -> Result<Configuration> {
     let mut configuration = Configuration {
-        dhcp: file.control(GET_DHCP_STATE, &()).await? != 0,
+        dhcp: file.control(GET_DHCP_STATE, &())? != 0,
         ..Default::default()
     };
-    for index in 0..file.control(GET_IP_ADDRESS_COUNT, &()).await? {
-        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index).await?)?;
+    for index in 0..file.control(GET_IP_ADDRESS_COUNT, &())? {
+        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index)?)?;
         if let IpCidr::IPv4(cidr) = address {
             let address = Ipv4Addr::from(cidr.address.into_inner());
             configuration.address = Some((address, cidr.prefix_length));
             break;
         }
     }
-    for index in 0..file.control(GET_ROUTE_COUNT, &()).await? {
-        let route = Route::try_from(file.control(GET_ROUTE, &index).await?)?;
+    for index in 0..file.control(GET_ROUTE_COUNT, &())? {
+        let route = Route::try_from(file.control(GET_ROUTE, &index)?)?;
         if let IpAddress::IPv4(router) = route.via_router {
             configuration.gateway = Some(router.into_inner().into());
             break;
         }
     }
-    for index in 0..file.control(GET_DNS_SERVER_COUNT, &()).await? {
-        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index).await?)?;
+    for index in 0..file.control(GET_DNS_SERVER_COUNT, &())? {
+        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index)?)?;
         if let IpAddress::IPv4(server) = server {
             configuration.name_server = Some(server.into_inner().into());
             break;
@@ -128,39 +141,39 @@ pub async fn read(file: &mut File<'_>) -> xila::io_error::Result<Configuration> 
 }
 
 /// Stop DHCP and remove each IPv4 address, route and name server.
-async fn clear(file: &mut File<'_>) -> xila::io_error::Result<()> {
+fn clear(file: &mut SynchronousFile<'_>) -> Result<()> {
     // This removes what the lease owns.
-    file.control(SET_DHCP_STATE, &0).await?;
+    file.control(SET_DHCP_STATE, &0)?;
     // From the last index, so that a removal does not move a later entry.
-    for index in (0..file.control(GET_IP_ADDRESS_COUNT, &()).await?).rev() {
-        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index).await?)?;
+    for index in (0..file.control(GET_IP_ADDRESS_COUNT, &())?).rev() {
+        let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index)?)?;
         if matches!(address, IpCidr::IPv4(_)) {
-            file.control(REMOVE_IP_ADDRESS, &index).await?;
+            file.control(REMOVE_IP_ADDRESS, &index)?;
         }
     }
-    for index in (0..file.control(GET_ROUTE_COUNT, &()).await?).rev() {
-        let route = Route::try_from(file.control(GET_ROUTE, &index).await?)?;
+    for index in (0..file.control(GET_ROUTE_COUNT, &())?).rev() {
+        let route = Route::try_from(file.control(GET_ROUTE, &index)?)?;
         if matches!(route.via_router, IpAddress::IPv4(_)) {
-            file.control(REMOVE_ROUTE, &index).await?;
+            file.control(REMOVE_ROUTE, &index)?;
         }
     }
-    for index in (0..file.control(GET_DNS_SERVER_COUNT, &()).await?).rev() {
-        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index).await?)?;
+    for index in (0..file.control(GET_DNS_SERVER_COUNT, &())?).rev() {
+        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index)?)?;
         if matches!(server, IpAddress::IPv4(_)) {
-            file.control(REMOVE_DNS_SERVER, &index).await?;
+            file.control(REMOVE_DNS_SERVER, &index)?;
         }
     }
     Ok(())
 }
 
-async fn use_dhcp(file: &mut File<'_>) -> xila::io_error::Result<()> {
-    let cleared = clear(file).await;
+fn use_dhcp(file: &mut SynchronousFile<'_>) -> Result<()> {
+    let cleared = clear(file);
     // Start DHCP also when a removal failed.
-    file.control(SET_DHCP_STATE, &1).await?;
+    file.control(SET_DHCP_STATE, &1)?;
     cleared
 }
 
-async fn set(file: &mut File<'_>, request: Request) -> xila::io_error::Result<()> {
+fn set(file: &mut SynchronousFile<'_>, request: Request) -> Result<()> {
     let Request::Static {
         address,
         prefix,
@@ -168,30 +181,33 @@ async fn set(file: &mut File<'_>, request: Request) -> xila::io_error::Result<()
         name_server,
     } = request
     else {
-        return use_dhcp(file).await;
+        return use_dhcp(file);
     };
-    clear(file).await?;
+    clear(file)?;
     let address = IpCidr::new_ipv4(address.octets(), prefix);
-    file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(address))
-        .await?;
+    file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(address))?;
     if let Some(gateway) = gateway {
         let route = Route::new_default_ipv4(gateway.octets());
-        file.control(ADD_ROUTE, &RouteAbi::from(route)).await?;
+        file.control(ADD_ROUTE, &RouteAbi::from(route))?;
     }
     if let Some(name_server) = name_server {
         let server = IpAddress::new_ipv4(name_server.octets());
-        file.control(ADD_DNS_SERVER, &IpAddressAbi::from(server))
-            .await?;
+        file.control(ADD_DNS_SERVER, &IpAddressAbi::from(server))?;
     }
     Ok(())
 }
 
 /// Apply a request. A static configuration that fails part way leaves DHCP
 /// active, so that the interface stays reachable.
-pub async fn apply(file: &mut File<'_>, request: Request) -> xila::io_error::Result<()> {
-    let result = set(file, request).await;
+///
+/// The commands are sent without an await between them. If the network stack is
+/// busy, all of them start again, at most [`crate::ATTEMPTS`] times. This is
+/// safe, because each try first removes what an earlier try added.
+pub async fn apply(file: &mut File<'_>, request: Request) -> Result<()> {
+    let file = file.as_synchronous_file_mut();
+    let result = read_when_free(&mut || set(file, request)).await;
     if result.is_err() && request != Request::Dhcp {
-        use_dhcp(file).await?;
+        read_when_free(&mut || use_dhcp(file)).await?;
     }
     result
 }
@@ -202,7 +218,14 @@ pub async fn can_save(context: &ExecutableContext, file: &mut File<'_>) -> Resul
         return Ok(false);
     }
     let task = context.task_manager.get_current_task_identifier().await;
-    let kind = InterfaceKind::try_from(file.control(GET_KIND, &()).await?);
+    let file = file.as_synchronous_file_mut();
+    let mut kind = Default::default();
+    read_when_free(&mut || {
+        kind = file.control(GET_KIND, &())?;
+        Ok(())
+    })
+    .await?;
+    let kind = InterfaceKind::try_from(kind);
     Ok(
         context.task_manager.get_user(task) == Ok(UserIdentifier::ROOT)
             && matches!(kind, Ok(InterfaceKind::Ethernet | InterfaceKind::WiFi)),

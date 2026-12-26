@@ -17,7 +17,9 @@ static-address = ["dep:xila"]
 [dependencies]
 io_error = { workspace = true }
 task = { workspace = true }
-xila = { workspace = true, default-features = false, features = ["network"], optional = true }
+xila = { workspace = true, default-features = false, features = [
+  "network",
+], optional = true }
 
 [dev-dependencies]
 embassy-futures = { workspace = true }
