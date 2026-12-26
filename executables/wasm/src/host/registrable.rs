@@ -1,3 +1,10 @@
+/// Log the name of a WASI call. All functions share this one copy: a log call in
+/// each function costs flash memory (xila-project/applications#397).
+#[inline(never)]
+pub(crate) fn trace(name: &'static str) {
+    xila::log::trace!("WASI: {name}");
+}
+
 /// Defines engine-neutral WASI functions and their registration on each engine.
 ///
 /// Each function takes a [`WasiCaller`](crate::host::wasi::WasiCaller) named by
@@ -19,7 +26,7 @@ macro_rules! define_wasi_module {
                 $caller: &mut C
                 $(, $argument: $type)*
             ) -> $crate::host::wasi::Outcome {
-                xila::log::trace!("WASI: {}", stringify!($name));
+                $crate::host::registrable::trace(stringify!($name));
                 $body
             }
         )*
@@ -113,7 +120,7 @@ mod tests {
         fn write(&self, _: core::fmt::Arguments) {}
 
         fn log(&self, record: &Record) {
-            if record.target != module_path!()
+            if record.target != "wasm::host::registrable"
                 || record.arguments.to_string() != "WASI: poll_oneoff"
             {
                 return;
