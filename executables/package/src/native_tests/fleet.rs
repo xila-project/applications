@@ -7,6 +7,8 @@ use xila_package_manifest::{
     encode_fleet_list, encode_public_key,
 };
 
+mod power_cuts;
+
 const SOURCE: &str = "https://fleet.example";
 const FLEET: &str = "com.example.greenhouses";
 const LIST_PATH: &str = "/1/north.list";
@@ -490,6 +492,90 @@ async fn a_device_follows_the_changes_of_the_fleet_key() {
     assert_eq!(saved_version(&device).await, 1);
 }
 
+#[task::test]
+async fn removals_run_only_when_no_installation_failed() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&last]);
+    // The owner names the package, so its source is not important.
+    let archive = Fixture::native("1.0.0", &developer).archive();
+    device.install("install", &archive, KEY_PATH).await.unwrap();
+
+    let unlisted = named(FIRST, "1.0.0", &developer);
+    for (number, first, installed) in [(2, &unlisted, Some("1.0.0")), (3, &last, None)] {
+        let wanted = FleetList {
+            remove: alloc::vec![NAME.into(), "example.xila.absent".into()],
+            ..list(number, &[first])
+        };
+        publish(&registry, &wanted);
+        let result = package(&mut device.standard, APPLY).await;
+        assert_eq!(result.is_err(), installed.is_some());
+        assert_eq!(version(&device, NAME).await.as_deref(), installed);
+        let (_, text, _) = output(&device, STATUS).await;
+        let pending = text.contains(&format!("{NAME}\tto remove"));
+        assert_eq!(pending, installed.is_some(), "{text}");
+    }
+
+    let (_, text, _) = output(&device, &["list"]).await;
+    assert_eq!(text, format!("{LAST}\t1.0.0\txila\tfleet\n"));
+    let (_, _, errors) = output(&device, &["remove", LAST]).await;
+    assert!(errors.contains("the next check restores"), "{errors}");
+    assert_eq!(version(&device, LAST).await, None);
+    package(&mut device.standard, APPLY).await.unwrap();
+    assert_eq!(version(&device, LAST).await.as_deref(), Some("1.0.0"));
+
+    // A person can install the removed package again until the next check.
+    const ARCHIVE: &str = "/temporary/local.xpk";
+    registry.publish(&[&last, &Fixture::native("1.0.0", &developer)]);
+    write(device.vfs, device.task, ARCHIVE, &archive).await;
+    let local = &["install", ARCHIVE, "--public-key", KEY_PATH];
+    for words in [&["install", NAME][..], &["install", ARCHIVE], local] {
+        let (succeeded, _, errors) = output(&device, words).await;
+        assert!(succeeded, "{errors}");
+        assert!(errors.contains("the next check removes it"), "{errors}");
+        let (_, _, errors) = output(&device, &["remove", NAME]).await;
+        assert!(!errors.contains("fleet list"), "{errors}");
+        assert_eq!(version(&device, NAME).await, None);
+    }
+    output(&device, &["remove", LAST]).await;
+    write(device.vfs, device.task, ARCHIVE, &last.archive()).await;
+    let (succeeded, _, errors) = output(&device, local).await;
+    assert!(succeeded, "{errors}");
+    assert!(errors.contains("from a local archive"), "{errors}");
+}
+
+#[cfg(feature = "package-updates")]
+#[task::test]
+async fn upgrade_all_keeps_the_versions_of_the_list() {
+    let (mut device, mut registry) = member(false).await;
+    let developer = signer(1);
+    let first = named(FIRST, "1.0.0", &developer);
+    let last = named(LAST, "1.0.0", &developer);
+    registry.publish(&[&first, &last]);
+    publish(&registry, &list(2, &[&first]));
+    package(&mut device.standard, APPLY).await.unwrap();
+    package(&mut device.standard, &["install", LAST])
+        .await
+        .unwrap();
+    registry.publish(&[
+        &first,
+        &named(FIRST, "2.0.0", &developer),
+        &named(LAST, "2.0.0", &developer),
+    ]);
+    let count = repository::updates::count_upgrades(device.standard.context).await;
+    assert_eq!(count, Ok(1));
+    let upgrade = &["upgrade", "--all"];
+    let (succeeded, text, _) = output(&device, upgrade).await;
+    assert!(succeeded);
+    assert!(text.contains(&format!("{FIRST}: skipped")), "{text}");
+    assert_eq!(version(&device, FIRST).await.as_deref(), Some("1.0.0"));
+    assert_eq!(version(&device, LAST).await.as_deref(), Some("2.0.0"));
+    // Without the list, the command could change a package of the fleet.
+    write(device.vfs, device.task, LIST, b"damaged").await;
+    package(&mut device.standard, upgrade).await.unwrap_err();
+}
+
 #[cfg(feature = "package-services")]
 #[task::test]
 async fn services_need_the_approval_of_the_fleet() {
@@ -505,7 +591,8 @@ async fn services_need_the_approval_of_the_fleet() {
         let (succeeded, _, errors) = output(&device, APPLY).await;
         assert_eq!(succeeded, approved, "{errors}");
         if succeeded {
-            assert_eq!(version(&device, NAME).await.as_deref(), Some("1.0.0"));
+            let (_, text, _) = output(&device, STATUS).await;
+            assert!(text.contains("restart-needed"), "{text}");
         } else {
             assert!(errors.contains("--allow-services"), "{errors}");
             assert_eq!(version(&device, NAME).await, None);

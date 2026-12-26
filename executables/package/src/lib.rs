@@ -356,6 +356,8 @@ async fn install_command(
     }
     let (name, line) = match target {
         cli::Target::Package { name, version } => {
+            #[cfg(feature = "fleet")]
+            fleet::warn(standard, task, name, fleet::Change::Install).await;
             if options.public_key.is_some()
                 || options.allow_untrusted
                 || options.registry_files.is_some()
@@ -385,6 +387,15 @@ async fn install_command(
             (installed.installed.name, line)
         }
         cli::Target::Archive(archive) => {
+            #[cfg(feature = "fleet")]
+            {
+                let change = if options.allow_untrusted || options.public_key.is_some() {
+                    fleet::Change::InstallLocal
+                } else {
+                    fleet::Change::Install
+                };
+                fleet::warn_archive(standard, task, archive, change).await;
+            }
             if options.allow_untrusted || options.public_key.is_some() {
                 if options.repository.is_some() {
                     return Err(
@@ -570,6 +581,16 @@ async fn updates_command(
     let vfs = standard.context.virtual_file_system;
     let manager = standard.context.task_manager;
     let task = manager.get_current_task_identifier().await;
+    #[cfg(feature = "fleet")]
+    let fleet = match fleet::list(vfs, task).await {
+        Ok(list) => list,
+        // Without the list, an upgrade can change a package of the fleet.
+        Err(problem) if session.is_some() => return Err(problem),
+        Err(problem) => {
+            write_error_line(standard, &format!("package: warning: {problem}")).await;
+            None
+        }
+    };
     let mut repositories = Repositories::default();
     let mut unfinished = None;
     let mut failures = 0;
@@ -579,6 +600,14 @@ async fn updates_command(
         if manager.termination_requested(task) {
             stopped = Some(format!("stopped on request before {name}"));
             break;
+        }
+        #[cfg(feature = "fleet")]
+        if fleet::selects(&fleet, &name) {
+            if session.is_some() {
+                let line = format!("{name}: skipped, the fleet list selects its version");
+                write_line(standard, &line).await?;
+            }
+            continue;
         }
         // Without the lock, another command can run at the same time.
         if session.is_none() && unfinished.is_none() {
@@ -764,6 +793,8 @@ async fn change(
             .await
         }
         cli::Command::Remove { name } => {
+            #[cfg(feature = "fleet")]
+            fleet::warn(standard, task, name, fleet::Change::Remove).await;
             // The removal deletes the origin, so it does not have to be valid.
             if let Err(problem) = repository::origin(vfs, task, name).await {
                 write_error_line(standard, &format!("package: warning: {problem}")).await;
@@ -857,6 +888,9 @@ async fn run(
                 .await;
             }
             let withdrawn = repository::withdrawn(vfs, task).await?;
+            // `package fleet status` reports an unusable list.
+            #[cfg(feature = "fleet")]
+            let fleet = fleet::list(vfs, task).await.unwrap_or_default();
             for name in install::list(vfs, task).await? {
                 let origin = described_origin(standard, task, &name).await;
                 for (repository, withdrawn) in &withdrawn {
@@ -879,6 +913,12 @@ async fn run(
                         origin.repository.as_deref().unwrap_or("local")
                     ),
                     None => String::new(),
+                };
+                #[cfg(feature = "fleet")]
+                let origin = if fleet::selects(&fleet, &name) {
+                    origin + "\tfleet"
+                } else {
+                    origin
                 };
                 write_line(standard, &format!("{name}{origin}")).await?;
             }

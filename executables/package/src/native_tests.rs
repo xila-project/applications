@@ -685,19 +685,26 @@ impl Registry {
     /// Mount the client device and configure the repository `xila`.
     async fn mount(device: &Device) -> Self {
         let pages: &'static Mutex<Pages> = Box::leak(Box::default());
-        let (vfs, task) = (device.vfs, device.task);
-        vfs.create_directory(task, &"/devices/network").await.ok();
-        vfs.mount_character_device(
-            task,
-            Path::from_str("/devices/network/https_client"),
-            Client(pages),
-        )
-        .await
-        .unwrap();
-        repository::ensure_directory(vfs, task, repository::REPOSITORIES)
+        Self::mount_client(device, pages).await;
+        repository::ensure_directory(device.vfs, device.task, repository::REPOSITORIES)
             .await
             .unwrap();
         Self::configure(device, pages, "xila", REGISTRY).await
+    }
+
+    /// Mount only the client device.
+    async fn mount_client(device: &Device, pages: &'static Mutex<Pages>) {
+        let (vfs, task) = (device.vfs, device.task);
+        vfs.create_directory(task, &"/devices/network").await.ok();
+        // The node stays on a persistent disk after a restart.
+        vfs.mount_character_device_over_node(
+            task,
+            Path::from_str("/devices/network/https_client"),
+            Box::leak(Box::new(Client(pages))),
+            Permissions::DEVICE_DEFAULT,
+        )
+        .await
+        .unwrap();
     }
 
     /// Configure the repository `name`, served from `pages`.
