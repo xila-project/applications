@@ -15,10 +15,9 @@ use core::{
     pin::pin,
     task::{Context, Poll, Waker},
 };
-use xila::{
-    executable::{ExecutableTrait, Standard},
-    memory,
-};
+#[cfg(not(feature = "wasm"))]
+use xila::executable::ExecutableTrait;
+use xila::{executable::Standard, memory};
 
 #[cfg(feature = "activity")]
 use activity::ActivityExecutable as Executable;
@@ -34,6 +33,25 @@ use settings::SettingsExecutable as Executable;
 use shell::ShellExecutable as Executable;
 #[cfg(feature = "transfer")]
 use transfer::TransferExecutable as Executable;
+
+/// The WebAssembly runner is a value with the settings of a board, so it has no
+/// `ExecutableTrait`.
+#[cfg(feature = "wasm")]
+struct Executable;
+
+#[cfg(feature = "wasm")]
+impl Executable {
+    fn main(
+        standard: Standard<'static>,
+        arguments: Vec<String>,
+    ) -> impl Future<Output = Result<(), core::num::NonZeroUsize>> {
+        wasm::WasmExecutable::new(wasm::WamrEngine::DEFAULT).execute(
+            standard,
+            arguments,
+            Default::default(),
+        )
+    }
+}
 
 static HEAP: memory::RegionManager<1> = memory::RegionManager::new(
     [memory::RegionDescriptor::new(memory::CapabilityFlags::all())],

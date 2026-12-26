@@ -19,6 +19,11 @@ installer = { package = "xila-package-application", path = "../../executables/pa
 settings = { package = "xila-settings", path = "../../executables/settings", optional = true }
 shell = { package = "xila-command-line-shell", path = "../../executables/shell/command_line", default-features = false, optional = true }
 transfer = { package = "xila-transfer-application", path = "../../executables/transfer", optional = true }
+wasm = { package = "xila-wasm", path = "../../executables/wasm", default-features = false, optional = true, features = [
+  "engine_wamr",
+  "lazy_translation",
+  "memory_32",
+] }
 xila = { git = "https://github.com/xila-project/core", branch = "main", default-features = false }
 
 [features]
@@ -37,7 +42,9 @@ shell_full = ["shell", "shell/default"]
 # `graphics` links graphics without an entry point, as a board with a screen does.
 transfer = ["dep:transfer", "transfer/development_transfer"]
 transfer_debugging = ["transfer", "transfer/development_debugging", "graphics"]
-graphics = ["xila/graphics", "xila/graphics_rendering_rgb565"]
+graphics = ["xila/graphics", "xila/graphics_rendering_rgb565", "wasm?/graphics"]
+# The WebAssembly runner with WAMR.
+wasm = ["dep:wasm"]
 
 # The settings of the Platforms firmware.
 [profile.release-embedded]
