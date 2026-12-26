@@ -3,7 +3,7 @@
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 
-use core::ptr::null_mut;
+use core::{ffi::CStr, ptr::null_mut};
 use embassy_futures::select::{Either, select};
 use xila::{
     file_system::Path,
@@ -89,6 +89,32 @@ impl Screen {
         panic!("expected a visible dialog");
     }
 
+    /// Wait until a dialog shows the message `text`.
+    async fn message(&self, text: &CStr) {
+        for _ in 0..100 {
+            self.wait_dialog(None).await;
+            let shown = self
+                .access(|root| {
+                    // SAFETY: the graphics lock protects the window and the dialog.
+                    unsafe {
+                        let backdrop = lv_obj_get_child(lv_obj_get_parent(root), -1);
+                        if backdrop == root {
+                            return false;
+                        }
+                        let content = lv_msgbox_get_content(lv_obj_get_child(backdrop, 0));
+                        let label = lv_obj_get_child(content, 0);
+                        CStr::from_ptr(lv_label_get_text(label)) == text
+                    }
+                })
+                .await;
+            if shown {
+                return;
+            }
+            sleep().await;
+        }
+        panic!("expected the message {text:?}");
+    }
+
     /// Wait until the bar of the browser shows, for a name or a destination.
     async fn bar(&self) {
         for _ in 0..100 {
@@ -112,7 +138,7 @@ impl Screen {
         .await
     }
 
-    async fn type_name(&self, name: &core::ffi::CStr) {
+    async fn type_name(&self, name: &CStr) {
         self.access(|root| {
             // SAFETY: the graphics lock protects the toolbar and its text field.
             unsafe {
@@ -233,11 +259,13 @@ async fn long_press_renames_transfers_and_deletes() {
         screen.dialog(1).await;
         wait_for(vfs, task, "/test/note", false).await;
 
-        // A folder goes with its content.
+        // A folder goes with its content, and a dialog shows the number of items.
         screen.long_press(FOLDER).await;
         screen.dialog(1).await;
         screen.dialog(1).await;
         wait_for(vfs, task, "/test/folder", false).await;
+        screen.message(c"Deleted items: 2").await;
+        screen.dialog(0).await;
     };
     let events = async { while manager.handle_events().await {} };
     assert!(matches!(select(events, user).await, Either::Second(())));

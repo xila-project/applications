@@ -2,6 +2,7 @@ use alloc::{boxed::Box, ffi::CString, string::String};
 use core::{
     convert::Infallible,
     ffi::CStr,
+    fmt::Write,
     pin::{Pin, pin},
     time::Duration,
 };
@@ -18,7 +19,7 @@ use xila::{
 
 use crate::{
     FileManager, Result,
-    file_operations::{Files, Progress, split},
+    file_operations::{Files, Progress, Stage, split},
 };
 
 /// An operation that ends sooner shows no dialog.
@@ -29,18 +30,17 @@ impl FileManager {
         if let Some(BrowseAction::Entry(path)) = self.take_action().await {
             // The action state is large. Allocate it only while an action runs.
             Box::pin(async {
-                if let Err(error) = self.choose_action(&path).await {
-                    self.show_error(error).await;
-                }
+                let progress = Progress::default();
+                let result = self.choose_action(&path, &progress).await;
+                self.show_result(result, &progress).await;
             })
             .await;
         }
     }
 
-    async fn choose_action(&mut self, path: &str) -> Result<()> {
+    async fn choose_action(&mut self, path: &str, progress: &Progress) -> Result<()> {
         let name = CString::new(split(path).1)?;
-        let progress = Progress::default();
-        let files = self.files(&progress);
+        let files = self.files(progress);
         let result = match self
             .dialog(DialogOptions {
                 title: &name,
@@ -87,7 +87,7 @@ impl FileManager {
                 }
                 // Pinned here: the future of the action then holds the operation only once.
                 let deletion = pin!(files.delete(String::from(path)));
-                self.follow(&name, t!(c"actions.deleting"), &progress, deletion)
+                self.follow(&name, t!("actions.deleting"), progress, deletion)
                     .await
                     .map_err(|error| {
                         if progress.stopped(error) {
@@ -97,7 +97,7 @@ impl FileManager {
                         }
                     })
             }
-            DialogStatus::Button(2) => self.transfer(path, &name, &progress).await,
+            DialogStatus::Button(2) => self.transfer(path, &name, progress).await,
             _ => return Ok(()),
         };
         // A window that ends during the operation can have deleted the browser.
@@ -117,12 +117,12 @@ impl FileManager {
     async fn follow<T>(
         &mut self,
         name: &CStr,
-        message: &CStr,
+        action: &str,
         progress: &Progress,
         operation: Pin<&mut impl Future<Output = T>>,
     ) -> T {
         let mut dialog = None;
-        let result = match select(operation, self.watch(name, message, progress, &mut dialog)).await
+        let result = match select(operation, self.watch(name, action, progress, &mut dialog)).await
         {
             Either::First(result) => result,
             Either::Second(never) => match never {},
@@ -139,12 +139,10 @@ impl FileManager {
     async fn watch(
         &mut self,
         name: &CStr,
-        message: &CStr,
+        action: &str,
         progress: &Progress,
         dialog: &mut Option<Dialog>,
     ) -> Infallible {
-        // Whether the dialog shows the removal of an incomplete copy.
-        let mut removing = false;
         loop {
             task::Manager::sleep(PROGRESS_PERIOD).await;
             let mut guard = self.graphics_manager.lock().await;
@@ -156,15 +154,11 @@ impl FileManager {
                 progress.cancelled.set(true);
                 continue;
             }
-            let cleanup = progress.cleanup.get();
+            let message = describe(action, progress);
             let buttons = [DefaultButton::Cancel.label()];
             let options = DialogOptions {
                 title: name,
-                message: if cleanup {
-                    t!(c"actions.removing_copy")
-                } else {
-                    message
-                },
+                message: &message,
                 buttons: &buttons,
                 destructive: false,
             };
@@ -175,18 +169,16 @@ impl FileManager {
                         // SAFETY: the window owns the new dialog and stays live.
                         let new = unsafe { Dialog::create(lvgl, self.window.as_object(), options) };
                         *dialog = Some(new?);
-                        removing = cleanup;
                     }
+                    // A press on the button stays during a change of the message.
+                    Some(dialog) if dialog.get_status(lvgl) == DialogStatus::Pending => {
+                        dialog.set_message(lvgl, &message);
+                    }
+                    // The period that sees the click only cancels: the operation can end
+                    // before the next one.
                     Some(dialog) => {
-                        let closed = dialog.get_status(lvgl) != DialogStatus::Pending;
-                        // The period that sees the click only cancels: the operation can end
-                        // before the next one.
-                        if closed && !progress.cancelled.replace(true) {
-                            return Ok(());
-                        }
-                        if closed || cleanup != removing {
+                        if progress.cancelled.replace(true) {
                             dialog.reset(lvgl, options)?;
-                            removing = cleanup;
                         }
                     }
                 }
@@ -248,14 +240,14 @@ impl FileManager {
             };
             match selected {
                 Some(Some(destination)) => {
-                    let message = if move_entry {
-                        t!(c"actions.moving")
+                    let action = if move_entry {
+                        t!("actions.moving")
                     } else {
-                        t!(c"actions.copying")
+                        t!("actions.copying")
                     };
                     let files = self.files(progress);
                     let transfer = pin!(files.transfer(path, &destination, move_entry));
-                    return self.follow(name, message, progress, transfer).await;
+                    return self.follow(name, action, progress, transfer).await;
                 }
                 Some(None) => return Ok(()),
                 None => self.wait_for_window_event().await,
@@ -263,39 +255,65 @@ impl FileManager {
         }
     }
 
-    async fn show_error(&mut self, error: crate::Error) {
-        // A closed window shows no dialog. The log then tells that a part of a copy remains.
-        if let (false, crate::Error::CopyRemains(kind)) = (self.running, &error) {
-            xila::log::warning!("File Manager: a part of the copy remains: {kind}");
+    /// Tell what an operation left. A successful one shows nothing, but the deletion of a
+    /// directory with content shows the number of removed entries.
+    async fn show_result(&mut self, result: Result<()>, progress: &Progress) {
+        let stage = progress.stage.get();
+        // The entries of an incomplete copy are not a loss for the user.
+        let removed = match stage {
+            Stage::Cleanup => 0,
+            _ => progress.removed.get(),
+        };
+        let (mut title, state, kind) = match result {
+            Ok(()) if stage == Stage::Action && removed > 1 => (t!(c"actions.deleted"), "", None),
+            Ok(()) => return,
+            Err(error) => {
+                // A closed window shows no dialog. The log then tells which tree is incomplete.
+                if !self.running
+                    && matches!(
+                        error,
+                        crate::Error::CopyRemains(_) | crate::Error::SourceRemains(_)
+                    )
+                {
+                    xila::log::warning!("File Manager: {error}");
+                }
+                let interrupted = xila::io_error::Kind::Interrupted;
+                let (state, kind) = match error {
+                    crate::Error::FileSystem(kind) if stage == Stage::Cleanup => {
+                        (t!("actions.copy_removed"), Some(kind))
+                    }
+                    crate::Error::FileSystem(kind) if removed > 0 => {
+                        (t!("actions.deletion_incomplete"), Some(kind))
+                    }
+                    crate::Error::FileSystem(kind) => ("", Some(kind)),
+                    crate::Error::SourceRemains(kind) => (t!("actions.source_remains"), Some(kind)),
+                    crate::Error::CopyRemains(kind) => (t!("actions.copy_remains"), Some(kind)),
+                    crate::Error::CopyCancelled => (t!("actions.copy_removed"), Some(interrupted)),
+                    crate::Error::DeletionCancelled => {
+                        (t!("actions.deletion_incomplete"), Some(interrupted))
+                    }
+                    _ => ("", None),
+                };
+                (t!(c"actions.failed"), state, kind)
+            }
+        };
+        let mut message = String::from(state);
+        // A write to a string does not fail.
+        if removed > 0 {
+            let _ = write!(
+                message,
+                "\n{}",
+                t!("actions.deleted_items", count = removed)
+            );
         }
-        let mut title = t!(c"actions.failed");
-        let (remaining, kind) = match error {
-            crate::Error::FileSystem(kind) => ("", Some(kind)),
-            // Only a cancellation gives `Interrupted`.
-            crate::Error::SourceRemains(xila::io_error::Kind::Interrupted) => {
-                title = t!(c"actions.cancelled");
-                (t!("actions.source_remains"), None)
-            }
-            crate::Error::SourceRemains(kind) => (t!("actions.source_remains"), Some(kind)),
-            crate::Error::CopyRemains(kind) => (t!("actions.copy_remains"), Some(kind)),
-            crate::Error::CopyCancelled => {
-                title = t!(c"actions.cancelled");
-                (t!("actions.cancelled_copy"), None)
-            }
-            crate::Error::DeletionCancelled => {
-                title = t!(c"actions.cancelled");
-                (t!("actions.cancelled_deletion"), None)
-            }
-            _ => ("", None),
-        };
-        let message = match kind {
+        match kind {
+            Some(kind) if progress.stopped(kind) => title = t!(c"actions.cancelled"),
             Some(kind) => {
-                let separator = if remaining.is_empty() { "" } else { "\n" };
-                alloc::format!("{remaining}{separator}{kind}")
+                let _ = write!(message, "\n{kind}");
             }
-            None => remaining.into(),
-        };
-        let message = CString::new(message).ok();
+            None => {}
+        }
+        let message = CString::new(message.trim_start()).ok();
         let _ = self
             .dialog(DialogOptions {
                 title,
@@ -370,6 +388,24 @@ impl FileManager {
         }
         None
     }
+}
+
+/// The message of the dialog: the stage, its complete entries and the copied size.
+fn describe(action: &str, progress: &Progress) -> CString {
+    let stage = progress.stage.get();
+    let title = match stage {
+        Stage::Action => action,
+        Stage::RemoveSource => t!("actions.removing_source"),
+        Stage::Cleanup => t!("actions.removing_copy"),
+    };
+    let mut message = alloc::format!("{title}\n{}", t!("actions.items", count = progress.items()));
+    // 32 bits hold the number of kibibytes of 4 TiB.
+    let kibibytes = (progress.bytes.get() >> 10) as u32;
+    if stage == Stage::Action && kibibytes > 0 {
+        // A write to a string does not fail.
+        let _ = write!(message, "\n{}", t!("actions.kibibytes", count = kibibytes));
+    }
+    CString::new(message).unwrap_or_default()
 }
 
 #[cfg(all(
@@ -457,7 +493,10 @@ mod tests {
         let opened_again = Cell::new(false);
         let removal_shown = Cell::new(false);
         let user = async {
-            shows(graphics, browser, c"message").await;
+            shows(graphics, browser, c"message\nItems: 0").await;
+            progress.copied.set(3);
+            progress.bytes.set(5 * 1024 + 1);
+            shows(graphics, browser, c"message\nItems: 3\n5 KiB").await;
             graphics
                 .with_lvgl(|_| {
                     // SAFETY: the graphics lock protects the window and the dialog.
@@ -473,19 +512,20 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            shows(graphics, browser, c"message").await;
+            shows(graphics, browser, c"message\nItems: 3\n5 KiB").await;
             opened_again.set(true);
-            shows(graphics, browser, t!(c"actions.removing_copy")).await;
+            let removal = c"Removing the incomplete copy…\nItems: 0";
+            shows(graphics, browser, removal).await;
             removal_shown.set(true);
             core::future::pending::<()>().await;
         };
         let operation = pin!(async {
             run_until_cancelled(&progress).await;
             until(&opened_again).await;
-            progress.cleanup.set(true);
+            progress.stage.set(Stage::Cleanup);
             until(&removal_shown).await;
         });
-        let follow = manager.follow(c"name", c"message", &progress, operation);
+        let follow = manager.follow(c"name", "message", &progress, operation);
         let limit = task::Manager::sleep(Duration::from_secs(5));
         assert!(matches!(
             select3(follow, user, limit).await,
@@ -502,7 +542,7 @@ mod tests {
             .unwrap();
         let operation = pin!(run_until_cancelled(&progress));
         manager
-            .follow(c"name", c"message", &progress, operation)
+            .follow(c"name", "message", &progress, operation)
             .await;
         assert!(progress.cancelled.get());
         assert!(!manager.running);
@@ -517,12 +557,14 @@ mod tests {
         let progress = Progress::default();
         let operation = pin!(run_until_cancelled(&progress));
         manager
-            .follow(c"name", c"message", &progress, operation)
+            .follow(c"name", "message", &progress, operation)
             .await;
         assert!(progress.cancelled.get());
         assert!(!manager.running);
         // The result of the cancelled operation opens no dialog.
-        manager.show_error(crate::Error::CopyCancelled).await;
+        manager
+            .show_result(Err(crate::Error::CopyCancelled), &progress)
+            .await;
         assert!(ends(&mut manager).await);
     }
 }

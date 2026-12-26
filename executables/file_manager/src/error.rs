@@ -105,7 +105,10 @@ impl Display for Error {
             }
             Error::MissingArguments => write!(formatter, "Missing arguments"),
             #[cfg(feature = "file-actions")]
-            Error::SourceRemains(error) => write!(formatter, "Source not removed: {error}"),
+            Error::SourceRemains(error) => write!(
+                formatter,
+                "Copy complete, source partly not removed: {error}"
+            ),
             #[cfg(feature = "file-actions")]
             Error::CopyRemains(error) => write!(formatter, "Partial copy not removed: {error}"),
             #[cfg(feature = "file-actions")]
