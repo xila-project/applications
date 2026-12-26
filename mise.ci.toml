@@ -114,7 +114,9 @@ cargo clippy --locked -p xila-wasm --all-targets --no-default-features --feature
 cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr -- -D warnings
 cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs -- -D warnings
 # A board without a WebAssembly runner does not link WAMR.
-cargo clippy --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs -- -D warnings
+packages=$(cargo tree --locked -p xila-package-application -e normal,build --prefix none --features stored-native-programs)
+case "$packages" in *wamr*) echo "stored-native-programs links WAMR"; exit 1 ;; esac
+cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,stored-native-programs -- -D warnings
 """
 
 [tasks."ci:test-wamr"]
@@ -129,6 +131,8 @@ cargo nextest run --locked -p xila-wasm --lib --no-default-features --features e
 cargo nextest run --locked -p xila-wasm --lib --no-default-features --features engine_wamr,code_store,graphics
 cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr native_tests::code_store
 cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs native_tests::code_store
+# The other tests install native packages without a store, so this feature must be off.
+cargo nextest run --locked -p xila-package-application --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs native_tests::code_store
 # The task metrics import is optional. Run it on both interpreters.
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
 cargo nextest run --locked -p xila-wasm --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics

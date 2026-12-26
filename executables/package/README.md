@@ -252,8 +252,8 @@ interrupted operation is pending.
 
 The `prepare-webassembly-with-wamr` feature is off by default. It writes the WebAssembly modules of
 installed packages to the code store of Core, prepared for the classic interpreter of WAMR. A running
-guest then keeps no copy of its module in RAM. The crate then has no `PackageExecutable`: the board
-gives its `code_store::ImageIndex` to `main`, on the thread that owns the store:
+guest then keeps no copy of its module in RAM. The board gives its `code_store::ImageIndex` to `main`,
+on the thread that owns the store:
 
 1. Open a store that only the installer writes. Start with an empty index. Without a store, return `None`.
 2. Return the source limit of the runner and the space for one package in `ImageIndex::limits`.
@@ -264,14 +264,18 @@ gives its `code_store::ImageIndex` to `main`, on the thread that owns the store:
 [Decision 0077](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
 gives the record, the recovery rules and the limits. The installed file is always usable.
 
-The `stored-native-programs` feature is also off by default. The bundle of a native program can have a
-record of 42 bytes (`StoredRecord` of Core) in place of the ELF file. The installer then keeps the
-image that the record names, and it refuses an archive with a file that starts like a record. A board
-that enables `native-stored-executables` of Core must also enable this feature. If it does not, the
-build stops with a message. The installer does not write these records yet.
+The `stored-native-programs` feature is also off by default. The installer then relocates each program
+of a native package to the code store. The bundle gets a record of 42 bytes (`StoredRecord` of Core) in
+place of the ELF file. A board that enables `native-stored-executables` of Core must also enable this
+feature. If it does not, the build stops with a message.
+
+With this feature, the installer refuses `--allow-untrusted` for a native package: use `--public-key`. It
+also refuses a program with writable static data. An upgrade needs space for both versions
+([decision 0090](../../documentation/decisions/0090-install-native-programs-in-the-code-store.md)).
 
 The two features do not need each other. With `stored-native-programs` only, the installer does not link
-WAMR, and `ImageIndex` has one function: `store`.
+WAMR, and `ImageIndex` has one function: `store`. With each of the two features, the crate has no
+`PackageExecutable`: the board gives its index to `main`.
 
 ## Return to an older version
 
@@ -418,7 +422,9 @@ binary interface version and follows the rule of the other packages.
 A native package follows the same trust rules as a WebAssembly package. It
 installs from a repository, from a local archive that a repository vouches for,
 with `--public-key` and with `--allow-untrusted`. The last option skips the
-signature check, as for a WebAssembly package. The repository key signs each
+signature check. A build with `stored-native-programs` refuses this option for
+a native package ([decision 0090](../../documentation/decisions/0090-install-native-programs-in-the-code-store.md)).
+The repository key signs each
 registry entry, which names the target of the archive. In the Xila registry,
 the maintainer reviews each native archive that a Xila device can run. A signed
 entry with a native target is the authorization to install that archive. Native
@@ -437,9 +443,7 @@ The launcher runs the file through a registered native loader. The platform
 must register it and enable `native-executables` of Core. This feature starts
 only the programs of installed packages
 ([Core decision 0409](https://github.com/xila-project/core/blob/main/documentation/decisions/0409-start-installed-native-programs.md)).
-Core plans to execute native code in place from flash
-([Core #689](https://github.com/xila-project/core/issues/689)), and the payload
-format can change then.
+A board can also run native code in place from its [code store](#optional-flash-code-store).
 
 The host tests build archives with the package manager's writer for the target
 of the test host, install, upgrade and remove them, and check the refusals.

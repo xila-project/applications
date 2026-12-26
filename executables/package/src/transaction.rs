@@ -188,6 +188,9 @@ pub struct Session {
     /// The package whose pinned developer key the administrator discards.
     #[cfg(feature = "discard-developer-key")]
     pub discarded_key_package: Option<String>,
+    /// The code store for the programs of a native package.
+    #[cfg(feature = "stored-native-programs")]
+    pub index: Option<&'static dyn crate::code_store::ImageIndex>,
     /// Lines about services that the command did not print yet.
     #[cfg(feature = "package-services")]
     pub report: Vec<String>,
@@ -207,6 +210,8 @@ pub async fn begin(
         allow_services: false,
         #[cfg(feature = "discard-developer-key")]
         discarded_key_package: None,
+        #[cfg(feature = "stored-native-programs")]
+        index: None,
         #[cfg(feature = "package-services")]
         report: Vec::new(),
     };

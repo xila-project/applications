@@ -41,6 +41,8 @@ use xila_package_verification::{
     MAX_PUBLIC_KEY_BYTES, MAX_SIGNATURE_BYTES, Sha256Verifier, SuitePublicKey,
 };
 
+#[cfg(feature = "stored-native-programs")]
+use crate::code_store::{Programs, is_program};
 #[cfg(feature = "package-services")]
 use crate::services;
 use crate::{
@@ -272,8 +274,69 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     .into())
 }
 
+/// What an archive must satisfy, and where its native programs go.
+struct Checks<'a> {
+    /// The key that must have signed the package. `None` authenticates nothing.
+    key: Option<&'a SuitePublicKey>,
+    /// The digest and the size of the archive.
+    archive: Option<&'a Archive>,
+    #[cfg(feature = "stored-native-programs")]
+    index: Option<&'static dyn crate::code_store::ImageIndex>,
+}
+
+/// The blocks of an archive. Each one goes through the archive digest and the verifier.
+pub(crate) struct Blocks<'a> {
+    source: &'a mut File<'static>,
+    verifier: StreamingVerifier<'a>,
+    hasher: Sha256Verifier,
+    length: u64,
+    expected: Option<&'a Archive>,
+    pub(crate) block: [u8; BLOCKSIZE],
+}
+
+/// The contents of a declared file at the start of the present block.
+pub(crate) struct Part {
+    /// The file starts in the next block.
+    pub(crate) first: bool,
+    /// The file is complete and has the digest of the manifest.
+    pub(crate) last: bool,
+    pub(crate) length: usize,
+}
+
+impl Blocks<'_> {
+    /// Read up to the next part of a declared file, or up to the end of the archive.
+    pub(crate) async fn next(&mut self) -> Result<Option<Part>, String> {
+        while next_block(self.source, &mut self.block).await? {
+            self.length += BLOCKSIZE as u64;
+            if self
+                .expected
+                .is_some_and(|expected| self.length > expected.size)
+            {
+                return Err(ARCHIVE_MISMATCH.into());
+            }
+            self.hasher
+                .update(&self.block)
+                .map_err(|_| "archive too large".to_string())?;
+            // The verifier returns the bytes of a declared file only after
+            // it verified the signature of the manifest.
+            let chunk = self
+                .verifier
+                .extract(&self.block)
+                .map_err(|e| format!("package rejected: {e:?}"))?;
+            if let Some(chunk) = chunk {
+                return Ok(Some(Part {
+                    first: chunk.first,
+                    last: chunk.last,
+                    length: chunk.bytes.len(),
+                }));
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// Extract `archive` into `staging` and return its manifest. `digest` receives
-/// the SHA-256 of the blocks that were read. With `expected_archive`, those
+/// the SHA-256 of the blocks that were read. With `checks.archive`, those
 /// blocks must have its digest and size. The caller owns `digest`, so that the
 /// nested futures do not each hold a copy of it.
 async fn extract(
@@ -281,8 +344,7 @@ async fn extract(
     task: TaskIdentifier,
     archive: &str,
     staging: &str,
-    trusted: Option<&SuitePublicKey>,
-    expected_archive: Option<&Archive>,
+    checks: Checks<'_>,
     digest: &mut [u8; 32],
 ) -> Result<IndexedManifest, String> {
     let mut source = File::open(vfs, task, Path::from_str(archive), AccessFlags::Read.into())
@@ -290,40 +352,34 @@ async fn extract(
         .map_err(|e| error("cannot open package archive", e))?;
 
     let operation = async {
-        let mut verifier = StreamingVerifier::new(trusted);
+        let mut blocks = Blocks {
+            source: &mut source,
+            verifier: StreamingVerifier::new(checks.key),
+            hasher: Sha256Verifier::new(),
+            length: 0,
+            expected: checks.archive,
+            block: [0; BLOCKSIZE],
+        };
         let mut active: Option<File<'static>> = None;
-        let mut block = [0u8; BLOCKSIZE];
         let mut checked = false;
         #[cfg(feature = "stored-native-programs")]
-        let mut starts = false;
+        let (mut starts, mut programs) = (false, None);
 
         let result = async {
-            let mut hasher = Sha256Verifier::new();
-            let mut length = 0u64;
-            while next_block(&mut source, &mut block).await? {
-                length += BLOCKSIZE as u64;
-                if expected_archive.is_some_and(|expected| length > expected.size) {
-                    return Err(ARCHIVE_MISMATCH.into());
-                }
-                hasher
-                    .update(&block)
-                    .map_err(|_| "archive too large".to_string())?;
-
-                // The verifier returns the bytes of a declared file only after
-                // it verified the signature of the manifest.
-                let Some(chunk) = verifier
-                    .extract(&block)
-                    .map_err(|e| format!("package rejected: {e:?}"))?
-                else {
-                    continue;
-                };
+            while let Some(part) = blocks.next().await? {
                 if !checked {
                     // Refuse an incompatible package before any of its bytes
                     // reach the staging directory.
-                    let manifest = verifier
+                    let manifest = blocks
+                        .verifier
                         .manifest()
                         .ok_or_else(|| "package manifest is missing".to_string())?;
                     check_compatibility(manifest, RUNNING_TARGET)?;
+                    #[cfg(feature = "stored-native-programs")]
+                    if is_native(manifest.target()) {
+                        let (index, is_signed) = (checks.index, checks.key.is_some());
+                        programs = Some(Programs::new(vfs, task, index, is_signed, manifest)?);
+                    }
                     let output =
                         active.insert(open_target(vfs, task, staging, MANIFEST_PATH).await?);
                     write_all(output, manifest.bytes()).await?;
@@ -331,31 +387,47 @@ async fn extract(
                     checked = true;
                 }
                 // Only the installer writes the record of a stored program. A record of
-                // a package could name or protect the image of another one. The chunk
-                // that starts a file is empty: its contents start in the next block.
+                // a package could name or protect the image of another one.
                 #[cfg(feature = "stored-native-programs")]
-                if core::mem::replace(&mut starts, chunk.first)
-                    && chunk
-                        .bytes
+                if core::mem::replace(&mut starts, part.first)
+                    && blocks.block[..part.length]
                         .starts_with(&xila::native_loader::StoredRecord::MAGIC)
                 {
                     return Err("package contains a record of the code store".into());
                 }
-                if chunk.first {
-                    let file = verifier
+                if part.first {
+                    let file = blocks
+                        .verifier
                         .declared_file()
                         .ok_or_else(|| "package file is not declared".to_string())?;
+                    #[cfg(feature = "stored-native-programs")]
+                    if let Some(programs) = &mut programs
+                        && is_program(&file.path)
+                    {
+                        let file = file.clone();
+                        let record = programs
+                            .install(&mut blocks, &file)
+                            .await
+                            .map_err(|problem| format!("{}: {problem}", file.path))?;
+                        let output =
+                            active.insert(open_target(vfs, task, staging, &file.path).await?);
+                        write_all(output, &record).await?;
+                        close_output(vfs, &mut active).await?;
+                        starts = false;
+                        continue;
+                    }
                     active = Some(open_target(vfs, task, staging, &file.path).await?);
                 }
                 let output = active
                     .as_mut()
                     .ok_or_else(|| "package data without an open file".to_string())?;
-                write_all(output, chunk.bytes).await?;
-                if chunk.last {
+                write_all(output, &blocks.block[..part.length]).await?;
+                if part.last {
                     close_output(vfs, &mut active).await?;
                 }
             }
-            let manifest = verifier
+            let manifest = blocks
+                .verifier
                 .finish()
                 .map_err(|e| format!("package verification failed: {e:?}"))?;
             if !checked {
@@ -363,11 +435,13 @@ async fn extract(
                 check_compatibility(&manifest, RUNNING_TARGET)?;
             }
             // The archive digest covers every block, including TAR end padding.
-            *digest = hasher
+            *digest = blocks
+                .hasher
                 .finalize()
                 .map_err(|_| "hashing failed".to_string())?;
-            if expected_archive.is_some_and(|expected| {
-                length != expected.size || decode_sha256(&expected.sha256).ok() != Some(*digest)
+            if checks.archive.is_some_and(|expected| {
+                blocks.length != expected.size
+                    || decode_sha256(&expected.sha256).ok() != Some(*digest)
             }) {
                 return Err(ARCHIVE_MISMATCH.into());
             }
@@ -642,8 +716,13 @@ pub async fn install_verified(
     #[cfg(feature = "package-services")]
     let mut services = Vec::new();
     let verified = async {
-        let expected = entry.map(|entry| &entry.archive);
-        let manifest = extract(vfs, task, archive, &staging, key, expected, &mut digest).await?;
+        let checks = Checks {
+            key,
+            archive: entry.map(|entry| &entry.archive),
+            #[cfg(feature = "stored-native-programs")]
+            index: session.index,
+        };
+        let manifest = extract(vfs, task, archive, &staging, checks, &mut digest).await?;
         if let Some(entry) = entry {
             entry
                 .check_indexed_manifest(&manifest)
@@ -1213,8 +1292,12 @@ mod tests {
                 device.task,
                 &path,
                 &staging,
-                Some(&public_key(&signer(key))),
-                None,
+                Checks {
+                    key: Some(&public_key(&signer(key))),
+                    archive: None,
+                    #[cfg(feature = "stored-native-programs")]
+                    index: None,
+                },
                 &mut [0; 32],
             )
             .await;

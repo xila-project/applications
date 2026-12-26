@@ -47,6 +47,7 @@ use xila_package_writer::{SourceFile, write_package};
 
 const NAME: &str = "example.xila.native";
 const PROGRAM: &[u8] = b"\x7fELF native program";
+const SECOND_PROGRAM: &str = "executables/world";
 pub(crate) const SHORTCUT: &[u8] = br#"{"name":"Native","command":"@bundle/executables/hello","arguments":[],"terminal":true,"icon_string":"N","icon_color":[1,2,3]}"#;
 const PROGRAM_MODE: Permissions = Permissions::from_octal(0o555).unwrap();
 const DATA_MODE: Permissions = Permissions::from_octal(0o444).unwrap();
@@ -62,6 +63,7 @@ pub(crate) struct Fixture<'a> {
     xila_version: XilaVersion,
     program: &'a str,
     pub(crate) program_bytes: &'a [u8],
+    second_program: Option<&'a [u8]>,
     signer: Option<&'a SigningKey>,
     /// Extra data files, to make a large inventory.
     resources: usize,
@@ -80,6 +82,7 @@ impl<'a> Fixture<'a> {
             xila_version: install::running_xila_version(),
             program: "executables/hello",
             program_bytes: PROGRAM,
+            second_program: None,
             signer: Some(signer),
             resources: 0,
             services: &[],
@@ -102,6 +105,10 @@ impl<'a> Fixture<'a> {
             (self.program.to_string(), self.program_bytes),
             ("shortcuts/main.json".to_string(), SHORTCUT),
         ];
+        payloads.extend(
+            self.second_program
+                .map(|bytes| (SECOND_PROGRAM.to_string(), bytes)),
+        );
         payloads.extend(
             (0..self.resources)
                 .map(|index| (format!("resources/{index:03}"), b"resource".as_slice())),

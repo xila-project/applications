@@ -1,4 +1,9 @@
 //! The images of installed programs in the code store of the board. See decision 0077.
+#[cfg(not(any(
+    feature = "prepare-webassembly-with-wamr",
+    feature = "stored-native-programs"
+)))]
+compile_error!("`code-store` alone retires each image: enable one of the features that use it");
 #[cfg(feature = "stored-native-programs")]
 mod native;
 #[cfg(feature = "prepare-webassembly-with-wamr")]
@@ -8,8 +13,8 @@ use crate::transaction::{self, JOURNAL, VirtualStorage};
 use alloc::{format, string::String};
 #[cfg(all(test, feature = "stored-native-programs"))]
 pub use native::STEPS_TO_FAILURE;
-#[cfg(all(test, feature = "prepare-webassembly-with-wamr"))]
-pub(crate) use webassembly::hash;
+#[cfg(feature = "stored-native-programs")]
+pub(crate) use native::{Programs, is_program};
 #[cfg(feature = "prepare-webassembly-with-wamr")]
 pub use webassembly::{Image, Limits};
 use xila::{
@@ -18,6 +23,11 @@ use xila::{
     virtual_file_system::VirtualFileSystem,
 };
 use xila_package_manager::installation::{RECORD_SUFFIX, Storage};
+
+/// The size of an extent is a multiple of this, and a write erases at most this.
+const BLOCK: usize = 4096;
+/// Suite 1 of the store: SHA-256.
+const SUITE: u8 = 1;
 
 /// The store of the board, on the thread that owns it, and the images that the
 /// WebAssembly runner can use. The index of these images starts empty. The installer must
