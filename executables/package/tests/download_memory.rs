@@ -14,6 +14,9 @@ use std::{alloc::System, collections::VecDeque, sync::Mutex};
 extern crate alloc;
 
 // The downloader is private to the crate, so the test compiles its source directly.
+#[macro_use]
+#[path = "../src/text.rs"]
+mod text;
 #[path = "../src/http.rs"]
 #[allow(dead_code, reason = "only part of the downloader is exercised")]
 mod http;

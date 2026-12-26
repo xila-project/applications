@@ -1,4 +1,4 @@
-//! Minimal HTTPS GET over the `/devices/network/https_client` device.
+//! Minimal HTTPS requests over the `/devices/network/https_client` device.
 //!
 //! Firmware mounts this device only when it is built with verified HTTPS: the
 //! `transport_layer_security` feature and a trust anchor publisher key. The
@@ -12,6 +12,7 @@ use alloc::{
     vec,
     vec::Vec,
 };
+use core::pin::pin;
 use xila::{
     file_system::{AccessFlags, Path},
     task::TaskIdentifier,
@@ -63,7 +64,7 @@ impl Memory {
 impl Sink for Memory {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
         if self.bytes.len() + bytes.len() > self.limit {
-            return Err(format!("response larger than {} bytes", self.limit));
+            return Err(format!(concat!(text!(too_large), "{} bytes"), self.limit));
         }
         self.bytes.extend_from_slice(bytes);
         Ok(())
@@ -75,7 +76,11 @@ impl Sink for Memory {
     }
 }
 
-const CONNECTION: &str = "connection to ";
+// The fixed parts of the messages, for a program that must recognize a problem.
+pub(crate) const CONNECTION: &str = "connection to ";
+pub(crate) const HEAD_TOO_LARGE: &str = "response head too large";
+pub(crate) const NO_STATUS: &str = "invalid HTTP status line";
+pub(crate) const NO_LOCATION: &str = "redirect without Location";
 
 fn connection_failed(host: &str, problem: impl core::fmt::Display) -> String {
     format!("{CONNECTION}{host} failed: {problem}")
@@ -113,7 +118,7 @@ fn redirect(current: &Url<'_>, location: &str) -> Result<String, String> {
     } else if location.starts_with('/') && !location.starts_with("//") {
         Ok(format!("https://{}{location}", current.host))
     } else {
-        Err(format!("refusing redirect to {location}"))
+        Err(format!(concat!(text!(redirect), "to {}"), location))
     }
 }
 
@@ -140,80 +145,82 @@ async fn exchange(
     )
     .await
     .map_err(|e| format!("cannot open {HTTPS_CLIENT}: {e}"))?;
-    let result = async {
-        #[allow(unused_mut)]
-        let mut request = request(&parsed);
-        #[cfg(feature = "fleet")]
-        if let Some(authorization) = sink.authorization() {
-            // Before the empty line that ends the head.
-            request.truncate(request.len() - 2);
-            request.push_str("Authorization: ");
-            request.push_str(authorization);
-            request.push_str("\r\n\r\n");
-        }
-        let mut written = 0;
-        while written < request.len() {
-            let count = device
-                .write(&request.as_bytes()[written..])
-                .await
-                .map_err(|e| connection_failed(parsed.host, e))?;
-            if count == 0 {
-                return Err(connection_failed(parsed.host, "request write stalled"));
+    let result = {
+        let transfer = pin!(async {
+            #[allow(unused_mut)]
+            let mut request = request(&parsed);
+            #[cfg(feature = "fleet")]
+            if let Some(authorization) = sink.authorization() {
+                // Before the empty line that ends the head.
+                request.truncate(request.len() - 2);
+                request.push_str("Authorization: ");
+                request.push_str(authorization);
+                request.push_str("\r\n\r\n");
             }
-            written += count;
-        }
+            let mut written = 0;
+            while written < request.len() {
+                let count = device
+                    .write(&request.as_bytes()[written..])
+                    .await
+                    .map_err(|e| connection_failed(parsed.host, e))?;
+                if count == 0 {
+                    return Err(connection_failed(parsed.host, "request write stalled"));
+                }
+                written += count;
+            }
 
-        // The head is published on its own; read until its blank line.
-        let mut head = vec![0u8; HEAD_BUFFER];
-        let mut filled = 0;
-        while !head[..filled].windows(4).any(|w| w == b"\r\n\r\n") {
-            if filled == head.len() {
-                return Err("response head too large".to_string());
+            // The head is published on its own; read until its blank line.
+            let mut head = vec![0u8; HEAD_BUFFER];
+            let mut filled = 0;
+            while !head[..filled].windows(4).any(|w| w == b"\r\n\r\n") {
+                if filled == head.len() {
+                    return Err(HEAD_TOO_LARGE.to_string());
+                }
+                let count = device
+                    .read(&mut head[filled..])
+                    .await
+                    .map_err(|e| connection_failed(parsed.host, e))?;
+                if count == 0 {
+                    return Err(connection_failed(
+                        parsed.host,
+                        "closed before the response head",
+                    ));
+                }
+                filled += count;
             }
-            let count = device
-                .read(&mut head[filled..])
-                .await
-                .map_err(|e| connection_failed(parsed.host, e))?;
-            if count == 0 {
-                return Err(connection_failed(
-                    parsed.host,
-                    "closed before the response head",
-                ));
+            let response = HttpResponseParser::from_buffer(&head[..filled]);
+            let status = response
+                .get_status_code()
+                .ok_or_else(|| NO_STATUS.to_string())?;
+            match status {
+                200 => {}
+                301 | 302 | 303 | 307 | 308 => {
+                    let location = response
+                        .get_headers()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("location"))
+                        .map(|(_, value)| value.trim())
+                        .ok_or_else(|| NO_LOCATION.to_string())?;
+                    return Ok(Outcome::Redirect(redirect(&parsed, location)?));
+                }
+                404 => return Err(format!(concat!(text!(not_found), "{}"), url)),
+                other => return Err(format!(concat!(text!(status), "{} for {}"), other, url)),
             }
-            filled += count;
-        }
-        let response = HttpResponseParser::from_buffer(&head[..filled]);
-        let status = response
-            .get_status_code()
-            .ok_or_else(|| "invalid HTTP status line".to_string())?;
-        match status {
-            200 => {}
-            301 | 302 | 303 | 307 | 308 => {
-                let location = response
-                    .get_headers()
-                    .find(|(name, _)| name.eq_ignore_ascii_case("location"))
-                    .map(|(_, value)| value.trim())
-                    .ok_or_else(|| "redirect without Location".to_string())?;
-                return Ok(Outcome::Redirect(redirect(&parsed, location)?));
-            }
-            404 => return Err(format!("not found: {url}")),
-            other => return Err(format!("HTTP {other} for {url}")),
-        }
 
-        // The head has been inspected: its allocation now holds the body chunks.
-        let mut chunk = head;
-        loop {
-            let count = device
-                .read(&mut chunk[..CHUNK])
-                .await
-                .map_err(|e| connection_failed(parsed.host, e))?;
-            if count == 0 {
-                return Ok(Outcome::Done);
+            // The head has been inspected: its allocation now holds the body chunks.
+            let mut chunk = head;
+            loop {
+                let count = device
+                    .read(&mut chunk[..CHUNK])
+                    .await
+                    .map_err(|e| connection_failed(parsed.host, e))?;
+                if count == 0 {
+                    return Ok(Outcome::Done);
+                }
+                sink.write(&chunk[..count]).await?;
             }
-            sink.write(&chunk[..count]).await?;
-        }
-    }
-    .await;
+        });
+        transfer.await
+    };
     let close = device
         .close(vfs)
         .await
@@ -269,8 +276,13 @@ pub async fn get_private(
     memory.authorization = authorization;
     match exchange(vfs, task, url, &mut memory).await? {
         Outcome::Done => Ok(memory.bytes),
-        Outcome::Redirect(_) => Err(format!("refusing the redirect of {url}")),
+        Outcome::Redirect(_) => Err(refused_redirect(url)),
     }
+}
+
+#[cfg(feature = "fleet")]
+fn refused_redirect(url: &str) -> String {
+    format!(concat!(text!(redirect), "of {}"), url)
 }
 
 #[cfg(test)]

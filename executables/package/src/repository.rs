@@ -42,6 +42,10 @@ pub const ORIGINS: &str = "/configuration/system/packages/installed";
 /// Largest index accepted on a device (the format allows more).
 const MAX_INDEX_BYTES: usize = 256 * 1024;
 
+// The fixed parts of the messages, for a program that must recognize a problem.
+pub(crate) const WRITE_FAILED: &str = "cannot write download";
+pub(crate) const CREATE_DOWNLOAD: &str = "cannot create download file";
+
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
     format!("{context}: {detail}")
 }
@@ -57,7 +61,7 @@ pub(crate) async fn ensure_directory(
         current.push_str(part);
         match Directory::create(vfs, task, Path::from_str(&current)).await {
             Ok(()) | Err(xila::io_error::Kind::AlreadyExists) => {}
-            Err(e) => return Err(error(&format!("cannot create {current}"), e)),
+            Err(e) => return Err(error(&format!(concat!(text!(create), "{}"), current), e)),
         }
     }
     Ok(())
@@ -116,7 +120,7 @@ pub(crate) async fn write_file(
     let _ = vfs.remove(task, Path::from_str(&temporary)).await;
     File::write_to_path(vfs, task, Path::from_str(&temporary), bytes)
         .await
-        .map_err(|e| error(&format!("cannot write {temporary}"), e))?;
+        .map_err(|e| error(&format!(concat!(text!(write), "{}"), temporary), e))?;
     vfs.rename(task, &Path::from_str(&temporary), &Path::from_str(path))
         .await
         .map_err(|e| error(&format!("cannot replace {path}"), e))
@@ -424,7 +428,10 @@ async fn fetch_signed(
 }
 
 pub(crate) fn rejected(repository: &str, path: &str, problem: trust::Error) -> String {
-    format!("{repository}: {path} rejected: {problem}")
+    format!(
+        concat!("{}: {}", text!(rejected), "{}"),
+        repository, path, problem
+    )
 }
 
 /// The versions in a `root.json` that is not authenticated.
@@ -964,8 +971,6 @@ pub(crate) fn signed_rotations(records: &[(Vec<u8>, Vec<u8>)]) -> Vec<SignedRota
         .collect()
 }
 
-const WRITE_FAILED: &str = "cannot write download";
-
 /// Streams the archive to a file while checking its exact size and SHA-256.
 struct Download {
     file: File<'static>,
@@ -1015,7 +1020,7 @@ async fn download(
         ),
     )
     .await
-    .map_err(|e| error("cannot create download file", e))?;
+    .map_err(|e| error(CREATE_DOWNLOAD, e))?;
     let private = Permissions::from_octal(0o600).ok_or("invalid file mode")?;
     let mut sink = Download {
         file,
@@ -1100,11 +1105,19 @@ async fn sources(
         ) => match (&origin.repository, only) {
             (None, _) => {
                 return Err(format!(
-                    "{name} was installed from a local archive; upgrade it with --public-key, or remove it and install it again"
+                    concat!(
+                        "{}",
+                        text!(installed_from),
+                        "a local archive; upgrade it with --public-key, or remove it and install it again"
+                    ),
+                    name
                 ));
             }
             (Some(from), Some(only)) if from != only => {
-                return Err(format!("{name} was installed from {from}, not from {only}"));
+                return Err(format!(
+                    concat!("{}", text!(installed_from), "{}, not from {}"),
+                    name, from, only
+                ));
             }
             (Some(from), _) => Some(from.as_str()),
         },
@@ -1139,7 +1152,12 @@ async fn resolve(
     }
     match matches.len() {
         0 => Err(format!(
-            "{name}{} not found for {} or {} in the configured repositories",
+            concat!(
+                "{}{}",
+                text!(no_match),
+                "{} or {} in the configured repositories"
+            ),
+            name,
             version.map(|v| format!(" {v}")).unwrap_or_default(),
             install::WASM_TARGET,
             install::RUNNING_TARGET,
@@ -1185,10 +1203,10 @@ pub async fn with_address(
             // The two can have different root keys.
             && found.replace(name).is_some()
         {
-            return Err(format!("several repositories have the address {url}"));
+            return Err(format!(concat!(text!(several_with_address), "{}"), url));
         }
     }
-    found.ok_or_else(|| format!("no repository has the address {url}"))
+    found.ok_or_else(|| format!(concat!(text!(none_with_address), "{}"), url))
 }
 
 /// Resolve `name` (optionally at `version`) in the configured repositories,

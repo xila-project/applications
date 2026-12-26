@@ -203,8 +203,12 @@ pub async fn check(
             kept.insert(0, '\n');
         }
         return Err(format!(
-            "the package has services that start at each boot without a login, {}{kept}\nTo accept them, and newer versions of them from the same publisher, add --allow-services",
-            describe(&services)
+            concat!(
+                text!(services),
+                ", {}{}\nTo accept them, and newer versions of them from the same publisher, add --allow-services"
+            ),
+            describe(&services),
+            kept
         ));
     }
     if !kept.is_empty() {
