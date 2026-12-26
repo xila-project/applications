@@ -848,6 +848,65 @@ pub(crate) mod tests {
                 assert_eq!(saved.brightness, minimum);
             }
 
+            #[cfg(feature = "session-lock")]
+            {
+                let task_manager = context.task_manager;
+                let file_system = context.virtual_file_system;
+                let initial_user = task_manager.get_user(task).unwrap();
+                let authentication_context = xila::authentication::Context {
+                    virtual_file_system: file_system,
+                    task_manager,
+                    users_manager: context.users_manager,
+                    task,
+                };
+                let user = xila::authentication::user::create_user(
+                    &authentication_context,
+                    "lock-test",
+                    &"a".repeat(8),
+                    None,
+                )
+                .await
+                .unwrap();
+                file_system.ensure_user_home(task, user).await.unwrap();
+                let switch = tab.lock.switch;
+                // The last choice is refused: the account has no password then.
+                for (selected, stored) in [(true, true), (false, false), (true, false)] {
+                    if selected && !stored {
+                        let group = context.users_manager.get_user_primary_group(user).unwrap();
+                        let record = alloc::format!(
+                            r#"{{"version":1,"identifier":{},"name":"lock-test","primary_group":{},"home":"/users/lock-test","hash":"","salt":""}}"#,
+                            user.as_u16(),
+                            group.as_u16()
+                        );
+                        xila::virtual_file_system::File::write_to_path(
+                            file_system,
+                            task,
+                            "/system/accounts/users/lock-test",
+                            record.as_bytes(),
+                        )
+                        .await
+                        .unwrap();
+                    }
+                    task_manager.set_user(task, user).unwrap();
+                    lvgl::lv_obj_set_state(switch, lvgl::LV_STATE_CHECKED, selected);
+                    assert!(
+                        handle(
+                            Event::new(EventKind::ValueChanged, switch, None),
+                            &mut tab,
+                            graphics,
+                            &mut guard
+                        )
+                        .await
+                    );
+                    assert_eq!(crate::session_lock_is_enabled(context, task).await, stored);
+                    assert_eq!(
+                        lvgl::lv_obj_has_state(switch, lvgl::LV_STATE_CHECKED),
+                        stored
+                    );
+                    task_manager.set_user(task, initial_user).unwrap();
+                }
+            }
+
             #[cfg(any(feature = "keyboard-azerty", feature = "keyboard-qwertz"))]
             {
                 assert_eq!(lvgl::lv_dropdown_get_selected(tab.keyboard_layout), 0);
