@@ -24,7 +24,7 @@ use manifest::{EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH, MAX_MANIFE
 use verification::ContentVerifier;
 use xila::{
     file_system::{AccessFlags, Kind, Path, PathOwned, Permission, Statistics},
-    task::TaskIdentifier,
+    task::{self, TaskIdentifier},
     users::{GroupIdentifier, UserIdentifier},
     virtual_file_system::{File, VirtualFileSystem},
 };
@@ -238,8 +238,14 @@ async fn open_protected<'a>(
     }
 }
 
+/// Bytes that one executor poll reads and hashes.
+const READ_PART_SIZE: usize = 4096;
+
 /// Fill `buffer` completely, then confirm the file has no further byte.
 /// `consume` sees each newly read range exactly once, in order.
+///
+/// Other tasks run between two parts and can change the file. The caller must
+/// thus check the bytes in `buffer`, and must not read them from the file again.
 async fn read_exact_and_end(
     file: &mut File<'_>,
     buffer: &mut [u8],
@@ -247,8 +253,9 @@ async fn read_exact_and_end(
 ) -> Result<()> {
     let mut received = 0;
     while received < buffer.len() {
+        let end = buffer.len().min(received + READ_PART_SIZE);
         let count = file
-            .read(&mut buffer[received..])
+            .read(&mut buffer[received..end])
             .await
             .map_err(IntegrityError::FileSystem)?;
         if count == 0 {
@@ -256,6 +263,9 @@ async fn read_exact_and_end(
         }
         consume(&buffer[received..received + count])?;
         received += count;
+        if received < buffer.len() {
+            task::yield_now().await;
+        }
     }
     let mut probe = [0_u8; 1];
     match file.read(&mut probe).await {
