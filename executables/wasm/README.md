@@ -300,6 +300,7 @@ module that starts on a computer also starts on a board. The runner refuses:
 - a start function, and an export named `__wasm_call_ctors` or
   `__post_instantiate`;
 - a table without a maximum, or with a maximum above the table limit;
+- a table with an initializer expression;
 - more than one linear memory, a shared memory, and a page size other than 1
   byte and 64 KiB;
 - a memory when no whole page fits the memory limit and the growth allowance,
