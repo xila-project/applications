@@ -119,6 +119,11 @@
       "current": "Senha atual",
       "new": "Nova senha",
       "password": "Senha"
+    },
+    "errors": {
+      "incorrect": "A senha atual está incorreta.",
+      "system": "Erro do sistema: a senha não foi alterada.",
+      "wait": "Aguarde antes de tentar novamente."
     }
   },
   "general": {

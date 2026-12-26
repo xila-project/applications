@@ -48,6 +48,14 @@ build without these features has QWERTY only, so Settings shows no choice. A
 board must enable the features of Settings: the Core features alone do not add
 the choice.
 
+## Password
+
+The tab changes only the password of the user that runs Settings. Account
+records are readable by root only, so a short-lived root task checks the
+current password and then sets the new one. The check counts against the retry
+limit of the logins. The root account has no password record
+([decision 0057](../../documentation/decisions/0057-change-the-own-password-in-a-root-task.md)).
+
 ## Screen idle
 
 The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**

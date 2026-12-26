@@ -19,6 +19,7 @@ embedded-io = { workspace = true }
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 time_zone = { workspace = true }
+shell_authentication = { workspace = true }
 xila_network_retry = { workspace = true, optional = true }
 installer = { workspace = true, optional = true }
 
@@ -29,6 +30,7 @@ drivers_peripherals = { workspace = true, features = ["power"] }
 peripherals = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
+shell_authentication = { workspace = true, features = ["test-harness"] }
 critical-section = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

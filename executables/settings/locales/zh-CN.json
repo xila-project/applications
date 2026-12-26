@@ -163,6 +163,11 @@
       "current": "当前密码",
       "new": "新密码",
       "password": "密码"
+    },
+    "errors": {
+      "incorrect": "当前密码不正确。",
+      "system": "系统错误：密码未更改。",
+      "wait": "请稍等后再试。"
     }
   },
   "tabs": {

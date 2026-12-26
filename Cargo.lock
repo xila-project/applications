@@ -3072,6 +3072,7 @@ dependencies = [
  "xila-network-retry",
  "xila-package-application",
  "xila-peripherals",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",
@@ -3093,6 +3094,7 @@ dependencies = [
  "embassy-sync",
  "fnv",
  "xila-authentication",
+ "xila-task",
  "xila-time",
  "xila-users",
 ]

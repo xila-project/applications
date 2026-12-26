@@ -40,7 +40,7 @@ use xila::{
     },
     internationalization::t,
     task::{EnvironmentVariable, TaskIdentifier},
-    users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_NAME},
+    users::{UserIdentifier, names::SUDO_GROUP_NAME},
     virtual_file_system::Directory,
 };
 
@@ -629,50 +629,41 @@ impl Shell {
     /// Check `password` for `user_name`. The password is erased when the
     /// check ends, or when the task cannot be started.
     ///
-    /// Account records are readable by root only, so the check runs in a
-    /// short-lived task of its own with the root identity; the Shell's task
-    /// keeps its identity. That task runs nothing but the check.
+    /// Account records are readable by root only, so the check runs in a task
+    /// of [`shell_authentication::run_as_root`]; the Shell's task keeps its
+    /// identity.
     async fn verify_password(&self, user_name: String, password: Password) -> Verification {
         let context = self.context;
         let task_manager = context.task_manager;
-        let spawned = task_manager
-            .spawn(
-                self.task,
-                "Shell sudo authentication",
-                None,
-                move |task| async move {
-                    // A password that is not UTF-8 cannot match any account.
-                    let Some(text) = password.as_str() else {
-                        return Verification::Rejected(authentication::Error::InvalidPassword);
-                    };
-                    if task_manager.set_user(task, UserIdentifier::ROOT).is_err()
-                        || task_manager.set_group(task, GroupIdentifier::ROOT).is_err()
-                    {
-                        return Verification::Failed;
-                    }
-                    let authentication_context = authentication::Context {
-                        virtual_file_system: context.virtual_file_system,
-                        task_manager,
-                        users_manager: context.users_manager,
-                        task,
-                    };
-                    match authentication::user::authenticate_user(
-                        &authentication_context,
-                        &user_name,
-                        text,
-                    )
-                    .await
-                    {
-                        Ok(identifier) => Verification::Accepted(identifier),
-                        Err(error) => Verification::Rejected(error),
-                    }
-                },
-            )
-            .await;
-        match spawned {
-            Ok((handle, _)) => handle.join().await,
-            Err(_) => Verification::Failed,
-        }
+        shell_authentication::run_as_root(
+            task_manager,
+            self.task,
+            "Shell sudo authentication",
+            move |task| async move {
+                // A password that is not UTF-8 cannot match any account.
+                let Some(text) = password.as_str() else {
+                    return Verification::Rejected(authentication::Error::InvalidPassword);
+                };
+                let authentication_context = authentication::Context {
+                    virtual_file_system: context.virtual_file_system,
+                    task_manager,
+                    users_manager: context.users_manager,
+                    task,
+                };
+                match authentication::user::authenticate_user(
+                    &authentication_context,
+                    &user_name,
+                    text,
+                )
+                .await
+                {
+                    Ok(identifier) => Verification::Accepted(identifier),
+                    Err(error) => Verification::Rejected(error),
+                }
+            },
+        )
+        .await
+        .unwrap_or(Verification::Failed)
     }
 }
 
