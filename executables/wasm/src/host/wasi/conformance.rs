@@ -1764,6 +1764,9 @@ async fn path_rename_cannot_reach_through_links_or_parents() {
     for (from, to) in [
         ("absolute/secret", "stolen"),
         ("parent/secret", "stolen"),
+        // The move of a link that leaves the sandbox.
+        ("absolute", "stolen"),
+        ("parent", "stolen"),
         ("chain/secret", "stolen"),
         ("../outside/secret", "stolen"),
         ("a", "absolute/planted"),
@@ -2241,7 +2244,17 @@ async fn path_open_follows_chained_links_and_stops_at_loops() {
     guest.symlink("sub", "directory_first");
     guest.symlink("directory_first", "directory_second");
     // A link to a link in another directory, relative to its own directory.
-    guest.symlink("../third", "sub/back");
+    // A guest cannot make it.
+    let (target, link) = ("../third", "/sandbox/sub/back");
+    guest
+        .vfs
+        .create_symlink(
+            guest.task,
+            xila::file_system::Path::new(target),
+            xila::file_system::Path::new(link),
+        )
+        .await
+        .unwrap();
 
     // Every link of a chain is followed with SYMLINK_FOLLOW.
     for link in ["first", "second", "third", "sub/back"] {

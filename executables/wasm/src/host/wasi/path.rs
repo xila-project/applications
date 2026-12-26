@@ -343,6 +343,15 @@ async fn rename(
     source: Confined,
     destination: Confined,
 ) -> Result<Completion, Error> {
+    // Another program can have made a link that a guest cannot make.
+    let mut target = alloc::vec![0; 4096];
+    if let Ok(length) = vfs
+        .read_symlink_beneath(source.task, source.relative()?, &mut target, &source.root)
+        .await
+    {
+        check_link_target(&target[..length])?;
+    }
+    drop(target);
     unit_completion(
         vfs.rename_beneath(
             source.task,
@@ -509,32 +518,21 @@ fn suspend_path(caller: &mut impl WasiCaller, operation: PathOperation) -> Resul
     Err(caller.suspend(Pending::Path(operation.start(vfs))))
 }
 
-fn check_guest_symlink_target(
-    directory: &PathOwned,
-    link: &PathOwned,
-    target: &str,
-) -> Result<(), Error> {
-    if target.starts_with('/') {
-        return Err(Error::Notcapable);
+/// Refuses the target of a link that can leave the directory of the link.
+///
+/// Core confines the guest itself. This check protects the other programs, which
+/// follow a link with their own access. A target with `..` can stay inside at
+/// first and leave after a rename of the link or of a directory above it.
+fn check_link_target(target: &[u8]) -> Result<(), Error> {
+    let leaves = target.first() == Some(&b'/')
+        || target
+            .split(|byte| *byte == b'/')
+            .any(|component| component == b"..");
+    if leaves {
+        Err(Error::Notcapable)
+    } else {
+        Ok(())
     }
-
-    let link_parent = link.go_parent().ok_or(Error::Inval)?;
-    let relative_parent = link_parent
-        .strip_prefix_absolute(directory.as_ref())
-        .ok_or(Error::Notcapable)?;
-    let mut depth = relative_parent
-        .get_components()
-        .filter(|component| matches!(component, xila::file_system::Component::Normal(_)))
-        .count();
-    for component in target.split('/') {
-        match component {
-            "" | "." => {}
-            ".." if depth == 0 => return Err(Error::Notcapable),
-            ".." => depth -= 1,
-            _ => depth += 1,
-        }
-    }
-    Ok(())
 }
 
 /// A guest path confined beneath the preopen of its base directory.
@@ -775,7 +773,7 @@ define_wasi_module! {
             let target = core::str::from_utf8(&target).map_err(|_| Error::Ilseq)?;
             let link = core::str::from_utf8(&link).map_err(|_| Error::Ilseq)?;
             let link = resolve_guest_path(&directory, link)?;
-            check_guest_symlink_target(&root, &link, target)?;
+            check_link_target(target.as_bytes())?;
             let target = String::from(target);
             suspend_path(caller, PathOperation::Symlink { link: Confined { task: task_id, root, path: link, names_base: false }, target })?;
             Ok(())
@@ -861,7 +859,7 @@ define_wasi_module! {
 #[cfg(all(test, feature = "engine_wasmi"))]
 mod tests {
     extern crate std;
-    use super::{Error, check_guest_symlink_target, resolve_guest_path};
+    use super::{Error, check_link_target, resolve_guest_path};
     use crate::host::store::GlobalStore;
     use xila::file_system::PathOwned;
     use xila::task;
@@ -949,21 +947,14 @@ mod tests {
     }
 
     #[test]
-    fn symlink_targets_are_confined_to_the_preopen() {
+    fn link_targets_stay_beneath_the_directory_of_the_link() {
         let root = PathOwned::try_from("/sandbox").unwrap();
-        let link = resolve_guest_path(&root, "nested/link").unwrap();
-        assert_eq!(
-            check_guest_symlink_target(&root, &link, "/secret"),
-            Err(Error::Notcapable)
-        );
-        assert_eq!(
-            check_guest_symlink_target(&root, &link, "../../outside"),
-            Err(Error::Notcapable)
-        );
-        assert_eq!(
-            check_guest_symlink_target(&root, &link, "../inside"),
-            Ok(())
-        );
+        for target in ["/secret", "..", "../inside", "inside/../../outside"] {
+            assert_eq!(check_link_target(target.as_bytes()), Err(Error::Notcapable));
+        }
+        for target in ["", "inside", "./a..b/..c"] {
+            assert_eq!(check_link_target(target.as_bytes()), Ok(()));
+        }
         assert_eq!(
             resolve_guest_path(&root, "/outside").unwrap().as_str(),
             "/sandbox/outside"
