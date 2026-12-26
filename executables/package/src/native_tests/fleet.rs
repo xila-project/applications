@@ -293,7 +293,7 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
     for expected in [
         "example.xila.first: no repository has the address",
         "example.xila.foreign: example.xila.foreign 1.0.0 not found for",
-        "example.xila.changed: registry entry rejected: another archive",
+        "example.xila.changed: another archive than the pinned one",
         "example.xila.unlisted: example.xila.unlisted 1.0.0 not found for",
         "example.xila.native: example.xila.native was installed from a local archive",
         "failed packages: 5",

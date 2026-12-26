@@ -373,8 +373,6 @@ async fn install_command(
                 version,
                 options.repository,
                 mode,
-                #[cfg(feature = "fleet")]
-                None,
             )
             .await?;
             let line = format!(
@@ -444,6 +442,69 @@ async fn install_command(
     write_line(standard, &line).await?;
     drop(line);
     write_program_paths(standard, vfs, task, &name).await
+}
+
+/// Reinstall the previous version recorded in the origin of one package.
+///
+/// The SHA-256 selects the archive: the session refuses each other one, from a
+/// repository before the download and from a file before the activation. The
+/// rest is a downgrade, with the checks of `package upgrade`.
+#[cfg(feature = "package-rollback")]
+async fn rollback_command(
+    standard: &mut Standard<'static>,
+    session: &mut transaction::Session,
+    options: cli::Rollback<'_>,
+) -> Result<(), String> {
+    let name = options.name;
+    let origin = if xila_package_manifest::valid_identifier(name) {
+        installation::origin(&mut session.storage, &transaction::LAYOUT, name)
+            .await
+            .map_err(|problem| repository::invalid_origin(name, problem))?
+    } else {
+        None
+    };
+    // The origin does not check the order of the two versions, and the mode
+    // below also accepts a newer one.
+    let Some((origin, (previous, sha256))) = origin
+        .as_ref()
+        .and_then(|origin| Some((origin, origin.previous()?)))
+        .filter(|(origin, (previous, _))| {
+            SemanticVersion::parse(previous) < SemanticVersion::parse(&origin.version)
+        })
+    else {
+        return Err(format!("{name} has no recorded older version"));
+    };
+    session.pinned_archive = Some(sha256.into());
+    let named = format!("{name}@{previous}");
+    let install = cli::Install {
+        package: options.archive.unwrap_or(&named),
+        options: cli::Options {
+            public_key: options.public_key,
+            rotation: None,
+            allow_untrusted: false,
+            #[cfg(feature = "discard-developer-key")]
+            discard_developer_key: None,
+            repository: None,
+            registry_files: None,
+            #[cfg(feature = "package-services")]
+            allow_services: options.allow_services,
+        },
+    };
+    install_command(standard, session, install, Mode::UpgradeOrDowngrade).await?;
+    #[cfg(feature = "package-services")]
+    write_line(
+        standard,
+        "A running service of the package continues with the old program until the next start of the device.",
+    )
+    .await?;
+    let mut line = format!("The previous version {previous} of {name} is back.");
+    if let Some(repository) = &origin.repository {
+        line.push_str(&format!(
+            " The next upgrade installs {} again while {repository} lists it.",
+            origin.version
+        ));
+    }
+    write_line(standard, &line).await
 }
 
 /// `package info`: the installed copy offline, or the repositories' entries.
@@ -789,6 +850,8 @@ async fn change(
             )
             .await
         }
+        #[cfg(feature = "package-rollback")]
+        cli::Command::Rollback(options) => rollback_command(standard, &mut session, options).await,
         cli::Command::Recover => {
             let removed = session.recovery.removed.len();
             if session.recovery.transaction.is_none() && removed == 0 && !recovered_services {

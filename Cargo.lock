@@ -2944,7 +2944,7 @@ dependencies = [
 [[package]]
 name = "xila-package-bundle"
 version = "0.11.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2953,7 +2953,7 @@ dependencies = [
 [[package]]
 name = "xila-package-manager"
 version = "0.11.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "xila-package-manifest",
  "xila-package-verification",
@@ -2962,7 +2962,7 @@ dependencies = [
 [[package]]
 name = "xila-package-manifest"
 version = "0.11.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "miniserde",
  "xila-package-verification",
@@ -2971,7 +2971,7 @@ dependencies = [
 [[package]]
 name = "xila-package-reader"
 version = "0.11.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "tar-no-std",
  "xila-package-bundle",
@@ -2982,7 +2982,7 @@ dependencies = [
 [[package]]
 name = "xila-package-verification"
 version = "0.1.1"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "curve25519-dalek",
  "ed25519-dalek",
@@ -2993,7 +2993,7 @@ dependencies = [
 [[package]]
 name = "xila-package-writer"
 version = "0.11.0"
-source = "git+https://github.com/xila-project/package_manager?branch=main#f474291af98671494df7eaf2b04b44211b8100f2"
+source = "git+https://github.com/xila-project/package_manager?branch=main#155869a7136f5adfafed19ea32f327426eb648c9"
 dependencies = [
  "tar",
  "xila-package-bundle",

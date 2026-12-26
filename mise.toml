@@ -32,7 +32,7 @@ cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb88
 # The development dependencies of xila-wasm enable `package-services` in the workspace run.
 # These runs test the package command with all its options, then the refusal of an
 # installer without `package-services`.
-cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet
+cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet,package-rollback
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused
 # The workspace run enables debugging. This run covers file transfer without it, and Control+C
 # during a program.
@@ -52,7 +52,7 @@ description = "Measure the peak heap of a package installation on the host"
 run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
 
 [tasks."size:probe"]
-description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_services, installer_updates, settings, shell, shell_full or transfer"
+description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_rollback, installer_services, installer_updates, settings, shell, shell_full or transfer"
 run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]

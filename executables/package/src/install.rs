@@ -17,6 +17,7 @@
 //! are owned and protected by the Xila filesystem / permission model.
 
 use alloc::{
+    boxed::Box,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -728,6 +729,8 @@ pub async fn install_verified(
                 .check_indexed_manifest(&manifest)
                 .map_err(|_| "package differs from its registry entry".to_string())?;
         }
+        #[cfg(feature = "package-rollback")]
+        session.check_archive(&hexadecimal(&digest))?;
         let native = is_native(manifest.target());
         let name = manifest.name().to_string();
         let version = manifest.version().to_string();
@@ -791,6 +794,8 @@ pub async fn install_verified(
         // earlier steps, which need more memory.
         archive_sha256: hexadecimal(&digest),
         package_key,
+        previous_version: None,
+        previous_archive_sha256: None,
     };
     #[cfg(all(test, target_os = "linux"))]
     crate::heap_probe::start_activation();
@@ -823,7 +828,8 @@ pub async fn install_verified(
                             Activated::Upgraded {
                                 previous: recovery
                                     .transaction
-                                    .and_then(|(transaction, _)| transaction.previous_origin),
+                                    .and_then(|(transaction, _)| transaction.previous_origin)
+                                    .map(Box::new),
                             }
                         }
                     },

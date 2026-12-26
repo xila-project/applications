@@ -323,3 +323,31 @@ async fn a_withdrawn_version_changes_no_image() {
     assert_eq!(index.check(FIRST), generation);
     assert_eq!(index.store.next_active(generation), Ok(None));
 }
+
+#[cfg(feature = "package-rollback")]
+#[task::test]
+async fn rollback_retires_the_new_image_and_prepares_the_previous_one() {
+    let mut device = Device::new().await;
+    // One extent: preparing the rolled-back module requires retiring the 2.0.0 image.
+    let index = Index::open(None, &erased(1));
+    supply(&device, "1.0.0", FIRST).await;
+    index.run(&mut device, INSTALL).await;
+    let first_generation = index.check(FIRST);
+
+    supply(&device, "2.0.0", SECOND).await;
+    index.run(&mut device, UPGRADE).await;
+    let second_generation = index.check(SECOND);
+    assert_ne!(second_generation, first_generation);
+
+    supply(&device, "1.0.0", FIRST).await;
+    index
+        .run(
+            &mut device,
+            &["rollback", NAME, ARCHIVE, "--public-key", KEY_PATH],
+        )
+        .await;
+    let restored = index.check(FIRST);
+    assert_ne!(restored, second_generation);
+    assert_eq!(index.store.next_active(0).unwrap().unwrap().0, restored);
+    assert_eq!(index.store.next_active(restored), Ok(None));
+}

@@ -133,7 +133,7 @@ cargo clippy --locked -p xila-network-control -p xila-command-line-shell --all-t
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
 # The workspace command builds the package command without its options. This one enables them.
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet -- -D warnings
+cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet,package-rollback -- -D warnings
 """
 
 [tasks."ci:clippy-wamr"]
@@ -145,7 +145,7 @@ cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --n
 cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,graphics,task_metrics -- -D warnings
 cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr_fast_interpreter,graphics -- -D warnings
 cargo clippy --locked -p xila-wasm -p xila-feature-unification --all-targets --no-default-features --features engine_wamr,wamr_diagnostics,graphics -- -D warnings
-cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr -- -D warnings
+cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,package-rollback -- -D warnings
 cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs -- -D warnings
 # A board without a WebAssembly runner does not link WAMR.
 packages=$(cargo tree --locked -p xila-package-application -e normal,build --prefix none --features stored-native-programs)
@@ -163,7 +163,7 @@ cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default
 cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr_fast_interpreter,graphics --run-ignored all
 cargo nextest run --locked -p xila-wasm -p xila-feature-unification --lib --no-default-features --features engine_wamr,wamr_diagnostics,graphics
 cargo nextest run --locked -p xila-wasm -p xila-feature-unification --lib --no-default-features --features engine_wamr,code_store,graphics
-cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr native_tests::code_store
+cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,package-rollback native_tests::code_store
 cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs native_tests::code_store
 # The other tests install native packages without a store, so this feature must be off.
 cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs native_tests::code_store

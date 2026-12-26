@@ -899,6 +899,8 @@ mod downgrade;
 mod fleet;
 mod recovery;
 mod registry_files;
+#[cfg(feature = "package-rollback")]
+mod rollback;
 #[cfg(feature = "package-services")]
 mod services;
 mod unreadable_records;

@@ -6,15 +6,16 @@ use super::{
 };
 use xila::{little_fs, virtual_file_system};
 
-/// Cut the power after each disk write of `command`, after the
-/// installation of the archive `first`. The command reads the archive `offered`.
-/// `services` gives the services of a version. If it gives none for the first
-/// version, the administrator did not approve them.
+/// Cut the power after each disk write of `command`, after installing each
+/// archive in `setup` (the first with `install`, the rest with `upgrade`). The
+/// command reads the archive `offered`. `services` gives the services of a
+/// version. If it gives none for the first version, the administrator did not
+/// approve them.
 ///
 /// The command runs one time and the test replays its writes. A recovery runs
 /// for each state that differs from the one before.
 async fn cut_power(
-    first: Option<&[u8]>,
+    setup: &[&[u8]],
     offered: &[u8],
     command: &[&str],
     services: impl Fn(Option<&str>) -> Vec<(String, String)>,
@@ -37,9 +38,10 @@ async fn cut_power(
         .await
         .unwrap();
     write(vfs, task, KEY_PATH, public_key(&signer(1)).as_bytes()).await;
-    if let Some(first) = first {
-        run(&device, first, &allowed(INSTALL)).await.unwrap();
-        if services(Some("1.0.0")).is_empty() {
+    for (index, archive) in setup.iter().enumerate() {
+        let step = if index == 0 { INSTALL } else { UPGRADE };
+        run(&device, archive, &allowed(step)).await.unwrap();
+        if index == 0 && services(Some("1.0.0")).is_empty() {
             disable_services(&device).await;
         }
     }
@@ -88,7 +90,7 @@ async fn cut_power(
             if !file.0.ends_with(".json") || services::Service::from_json(&file.1).is_none() {
                 continue;
             }
-            let known = if version.is_none() && command[0] == "upgrade" {
+            let known = if version.is_none() && matches!(command[0], "upgrade" | "rollback") {
                 ["1.0.0", "2.0.0"]
                     .iter()
                     .all(|version| services(Some(version)).contains(&file))
@@ -126,9 +128,25 @@ async fn a_power_cut_leaves_only_services_of_the_installed_version() {
         Some("2.0.0") => expected(&second),
         _ => Vec::new(),
     };
-    cut_power(None, &old, &allowed(INSTALL), services).await;
-    cut_power(Some(&old), &new, &allowed(UPGRADE), services).await;
-    cut_power(Some(&old), b"", &["remove", NAME], services).await;
+    cut_power(&[], &old, &allowed(INSTALL), services).await;
+    cut_power(&[&old], &new, &allowed(UPGRADE), services).await;
+    cut_power(&[&old], b"", &["remove", NAME], services).await;
+}
+
+#[cfg(feature = "package-rollback")]
+#[task::test]
+async fn a_power_cut_during_service_rollback_leaves_consistent_services() {
+    let developer = signer(1);
+    let (first, second) = ([SENSOR, LOGGER], [SENSOR, NEW_LOGGER, CLEANER]);
+    let old = fixture("1.0.0", &developer, &first).archive();
+    let new = fixture("2.0.0", &developer, &second).archive();
+    let services = |version: Option<&str>| match version {
+        Some("1.0.0") => expected(&first),
+        Some("2.0.0") => expected(&second),
+        _ => Vec::new(),
+    };
+    let rollback = ["rollback", NAME, ARCHIVE, "--public-key", KEY_PATH, ALLOWED];
+    cut_power(&[&old, &new], &old, &rollback, services).await;
 }
 
 #[task::test]
@@ -141,5 +159,5 @@ async fn a_power_cut_enables_no_service_of_the_old_version() {
         Some("2.0.0") => expected(&second),
         _ => Vec::new(),
     };
-    cut_power(Some(&old), &new, &allowed(UPGRADE), services).await;
+    cut_power(&[&old], &new, &allowed(UPGRADE), services).await;
 }

@@ -24,6 +24,8 @@ discard-developer-key = []
 package-updates = []
 # Follow the signed list of a fleet: `package fleet` (decision 0082).
 fleet = ["xila-package-manager/fleet", "xila-package-manifest/fleet"]
+# `package rollback`: reinstall the previous version recorded in the origin.
+package-rollback = []
 # Install the services of a package: programs that start at each boot without a login.
 package-services = ["xila/services"]
 slh-dsa-sha2-128s = [
