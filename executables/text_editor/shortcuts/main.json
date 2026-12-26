@@ -6,5 +6,18 @@
   "terminal": false,
   "icon_string": "Te",
   "icon_color": [106, 196, 129],
-  "file_extensions": ["txt", "md", "log", "json", "toml", "yaml", "yml", "csv", "ini", "conf", "cfg", "sh"]
+  "file_extensions": [
+    "txt",
+    "md",
+    "log",
+    "json",
+    "toml",
+    "yaml",
+    "yml",
+    "csv",
+    "ini",
+    "conf",
+    "cfg",
+    "sh"
+  ]
 }

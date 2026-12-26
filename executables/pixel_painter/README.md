@@ -26,8 +26,7 @@ successful Open or Save as, the next picker starts at that file. Cancelling the
 picker keeps the drawing and path unchanged.
 
 XPNT version 1
-files contain an eight-byte header (`XPNT`, version 1, width 160, height 100, reserved
-0) followed by 16,000 palette indexes in row order. Opens reject wrong dimensions,
+files contain an eight-byte header (`XPNT`, version 1, width 160, height 100, reserved 0) followed by 16,000 palette indexes in row order. Opens reject wrong dimensions,
 invalid palette indexes, truncated files, and trailing data before modifying the
 current drawing. Reads are bounded to 16,009 bytes, even for larger inputs.
 
