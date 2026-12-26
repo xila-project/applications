@@ -418,19 +418,19 @@ pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
     (
         "passwd",
         UserCommandKind::Account(accounts::Command::Password),
-        accounts::PasswordArguments::HELP,
+        accounts::PASSWORD.help,
     ),
     #[cfg(feature = "account-commands")]
     (
         "id",
         UserCommandKind::Account(accounts::Command::Identity),
-        accounts::IdentityArguments::HELP,
+        accounts::IDENTITY.help,
     ),
     #[cfg(feature = "account-commands")]
     (
         "groups",
         UserCommandKind::Account(accounts::Command::Groups),
-        accounts::GroupsArguments::HELP,
+        accounts::GROUPS.help,
     ),
     (
         "sudo",
