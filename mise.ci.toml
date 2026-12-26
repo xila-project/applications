@@ -107,6 +107,7 @@ cargo clippy --locked --all-targets \
   -p xila-network-control \
   -p xila-package-application \
   -p xila-settings \
+  -p xila-shell-shortcut \
   -p xila-task-metrics \
   -p xila-terminal \
   -p xila-transfer-application \
@@ -121,6 +122,7 @@ cargo clippy --locked --all-targets \
   xila-graphical-shell/session-lock,\
   xila-settings/factory-reset,\
   xila-settings/screen_idle,\
+  xila-shell-shortcut/file-types,\
   xila-terminal/terminal-interrupt,\
   xila-transfer-application/development_debugging,\
   xila-transfer-application/terminal-interrupt,\
@@ -214,6 +216,9 @@ cargo nextest run --locked -p xila-command-line-shell --no-default-features --fe
 cargo nextest run --locked -p xila-settings --features factory-reset,xila/graphics_rendering_xrgb8888
 cargo clippy --locked -p xila-graphical-shell --all-targets --features application-failures,xila/graphics_rendering_xrgb8888 -- -D warnings
 cargo nextest run --locked -p xila-graphical-shell --features application-failures,xila/graphics_rendering_xrgb8888
+# The workspace command enables the file types of the shortcuts. These check the reader without them.
+cargo clippy --locked -p xila-shell-shortcut --all-targets -- -D warnings
+cargo nextest run --locked -p xila-shell-shortcut
 """
 
 [tasks."ci:localization"]

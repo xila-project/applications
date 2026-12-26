@@ -2669,6 +2669,7 @@ dependencies = [
  "xila-network-control",
  "xila-settings",
  "xila-shell-authentication",
+ "xila-shell-shortcut",
  "xila-task",
  "xila-testing",
  "xila-testing-support",
@@ -3108,6 +3109,22 @@ dependencies = [
  "xila-task",
  "xila-time",
  "xila-users",
+]
+
+[[package]]
+name = "xila-shell-shortcut"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "miniserde",
+ "xila",
+ "xila-device",
+ "xila-drivers-core",
+ "xila-little-fs",
+ "xila-task",
+ "xila-testing",
+ "xila-testing-support",
+ "xila-time",
 ]
 
 [[package]]
