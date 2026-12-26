@@ -35,7 +35,10 @@
       "password": "Passwort",
       "username": "Benutzername"
     },
-    "title": "Erstellen Sie Ihr Konto"
+    "title": "Erstellen Sie Ihr Konto",
+    "warnings": {
+      "short_password": "Achtung: Ein Passwort mit weniger als 8 Zeichen ist leicht zu erraten."
+    }
   },
   "overview": {
     "title": "Geöffnete Anwendungen",

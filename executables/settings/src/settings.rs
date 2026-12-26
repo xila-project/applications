@@ -413,6 +413,7 @@ pub(crate) mod tests {
         let wait = xila::internationalization::t!("password.errors.wait");
         let system = xila::internationalization::t!("password.errors.system");
         let wrong = xila::internationalization::t!("password.errors.incorrect");
+        let warning = xila::internationalization::t!("password.warnings.short_password");
 
         // The root account has no password record.
         let mut settings = Settings::new(context).await.unwrap();
@@ -430,9 +431,19 @@ pub(crate) mod tests {
         assert!(!accepts(context, name, "eight888").await);
 
         // The right current password changes the password.
-        change_password(&mut settings, graphics, c"first-password", c"eight888").await;
+        let status = change_password(&mut settings, graphics, c"first-password", c"eight888").await;
+        assert_ne!(status, warning);
         assert!(accepts(context, name, "eight888").await);
         assert!(!accepts(context, name, "first-password").await);
+        // A short new password gives a warning and is still accepted.
+        let short_text = "a".repeat(7);
+        let short = alloc::ffi::CString::new(short_text.as_str()).unwrap();
+        let status = change_password(&mut settings, graphics, c"eight888", &short).await;
+        assert_eq!(status, warning);
+        assert!(accepts(context, name, &short_text).await);
+        let status = change_password(&mut settings, graphics, &short, c"eight888").await;
+        assert_ne!(status, warning);
+        assert!(accepts(context, name, "eight888").await);
         // The task of Settings does not keep the root identity.
         assert_eq!(context.task_manager.get_user(task).unwrap(), user);
         assert_eq!(context.task_manager.get_group(task).unwrap(), group);

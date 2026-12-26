@@ -127,6 +127,9 @@
       "incorrect": "La contraseña actual no es correcta.",
       "system": "Error del sistema: la contraseña no se ha cambiado.",
       "wait": "Espera antes de volver a intentarlo."
+    },
+    "warnings": {
+      "short_password": "Contraseña cambiada. Aviso: menos de 8 caracteres es fácil de adivinar."
     }
   },
   "general": {

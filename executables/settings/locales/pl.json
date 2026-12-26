@@ -127,6 +127,9 @@
       "incorrect": "Obecne hasło jest nieprawidłowe.",
       "system": "Błąd systemu: hasło nie zostało zmienione.",
       "wait": "Odczekaj przed ponowną próbą."
+    },
+    "warnings": {
+      "short_password": "Hasło zmienione. Uwaga: mniej niż 8 znaków łatwo odgadnąć."
     }
   },
   "general": {

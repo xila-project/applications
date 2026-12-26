@@ -8,6 +8,9 @@
       "password": "Hasło: ",
       "username": "Nazwa użytkownika: ",
       "create_account": "Brak konta. Utwórz konto."
+    },
+    "warnings": {
+      "short_password": "Uwaga: hasło krótsze niż 8 znaków łatwo odgadnąć."
     }
   },
   "completion": {

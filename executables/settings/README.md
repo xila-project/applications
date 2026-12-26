@@ -56,6 +56,9 @@ current password and then sets the new one. The check counts against the retry
 limit of the logins. The root account has no password record
 ([decision 0057](../../documentation/decisions/0057-change-the-own-password-in-a-root-task.md)).
 
+The Password tab accepts a new password of fewer than 8 characters and then
+shows a warning. It refuses an empty password.
+
 ## Screen idle
 
 The `screen_idle` feature adds **Dim screen after** and **Turn screen off after**

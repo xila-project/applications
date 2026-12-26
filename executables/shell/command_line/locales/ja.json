@@ -8,6 +8,9 @@
       "password": "パスワード: ",
       "username": "ユーザー名: ",
       "create_account": "アカウントがありません。アカウントを作成してください。"
+    },
+    "warnings": {
+      "short_password": "注意: 8 文字未満のパスワードは推測されやすくなります。"
     }
   },
   "completion": {
