@@ -127,6 +127,9 @@
       "incorrect": "Le mot de passe actuel est incorrect.",
       "system": "Erreur système : le mot de passe n’a pas été modifié.",
       "wait": "Attendez avant de réessayer."
+    },
+    "warnings": {
+      "short_password": "Mot de passe modifié. Attention : moins de 8 caractères, c’est facile à deviner."
     }
   },
   "general": {

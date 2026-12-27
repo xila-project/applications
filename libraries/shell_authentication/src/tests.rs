@@ -125,3 +125,13 @@ fn a_table_of_accounts_refuses_new_entries_until_a_slot_is_available() {
     assert_eq!(limiter.admit(ALICE, seconds(1)), Err(Refusal::Busy));
     assert!(limiter.admit(ALICE, INACTIVE_LIMIT).is_ok());
 }
+
+#[test]
+fn a_password_of_fewer_than_8_characters_is_short() {
+    assert!(is_short_password(&"a".repeat(7)));
+    assert!(!is_short_password(&"a".repeat(8)));
+    // Characters count, not bytes: 7 characters of 2 and of 3 bytes.
+    assert!(is_short_password(&"é".repeat(7)));
+    assert!(is_short_password(&"密".repeat(7)));
+    assert!(!is_short_password(&"é".repeat(8)));
+}

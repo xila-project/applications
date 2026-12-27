@@ -98,9 +98,6 @@ impl PasswordTab {
         if new != confirm {
             return Err("New passwords do not match");
         }
-        if new.len() < 4 {
-            return Err("Password must be at least 4 characters");
-        }
         Ok((Secret(String::from(current)), Secret(String::from(new))))
     }
 
@@ -143,14 +140,23 @@ impl PasswordTab {
             self.read_passwords()
         };
         let result = match passwords {
-            Ok((current, new)) => self.change_password(current, new).await,
+            Ok((current, new)) => {
+                let is_short = shell_authentication::is_short_password(&new.0);
+                self.change_password(current, new).await.map(|()| is_short)
+            }
             Err(message) => Err(message),
         };
 
         let _guard = graphics_manager.lock().await;
         match result {
-            Ok(()) => {
-                self.set_password_status("Password changed successfully!", false);
+            Ok(is_short) => {
+                // A short password gives a warning only: it is already set.
+                let message = if is_short {
+                    t!("password.warnings.short_password")
+                } else {
+                    "Password changed successfully!"
+                };
+                self.set_password_status(message, false);
                 self.clear_password_fields();
             }
             Err(message) => self.set_password_status(message, true),
@@ -163,9 +169,9 @@ impl PasswordTab {
             lvgl::lv_label_set_text(self.password_status_label, message_cstr.as_ptr());
 
             lvgl::lv_theme_shadcn_set_error(self.password_status_label, is_error);
-
-            // The status is below the button, and can be outside a small display.
-            lvgl::lv_obj_scroll_to_view(self.password_status_label, false);
+            // The label is the last object of the form, below the fold of a
+            // small screen.
+            lvgl::lv_obj_scroll_to_view_recursive(self.password_status_label, false);
         }
     }
 

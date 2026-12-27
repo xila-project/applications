@@ -35,7 +35,10 @@
       "password": "密码",
       "username": "用户名"
     },
-    "title": "创建您的账户"
+    "title": "创建您的账户",
+    "warnings": {
+      "short_password": "警告：少于 8 个字符的密码容易被猜到。"
+    }
   },
   "overview": {
     "title": "已打开的应用程序",

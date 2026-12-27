@@ -35,7 +35,10 @@
       "password": "Password",
       "username": "User name"
     },
-    "title": "Create your account"
+    "title": "Create your account",
+    "warnings": {
+      "short_password": "Warning: a password of fewer than 8 characters is easy to guess."
+    }
   },
   "overview": {
     "title": "Open applications",

@@ -127,6 +127,9 @@
       "incorrect": "Das aktuelle Passwort ist falsch.",
       "system": "Systemfehler: Das Passwort wurde nicht geändert.",
       "wait": "Warten Sie, bevor Sie es erneut versuchen."
+    },
+    "warnings": {
+      "short_password": "Passwort geändert. Achtung: Weniger als 8 Zeichen sind leicht zu erraten."
     }
   },
   "general": {

@@ -179,6 +179,12 @@ impl Shell {
         if new_password.0 != confirmation.0 {
             return Err(Error::PasswordsDoNotMatch);
         }
+        // A warning only: the password is accepted.
+        if shell_authentication::is_short_password(&new_password.0) {
+            let warning = t!("authentication.warnings.short_password");
+            write_all(self.standard.out(), warning.as_bytes()).await?;
+            write_all(self.standard.out(), b"\n").await?;
+        }
         Ok(Some(new_password))
     }
 

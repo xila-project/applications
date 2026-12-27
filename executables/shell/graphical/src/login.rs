@@ -451,10 +451,34 @@ impl Login {
         }
     }
 
-    /// Remove the last error. While a first password is set, the label shows
-    /// the instruction again instead.
+    /// Whether the form sets a new password and the text of the password field
+    /// is short. An existing password never gives a warning.
+    fn new_password_is_short(&self) -> bool {
+        if !self.creating_first_account && !self.setting_first_password {
+            return false;
+        }
+        // SAFETY: the text area is live while the login window exists.
+        let password = unsafe {
+            core::ffi::CStr::from_ptr(lvgl::lv_textarea_get_text(self.password_text_area))
+        };
+        password.to_str().is_ok_and(|password| {
+            !password.is_empty() && shell_authentication::is_short_password(password)
+        })
+    }
+
+    /// Remove the last error. While a new password is short, the label shows
+    /// the warning instead. While a first password is set, it shows the
+    /// instruction again.
     pub fn clear_error(&mut self) {
-        if self.setting_first_password {
+        if self.new_password_is_short() {
+            // A warning only. It is shown while the user types, because the
+            // session starts as soon as the password is accepted.
+            self.show_message(t!("login.warnings.short_password"), false);
+            // The on-screen keyboard can cover the end of the form.
+            // SAFETY: the label is live while the login window exists.
+            unsafe { lvgl::lv_obj_scroll_to_view_recursive(self.error_label, false) };
+            return;
+        } else if self.setting_first_password {
             self.show_message(&authentication::Error::PasswordNotSet.to_string(), false);
             return;
         }
@@ -478,6 +502,23 @@ impl Login {
             lvgl::lv_textarea_set_text(self.user_name_text_area, user_name.as_ptr());
             lvgl::lv_textarea_set_text(self.password_text_area, password.as_ptr());
             lvgl::lv_textarea_set_text(self.confirmation_text_area, confirmation.as_ptr());
+        }
+    }
+
+    /// The message under the form, if one is shown. The caller must not hold
+    /// the graphics lock.
+    #[cfg(test)]
+    pub(crate) async fn shown_message(&mut self) -> Option<String> {
+        let _guard = self.graphics_manager.lock().await;
+        // SAFETY: the label is live while the login window exists.
+        unsafe {
+            if lvgl::lv_obj_has_flag(self.error_label, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) {
+                return None;
+            }
+            core::ffi::CStr::from_ptr(lvgl::lv_label_get_text(self.error_label))
+                .to_str()
+                .ok()
+                .map(String::from)
         }
     }
 

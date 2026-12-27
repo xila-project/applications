@@ -35,7 +35,10 @@
       "password": "Hasło",
       "username": "Nazwa użytkownika"
     },
-    "title": "Utwórz swoje konto"
+    "title": "Utwórz swoje konto",
+    "warnings": {
+      "short_password": "Uwaga: hasło krótsze niż 8 znaków łatwo odgadnąć."
+    }
   },
   "overview": {
     "title": "Otwarte aplikacje",

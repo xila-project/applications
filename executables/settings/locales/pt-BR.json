@@ -127,6 +127,9 @@
       "incorrect": "A senha atual está incorreta.",
       "system": "Erro do sistema: a senha não foi alterada.",
       "wait": "Aguarde antes de tentar novamente."
+    },
+    "warnings": {
+      "short_password": "Senha alterada. Atenção: menos de 8 caracteres é fácil de adivinhar."
     }
   },
   "general": {
