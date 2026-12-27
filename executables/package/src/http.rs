@@ -13,6 +13,10 @@ use alloc::{
     vec::Vec,
 };
 use core::pin::pin;
+#[cfg(feature = "fleet-report")]
+use core::{future::poll_fn, pin::Pin, task::Poll, time::Duration};
+#[cfg(feature = "fleet-report")]
+use xila::{executable::ExecutableContext, task::sleep};
 use xila::{
     file_system::{AccessFlags, Path},
     task::TaskIdentifier,
@@ -39,6 +43,20 @@ pub trait Sink {
     fn authorization(&self) -> Option<&str> {
         None
     }
+
+    /// The document to send. The request is then a `POST`.
+    #[cfg(feature = "fleet-report")]
+    fn document(&self) -> Option<&Document> {
+        None
+    }
+}
+
+/// A JSON document for [`post`].
+#[cfg(feature = "fleet-report")]
+pub struct Document {
+    text: String,
+    /// Has the termination signals, which stop the request.
+    context: &'static ExecutableContext,
 }
 
 /// Collects a body of at most `limit` bytes.
@@ -48,6 +66,8 @@ pub struct Memory {
     /// The value of the `Authorization` header of the request.
     #[cfg(feature = "fleet")]
     authorization: Option<String>,
+    #[cfg(feature = "fleet-report")]
+    document: Option<Document>,
 }
 
 impl Memory {
@@ -57,6 +77,8 @@ impl Memory {
             limit,
             #[cfg(feature = "fleet")]
             authorization: None,
+            #[cfg(feature = "fleet-report")]
+            document: None,
         }
     }
 }
@@ -73,6 +95,11 @@ impl Sink for Memory {
     #[cfg(feature = "fleet")]
     fn authorization(&self) -> Option<&str> {
         self.authorization.as_deref()
+    }
+
+    #[cfg(feature = "fleet-report")]
+    fn document(&self) -> Option<&Document> {
+        self.document.as_ref()
     }
 }
 
@@ -145,6 +172,8 @@ async fn exchange(
     )
     .await
     .map_err(|e| format!("cannot open {HTTPS_CLIENT}: {e}"))?;
+    #[cfg(feature = "fleet-report")]
+    let context = sink.document().map(|document| document.context);
     let result = {
         let transfer = pin!(async {
             #[allow(unused_mut)]
@@ -156,6 +185,17 @@ async fn exchange(
                 request.push_str("Authorization: ");
                 request.push_str(authorization);
                 request.push_str("\r\n\r\n");
+            }
+            // The device starts the exchange at the first write, so one write must
+            // hold the complete request.
+            #[cfg(feature = "fleet-report")]
+            if let Some(Document { text, .. }) = sink.document() {
+                request.replace_range(..3, "POST");
+                request.truncate(request.len() - 2);
+                request.push_str(&format!(
+                    "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}",
+                    text.len()
+                ));
             }
             let mut written = 0;
             while written < request.len() {
@@ -193,6 +233,8 @@ async fn exchange(
                 .get_status_code()
                 .ok_or_else(|| NO_STATUS.to_string())?;
             match status {
+                #[cfg(feature = "fleet-report")]
+                200..=299 if sink.document().is_some() => return Ok(Outcome::Done),
                 200 => {}
                 301 | 302 | 303 | 307 | 308 => {
                     let location = response
@@ -219,6 +261,8 @@ async fn exchange(
                 sink.write(&chunk[..count]).await?;
             }
         });
+        #[cfg(feature = "fleet-report")]
+        let transfer = limited(context, task, parsed.host, transfer);
         transfer.await
     };
     let close = device
@@ -283,6 +327,59 @@ pub async fn get_private(
 #[cfg(feature = "fleet")]
 fn refused_redirect(url: &str) -> String {
     format!(concat!(text!(redirect), "of {}"), url)
+}
+
+/// The longest time for a complete report. The device permits 15 seconds for the
+/// connection and 15 seconds for each read, so a slow server could answer without
+/// an end.
+#[cfg(feature = "fleet-report")]
+pub const REPORT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 30 });
+
+/// Stop the transfer of a document at [`REPORT_LIMIT`], and when the task gets a
+/// termination signal. Another transfer has no `context` and no limit.
+#[cfg(feature = "fleet-report")]
+async fn limited(
+    context: Option<&'static ExecutableContext>,
+    task: TaskIdentifier,
+    host: &str,
+    mut transfer: Pin<&mut impl Future<Output = Result<Outcome, String>>>,
+) -> Result<Outcome, String> {
+    let mut end = pin!(sleep(REPORT_LIMIT));
+    poll_fn(|poll| {
+        if let Poll::Ready(result) = transfer.as_mut().poll(poll) {
+            return Poll::Ready(result);
+        }
+        let Some(context) = context else {
+            return Poll::Pending;
+        };
+        // A signal wakes the task.
+        if context.task_manager.termination_requested(task) {
+            return Poll::Ready(Err("stopped on request".to_string()));
+        }
+        end.as_mut()
+            .poll(poll)
+            .map(|()| Err(connection_failed(host, "no complete answer in time")))
+    })
+    .await
+}
+
+/// Send a JSON document. The body of the answer is ignored. A redirect is
+/// refused, as in [`get_private`].
+#[cfg(feature = "fleet-report")]
+pub async fn post(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    url: &str,
+    authorization: Option<String>,
+    text: String,
+) -> Result<(), String> {
+    let mut memory = Memory::new(0);
+    memory.authorization = authorization;
+    memory.document = Some(Document { text, context });
+    match exchange(context.virtual_file_system, task, url, &mut memory).await? {
+        Outcome::Done => Ok(()),
+        Outcome::Redirect(_) => Err(refused_redirect(url)),
+    }
 }
 
 #[cfg(test)]

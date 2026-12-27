@@ -572,6 +572,33 @@ warning before the change:
 [Decision 0082](../../documentation/decisions/0082-follow-a-fleet-list-in-the-package-installer.md)
 gives the files and the reasons.
 
+### Send the result to the owner
+
+The `fleet-report` Cargo feature sends the result of a check to an address that the owner
+configures. It is off by default. Without the file
+`/configuration/system/packages/fleet.report`, the device sends nothing:
+
+```json
+{"format_version":1,"address":"https://fleet.example.com/reports","credential":"Bearer <token>"}
+```
+
+Copy this file as `fleet.credential`, with the mode 0600. A list cannot create or change it.
+`credential` is the value of the `Authorization` header, or empty.
+
+The report contains the fleet, the group, the target and the version of Xila, the saved list,
+and each package that differs from it with a fixed word for the reason. It contains no message,
+no network name, no serial number, and nothing about a package that is not in the list. The
+receiver also learns the network address, the time of each start and when the device is off.
+[The guide of the fleets](https://github.com/xila-project/package_manager/blob/main/documentation/run-a-fleet.md#receive-the-reports-of-the-devices)
+explains the members and the words.
+
+The device sends a report with a `POST` request after a check whose result is new, and again
+after 22 hours. It sends one report at most three times in this period, and only one time for
+each check. After a restart, it sends the report again. A report takes at most 30 seconds. A
+failed report is a warning in the log, and it changes no package. Today only `package fleet apply` sends one.
+[Decision 0100](../../documentation/decisions/0100-send-the-result-of-a-fleet-check-to-the-owner.md)
+gives the reasons.
+
 ## Services
 
 The `package-services` Cargo feature installs the services of a package. It is
