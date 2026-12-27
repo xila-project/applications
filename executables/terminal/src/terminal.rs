@@ -156,7 +156,6 @@ impl Terminal {
             lvgl::lv_obj_set_style_pad_all(container, spacing, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_border_width(container, 0, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_radius(container, 0, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_END);
 
             container
         };
@@ -417,15 +416,26 @@ impl Terminal {
         Ok(())
     }
 
-    /// Scrolls the output to its last line, without an animation.
+    /// Scrolls the output to its last line, without an animation. An output
+    /// that is shorter than the window goes to the bottom.
     ///
     /// An animated scroll redraws the whole output on every frame for up to
     /// 400 ms, and each print started a new one.
     ///
+    /// The scroll snap aligns the end of the label with the bottom. Without it,
+    /// LVGL does not move a label that is higher than its container. The snap
+    /// must not stay: LVGL scrolls by a drag only to another snap point, and
+    /// the output has only one (#844).
+    ///
     /// # Safety
     /// `display` must be live and the caller must hold the LVGL lock.
     unsafe fn show_last_line(display: *mut lvgl::lv_obj_t) {
-        unsafe { lvgl::lv_obj_scroll_to_view(display, false) };
+        unsafe {
+            let container = lvgl::lv_obj_get_parent(display);
+            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_END);
+            lvgl::lv_obj_scroll_to_view(display, false);
+            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_NONE);
+        }
     }
 
     pub fn read_input(&self, buffer: &mut [u8]) -> Result<usize> {
@@ -915,5 +925,105 @@ mod setup_failure_tests {
             })
             .await
             .unwrap();
+    }
+
+    /// The scroll position of the output, the height of the lines below the
+    /// window and the space between the last line and the bottom of the output.
+    fn output_position(manager: &graphics::Manager, terminal: &Terminal) -> (i32, i32, i32) {
+        manager
+            .lock_function_sync(|| unsafe {
+                let display = terminal.inner.try_read().unwrap().display;
+                let container = lvgl::lv_obj_get_parent(display);
+                lvgl::lv_obj_update_layout(container);
+                let mut label = lvgl::lv_area_t::default();
+                let mut content = lvgl::lv_area_t::default();
+                lvgl::lv_obj_get_coords(display, &mut label);
+                lvgl::lv_obj_get_content_coords(container, &mut content);
+                Ok((
+                    lvgl::lv_obj_get_scroll_y(container),
+                    lvgl::lv_obj_get_scroll_bottom(container),
+                    content.y2 - label.y2,
+                ))
+            })
+            .unwrap()
+    }
+
+    /// Drags a finger down on the output and waits for the end of the movement.
+    async fn drag_output_down(manager: &graphics::Manager) {
+        use xila::graphics::input::State;
+
+        let read = |count: usize| {
+            manager
+                .lock_function_sync(|| unsafe {
+                    let mut device = lvgl::lv_indev_get_next(core::ptr::null_mut());
+                    while lvgl::lv_indev_get_type(device)
+                        != lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER
+                    {
+                        device = lvgl::lv_indev_get_next(device);
+                        assert!(!device.is_null(), "there is no injected pointer");
+                    }
+                    for _ in 0..count {
+                        lvgl::lv_indev_read(device);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        };
+        let move_to = async |y| {
+            manager
+                .inject_pointer_move(Point::new(100, y))
+                .await
+                .unwrap();
+        };
+        move_to(60).await;
+        manager.inject_pointer_button(State::Pressed).await.unwrap();
+        read(1);
+        for y in [80, 100, 120] {
+            move_to(y).await;
+            read(1);
+        }
+        manager
+            .inject_pointer_button(State::Released)
+            .await
+            .unwrap();
+        // The output continues to move after the release, less at each read.
+        read(100);
+    }
+
+    #[task::test]
+    async fn a_drag_shows_the_earlier_lines_until_the_next_output() {
+        let manager = headless_graphics_manager().await;
+        let terminal = Terminal::new(manager).await.unwrap();
+        for line in 0..40 {
+            terminal
+                .print(std::format!("line {line}\n").as_bytes())
+                .unwrap();
+        }
+        let (end, below, space) = output_position(manager, &terminal);
+        assert!(end > 0);
+        assert_eq!((below, space), (0, 0));
+
+        drag_output_down(manager).await;
+        let (position, below, _) = output_position(manager, &terminal);
+        assert!(position <= end - 40, "from {end} to {position}");
+        assert_eq!(position + below, end);
+
+        terminal.print(b"one more line\n").unwrap();
+        let (position, below, space) = output_position(manager, &terminal);
+        assert!(position > end);
+        assert_eq!((below, space), (0, 0));
+    }
+
+    #[task::test]
+    async fn a_short_output_stays_at_the_bottom() {
+        let manager = headless_graphics_manager().await;
+        let terminal = Terminal::new(manager).await.unwrap();
+        terminal.print(b"prompt$ ").unwrap();
+        let before = output_position(manager, &terminal);
+        assert_eq!(before.2, 0);
+
+        drag_output_down(manager).await;
+
+        assert_eq!(output_position(manager, &terminal), before);
     }
 }
