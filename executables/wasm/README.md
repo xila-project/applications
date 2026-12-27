@@ -595,10 +595,17 @@ No typed host reference is formed from guest memory.
 
 ## Scheduling and remaining limitations
 
-WASI `poll_oneoff` supports up to 64 realtime/startup-clock subscriptions,
-relative and absolute deadlines. It validates explicit little-endian records
-and outputs, suspends the VM, asynchronously waits, then reacquires memory and
-resumes with ready events. FD polling and unsupported clocks return errors.
+WASI `poll_oneoff` supports up to 64 subscriptions: realtime/startup clocks with
+relative and absolute deadlines, and descriptors that the guest wants to read or
+write. It validates explicit little-endian records and outputs, suspends the VM,
+asynchronously waits, then reacquires memory and resumes with ready events.
+Unsupported clocks return errors. A closed descriptor, or one without the
+necessary right or access mode, gives an event with its error, not an error of
+the call. A pipe reports the number of bytes that wait in it. For all other
+descriptors this number is zero, which means that the host does not know it.
+A device without a readiness probe, such as the TCP client, is always ready, so
+a guest that sets `NONBLOCK` on it must still sleep between its attempts
+([record 0102](../../documentation/decisions/0102-wait-for-descriptors-in-poll-oneoff.md)).
 The startup-clock implementation follows the existing Xila time manager; it is
 not an independent hardware monotonic-clock source.
 
@@ -691,6 +698,7 @@ such as fs-verity.
 - [0065. Share the MQTT frames between the guest API and the shell](../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
 - [0066. Give guests a TCP client with a deadline](../../documentation/decisions/0066-give-guests-a-tcp-client-with-a-deadline.md)
 - [0093. Limit the open descriptors of each guest](../../documentation/decisions/0093-limit-the-open-descriptors-of-each-guest.md)
+- [0102. Wait for descriptors in `poll_oneoff`](../../documentation/decisions/0102-wait-for-descriptors-in-poll-oneoff.md)
 
 ## Engine selection
 

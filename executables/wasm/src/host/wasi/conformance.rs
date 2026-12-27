@@ -11,7 +11,7 @@ use alloc::{
     vec::Vec,
 };
 use xila::{
-    file_system::{AccessFlags, Flags},
+    file_system::{AccessFlags, Flags, ReadyEvents},
     task::TaskIdentifier,
     virtual_file_system::{File, SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
@@ -3285,9 +3285,10 @@ fn subscription(userdata: u64, tag: u8, target: u32, timeout: u64, flags: u16) -
     bytes
 }
 
-const POLL_SUBSCRIPTIONS: usize = 2048;
-const POLL_EVENTS: usize = 2304;
-const POLL_COUNT: usize = 2560;
+/// The addresses of the largest request: 64 subscriptions and 64 events.
+const POLL_SUBSCRIPTIONS: usize = 0x8000;
+const POLL_EVENTS: usize = 0x9000;
+const POLL_COUNT: usize = 0xa000;
 const MONOTONIC: u32 = 1;
 const MILLISECOND: u64 = 1_000_000;
 
@@ -3362,20 +3363,329 @@ async fn poll_oneoff_with_a_zero_timeout_completes_after_one_suspension() {
     assert_eq!(guest.backend.suspensions(), 1);
 }
 
+const TAG_CLOCK: u8 = 0;
+const TAG_READ: u8 = 1;
+const TAG_WRITE: u8 = 2;
+const FLAG_HANGUP: u16 = 1;
+/// A deadline that no test reaches.
+const MINUTE: u64 = 60_000 * MILLISECOND;
+
+/// The fields of one event.
+#[derive(Debug, PartialEq)]
+struct Event {
+    userdata: u64,
+    error: i32,
+    tag: u8,
+    bytes: u64,
+    flags: u16,
+}
+
+impl Event {
+    fn ready(userdata: u64, tag: u8, bytes: u64) -> Self {
+        let (error, flags) = (0, 0);
+        Self {
+            userdata,
+            error,
+            tag,
+            bytes,
+            flags,
+        }
+    }
+
+    fn failed(userdata: u64, tag: u8, error: Error) -> Self {
+        let error = errno(error);
+        Self {
+            error,
+            ..Self::ready(userdata, tag, 0)
+        }
+    }
+}
+
+impl Guest {
+    /// The events that the last poll wrote.
+    fn events(&mut self) -> Vec<Event> {
+        let count = self.u32_at(POLL_COUNT) as usize;
+        (0..count)
+            .map(|index| {
+                let start = POLL_EVENTS + index * 32;
+                let record = self.get(start, 32);
+                Event {
+                    userdata: self.u64_at(start),
+                    error: i32::from(u16::from_le_bytes([record[8], record[9]])),
+                    tag: record[10],
+                    bytes: self.u64_at(start + 16),
+                    flags: u16::from_le_bytes([record[24], record[25]]),
+                }
+            })
+            .collect()
+    }
+
+    /// Polls while `other` runs. `other` starts after the guest waits.
+    async fn poll_with<T>(
+        &mut self,
+        subscriptions: &[[u8; 48]],
+        other: impl Future<Output = T>,
+    ) -> T {
+        let (status, output) = embassy_futures::join::join(self.poll(subscriptions), async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            other.await
+        })
+        .await;
+        assert_eq!(status, 0);
+        output
+    }
+}
+
 #[task::test]
-async fn poll_oneoff_refuses_descriptor_subscriptions_without_suspension() {
-    let mut guest = Guest::new().await;
-    for tag in [1, 2] {
+async fn poll_oneoff_waits_for_the_bytes_of_a_pipe() {
+    let (mut guest, mut writer) =
+        guest_with_pipe(0, xila::file_system::StateFlags::NonBlocking).await;
+    // No clock: only the pipe can end the wait.
+    let readable = [subscription(7, TAG_READ, 0, 0, 0)];
+    let written = guest.poll_with(&readable, writer.write(b"typed")).await;
+    assert_eq!(written, Ok(5));
+    assert_eq!(guest.events(), [Event::ready(7, TAG_READ, 5)]);
+    assert_eq!(guest.backend.suspensions(), 1);
+
+    // The poll consumed nothing, and a second one does not wait.
+    assert_eq!(guest.poll(&readable).await, 0);
+    assert_eq!(guest.events(), [Event::ready(7, TAG_READ, 5)]);
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    assert_eq!(guest.call("fd_read", &[i(0), vectors, count, moved]), 0);
+    assert_eq!(guest.get(1200, 5), b"typed");
+
+    // The end of the input also ends the wait.
+    guest.poll_with(&readable, async { drop(writer) }).await;
+    let ended = Event {
+        flags: FLAG_HANGUP,
+        ..Event::ready(7, TAG_READ, 0)
+    };
+    assert_eq!(guest.events(), [ended]);
+}
+
+#[task::test]
+async fn poll_oneoff_reports_each_subscription_for_the_same_descriptor() {
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let twice = [1, 2].map(|userdata| subscription(userdata, TAG_READ, 0, 0, 0));
+    guest
+        .poll_with(&twice, writer.write(b"typed"))
+        .await
+        .unwrap();
+    let events = [1, 2].map(|userdata| Event::ready(userdata, TAG_READ, 5));
+    assert_eq!(guest.events(), events);
+}
+
+#[task::test]
+async fn poll_oneoff_waits_for_64_descriptor_subscriptions() {
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let largest: Vec<_> = (0..64)
+        .map(|userdata| subscription(userdata, TAG_READ, 0, 0, 0))
+        .collect();
+    guest
+        .poll_with(&largest, writer.write(b"typed"))
+        .await
+        .unwrap();
+    let events: Vec<_> = (0..64)
+        .map(|userdata| Event::ready(userdata, TAG_READ, 5))
+        .collect();
+    assert_eq!(guest.events(), events);
+    assert_eq!(guest.backend.suspensions(), 1);
+}
+
+#[task::test]
+async fn poll_oneoff_waits_for_space_in_a_pipe() {
+    let (mut guest, mut reader) =
+        guest_with_pipe(1, xila::file_system::StateFlags::NonBlocking).await;
+    let [vectors, count, moved] = PIPE_TRANSFER;
+    let writable = [subscription(8, TAG_WRITE, 1, 0, 0)];
+    assert_eq!(guest.poll(&writable).await, 0);
+    assert_eq!(guest.events(), [Event::ready(8, TAG_WRITE, 0)]);
+    for _ in 0..4 {
+        assert_eq!(guest.call("fd_write", &[i(1), vectors, count, moved]), 0);
+    }
+    let mut received = [0; 64];
+    let read = guest.poll_with(&writable, reader.read(&mut received)).await;
+    assert_eq!(read, Ok(64));
+    assert_eq!(guest.events(), [Event::ready(8, TAG_WRITE, 0)]);
+
+    for _ in 0..4 {
+        assert_eq!(guest.call("fd_write", &[i(1), vectors, count, moved]), 0);
+    }
+    guest.poll_with(&writable, async { drop(reader) }).await;
+    assert_eq!(guest.events(), [Event::failed(8, TAG_WRITE, Error::Pipe)]);
+}
+
+#[task::test]
+async fn poll_oneoff_ends_at_the_first_of_a_clock_and_a_descriptor() {
+    let (mut guest, mut writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let readable = subscription(1, TAG_READ, 0, 0, 0);
+    // Zero is the timeout of a guest that only asks for the present state.
+    for timeout in [0, 2 * MILLISECOND] {
+        let clock = subscription(2, TAG_CLOCK, MONOTONIC, timeout, 0);
+        assert_eq!(guest.poll(&[readable, clock]).await, 0);
+        assert_eq!(guest.events(), [Event::ready(2, TAG_CLOCK, 0)]);
+    }
+    let clock = subscription(2, TAG_CLOCK, MONOTONIC, MINUTE, 0);
+    let start = std::time::Instant::now();
+    let written = guest
+        .poll_with(&[clock, readable], writer.write(b"key"))
+        .await;
+    assert_eq!(written, Ok(3));
+    assert_eq!(guest.events(), [Event::ready(1, TAG_READ, 3)]);
+    assert!(start.elapsed() < core::time::Duration::from_secs(30));
+
+    // Both are due.
+    let clock = subscription(2, TAG_CLOCK, MONOTONIC, 0, 0);
+    assert_eq!(guest.poll(&[clock, readable]).await, 0);
+    let both = [Event::ready(2, TAG_CLOCK, 0), Event::ready(1, TAG_READ, 3)];
+    assert_eq!(guest.events(), both);
+}
+
+#[task::test]
+async fn poll_oneoff_reports_a_descriptor_that_cannot_become_ready_as_an_event() {
+    let (mut guest, _writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let limited = guest.create("limited");
+    let rights = TEST_FILE_RIGHTS & !i64::from(right::POLL_FD_READWRITE);
+    let arguments = [i(limited), l(rights), l(0)];
+    assert_eq!(guest.call("fd_fdstat_set_rights", &arguments), 0);
+    let closed = guest.create("closed");
+    assert_eq!(guest.call("fd_close", &[i(closed)]), 0);
+    for (descriptor, tag, error) in [
+        (closed, TAG_READ, Error::Badf),
+        (closed, TAG_WRITE, Error::Badf),
+        (-1, TAG_READ, Error::Badf),
+        // The access mode of the read end of the pipe.
+        (0, TAG_WRITE, Error::Badf),
+        (limited, TAG_READ, Error::Notcapable),
+        (ROOT, TAG_READ, Error::Isdir),
+    ] {
+        // Without the error event, the clock would end the wait.
         let status = guest
             .poll(&[
-                subscription(1, 0, MONOTONIC, MILLISECOND, 0),
-                subscription(2, tag, 0, 0, 0),
+                subscription(1, TAG_CLOCK, MONOTONIC, MINUTE, 0),
+                subscription(2, tag, descriptor as u32, 0, 0),
             ])
             .await;
-        assert_eq!(status, errno(Error::Notsup), "{tag}");
-        assert_eq!(guest.u32_at(POLL_COUNT), 0xeeee_eeee, "{tag}");
+        assert_eq!(status, 0);
+        assert_eq!(guest.events(), [Event::failed(2, tag, error)]);
     }
+}
+
+#[task::test]
+async fn poll_oneoff_checks_the_request_before_the_wait() {
+    let (mut guest, _writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    guest.put(POLL_SUBSCRIPTIONS, &subscription(1, TAG_READ, 0, 0, 0));
+    guest.put(POLL_COUNT, &[0xee; 4]);
+    let [input, events, written] =
+        [POLL_SUBSCRIPTIONS, POLL_EVENTS, POLL_COUNT].map(|a| i(a as i32));
+    let outside = i(0x1_0000 - 4);
+    for (arguments, error) in [
+        ([outside, events, i(1), written], Error::Fault),
+        ([input, outside, i(1), written], Error::Fault),
+        ([input, events, i(1), i(0x1_0000)], Error::Fault),
+        ([input, events, i(0), written], Error::Inval),
+        ([input, events, i(65), written], Error::Inval),
+    ] {
+        assert_eq!(guest.call("poll_oneoff", &arguments), errno(error));
+    }
+    assert_eq!(guest.u32_at(POLL_COUNT), 0xeeee_eeee);
     assert_eq!(guest.backend.suspensions(), 0);
+}
+
+#[task::test]
+async fn a_stop_ends_a_poll_that_waits_for_a_descriptor() {
+    let (mut guest, _writer) = guest_with_pipe(0, xila::file_system::StateFlags::empty()).await;
+    let control = guest.backend.control();
+    guest.put(POLL_SUBSCRIPTIONS, &subscription(1, TAG_READ, 0, 0, 0));
+    let arguments = [POLL_SUBSCRIPTIONS, POLL_EVENTS, 1, POLL_COUNT].map(|value| i(value as i32));
+    // The deadline makes the test fail when the host ignores the stop.
+    let outcome = embassy_futures::select::select(
+        guest.backend.run("poll_oneoff", &arguments, false),
+        async {
+            xila::task::sleep(core::time::Duration::from_millis(20)).await;
+            control.request_stop();
+            xila::task::sleep(core::time::Duration::from_secs(5)).await;
+        },
+    )
+    .await;
+    let embassy_futures::select::Either::First(result) = outcome else {
+        panic!("the stop did not end the wait");
+    };
+    assert!(result.is_err());
+    assert_eq!(guest.backend.suspensions(), 1);
+
+    // The timer of the ended wait can still wake this task for 100 milliseconds.
+    xila::task::sleep(core::time::Duration::from_millis(150)).await;
+    // Without a waiter that stays, the notification does not wake this task.
+    let start = std::time::Instant::now();
+    xila::file_system::readiness::notify_readiness();
+    let nanoseconds = 50 * MILLISECOND;
+    xila::task::wait_for_wake(Some(xila::task::deadline_after_nanoseconds(nanoseconds))).await;
+    assert!(start.elapsed() >= core::time::Duration::from_nanos(nanoseconds));
+}
+
+/// A device with the readiness of the test, or without a readiness probe.
+struct ProbeDevice(&'static std::sync::Mutex<Option<ReadyEvents>>);
+
+impl xila::file_system::MountOperations for ProbeDevice {}
+impl xila::file_system::DirectBaseOperations for ProbeDevice {
+    fn read(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::WouldBlock))
+    }
+
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::WouldBlock))
+    }
+}
+impl xila::file_system::DirectCharacterDevice for ProbeDevice {
+    fn readiness(&self, interests: ReadyEvents) -> xila::io_error::Result<Option<ReadyEvents>> {
+        let events = *self.0.lock().unwrap();
+        Ok(events.map(|events| events & (interests | ReadyEvents::ERROR)))
+    }
+}
+
+#[task::test]
+async fn poll_oneoff_waits_for_the_notification_of_a_device() {
+    let mut guest = Guest::new().await;
+    let state: &'static std::sync::Mutex<_> =
+        Box::leak(Box::new(std::sync::Mutex::new(Some(ReadyEvents::WRITE))));
+    guest
+        .vfs
+        .mount_character_device(guest.task, "/probe", ProbeDevice(state))
+        .await
+        .unwrap();
+    let flags = Flags::new(AccessFlags::READ_WRITE, None, None);
+    let file = SynchronousFile::open(guest.vfs, guest.task, "/probe", flags).unwrap();
+    let item = FileSystemItem::File(FileVariant { file });
+    guest.backend.wasi().files.insert(9, item.into());
+    let readable = [subscription(3, TAG_READ, 9, 0, 0)];
+    // The device can be written, but the guest waits for a read.
+    guest
+        .poll_with(&readable, async {
+            *state.lock().unwrap() = Some(ReadyEvents::READ);
+            assert_ne!(xila::file_system::readiness::notify_readiness(), 0);
+        })
+        .await;
+    assert_eq!(guest.events(), [Event::ready(3, TAG_READ, 0)]);
+
+    *state.lock().unwrap() = Some(ReadyEvents::ERROR);
+    assert_eq!(guest.poll(&readable).await, 0);
+    assert_eq!(guest.events(), [Event::failed(3, TAG_READ, Error::Io)]);
+
+    // A device without a probe is always ready.
+    *state.lock().unwrap() = None;
+    assert_eq!(guest.poll(&readable).await, 0);
+    assert_eq!(guest.events(), [Event::ready(3, TAG_READ, 0)]);
 }
 
 /// A random source whose byte `i` is `i % 256`. It counts the reads.

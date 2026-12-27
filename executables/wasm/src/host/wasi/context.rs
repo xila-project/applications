@@ -1,4 +1,4 @@
-use super::{Error, descriptor_map::DescriptorMap, rights};
+use super::{Error, descriptor_map::DescriptorMap, error::kind_error, rights};
 use alloc::{
     boxed::Box,
     string::{String, ToString},
@@ -6,7 +6,7 @@ use alloc::{
 };
 use xila::{
     executable::{ExecutableContext, Standard},
-    file_system::{Entry, Path, PathOwned},
+    file_system::{AccessFlags, Entry, Path, PathOwned},
     task::TaskIdentifier,
     virtual_file_system::{SynchronousDirectory, SynchronousFile, VirtualFileSystem},
 };
@@ -154,6 +154,25 @@ impl WasiContext {
             None => Err(Error::Badf),
             Some(item) => item.as_synchronous_file_mut().ok_or(Error::Isdir),
         }
+    }
+
+    /// The open file `fd`, if its access mode permits a read, or a write if
+    /// `write` is set. `EBADF` if not.
+    pub(crate) fn file_for_transfer(
+        &mut self,
+        fd: i32,
+        write: bool,
+    ) -> Result<&mut SynchronousFile<'static>, Error> {
+        let needed = if write {
+            AccessFlags::Write
+        } else {
+            AccessFlags::Read
+        };
+        let file = self.file(fd)?;
+        if !file.get_access().map_err(kind_error)?.contains(needed) {
+            return Err(Error::Badf);
+        }
+        Ok(file)
     }
 
     pub fn is_directory(&self, fd: u32) -> bool {

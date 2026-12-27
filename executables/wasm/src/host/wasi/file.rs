@@ -1,4 +1,4 @@
-use xila::file_system::{AccessFlags, Position, StateFlags};
+use xila::file_system::{Position, StateFlags};
 
 use crate::{
     define_wasi_module,
@@ -45,19 +45,7 @@ fn transfer(
     let mut snapshot = [WasiVector::new(0, 0); MAXIMUM_IOVECS];
     let (wasi, bytes) = caller.split()?;
     let vectors = snapshot_vectors(bytes, iovs, count, output, &mut snapshot)?;
-    let needed_access = if write {
-        AccessFlags::Write
-    } else {
-        AccessFlags::Read
-    };
-    let file = wasi.file(fd)?;
-    if !file
-        .get_access()
-        .map_err(kind_error)?
-        .contains(needed_access)
-    {
-        return Err(Error::Badf.into());
-    }
+    let file = wasi.file_for_transfer(fd, write)?;
     let total = match crate::host::operations::transfer_vectors(bytes, file, vectors, write) {
         Err(Error::Again) => {
             return device_wait::transfer(caller, fd as u32, vectors, output, write);

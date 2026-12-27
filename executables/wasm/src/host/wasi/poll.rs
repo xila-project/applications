@@ -1,14 +1,18 @@
-use core::time::Duration;
+use core::{pin::pin, time::Duration};
+
+use xila::file_system::{ReadyEvents, readiness::ReadinessWaiter};
 
 use crate::{
     define_wasi_module,
     host::{
         error::Result,
         shutdown_poll_deadline,
-        translation::WasmUsize,
+        translation::{GuestMemory, WasmUsize},
         wasi::{
-            Error, Pending, WasiCaller,
-            poll_memory::{ClockPoll, PollError},
+            Error, Pending, WasiCaller, WasiContext,
+            error::kind_error,
+            poll_memory::{self, PollError, PollEvent, PollRequest},
+            rights::right,
         },
     },
 };
@@ -37,11 +41,12 @@ fn clock_snapshot(
     Ok(now)
 }
 
-/// How a pending clock poll waits before it checks the clocks again.
+/// How a pending poll waits before it checks its subscriptions again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PollWait {
-    /// A deadline is ahead: sleep until it.
-    Sleep(Duration),
+    /// Sleep until a descriptor changes, or until the time to the next deadline
+    /// passed. `None` if the poll has no clock.
+    Sleep(Option<Duration>),
     /// A zero relative timeout, the guest busy-wait idiom: a throttled yield,
     /// so the guest cannot starve the other tasks.
     Throttled,
@@ -49,8 +54,8 @@ enum PollWait {
     Yield,
 }
 
-fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
-    if !delay.is_zero() {
+fn poll_wait(delay: Option<Duration>, zero_relative_timeout: bool) -> PollWait {
+    if delay.is_none_or(|delay| !delay.is_zero()) {
         PollWait::Sleep(delay)
     } else if zero_relative_timeout {
         PollWait::Throttled
@@ -59,47 +64,128 @@ fn poll_wait(delay: Duration, zero_relative_timeout: bool) -> PollWait {
     }
 }
 
-/// Waits until a subscription of `poll` is due, then writes its events.
-pub(super) async fn complete<C: WasiCaller>(caller: &mut C, poll: ClockPoll) -> Result<i32> {
+/// Tells whether `descriptor` is ready for the direction of `event`, and
+/// completes the event. An error is an event too, so it ends the wait.
+///
+/// Sets `assumed` if the device has no readiness probe. The virtual file
+/// system then assumes that the device is ready, as `poll` in POSIX.
+fn probe(
+    wasi: &mut WasiContext,
+    descriptor: u32,
+    event: &mut PollEvent,
+    assumed: &mut bool,
+) -> bool {
+    direction_ready(wasi, descriptor, event, assumed).unwrap_or_else(|error| {
+        event.error = i32::from(error) as u16;
+        true
+    })
+}
+
+fn direction_ready(
+    wasi: &mut WasiContext,
+    descriptor: u32,
+    event: &mut PollEvent,
+    assumed: &mut bool,
+) -> core::result::Result<bool, Error> {
+    let write = event.tag == poll_memory::WRITE;
+    let (needed, interest) = if write {
+        (right::FD_WRITE, ReadyEvents::WRITE)
+    } else {
+        (right::FD_READ, ReadyEvents::READ)
+    };
+    wasi.require_rights(descriptor as i32, needed | right::POLL_FD_READWRITE)?;
+    let file = wasi.file_for_transfer(descriptor as i32, write)?;
+    let readiness = file.readiness();
+    let (events, precise) = readiness.events(interest).map_err(kind_error)?;
+    *assumed |= !precise;
+    if !write && let Ok(waiting) = file.pipe_bytes_available() {
+        event.bytes = waiting as u32;
+    }
+    if events.contains(ReadyEvents::HANGUP) {
+        event.flags = poll_memory::HANGUP;
+    }
+    if events.intersects(interest | ReadyEvents::HANGUP) {
+        Ok(true)
+    } else if events.contains(ReadyEvents::ERROR) {
+        // A pipe has this state when no reader is left.
+        Err(if readiness.is_pipe() {
+            Error::Pipe
+        } else {
+            Error::Io
+        })
+    } else {
+        Ok(false)
+    }
+}
+
+/// Waits until a subscription of `request` is ready, then writes its events.
+///
+/// A device that changes wakes the task through the readiness hub of the
+/// virtual file system, so a wait for a descriptor needs no timer.
+pub(super) async fn complete<C: WasiCaller>(caller: &mut C, request: PollRequest) -> Result<i32> {
     let time = caller.context().time_manager;
-    let required = poll.required_clocks();
+    let required = request.required_clocks();
+    let has_descriptors = request.has_descriptors();
+    let waiter = pin!(ReadinessWaiter::default());
+    let mut waited = false;
     loop {
-        caller.stop().check()?;
+        let waker =
+            core::future::poll_fn(|context| core::task::Poll::Ready(context.waker().clone())).await;
+        // Register with each source before the checks. A change after a check
+        // then ends the wait.
+        if has_descriptors && let Err(error) = waiter.as_ref().register(&waker) {
+            return Ok(kind_error(error).into());
+        }
+        let stop = caller.stop();
+        stop.control.register_waker(&waker);
+        stop.check()?;
         let now = match clock_snapshot(time, required) {
             Ok(now) => now,
             Err(error) => return Ok(i32::from(error)),
         };
-        match poll_wait(poll.delay(now), poll.has_zero_relative_timeout()) {
+        let mut ready = false;
+        let mut assumed = false;
+        // A request with only clocks, or with a zero timeout, always waits one
+        // time: a guest that repeats it must let the other tasks run.
+        if waited || (has_descriptors && !request.has_zero_relative_timeout()) {
+            let (wasi, bytes) = match caller.split() {
+                Ok(parts) => parts,
+                Err(error) => return Ok(error.into()),
+            };
+            let count = request.complete(&mut GuestMemory::new(bytes), now, |descriptor, event| {
+                probe(wasi, descriptor, event, &mut assumed)
+            });
+            match count {
+                Ok(count) => ready = count != 0,
+                Err(error) => return Ok(i32::from(error)),
+            }
+        }
+        if ready && waited {
+            return Ok(0);
+        }
+        // A guest that repeats a request with a ready descriptor must let the
+        // other tasks run too. If the readiness is an assumption, the guest can
+        // repeat the request without progress.
+        let delay = if ready {
+            Some(Duration::ZERO)
+        } else {
+            request.delay(now)
+        };
+        match poll_wait(delay, assumed || request.has_zero_relative_timeout()) {
             PollWait::Sleep(delay) => {
-                let nanoseconds = u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
-                let deadline = shutdown_poll_deadline(Some(
-                    xila::task::deadline_after_nanoseconds(nanoseconds),
-                ));
-                let waker = core::future::poll_fn(|context| {
-                    core::task::Poll::Ready(context.waker().clone())
-                })
-                .await;
-                let stop = caller.stop();
-                stop.control.register_waker(&waker);
-                stop.check()?;
-                xila::task::wait_for_wake(deadline).await;
+                let deadline = delay.map(|delay| {
+                    let nanoseconds = u64::try_from(delay.as_nanos()).unwrap_or(u64::MAX);
+                    xila::task::deadline_after_nanoseconds(nanoseconds)
+                });
+                xila::task::wait_for_wake(shutdown_poll_deadline(deadline)).await;
             }
             PollWait::Throttled => xila::task::yield_throttled().await,
             PollWait::Yield => xila::task::yield_now().await,
         }
-        let now = match clock_snapshot(time, required) {
-            Ok(now) => now,
-            Err(error) => return Ok(i32::from(error)),
-        };
-        let mut memory = match caller.memory() {
-            Ok(memory) => memory,
-            Err(error) => return Ok(error.into()),
-        };
-        match poll.complete(&mut memory, now) {
-            Ok(0) => continue,
-            Ok(_) => return Ok(0),
-            Err(error) => return Ok(i32::from(error)),
+        if ready {
+            return Ok(0);
         }
+        waited = true;
     }
 }
 
@@ -112,8 +198,8 @@ define_wasi_module! {
             Ok(memory) => memory,
             Err(error) => return Ok(error.into()),
         };
-        match ClockPoll::prepare(&memory, subscriptions, events, count, written, |id| clock_value(manager, id)) {
-            Ok(poll) => Err(caller.suspend(Pending::ClockPoll(poll))),
+        match PollRequest::prepare(&memory, subscriptions, events, count, written, |id| clock_value(manager, id)) {
+            Ok(poll) => Err(caller.suspend(Pending::Poll(poll))),
             Err(error) => Ok(i32::from(error)),
         }
     }
@@ -123,7 +209,6 @@ define_wasi_module! {
 #[allow(clippy::disallowed_types, reason = "host-only unit tests")]
 mod tests {
     use super::*;
-    use crate::host::translation::GuestMemory;
     use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     struct WallClock(AtomicU64, AtomicBool);
@@ -159,17 +244,19 @@ mod tests {
     fn poll_wait_sleeps_for_deadlines_and_throttles_busy_waits() {
         // A deadline ahead sleeps for the full remaining delay.
         assert_eq!(
-            poll_wait(Duration::from_millis(5), false),
-            PollWait::Sleep(Duration::from_millis(5))
+            poll_wait(Some(Duration::from_millis(5)), false),
+            PollWait::Sleep(Some(Duration::from_millis(5)))
         );
         assert_eq!(
-            poll_wait(Duration::from_secs(10), true),
-            PollWait::Sleep(Duration::from_secs(10))
+            poll_wait(Some(Duration::from_secs(10)), true),
+            PollWait::Sleep(Some(Duration::from_secs(10)))
         );
         // A zero relative timeout is a busy-wait: throttle it.
-        assert_eq!(poll_wait(Duration::ZERO, true), PollWait::Throttled);
+        assert_eq!(poll_wait(Some(Duration::ZERO), true), PollWait::Throttled);
         // A deadline that has just passed completes after a plain yield.
-        assert_eq!(poll_wait(Duration::ZERO, false), PollWait::Yield);
+        assert_eq!(poll_wait(Some(Duration::ZERO), false), PollWait::Yield);
+        // Without a clock, only a descriptor or a stop ends the sleep.
+        assert_eq!(poll_wait(None, false), PollWait::Sleep(None));
     }
 
     #[test]
@@ -261,7 +348,7 @@ mod tests {
                 Subscription {
                     userdata: 42,
                     tag: 0,
-                    clock: 1,
+                    target: 1,
                     timeout: 10_000_000,
                     precision: 0,
                     flags: 0,
@@ -270,16 +357,15 @@ mod tests {
             .unwrap();
         manager.invalidate();
         let poll =
-            ClockPoll::prepare(&memory, 8, 64, 1, 200, |id| clock_value(&manager, id)).unwrap();
+            PollRequest::prepare(&memory, 8, 64, 1, 200, |id| clock_value(&manager, id)).unwrap();
         let now = clock_snapshot(&manager, poll.required_clocks()).unwrap();
-        assert_eq!(poll.delay(now), Duration::from_millis(10));
-        assert_eq!(poll.complete(&mut memory, now).unwrap(), 0);
+        assert_eq!(poll.delay(now), Some(Duration::from_millis(10)));
+        assert_eq!(poll.complete(&mut memory, now, |_, _| false).unwrap(), 0);
         clock.0.store(510, Ordering::Relaxed);
         let now = clock_snapshot(&manager, poll.required_clocks()).unwrap();
-        assert_eq!(poll.delay(now), Duration::ZERO);
-        assert_eq!(poll.complete(&mut memory, now).unwrap(), 1);
-        let event: crate::host::wasi::poll_memory::PollEvent =
-            memory.read(GuestPointer::new(64)).unwrap();
+        assert_eq!(poll.delay(now), Some(Duration::ZERO));
+        assert_eq!(poll.complete(&mut memory, now, |_, _| false).unwrap(), 1);
+        let event: PollEvent = memory.read(GuestPointer::new(64)).unwrap();
         assert_eq!(event.userdata, 42);
     }
 }
