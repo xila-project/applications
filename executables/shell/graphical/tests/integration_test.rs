@@ -770,6 +770,23 @@ async fn desktop_pages_open_windows_and_close_requests() {
             })
             .unwrap()
     };
+    // A horizontal drag brings the next card to the center, and back.
+    let height = card_position(0, first.get_identifier()).get_y();
+    for (index, from, to) in [(1, 250, 60), (0, 60, 250)] {
+        swipe(manager, Point::new(from, height), Point::new(to, height)).await;
+        wait_for_graphics(manager, "the dragged card to stop at the center", || {
+            // SAFETY: the overview owns the carousel and its card objects.
+            unsafe {
+                let cards = carousel(lvgl::lv_obj_get_child(desk, 1));
+                let (mut area, mut card) = Default::default();
+                lvgl::lv_obj_get_coords(cards, &mut area);
+                lvgl::lv_obj_get_coords(lvgl::lv_obj_get_child(cards, index), &mut card);
+                let distance = card.x1 + card.x2 - area.x1 - area.x2;
+                (distance.abs() <= 2 && lvgl::lv_anim_count_running() == 0).then_some(())
+            }
+        })
+        .await;
+    }
     let third_card = card_position(1, third.get_identifier());
     swipe(
         manager,
