@@ -156,7 +156,6 @@ impl Terminal {
             lvgl::lv_obj_set_style_pad_all(container, spacing, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_border_width(container, 0, lvgl::LV_STATE_DEFAULT);
             lvgl::lv_obj_set_style_radius(container, 0, lvgl::LV_STATE_DEFAULT);
-            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_END);
 
             container
         };
@@ -417,15 +416,43 @@ impl Terminal {
         Ok(())
     }
 
-    /// Scrolls the output to its last line, without an animation.
+    /// Scrolls the output to its last line, without an animation. An output
+    /// that is shorter than the window goes to the bottom.
     ///
     /// An animated scroll redraws the whole output on every frame for up to
     /// 400 ms, and each print started a new one.
     ///
+    /// The scroll snap aligns the end of the label with the bottom. Without it,
+    /// LVGL does not move a label that is higher than its container. The snap
+    /// must not stay: LVGL scrolls by a drag only to another snap point, and
+    /// the output has only one (#844).
+    ///
+    /// The new output also ends a scroll by a finger. Its momentum would move the
+    /// last line away.
+    ///
     /// # Safety
     /// `display` must be live and the caller must hold the LVGL lock.
     unsafe fn show_last_line(display: *mut lvgl::lv_obj_t) {
-        unsafe { lvgl::lv_obj_scroll_to_view(display, false) };
+        unsafe {
+            let container = lvgl::lv_obj_get_parent(display);
+            let mut device = lvgl::lv_indev_get_next(core::ptr::null_mut());
+            while !device.is_null() {
+                if lvgl::lv_indev_get_scroll_obj(device) == container {
+                    lvgl::lv_indev_reset(device, core::ptr::null_mut());
+                    // Without this, LVGL focuses the object that is below the
+                    // finger now, for example the command field.
+                    if lvgl::lv_indev_get_state(device)
+                        == lvgl::lv_indev_state_t_LV_INDEV_STATE_PRESSED
+                    {
+                        lvgl::lv_indev_wait_release(device);
+                    }
+                }
+                device = lvgl::lv_indev_get_next(device);
+            }
+            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_END);
+            lvgl::lv_obj_scroll_to_view(display, false);
+            lvgl::lv_obj_set_scroll_snap_y(container, lvgl::lv_scroll_snap_t_LV_SCROLL_SNAP_NONE);
+        }
     }
 
     pub fn read_input(&self, buffer: &mut [u8]) -> Result<usize> {
@@ -615,7 +642,7 @@ mod setup_failure_tests {
             ControlCommand, ControlCommandIdentifier, DirectBaseOperations, DirectCharacterDevice,
             MountOperations, Size,
         },
-        graphics::{self, lvgl},
+        graphics::{self, input::State, lvgl},
         shared::AnyByLayout,
     };
 
@@ -915,5 +942,204 @@ mod setup_failure_tests {
             })
             .await
             .unwrap();
+    }
+
+    /// The scroll position of the output, the height of the lines below the
+    /// window and the space between the last line and the bottom of the output.
+    fn output_position(manager: &graphics::Manager, terminal: &Terminal) -> (i32, i32, i32) {
+        manager
+            .lock_function_sync(|| unsafe {
+                let display = terminal.inner.try_read().unwrap().display;
+                let container = lvgl::lv_obj_get_parent(display);
+                lvgl::lv_obj_update_layout(container);
+                let mut label = lvgl::lv_area_t::default();
+                let mut content = lvgl::lv_area_t::default();
+                lvgl::lv_obj_get_coords(display, &mut label);
+                lvgl::lv_obj_get_content_coords(container, &mut content);
+                Ok((
+                    lvgl::lv_obj_get_scroll_y(container),
+                    lvgl::lv_obj_get_scroll_bottom(container),
+                    content.y2 - label.y2,
+                ))
+            })
+            .unwrap()
+    }
+
+    /// Delivers the injected input to LVGL.
+    fn read_pointer(manager: &graphics::Manager) {
+        manager
+            .lock_function_sync(|| unsafe {
+                let mut device = lvgl::lv_indev_get_next(core::ptr::null_mut());
+                while lvgl::lv_indev_get_type(device) != lvgl::lv_indev_type_t_LV_INDEV_TYPE_POINTER
+                {
+                    device = lvgl::lv_indev_get_next(device);
+                    assert!(!device.is_null(), "there is no injected pointer");
+                }
+                lvgl::lv_indev_read(device);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    async fn move_finger(manager: &graphics::Manager, x: i16, y: i16) {
+        manager.inject_pointer_move(Point::new(x, y)).await.unwrap();
+        read_pointer(manager);
+    }
+
+    /// Drags a finger down on the output. The finger stays on the screen.
+    async fn drag_output_down(manager: &graphics::Manager) {
+        move_finger(manager, 100, 60).await;
+        manager.inject_pointer_button(State::Pressed).await.unwrap();
+        for y in [60, 80, 100, 120] {
+            move_finger(manager, 100, y).await;
+        }
+    }
+
+    async fn release_finger(manager: &graphics::Manager) {
+        manager
+            .inject_pointer_button(State::Released)
+            .await
+            .unwrap();
+        read_pointer(manager);
+    }
+
+    /// Runs LVGL until the output does not move.
+    fn wait_for_the_end_of_the_scroll(manager: &graphics::Manager, terminal: &Terminal) {
+        for _ in 0..400 {
+            let scrolling = manager
+                .lock_function_sync(|| unsafe {
+                    lvgl::lv_timer_handler();
+                    let display = terminal.inner.try_read().unwrap().display;
+                    Ok(lvgl::lv_obj_is_scrolling(lvgl::lv_obj_get_parent(display)))
+                })
+                .unwrap();
+            if !scrolling {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the output continues to scroll");
+    }
+
+    async fn terminal_with_a_long_output(manager: &'static graphics::Manager) -> Terminal {
+        let terminal = Terminal::new(manager).await.unwrap();
+        for line in 0..40 {
+            terminal
+                .print(std::format!("line {line}\n").as_bytes())
+                .unwrap();
+        }
+        let (position, below, space) = output_position(manager, &terminal);
+        assert!(position > 0);
+        assert_eq!((below, space), (0, 0));
+        terminal
+    }
+
+    #[task::test]
+    async fn a_drag_shows_the_earlier_lines_until_the_next_output() {
+        let manager = headless_graphics_manager().await;
+        let terminal = terminal_with_a_long_output(manager).await;
+        let (end, ..) = output_position(manager, &terminal);
+
+        drag_output_down(manager).await;
+        release_finger(manager).await;
+        wait_for_the_end_of_the_scroll(manager, &terminal);
+        let (position, below, _) = output_position(manager, &terminal);
+        assert!(position <= end - 40, "from {end} to {position}");
+        assert_eq!(position + below, end);
+
+        terminal.print(b"one more line\n").unwrap();
+        let (position, below, space) = output_position(manager, &terminal);
+        assert!(position > end);
+        assert_eq!((below, space), (0, 0));
+    }
+
+    #[task::test]
+    async fn an_output_during_a_fling_stays_visible() {
+        let manager = headless_graphics_manager().await;
+        let terminal = terminal_with_a_long_output(manager).await;
+
+        drag_output_down(manager).await;
+        release_finger(manager).await;
+        let (_, below, _) = output_position(manager, &terminal);
+        assert!(below > 0);
+        terminal.print(b"one more line\n").unwrap();
+        wait_for_the_end_of_the_scroll(manager, &terminal);
+
+        let (_, below, space) = output_position(manager, &terminal);
+        assert_eq!((below, space), (0, 0));
+    }
+
+    #[task::test]
+    async fn an_output_during_a_drag_stays_visible_after_the_release() {
+        let manager = headless_graphics_manager().await;
+        let terminal = terminal_with_a_long_output(manager).await;
+
+        drag_output_down(manager).await;
+        terminal.print(b"one more line\n").unwrap();
+        release_finger(manager).await;
+        wait_for_the_end_of_the_scroll(manager, &terminal);
+
+        let (_, below, space) = output_position(manager, &terminal);
+        assert_eq!((below, space), (0, 0));
+    }
+
+    /// The new output ends the drag. The finger that stays on the screen must
+    /// not use the command field when it comes there.
+    #[task::test]
+    async fn a_finger_that_stays_after_an_output_does_nothing_until_the_next_drag() {
+        let manager = headless_graphics_manager().await;
+        let terminal = terminal_with_a_long_output(manager).await;
+        let field = || {
+            manager
+                .lock_function_sync(|| unsafe {
+                    let input = terminal.inner.try_read().unwrap().input;
+                    Ok((
+                        lvgl::lv_textarea_get_cursor_pos(input),
+                        lvgl::lv_obj_has_state(input, lvgl::lv_state_t_LV_STATE_FOCUSED),
+                    ))
+                })
+                .unwrap()
+        };
+        let (x, y) = manager
+            .lock_function_sync(|| unsafe {
+                let input = terminal.inner.try_read().unwrap().input;
+                lvgl::lv_textarea_set_text(input, c"a command".as_ptr());
+                lvgl::lv_group_focus_obj(terminal.inner.try_read().unwrap().clear);
+                let mut area = lvgl::lv_area_t::default();
+                lvgl::lv_obj_get_coords(input, &mut area);
+                Ok((area.x1 + 12, (area.y1 + area.y2) / 2))
+            })
+            .unwrap();
+        let before = field();
+
+        drag_output_down(manager).await;
+        terminal.print(b"one more line\n").unwrap();
+        for x in [x, x + 2] {
+            move_finger(manager, x as i16, y as i16).await;
+            assert_eq!(field(), before);
+        }
+        release_finger(manager).await;
+        assert_eq!(field(), before);
+        let (end, below, _) = output_position(manager, &terminal);
+        assert_eq!(below, 0);
+
+        drag_output_down(manager).await;
+        assert!(output_position(manager, &terminal).0 < end);
+        release_finger(manager).await;
+    }
+
+    #[task::test]
+    async fn a_short_output_stays_at_the_bottom() {
+        let manager = headless_graphics_manager().await;
+        let terminal = Terminal::new(manager).await.unwrap();
+        terminal.print(b"prompt$ ").unwrap();
+        let before = output_position(manager, &terminal);
+        assert_eq!(before.2, 0);
+
+        drag_output_down(manager).await;
+        release_finger(manager).await;
+        wait_for_the_end_of_the_scroll(manager, &terminal);
+
+        assert_eq!(output_position(manager, &terminal), before);
     }
 }

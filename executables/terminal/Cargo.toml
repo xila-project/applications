@@ -30,6 +30,8 @@ little_fs = { workspace = true }
 command_line_shell = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
+# The tests drag the output with the injected pointer.
+xila = { workspace = true, features = ["graphics_input_injection"] }
 critical-section = { workspace = true, features = ["std"] }
 
 [[test]]
