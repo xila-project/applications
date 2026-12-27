@@ -111,7 +111,7 @@ fn a_request_reports_descriptors_and_clocks_in_the_order_of_the_guest() {
         event.tag == WRITE
     });
     assert_eq!(count, Ok(2));
-    let mut event = |address| {
+    let event = |address| {
         memory
             .read(GuestPointer::<PollEvent>::new(address))
             .unwrap()
