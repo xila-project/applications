@@ -324,8 +324,8 @@ async fn check(
     let mut configuration = configuration(vfs, task).await?.ok_or(NO_FLEET)?;
     let list = update_list(vfs, task, &mut configuration).await;
     #[cfg(feature = "fleet-report")]
-    {
-        session.findings.list = Some(list.as_ref().map(|_| ()).map_err(String::clone));
+    if let Err(problem) = &list {
+        session.findings = report::Findings::stopped(problem);
     }
     let list = list?;
     let mut check = Check {
@@ -336,6 +336,10 @@ async fn check(
     };
     if check.paused {
         return Ok(check);
+    }
+    #[cfg(feature = "fleet-report")]
+    {
+        session.findings.list = Some(Ok(()));
     }
     #[cfg(feature = "package-services")]
     {

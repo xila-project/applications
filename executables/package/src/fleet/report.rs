@@ -4,6 +4,7 @@
 //! report is only a line in the log: it changes no package and no result.
 
 use alloc::{
+    boxed::Box,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -119,17 +120,18 @@ fn reason(problem: &str) -> Reason {
 /// What one check found.
 #[derive(Default)]
 pub struct Findings {
-    /// Whether the check has a list, or its problem. `None` if it did not ask
-    /// for one.
+    /// Whether the check compared a list, or its problem. `None` if it has no
+    /// result, for example because the packages of the list wait.
     pub list: Option<Result<(), String>>,
     failed: Vec<(String, Reason)>,
 }
 
 impl Findings {
-    /// The check did not start because of `problem`.
+    /// The check compared nothing because of `problem`. Another package command
+    /// that runs is not a problem for the owner.
     pub fn stopped(problem: &str) -> Self {
         Self {
-            list: Some(Err(problem.into())),
+            list: (problem != transaction::BUSY_PROBLEM).then(|| Err(problem.into())),
             failed: Vec::new(),
         }
     }
@@ -218,19 +220,27 @@ pub async fn prepare(
     })
 }
 
-/// Send a report. The caller must not hold the package lock or a connection: the
-/// request can take [`http::REPORT_LIMIT`], and a second TLS connection needs a
-/// large heap.
-pub async fn send(context: &'static ExecutableContext, task: TaskIdentifier, report: Report) {
-    let Report {
+/// Send a report of [`prepare`]. The caller must not hold the package lock or a
+/// connection: the request can take [`http::REPORT_LIMIT`], and a second TLS
+/// connection needs a large heap.
+pub async fn send(
+    context: &'static ExecutableContext,
+    task: TaskIdentifier,
+    report: Option<Report>,
+) {
+    let Some(Report {
         address,
         credential,
         text,
         next,
-    } = report;
+    }) = report
+    else {
+        return;
+    };
     next.store();
     let credential = Some(credential).filter(|value| !value.is_empty());
-    match http::post(context, task, &address, credential, text).await {
+    // On the heap only while it runs.
+    match Box::pin(http::post(context, task, &address, credential, text)).await {
         Ok(()) => Last {
             attempts: 0,
             ..next

@@ -1,6 +1,6 @@
 //! A fleet source on the test server, and the commands of a device of the fleet.
 #[cfg(feature = "fleet-report")]
-mod report;
+pub(super) mod report;
 
 use super::*;
 use crate::fleet::{CONFIGURATION, CREDENTIAL, LIST, configuration, saved_list};

@@ -795,12 +795,9 @@ async fn change(
         return repository_command(standard, command).await;
     }
     let session = transaction::begin(vfs, task).await;
-    // A failed recovery stops each check, so the owner must see it. Another
-    // package command that runs is not a problem.
+    // A failed recovery stops each check, so the owner must see it.
     #[cfg(feature = "fleet-report")]
-    if let (cli::Command::Fleet(_), Err(problem)) = (&command, &session)
-        && problem != transaction::BUSY_PROBLEM
-    {
+    if let (cli::Command::Fleet(_), Err(problem)) = (&command, &session) {
         let findings = fleet::report::Findings::stopped(problem);
         *report = fleet::report::prepare(standard.context, task, findings).await;
     }
@@ -1038,12 +1035,10 @@ async fn run(
             #[cfg(feature = "code-store")]
             let _ = code_store::reconcile(vfs, task, index).await;
             #[cfg(feature = "fleet-report")]
-            if let Some(report) = report {
+            if report.is_some() {
                 // Show the result before the request, which can take some time.
                 let _ = standard.out().flush().await;
-                // On the heap only while it runs.
-                let send = fleet::report::send(standard.context, task, report);
-                alloc::boxed::Box::pin(send).await;
+                fleet::report::send(standard.context, task, report).await;
             }
             changed?;
         }

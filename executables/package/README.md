@@ -595,7 +595,7 @@ explains the members and the words.
 The device sends a report with a `POST` request after a check whose result is new, and again
 after 22 hours. It sends one report at most three times in this period, and only one time for
 each check. After a restart, it sends the report again. A report takes at most 30 seconds. A
-failed report is a warning in the log, and it changes no package. Today only `package fleet apply` sends one.
+failed report is a warning in the log, and it changes no package.
 [Decision 0100](../../documentation/decisions/0100-send-the-result-of-a-fleet-check-to-the-owner.md)
 gives the reasons.
 
