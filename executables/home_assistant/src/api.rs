@@ -4,7 +4,7 @@
 use crate::configuration::Configuration;
 use crate::error::{Error, Result};
 use crate::json::Reader;
-use crate::net::{Connector, Endpoint, read_body, read_response, status_error};
+use crate::net::{Connector, Endpoint, JSON, read_body, send, status_error};
 use crate::picker::{MAXIMUM_TEMPLATE_ANSWER_LENGTH, template_body};
 use crate::service::{service_path, state_path};
 use crate::state::{self, EntityState};
@@ -17,10 +17,14 @@ pub fn fetch_state<C: Connector>(
     token: &str,
     entity_id: &str,
 ) -> Result<EntityState> {
-    let request = endpoint.request("GET", &state_path(entity_id), token, None);
-    let transport = connector.send(endpoint.device(), &request)?;
-    drop(request);
-    let (status, body) = read_response(transport)?;
+    let (status, body) = send(
+        connector,
+        endpoint,
+        &state_path(entity_id),
+        token,
+        JSON,
+        None,
+    )?;
     if status != 200 {
         return Err(status_error(status));
     }
@@ -38,15 +42,8 @@ pub fn call_service<C: Connector>(
     service: &str,
     body: &str,
 ) -> Result<()> {
-    let request = endpoint.request(
-        "POST",
-        &service_path(domain, service),
-        token,
-        Some(body.as_bytes()),
-    );
-    let transport = connector.send(endpoint.device(), &request)?;
-    drop(request);
-    let (status, _body) = read_response(transport)?;
+    let path = service_path(domain, service);
+    let (status, _body) = send(connector, endpoint, &path, token, JSON, Some(body))?;
     if status != 200 {
         return Err(status_error(status));
     }
@@ -63,11 +60,15 @@ pub fn render_template<C: Connector>(
     template: &str,
 ) -> Result<String> {
     let body = template_body(template);
-    let request = endpoint.request("POST", "/api/template", token, Some(body.as_bytes()));
-    let transport = connector.send(endpoint.device(), &request)?;
-    drop(request);
+    let (status, mut response) = send(
+        connector,
+        endpoint,
+        "/api/template",
+        token,
+        JSON,
+        Some(&body),
+    )?;
     drop(body);
-    let (status, mut response) = read_response(transport)?;
     if status == 401 {
         // The template endpoint needs an administrator account.
         return Err(Error::AdminNeeded);
@@ -113,15 +114,15 @@ pub fn refresh_states<C: Connector>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::net::tests::{Canned, canned};
     use std::string::String;
 
     /// Records requests and answers them in order.
-    struct Recorder {
+    pub(crate) struct Recorder {
         responses: Vec<String>,
-        requests: Vec<(String, String)>,
+        pub(crate) requests: Vec<(String, String)>,
     }
 
     impl Connector for Recorder {
@@ -139,7 +140,7 @@ mod tests {
         }
     }
 
-    fn recorder(responses: &[&str]) -> Recorder {
+    pub(crate) fn recorder(responses: &[&str]) -> Recorder {
         Recorder {
             responses: responses.iter().map(|text| String::from(*text)).collect(),
             requests: Vec::new(),
@@ -158,11 +159,11 @@ mod tests {
         }
     }
 
-    fn ok(body: &str) -> String {
+    pub(crate) fn ok(body: &str) -> String {
         std::format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{body}")
     }
 
-    fn endpoint() -> Endpoint {
+    pub(crate) fn endpoint() -> Endpoint {
         Endpoint::parse("http://homeassistant.local:8123").unwrap()
     }
 

@@ -20,6 +20,16 @@ pub enum Error {
     NotFound,
     /// 401 on the template endpoint: it needs an administrator account.
     AdminNeeded,
+    /// Home Assistant refused the user name or the password.
+    WrongPassword,
+    /// Home Assistant refused the code of the second factor.
+    WrongCode,
+    /// The sign-in expired, or the user deleted the refresh token.
+    SignInEnded,
+    /// The address of the device is banned, or the user may not sign in (403).
+    SignInBlocked,
+    /// The server has no sign-in with a password (404).
+    SignInUnavailable,
     /// The import file does not exist.
     ImportMissing,
     /// The import file exists but could not be read.

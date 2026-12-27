@@ -24,11 +24,16 @@
     "missing_token": "Aucun jeton : ajoutez-en un dans les réglages ou importez-le depuis un fichier",
     "network": "Pas de connexion réseau",
     "not_found": "Introuvable (404)",
+    "sign_in_blocked": "Home Assistant bloque cet appareil ou cet utilisateur",
+    "sign_in_ended": "Accès terminé : reconnectez-vous",
+    "sign_in_unavailable": "Pas de connexion par mot de passe ici : utilisez un jeton",
     "storage": "Impossible de lire la configuration",
     "timeout": "Home Assistant n’a pas répondu à temps",
     "token_for_new_server": "Saisissez à nouveau le jeton pour l’utiliser avec un autre serveur",
     "too_large": "La réponse est trop volumineuse",
-    "unauthorized": "Home Assistant a refusé le jeton (401)"
+    "unauthorized": "Home Assistant a refusé le jeton (401)",
+    "wrong_code": "Code incorrect",
+    "wrong_password": "Vérifiez le nom d’utilisateur et le mot de passe"
   },
   "header": {
     "loading": "Chargement…",

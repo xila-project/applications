@@ -16,6 +16,7 @@ pub mod json;
 pub mod net;
 pub mod picker;
 pub mod service;
+pub mod sign_in;
 pub mod state;
 pub mod storage;
 pub mod text;

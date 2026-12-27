@@ -24,11 +24,16 @@
     "missing_token": "No token: add one in the settings or import it from a file",
     "network": "No network connection",
     "not_found": "Not found (404)",
+    "sign_in_blocked": "Home Assistant blocks this device or user",
+    "sign_in_ended": "Access ended: sign in again",
+    "sign_in_unavailable": "No sign-in with a password here: use a token",
     "storage": "The configuration could not be read",
     "timeout": "Home Assistant did not answer in time",
     "token_for_new_server": "Enter the token again to use it with another server",
     "too_large": "The answer is too large",
-    "unauthorized": "Home Assistant refused the token (401)"
+    "unauthorized": "Home Assistant refused the token (401)",
+    "wrong_code": "Wrong code",
+    "wrong_password": "Check the user name and the password"
   },
   "header": {
     "loading": "Loading...",

@@ -24,11 +24,16 @@
     "missing_token": "トークンがありません：設定で追加するか、ファイルからインポートしてください",
     "network": "ネットワークに接続していません",
     "not_found": "見つかりません (404)",
+    "sign_in_blocked": "Home Assistant がこのデバイスまたはユーザーをブロックしています",
+    "sign_in_ended": "アクセスが終了しました：もう一度サインインしてください",
+    "sign_in_unavailable": "パスワードではサインインできません：トークンを使用してください",
     "storage": "設定を読み込めませんでした",
     "timeout": "Home Assistantから応答が時間内にありませんでした",
     "token_for_new_server": "別のサーバーで使うには、トークンをもう一度入力してください",
     "too_large": "応答が大きすぎます",
-    "unauthorized": "Home Assistant がトークンを拒否しました (401)"
+    "unauthorized": "Home Assistant がトークンを拒否しました (401)",
+    "wrong_code": "コードが正しくありません",
+    "wrong_password": "ユーザー名とパスワードを確認してください"
   },
   "header": {
     "loading": "読み込み中...",

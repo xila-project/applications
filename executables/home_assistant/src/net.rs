@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 use std::{format, string::String, vec::Vec};
+use zeroize::Zeroizing;
 
 #[cfg(target_arch = "wasm32")]
 pub use wasm_response::http::device;
@@ -9,6 +10,7 @@ pub use wasm_response::http::read_body;
 pub use wasm_response::http::{Body, Connector, Transport, read_response};
 
 const USER_AGENT: &str = "Xila-Home-Assistant";
+pub const JSON: &str = "application/json";
 
 /// Home Assistant's base URL, split for requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,26 +49,45 @@ impl Endpoint {
         }
     }
 
-    /// The request bytes for `path`, below the base path, with the bearer
-    /// `token` and an optional JSON `body`.
-    pub fn request(&self, method: &str, path: &str, token: &str, body: Option<&[u8]>) -> Vec<u8> {
-        let mut head = format!(
-            "{method} {}{path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: {USER_AGENT}\r\nAuthorization: Bearer {token}\r\n",
-            self.base_path, self.host
+    /// The request bytes for `path`, below the base path: a `POST` when there
+    /// is a `body`, else a `GET`. The `token` is empty in a sign-in step.
+    fn request(&self, path: &str, token: &str, content_type: &str, body: Option<&str>) -> Vec<u8> {
+        let mut request = format!(
+            "{} {}{path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: {JSON}\r\nAccept-Encoding: identity\r\nUser-Agent: {USER_AGENT}\r\n",
+            if body.is_some() { "POST" } else { "GET" },
+            self.base_path,
+            self.host
         );
+        if !token.is_empty() {
+            request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+        }
         if let Some(body) = body {
-            head.push_str(&format!(
-                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            request.push_str(&format!(
+                "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
                 body.len()
             ));
         }
-        head.push_str("\r\n");
-        let mut request = head.into_bytes();
-        if let Some(body) = body {
-            request.extend_from_slice(body);
-        }
-        request
+        request.push_str("\r\n");
+        // The body is last: it can hold a password, and must not move after.
+        request.push_str(body.unwrap_or_default());
+        request.into_bytes()
     }
+}
+
+/// Sends one request, then reads the head of its answer. See
+/// [`Endpoint::request`] for the arguments.
+pub fn send<C: Connector>(
+    connector: &mut C,
+    endpoint: &Endpoint,
+    path: &str,
+    token: &str,
+    content_type: &str,
+    body: Option<&str>,
+) -> Result<(u16, Body<C::Transport>)> {
+    let request = Zeroizing::new(endpoint.request(path, token, content_type, body));
+    let transport = connector.send(endpoint.device(), &request)?;
+    drop(request);
+    Ok(read_response(transport)?)
 }
 
 /// Errors for statuses no caller handles.
@@ -116,12 +137,12 @@ pub mod tests {
         let endpoint = Endpoint::parse("http://homeassistant.local:8123").unwrap();
         assert_eq!(endpoint.device(), "/devices/network/http_client");
         assert_eq!(
-            endpoint.request("GET", "/api/states/light.living_room", "secret", None),
+            endpoint.request("/api/states/light.living_room", "secret", JSON, None),
             b"GET /api/states/light.living_room HTTP/1.1\r\nHost: homeassistant.local:8123\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Xila-Home-Assistant\r\nAuthorization: Bearer secret\r\n\r\n"
         );
         let endpoint = Endpoint::parse("https://homeassistant.example.com:8123/hass/").unwrap();
         assert_eq!(endpoint.device(), "/devices/network/https_client");
-        let request = endpoint.request("POST", "/api/services/light/toggle", "t", Some(b"{}"));
+        let request = endpoint.request("/api/services/light/toggle", "t", JSON, Some("{}"));
         let text = core::str::from_utf8(&request).unwrap();
         assert!(
             text.starts_with("POST /hass/api/services/light/toggle HTTP/1.1\r\nHost: homeassistant.example.com:8123\r\n")
