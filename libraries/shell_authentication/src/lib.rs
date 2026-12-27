@@ -281,10 +281,9 @@ pub enum PasswordChangeError {
 
 /// Change the password of the user that runs `context.task`.
 ///
-/// One root task checks `current` against the retry limit of the logins and,
-/// only after a success, sets `new`. The user comes from the identity of the
-/// task, so a caller cannot name another user. The root account has no password
-/// record.
+/// One root task checks `current` and sets `new` in one operation of Core, with
+/// the retry limit of the logins. The user comes from the identity of the task,
+/// so a caller cannot name another user. The root account has no password record.
 pub async fn change_own_password<P>(
     context: authentication::Context<'static>,
     time: &'static time::Manager<'static>,
@@ -301,10 +300,6 @@ where
     if user == UserIdentifier::ROOT {
         return Err(PasswordChangeError::System);
     }
-    let name = context
-        .users_manager
-        .get_user_name(user)
-        .map_err(|_| PasswordChangeError::System)?;
 
     run_as_root(
         context.task_manager,
@@ -312,24 +307,25 @@ where
         "Password change",
         move |task| async move {
             let context = authentication::Context { task, ..context };
-            match authenticate_login(&context, time, &name, current.as_ref()).await {
-                Ok(identifier) if identifier == user => {}
-                Err(LoginError::Wait) => return Err(PasswordChangeError::Wait),
-                Err(LoginError::Authentication(authentication::Error::InvalidPassword)) => {
-                    return Err(PasswordChangeError::WrongPassword);
-                }
-                Ok(_) | Err(LoginError::Authentication(_)) => {
-                    return Err(PasswordChangeError::System);
-                }
+            let now = time.monotonic_now();
+            let attempt = Attempt::start(user, now).map_err(|_| PasswordChangeError::Wait)?;
+            // Counted before the check, and cleared only by a success.
+            attempt.record_failure(now);
+            let result = authentication::user::verify_and_change_user_password(
+                &context,
+                user,
+                current.as_ref(),
+                new.as_ref(),
+            )
+            .await;
+            // As for a login, an account without a password stays free to set one.
+            if matches!(result, Ok(_) | Err(authentication::Error::PasswordNotSet)) {
+                attempt.record_success();
             }
-            // The check and the change are two operations of Core, and the change
-            // finds the account by its name (xila-project/core#1525). If an
-            // administrator gives the name to another account between them, the
-            // change sets the password of that account. If an administrator sets
-            // a new password between them, the change replaces it.
-            authentication::user::change_user_password(&context, &name, new.as_ref())
-                .await
-                .map_err(|_| PasswordChangeError::System)
+            result.map_err(|error| match error {
+                authentication::Error::InvalidPassword => PasswordChangeError::WrongPassword,
+                _ => PasswordChangeError::System,
+            })
         },
     )
     .await

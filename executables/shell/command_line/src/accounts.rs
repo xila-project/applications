@@ -162,29 +162,25 @@ impl Arguments {
         Ok(())
     }
 
-    /// Do the change as root. Return the text to print. `checked` is the
-    /// identifier of the caller who gave the current password of the account.
+    /// Do the change as root. Return the text to print. `current` is the caller
+    /// who changes their own password, and the current password that they gave.
     pub(crate) async fn apply(
         self,
         context: &authentication::Context<'_>,
-        checked: Option<UserIdentifier>,
+        current: Option<(UserIdentifier, Password)>,
         password: &Password,
     ) -> authentication::Result<String> {
         // `read_new_account_password` refuses text that is not UTF-8, and Core
         // refuses an empty password.
         let password = password.as_str().unwrap_or_default();
-        let name = self.name.as_deref().unwrap_or_default();
-        if let Some(user) = checked {
-            // The change applies only to the account that was checked: an
-            // administrator can rename or replace it during the prompts. Core
-            // issue 1525: check the current password and change it in one
-            // operation, when Core has one.
-            if find_account(context.users_manager, name)? != user {
-                return Err(authentication::Error::UnknownAccount);
-            }
-            authentication::user::change_user_password(context, name, password).await?;
+        if let Some((user, current)) = current {
+            // Core refuses an empty current password.
+            let current = current.as_str().unwrap_or_default();
+            authentication::user::verify_and_change_user_password(context, user, current, password)
+                .await?;
             return Ok(String::new());
         }
+        let name = self.name.as_deref().unwrap_or_default();
         if self.has('S') {
             return password_state(context, name).await;
         } else if self.has('l') {
@@ -365,7 +361,7 @@ impl Shell {
     /// outcome of a failed check of the current password, for the log.
     pub(crate) async fn run_account_command(
         &mut self,
-        mut arguments: Arguments,
+        arguments: Arguments,
         user: UserIdentifier,
         refusal: &mut Option<Outcome>,
     ) -> Result<()> {
@@ -375,36 +371,52 @@ impl Shell {
         let output = if matches!(arguments.command, Command::Identity | Command::Groups) {
             identity(users, &arguments, user).map_err(Error::AccountChangeFailed)?
         } else {
-            let mut checked = None;
-            if arguments.is_own_password() {
-                let name = users
-                    .get_user_name(user)
-                    .map_err(|_| authentication::Error::UnknownAccount)
-                    .map_err(Error::AccountChangeFailed)?;
+            let is_own_password = arguments.is_own_password();
+            let mut refuse = |(outcome, error)| {
+                *refusal = Some(outcome);
+                error
+            };
+            let mut current = None;
+            if is_own_password {
+                // A locked account gets no prompt. The reservation ends here,
+                // so that it is not held while the user types.
+                drop(self.start_attempt(user).map_err(&mut refuse)?);
                 let prompt = t!("authentication.prompts.current_password");
-                let check = self.authenticate_caller(user, &name, prompt).await;
-                check.map_err(|(outcome, error)| {
-                    *refusal = Some(outcome);
-                    error
-                })?;
-                arguments.name = Some(name);
-                checked = Some(user);
+                let answer = self.read_caller_password(prompt).await;
+                current = Some((user, answer.map_err(&mut refuse)?));
             }
             let password = if sets_password {
                 self.read_new_account_password().await?
             } else {
                 Password::with_capacity(0)
             };
+            let mut attempt = None;
+            if is_own_password {
+                let reserved = self.start_attempt(user).map_err(&mut refuse)?;
+                // Counted before the check, and cleared only by a success.
+                reserved.record_failure(self.context.time_manager.monotonic_now());
+                attempt = Some(reserved);
+            }
             let operation = RootOperation::Account {
                 arguments,
-                checked,
+                current,
                 password,
             };
-            match self.run_as_root(operation).await {
+            let result = self.run_as_root(operation).await;
+            if let (Some(attempt), Some(Ok(_) | Err(authentication::Error::PasswordNotSet))) =
+                (&attempt, &result)
+            {
+                attempt.record_success();
+            }
+            match result {
                 Some(Ok(RootOutput::Text(_))) if sets_password => {
                     format!("{}\n", t!("authentication.password_changed"))
                 }
                 Some(Ok(RootOutput::Text(text))) => text,
+                Some(Err(error @ authentication::Error::InvalidPassword)) => {
+                    *refusal = Some(Outcome::WrongPassword);
+                    return Err(Error::AuthenticationFailed(error));
+                }
                 Some(Err(error)) => return Err(Error::AccountChangeFailed(error)),
                 Some(Ok(RootOutput::User(_))) | None => return Err(Error::FailedToExecuteCommand),
             }
