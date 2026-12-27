@@ -25,6 +25,7 @@ terminal-interrupt = [
 drivers_core = { workspace = true, features = ["terminal"] }
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
+embedded-i18n = { workspace = true }
 embedded-io-async = { workspace = true }
 portable-atomic = { workspace = true }
 portable-atomic-util = { workspace = true }

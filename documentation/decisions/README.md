@@ -70,3 +70,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0065](0065-share-the-mqtt-frames-between-guests-and-the-shell.md) | Share the MQTT frames between the guest API and the shell | Proposed | 2026-12-24 |
 | [0066](0066-give-guests-a-tcp-client-with-a-deadline.md) | Give guests a TCP client with a deadline | Proposed | 2026-12-24 |
 | [0068](0068-stop-network-commands-with-one-wait.md) | Stop the network commands with one wait | Superseded by 0105 | 2026-12-24 |
+| [0103](0103-offer-remote-access-with-an-ssh-server.md) | Offer remote access with an SSH server | Proposed | 2026-12-27 |

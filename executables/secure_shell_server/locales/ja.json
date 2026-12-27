@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "デバイスにホスト鍵がありません。sudo secure_shell enable を実行してください。",
+    "root_required": "このコマンドを root として実行してください"
+  },
+  "help": {
+    "usage": "使用法: secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             接続を許可します（root のみ）。\nenable passwords   パスワードも許可します（root のみ）。\ndisable            新しい接続を拒否します（root のみ）。\ndisable --now      開いているセッションも終了します（root のみ）。\ndisable passwords  鍵だけを許可します（root のみ）。\nstatus             設定を表示します。\nfingerprint        ホスト鍵のフィンガープリントを表示します（root のみ）。\nrenew-host-key     ホスト鍵を交換します（root のみ）。"
+  },
+  "status": {
+    "disabled": "無効",
+    "enabled": "有効",
+    "not_running": "有効ですが、このデバイスでは実行されていません",
+    "passwords": "パスワード: {state}",
+    "server": "サーバー: {state}"
+  }
+}

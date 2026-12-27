@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "Das Gerät hat keinen Hostschlüssel. Führen Sie sudo secure_shell enable aus.",
+    "root_required": "Führen Sie diesen Befehl als root aus"
+  },
+  "help": {
+    "usage": "Aufruf: secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Verbindungen annehmen (nur root).\nenable passwords   Auch Passwörter annehmen (nur root).\ndisable            Neue Verbindungen ablehnen (nur root).\ndisable --now      Auch die offenen Sitzungen beenden (nur root).\ndisable passwords  Nur Schlüssel annehmen (nur root).\nstatus             Die Einstellungen anzeigen.\nfingerprint        Den Fingerabdruck des Hostschlüssels anzeigen (nur root).\nrenew-host-key     Den Hostschlüssel ersetzen (nur root)."
+  },
+  "status": {
+    "disabled": "deaktiviert",
+    "enabled": "aktiviert",
+    "not_running": "aktiviert, läuft aber nicht auf diesem Gerät",
+    "passwords": "Passwörter: {state}",
+    "server": "Server: {state}"
+  }
+}

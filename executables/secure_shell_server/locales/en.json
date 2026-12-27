@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "The device has no host key. Run sudo secure_shell enable.",
+    "root_required": "Run this command as root"
+  },
+  "help": {
+    "usage": "Usage: secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Accept connections (root only).\nenable passwords   Also accept passwords (root only).\ndisable            Refuse new connections (root only).\ndisable --now      Also end the open sessions (root only).\ndisable passwords  Accept keys only (root only).\nstatus             Show the settings.\nfingerprint        Show the fingerprint of the host key (root only).\nrenew-host-key     Replace the host key (root only)."
+  },
+  "status": {
+    "disabled": "disabled",
+    "enabled": "enabled",
+    "not_running": "enabled, but it does not run on this device",
+    "passwords": "Passwords: {state}",
+    "server": "Server: {state}"
+  }
+}

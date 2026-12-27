@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "O dispositivo não tem chave de host. Execute sudo secure_shell enable.",
+    "root_required": "Execute este comando como root"
+  },
+  "help": {
+    "usage": "Uso: secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Aceita conexões (somente root).\nenable passwords   Aceita também senhas (somente root).\ndisable            Recusa novas conexões (somente root).\ndisable --now      Encerra também as sessões abertas (somente root).\ndisable passwords  Aceita somente chaves (somente root).\nstatus             Mostra as configurações.\nfingerprint        Mostra a impressão digital da chave de host (somente root).\nrenew-host-key     Substitui a chave de host (somente root)."
+  },
+  "status": {
+    "disabled": "desativado",
+    "enabled": "ativado",
+    "not_running": "ativado, mas não está em execução neste dispositivo",
+    "passwords": "Senhas: {state}",
+    "server": "Servidor: {state}"
+  }
+}
