@@ -1,0 +1,38 @@
+[package]
+name = "xila-secure-shell-server"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "SSH server that opens Xila shell sessions over the network"
+
+[lints]
+workspace = true
+
+[features]
+# The hybrid key exchange mlkem768x25519-sha256. One key exchange then needs
+# about 32 KB of stack.
+post-quantum-key-exchange = ["sunset-async/mlkem"]
+# Control+C interrupts the foreground program of a session. Also enable
+# `terminal-interrupt` of `xila-command-line-shell`.
+terminal-interrupt = [
+  "drivers_core/terminal_interrupt",
+  "xila/terminal_interrupt",
+]
+
+[dependencies]
+drivers_core = { workspace = true, features = ["terminal"] }
+embassy-sync = { workspace = true }
+portable-atomic = { workspace = true }
+portable-atomic-util = { workspace = true }
+sha2 = { version = "0.11", default-features = false }
+sunset-async = { workspace = true }
+xila = { workspace = true, features = ["network"] }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+critical-section = { workspace = true, features = ["std"] }
+
+[lib]
+name = "secure_shell_server"
