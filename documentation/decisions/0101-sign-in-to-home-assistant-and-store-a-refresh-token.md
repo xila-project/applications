@@ -25,11 +25,12 @@ its own web page uses.
   Assistant counts each one as a failed sign-in and can ban the address.
 - **Refusal.** When Home Assistant refuses the stored token, the application
   sends no request with it until the user chooses the reload button or gives
-  another token. The rule is the same for a refresh token and for a long-lived
-  access token. After a 401 answer, a sign-in first gets one new access token,
-  because a change of the clock of the server also ends the present one. A
-  network fault or an answer of a proxy is not a refusal. The refusal is only in
-  memory, so each start of the application makes one more refused request.
+  another token or another server. The rule is the same for a refresh token and
+  for a long-lived access token. After a 401 answer, a sign-in first gets one
+  new access token, because a change of the clock of the server also ends the
+  present one. A network fault or an answer of a proxy is not a refusal. The
+  refusal is only in memory, so each start of the application makes one more
+  refused request.
 - **Server.** The password, the code and the tokens go only to the server that
   the user typed for them.
 - **Client identifier.** It is `https://www.xila.dev/`, not the address of the

@@ -55,6 +55,15 @@ const MISSING: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\
 const AREAS_ANSWER: &str = "living_room|Living room\nkitchen|Kitchen\n";
 const LIVING_ROOM_ANSWER: &str = "light.living_room|Living room\nswitch.pump|Pump\n";
 const NO_AREA_ANSWER: &str = "sensor.stray|Stray sensor\n";
+const SIGN_IN_FORM: &str = r#"{"type":"form","flow_id":"f10w","step_id":"init","errors":{}}"#;
+const SIGN_IN_REFUSED: &str =
+    r#"{"type":"form","flow_id":"f10w","step_id":"init","errors":{"base":"invalid_auth"}}"#;
+const SIGN_IN_CODE: &str = r#"{"type":"form","flow_id":"f10w","step_id":"mfa","errors":{}}"#;
+const SIGN_IN_DONE: &str = r#"{"type":"create_entry","flow_id":"f10w","result":"c0de"}"#;
+const SIGN_IN_TOKENS: &str =
+    r#"{"access_token":"access-token","refresh_token":"5ec2e7","expires_in":1800}"#;
+const TOKEN_ENDED: &str = "HTTP/1.1 400 Bad Request\r\n\r\n{\"error\":\"invalid_grant\"}";
+const BAD_GATEWAY: &str = "HTTP/1.1 502 Bad Gateway\r\n\r\n";
 /// The device can hold the next response until the test releases it.
 #[derive(Default)]
 struct ScriptedHomeAssistant {
@@ -66,6 +75,8 @@ struct ServerState {
     requests: Vec<Vec<u8>>,
     response: Vec<u8>,
     fail_service_calls: bool,
+    /// Replaces the answer to a request for an access token.
+    token_answer: Option<&'static str>,
     hold_response: bool,
     reader: Option<Waker>,
 }
@@ -106,6 +117,10 @@ impl ScriptedHomeAssistant {
         reader.wake();
     }
 
+    fn set_token_answer(&self, answer: Option<&'static str>) {
+        self.state.lock().unwrap().token_answer = answer;
+    }
+
     fn requests(&self, expected: usize) -> Vec<Vec<u8>> {
         let state = self.state.lock().unwrap();
         assert_eq!(
@@ -140,7 +155,24 @@ impl ScriptedHomeAssistant {
     fn answer(&self, request: &[u8], fail_service_calls: bool) -> Vec<u8> {
         let text = String::from_utf8_lossy(request);
         let line = text.lines().next().unwrap_or("");
-        if text.contains("Bearer bad-token") {
+        if let Some(path) = line.strip_prefix("POST /auth/") {
+            let answer = if path.starts_with("login_flow ") {
+                SIGN_IN_FORM
+            } else if path.starts_with("login_flow/f10w ") {
+                if text.ends_with(r#","username":"olivia","password":"factor"}"#) {
+                    SIGN_IN_CODE
+                } else if text.ends_with(r#","username":"olivia","password":"secret"}"#)
+                    || text.ends_with(r#","code":"123456"}"#)
+                {
+                    SIGN_IN_DONE
+                } else {
+                    SIGN_IN_REFUSED
+                }
+            } else {
+                SIGN_IN_TOKENS
+            };
+            response("HTTP/1.1 200 OK", answer)
+        } else if text.contains("Bearer bad-token") {
             UNAUTHORIZED.as_bytes().to_vec()
         } else if line.starts_with("POST /api/template ") {
             if text.contains("Bearer user-token")
@@ -204,7 +236,10 @@ impl DirectBaseOperations for ScriptedHomeAssistant {
     ) -> Poll<xila::io_error::Result<usize>> {
         let mut state = self.state.lock().unwrap();
         assert!(state.response.is_empty());
-        state.response = self.answer(buffer, state.fail_service_calls);
+        state.response = match state.token_answer {
+            Some(answer) if buffer.starts_with(b"POST /auth/token ") => answer.into(),
+            _ => self.answer(buffer, state.fail_service_calls),
+        };
         state.requests.push(buffer.to_vec());
         Poll::Ready(Ok(buffer.len()))
     }
@@ -501,6 +536,31 @@ async fn tap(manager: &Manager, caption: &str) {
             lvgl::lv_event_code_t_LV_EVENT_CLICKED,
             core::ptr::null_mut(),
         );
+    }
+}
+
+/// Gives the focus to the button whose caption is `caption`, as a tap does.
+async fn focus_button(manager: &Manager, caption: &str) {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe { lvgl::lv_group_focus_obj(find_button(root, caption)) };
+}
+
+/// Whether the field that follows the caption `caption` has the focus.
+async fn has_focus(manager: &Manager, caption: &str) -> bool {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    let _lock = manager.synchronous_lock();
+    unsafe {
+        let field = find_field(root, caption);
+        let group = lvgl::lv_obj_get_group(field);
+        assert!(!group.is_null(), "the field has no group");
+        lvgl::lv_group_get_focused(group) == field
     }
 }
 
@@ -983,14 +1043,192 @@ async fn saves_and_uses_token_typed_into_empty_field() {
 }
 
 #[task::test]
-async fn unauthorized_token_stops_refresh_after_one_request() {
+async fn signs_in_with_password_and_stores_only_the_refresh_token() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(None).await;
+    let guest = fixture.launch().await;
+    wait_label(manager, &text("settings.title")).await;
+    wait_settings_ready(manager).await;
+    let password = text("settings.password");
+    type_into(manager, &text("settings.user_name"), "olivia").await;
+    type_into(manager, &password, "wrong").await;
+    tap(manager, &text("settings.sign_in")).await;
+    wait_label(manager, &text("errors.wrong_password")).await;
+    // The password leaves the field after its use.
+    wait_field_text(manager, &password, "").await;
+    fixture.server.requests(2);
+
+    // Save signs in first.
+    type_into(manager, &password, "secret").await;
+    tap(manager, &text("settings.save")).await;
+    wait_label(manager, "Living room").await;
+    wait_refresh_finished(manager).await;
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, b"refresh:5ec2e7");
+    let configuration = fixture.read_file(CONFIGURATION_PATH).await;
+    assert!(!String::from_utf8(configuration).unwrap().contains("secret"));
+    close_and_join(manager, guest).await;
+
+    let requests = fixture.server.requests(9);
+    assert!(requests[4].starts_with(b"POST /auth/token "));
+    // The access token of the sign-in serves the first refresh.
+    assert_state_requests(&requests[5..], "access-token");
+}
+
+#[task::test]
+async fn asks_for_the_code_of_the_second_factor() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(None).await;
+    let guest = fixture.launch().await;
+    wait_label(manager, &text("settings.title")).await;
+    wait_settings_ready(manager).await;
+    type_into(manager, &text("settings.user_name"), "olivia").await;
+    type_into(manager, &text("settings.password"), "factor").await;
+    focus_button(manager, &text("settings.sign_in")).await;
+    tap(manager, &text("settings.sign_in")).await;
+    wait_label(manager, &text("settings.code_needed")).await;
+    assert!(has_focus(manager, &text("settings.code")).await);
+    // Save without the code asks for it and makes no request.
+    tap(manager, &text("settings.save")).await;
+    xila::task::sleep(Duration::from_millis(60)).await;
+    wait_label(manager, &text("settings.code_needed")).await;
+    fixture.server.requests(2);
+    type_into(manager, &text("settings.code"), "123456").await;
+    tap(manager, &text("settings.sign_in")).await;
+    wait_label(manager, &text("settings.signed_in")).await;
+    assert_token_not_shown(manager, "5ec2e7").await;
+    // Nothing is stored before Save.
+    tap(manager, &text("settings.cancel")).await;
+    wait_no_label(manager, &text("settings.title")).await;
+    close_and_join(manager, guest).await;
+    fixture.server.requests(4);
+}
+
+#[task::test]
+async fn a_sign_in_stays_with_its_server() {
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(None).await;
+    let guest = fixture.launch().await;
+    wait_label(manager, &text("settings.title")).await;
+    wait_settings_ready(manager).await;
+    let sign_in = text("settings.sign_in");
+    let url = text("settings.url");
+    type_into(manager, &text("settings.user_name"), "olivia").await;
+    type_into(manager, &text("settings.password"), "factor").await;
+    tap(manager, &sign_in).await;
+    wait_label(manager, &text("settings.code_needed")).await;
+    // The code does not go to another server.
+    type_into(manager, &url, "http://other.local").await;
+    type_into(manager, &text("settings.code"), "123456").await;
+    tap(manager, &sign_in).await;
+    wait_label(manager, &text("errors.wrong_password")).await;
+    fixture.server.requests(2);
+
+    // Neither does the token of a complete sign-in.
+    type_into(manager, &text("settings.password"), "secret").await;
+    tap(manager, &sign_in).await;
+    wait_label(manager, &text("settings.signed_in")).await;
+    type_into(manager, &url, "http://third.local").await;
+    tap(manager, &text("settings.save")).await;
+    wait_label(manager, &text("errors.token_for_new_server")).await;
+    // The fields for another sign-in show again.
+    assert!(!is_hidden(manager, &sign_in).await);
+    close_and_join(manager, guest).await;
+    fixture.server.requests(5);
+    assert_eq!(fixture.read_file(CONFIGURATION_PATH).await, CONFIGURATION);
+}
+
+/// With a refused token, only the reload button makes a new request.
+async fn assert_refused(fixture: &Fixture, error: &str) {
+    let manager = fixture.manager;
+    let error = text(error);
+    wait_label(manager, &error).await;
+    wait_refresh_finished(manager).await;
+    fixture.server.requests(1);
+    tap_switch(manager).await;
+    xila::task::sleep(Duration::from_millis(300)).await;
+    wait_refresh_finished(manager).await;
+    fixture.server.requests(1);
+
+    fixture.server.hold_next_response();
+    tap(manager, "\u{F021}").await;
+    fixture.server.wait_for_held_response("").await;
+    fixture.server.release_response();
+    wait_refresh_finished(manager).await;
+    wait_label(manager, &error).await;
+
+    // The settings show the fields for another token.
+    fixture.open_settings().await;
+    wait_label(manager, &text("settings.hide")).await;
+    wait_no_label(manager, &text("settings.token_set")).await;
+    fixture.server.requests(2);
+}
+
+#[task::test]
+async fn refused_refresh_token_waits_for_the_user() {
+    let fixture = Fixture::new().await;
+    fixture.server.set_token_answer(Some(TOKEN_ENDED));
+    fixture.configure(Some(b"refresh:5ec2e7")).await;
+    let guest = fixture.launch().await;
+    assert_refused(&fixture, "errors.sign_in_ended").await;
+    close_and_join(fixture.manager, guest).await;
+}
+
+#[task::test]
+async fn refused_long_lived_token_waits_for_the_user() {
     let fixture = Fixture::new().await;
     fixture.configure(Some(b"bad-token\n")).await;
     let guest = fixture.launch().await;
-    wait_label(fixture.manager, &text("errors.unauthorized")).await;
-    wait_refresh_finished(fixture.manager).await;
-    close_and_join(fixture.manager, guest).await;
+    assert_refused(&fixture, "errors.unauthorized").await;
+
+    // A corrected address with the same token makes a new request.
+    let manager = fixture.manager;
+    type_into(manager, &text("settings.url"), "http://other.local").await;
+    type_into(manager, &text("settings.token"), "bad-token").await;
+    tap(manager, &text("settings.save")).await;
+    wait_no_label(manager, &text("settings.title")).await;
+    wait_refresh_finished(manager).await;
+    close_and_join(manager, guest).await;
+    let requests = fixture.server.requests(3);
+    let request = core::str::from_utf8(&requests[2]).unwrap();
+    assert!(request.contains("\r\nHost: other.local\r\n"), "{request}");
+}
+
+/// The shortest refresh period is 10 seconds, so this test needs 21 seconds.
+#[task::test]
+async fn periodic_refresh_continues_after_a_fault_and_stops_at_a_refusal() {
+    const PERIOD: Duration = Duration::from_millis(10_500);
+    const STORED: &[u8] = b"refresh:5ec2e7";
+    let fixture = Fixture::new().await;
+    let manager = fixture.manager;
+    fixture.configure(Some(STORED)).await;
+    let configuration = String::from_utf8(CONFIGURATION.to_vec()).unwrap();
+    let configuration = configuration.replace("86400", "10");
+    fixture
+        .write_file(CONFIGURATION_PATH, configuration.as_bytes())
+        .await;
+    fixture.server.set_token_answer(Some(BAD_GATEWAY));
+    let guest = fixture.launch().await;
+    let fault = text("errors.http").replace("{status}", "502");
+    wait_label(manager, &fault).await;
     fixture.server.requests(1);
+
+    fixture.server.set_token_answer(Some(TOKEN_ENDED));
+    xila::task::sleep(PERIOD).await;
+    wait_label(manager, &text("errors.sign_in_ended")).await;
+    fixture.server.requests(2);
+    xila::task::sleep(PERIOD).await;
+    fixture.server.requests(2);
+    assert_eq!(fixture.read_file(TOKEN_PATH).await, STORED);
+
+    fixture.server.set_token_answer(None);
+    tap(manager, "\u{F021}").await;
+    wait_label(manager, "Living room").await;
+    wait_refresh_finished(manager).await;
+    close_and_join(manager, guest).await;
+    assert_state_requests(&fixture.server.requests(7)[3..], "access-token");
 }
 
 #[task::test]
@@ -1108,7 +1346,7 @@ async fn saved_token_is_not_sent_to_another_server() {
     fixture.server.requests(4);
     assert_eq!(fixture.read_file(CONFIGURATION_PATH).await, CONFIGURATION);
 
-    tap(manager, &text("settings.replace")).await;
+    // The settings show the empty field after the error.
     wait_label(manager, &text("settings.hide")).await;
     type_into(manager, &text("settings.token"), "other-token").await;
     tap(manager, &text("settings.save")).await;

@@ -17,6 +17,7 @@ use home_assistant::{
     error::Error,
     net::{Endpoint, device::Devices},
     service,
+    sign_in::Access,
     state::{Control, Domain, EntityState, controls},
     storage::Storage,
     text::{age, error_message, invalid_message},
@@ -63,8 +64,9 @@ pub struct Interface {
     /// The parsed configuration that failed validation, kept as the draft of
     /// the settings when they open at start.
     setup_draft: Option<Configuration>,
-    /// The long-lived access token of the token file.
+    /// The token of the token file.
     token: Option<String>,
+    access: Access,
     header: ObjectHandle,
     status: ObjectHandle,
     refresh_button: ObjectHandle,
@@ -137,6 +139,7 @@ impl Interface {
                 configuration: None,
                 setup_draft: None,
                 token: None,
+                access: Access::default(),
                 header,
                 status,
                 refresh_button,
@@ -221,7 +224,11 @@ impl Interface {
         self.send_targets()?;
         let draft = self.configuration.as_ref().or(self.setup_draft.as_ref());
         let token = self.token.as_deref();
-        let settings = unsafe { Settings::open(self.window, draft, token)? };
+        // The settings ask for a new token when the server refused this one. A
+        // blocked address does not make the token bad.
+        let refusal = self.refusal();
+        let replace = refusal.is_some_and(|error| *error != Error::SignInBlocked);
+        let settings = unsafe { Settings::open(self.window, draft, token, replace)? };
         // The settings fill the window: the header, the notice and the card
         // grid hide while they are open.
         unsafe {
@@ -466,7 +473,11 @@ impl Interface {
         let results = match &self.configuration {
             Some(configuration) => {
                 let entities = self.entities.clone();
-                api::refresh_states(&mut Devices, configuration, &token, &entities)
+                Endpoint::parse(&configuration.url)
+                    .and_then(|endpoint| self.access.bearer(&mut Devices, &endpoint, &token))
+                    .and_then(|token| {
+                        api::refresh_states(&mut Devices, configuration, token, &entities)
+                    })
             }
             None => return Ok(()),
         };
@@ -482,7 +493,12 @@ impl Interface {
                 return Ok(());
             }
         };
-        self.error = None;
+        // The refresh stops at a refused token, and copies the error to the end.
+        let refused = matches!(results.last(), Some(Err(Error::Unauthorized)));
+        if refused {
+            self.refuse();
+        }
+        self.error = refused.then_some(Error::Unauthorized);
         for index in 0..self.entities.len() {
             match results.get(index).cloned().unwrap_or(Err(Error::Network)) {
                 Ok(entity_state) => {
@@ -503,9 +519,29 @@ impl Interface {
         Ok(())
     }
 
-    /// The period counts from the end of the refresh.
+    fn endpoint(&self) -> Option<Endpoint> {
+        Endpoint::parse(&self.configuration.as_ref()?.url).ok()
+    }
+
+    /// Why the server refused the saved token, `None` if it did not.
+    fn refusal(&self) -> Option<&Error> {
+        self.access
+            .refusal(&self.endpoint()?, self.token.as_deref()?)
+    }
+
+    /// Records a 401 answer to a request with the saved token.
+    fn refuse(&mut self) {
+        if let (Some(endpoint), Some(token)) = (self.endpoint(), &self.token) {
+            self.access.refuse(&endpoint, token);
+        }
+    }
+
+    /// The period counts from the end of the refresh. With a refused token,
+    /// only the user starts a refresh: Home Assistant counts each refused
+    /// request, and can ban the address of the device.
     fn finish_refresh(&mut self, period: u32) {
-        self.next_refresh = Some(Instant::now() + Duration::from_secs(u64::from(period)));
+        let period = Duration::from_secs(u64::from(period));
+        self.next_refresh = self.refusal().is_none().then(|| Instant::now() + period);
         self.shown_status.clear();
     }
 
@@ -615,16 +651,18 @@ impl Interface {
         let result = match (Endpoint::parse(&configuration.url), &self.token) {
             (Err(error), _) => Err(error),
             (Ok(_), None) => Err(Error::MissingToken),
-            (Ok(endpoint), Some(token)) => api::call_service(
-                &mut Devices,
-                &endpoint,
-                token,
-                domain_of(entity_id),
-                service,
-                body,
-            ),
+            (Ok(endpoint), Some(token)) => self
+                .access
+                .bearer(&mut Devices, &endpoint, token)
+                .and_then(|token| {
+                    let domain = domain_of(entity_id);
+                    api::call_service(&mut Devices, &endpoint, token, domain, service, body)
+                }),
         };
         if let Err(error) = result {
+            if error == Error::Unauthorized {
+                self.refuse();
+            }
             self.action_error = Some(error);
         }
     }
@@ -715,6 +753,7 @@ impl Interface {
         if let Some(settings) = &mut self.settings {
             let mut context = Context {
                 storage: self.storage.as_ref(),
+                access: &mut self.access,
                 close_requested: &mut self.close_requested,
             };
             match unsafe { settings.handle(code, target, &mut context)? } {
@@ -737,6 +776,7 @@ impl Interface {
             return self.open_settings();
         }
         if target == self.refresh_button {
+            self.access.retry();
             if self.send_due.is_some() {
                 return self.send_targets();
             }
@@ -791,6 +831,7 @@ impl Interface {
             {
                 let mut context = Context {
                     storage: self.storage.as_ref(),
+                    access: &mut self.access,
                     close_requested: &mut self.close_requested,
                 };
                 unsafe { settings.poll_import(&mut context)? };
