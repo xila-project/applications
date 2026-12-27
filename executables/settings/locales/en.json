@@ -15,7 +15,8 @@
       "dns_server": "DNS server"
     },
     "status": {
-      "no_interfaces": "No network interface"
+      "no_interfaces": "No network interface",
+      "read_only": "Only an administrator can change this interface."
     },
     "address": {
       "mode_dhcp": "Address from DHCP",

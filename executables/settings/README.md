@@ -91,6 +91,10 @@ submission or dismissal; Settings saves no network profiles or credentials.
 Unsupported authentication methods are displayed but cannot be selected for
 connection. See the native example's `--mock-wifi` mode for hardware-free testing.
 
+Settings opens an interface for reading and writing. If the mode of its device
+node does not let the user write, Settings opens it only to read. The panel then
+shows the state of the interface and disables the controls that change it.
+
 ## Package upgrades
 
 The `package-upgrade-count` Cargo feature adds **Upgrades** to the About tab. It

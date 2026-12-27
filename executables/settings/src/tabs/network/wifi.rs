@@ -20,6 +20,7 @@ use xila_network_control::read_when_free;
 
 pub(crate) struct WifiPanel {
     file: File<'static>,
+    can_change: bool,
     capabilities: WifiCapabilities,
     radio: *mut lvgl::lv_obj_t,
     scan: *mut lvgl::lv_obj_t,
@@ -69,13 +70,15 @@ fn read_station_capabilities(
 }
 
 impl WifiPanel {
-    /// Fill `page` with the panel. `page` is live and empty.
+    /// Fill `page`, which is live, with the panel. Without write access, `file`
+    /// gives a panel that shows the state only.
     pub fn new(
         page: *mut lvgl::lv_obj_t,
         file: File<'static>,
         capabilities: WifiCapabilities,
     ) -> Result<Self> {
         let mut panel = Self {
+            can_change: super::can_change(&file),
             file,
             capabilities,
             radio: null_mut(),
@@ -131,6 +134,25 @@ impl WifiPanel {
             let _ = self.control(START_WIFI_SCAN, &WifiScanConfiguration::default());
             self.refresh();
         }
+    }
+    /// Check that the controls and the commands follow the access of the user.
+    /// The caller holds the graphics lock.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn assert_can_change(&mut self, expected: bool) {
+        self.refresh();
+        assert_eq!(
+            self.control(GET_WIFI_RADIO_STATE, &()),
+            Ok(WifiRadioState::ON)
+        );
+        for object in [self.radio, self.scan] {
+            // SAFETY: the caller holds the graphics lock, and the panel is live.
+            let disabled =
+                unsafe { lvgl::lv_obj_has_state(object, lvgl::lv_state_t_LV_STATE_DISABLED) };
+            assert_eq!(disabled, !expected);
+        }
+        let result = self.control(START_WIFI_SCAN, &WifiScanConfiguration::default());
+        let refused = Err(xila::io_error::Kind::BadDescriptor);
+        assert_eq!(result, if expected { Ok(()) } else { refused });
     }
     #[cfg(feature = "first-boot-assistant")]
     pub fn is_connected(&mut self) -> bool {
@@ -248,13 +270,16 @@ impl WifiPanel {
         });
         unsafe {
             lvgl::lv_obj_set_state(self.radio, lvgl::LV_STATE_CHECKED, enabled);
-            disabled(self.scan, !enabled || busy);
             disabled(self.networks, !enabled || busy || self.count == 0);
-            disabled(self.password, !enabled || busy || !secured || !supported);
-            disabled(self.connect, !enabled || busy || !supported);
+            // The list above only selects the network that the details show.
+            let locked = !enabled || busy || !self.can_change;
+            disabled(self.radio, !self.can_change);
+            disabled(self.scan, locked);
+            disabled(self.password, locked || !secured || !supported);
+            disabled(self.connect, locked || !supported);
             disabled(
                 self.disconnect,
-                !enabled || busy || connection != WifiConnectionState::CONNECTED,
+                locked || connection != WifiConnectionState::CONNECTED,
             );
             lvgl::lv_label_set_text(self.status, text.as_ptr());
             let info = if connection == WifiConnectionState::CONNECTED {
@@ -403,7 +428,10 @@ fn check(object: *mut lvgl::lv_obj_t) -> Result<*mut lvgl::lv_obj_t> {
         Ok(object)
     }
 }
-unsafe fn label(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::lv_obj_t> {
+pub(super) unsafe fn label(
+    parent: *mut lvgl::lv_obj_t,
+    text: &CStr,
+) -> Result<*mut lvgl::lv_obj_t> {
     unsafe {
         let object = check(lvgl::lv_label_create(parent))?;
         lvgl::lv_obj_set_width(object, lvgl::lv_pct(100));
@@ -424,6 +452,7 @@ unsafe fn button(parent: *mut lvgl::lv_obj_t, text: &CStr) -> Result<*mut lvgl::
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use xila::file_system::AccessFlags;
     pub async fn exercise_ui(
         context: &'static xila::executable::ExecutableContext,
         graphics: &'static xila::graphics::Manager,
@@ -464,9 +493,13 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        let file = super::super::open_interface(context.virtual_file_system, "wlan0")
-            .await
-            .unwrap();
+        let file = super::super::open_interface(
+            context.virtual_file_system,
+            "wlan0",
+            AccessFlags::READ_WRITE,
+        )
+        .await
+        .unwrap();
         let (mut window, mut panel) = {
             let mut lock = graphics.lock().await;
             let window = core::mem::ManuallyDrop::new(

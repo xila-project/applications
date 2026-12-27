@@ -9,7 +9,7 @@
 use alloc::boxed::Box;
 use xila::executable::ExecutableContext;
 #[cfg(feature = "network-settings")]
-use xila::file_system::Path;
+use xila::file_system::{AccessFlags, Path};
 use xila::graphics::{self, EventKind, OwnedWindow, fonts, lvgl, page, theme};
 use xila::internationalization::t;
 use xila::log;
@@ -372,8 +372,11 @@ async fn find_station(
         if entry.name == "." || entry.name == ".." {
             continue;
         }
-        // A broken interface must not hide a good one.
-        let Ok(mut file) = tabs::network::open_interface(file_system, &entry.name).await else {
+        // A broken interface, or one that the user cannot change, must not hide a
+        // good one.
+        let Ok(mut file) =
+            tabs::network::open_interface(file_system, &entry.name, AccessFlags::READ_WRITE).await
+        else {
             continue;
         };
         if let Ok(Some(capabilities)) = station_capabilities(&mut file).await {
@@ -427,6 +430,23 @@ pub(crate) mod tests {
 
         #[cfg(feature = "network-settings")]
         {
+            // The assistant configures an interface only for a user who can
+            // change it. The first account is in the group of the node.
+            crate::tabs::network::tests::restrict_changes(context, "/devices/network/wlan0").await;
+            let administrator = context
+                .users_manager
+                .get_user_identifier("administrator")
+                .unwrap();
+            let guest = crate::tabs::network::tests::add_guest(context);
+            for (user, found) in [
+                (administrator, true),
+                (guest, false),
+                (UserIdentifier::ROOT, true),
+            ] {
+                context.task_manager.set_user(task, user).unwrap();
+                assert_eq!(find_station(context).await.unwrap().is_some(), found);
+            }
+
             // A drop during the Wi-Fi step takes the graphics lock by itself.
             let assistant = FirstBootAssistant::open(context).await.unwrap().unwrap();
             assert!(matches!(assistant.step, Some(Step::WiFi { .. })));

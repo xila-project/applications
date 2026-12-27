@@ -15,7 +15,8 @@
       "dns_server": "DNS サーバー"
     },
     "status": {
-      "no_interfaces": "ネットワークインターフェースがありません"
+      "no_interfaces": "ネットワークインターフェースがありません",
+      "read_only": "このインターフェースを変更できるのは管理者だけです。"
     },
     "address": {
       "mode_dhcp": "DHCP のアドレス",

@@ -15,6 +15,7 @@ use xila::{
     file_system::{AccessFlags, Path},
     graphics::{self, Event, EventKind, lvgl, symbol},
     internationalization::t,
+    io_error::Kind,
     log,
     network::{self, InterfaceKind},
     virtual_file_system::{Directory, File, VirtualFileSystem},
@@ -52,7 +53,8 @@ impl NetworkTab {
         interface_name: &str,
     ) -> Result<Option<(InterfaceKind, bool)>> {
         let virtual_file_system = &self.context.virtual_file_system;
-        let mut file = open_interface(virtual_file_system, interface_name).await?;
+        let mut file =
+            open_interface(virtual_file_system, interface_name, AccessFlags::Read).await?;
         let mut status = None;
         let result = read_when_free(&mut || {
             status = read_kind_status(&mut file)?;
@@ -81,8 +83,11 @@ impl NetworkTab {
                 continue;
             }
 
-            let Some((kind, is_up)) = self.get_interface_kind_status(&entry.name).await? else {
-                continue;
+            let (kind, is_up) = match self.get_interface_kind_status(&entry.name).await {
+                Ok(Some(status)) => status,
+                // A protocol client, or a node with a mode for other users.
+                Ok(None) | Err(Error::VirtualFileSystem(Kind::PermissionDenied)) => continue,
+                Err(error) => return Err(error),
             };
 
             log::information!(
@@ -314,19 +319,20 @@ fn read_kind_status(file: &mut File<'_>) -> xila::io_error::Result<Option<(Inter
     let file = file.as_synchronous_file_mut();
     let kind = match file.control(network::GET_KIND, &()) {
         Ok(kind) => kind,
-        Err(xila::io_error::Kind::Unsupported) => return Ok(None),
+        Err(Kind::Unsupported) => return Ok(None),
         Err(error) => return Err(error),
     };
     // Unknown payload bytes are invalid, as in the shell commands.
-    let kind = InterfaceKind::try_from(kind).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
+    let kind = InterfaceKind::try_from(kind).map_err(|_| Kind::InvalidArgument)?;
     let up = file.control(network::IS_LINK_UP, &())?;
-    let up = bool::try_from(up).map_err(|_| xila::io_error::Kind::InvalidArgument)?;
+    let up = bool::try_from(up).map_err(|_| Kind::InvalidArgument)?;
     Ok(Some((kind, up)))
 }
 
 pub async fn open_interface<'a>(
     virtual_file_system: &'a VirtualFileSystem,
     interface: &str,
+    access: AccessFlags,
 ) -> Result<File<'a>> {
     let task_manager = virtual_file_system.task_manager();
 
@@ -336,15 +342,64 @@ pub async fn open_interface<'a>(
         .join(Path::from_str(interface))
         .ok_or(Error::FailedToCreateUiElement)?;
 
-    let file = File::open(
-        virtual_file_system,
-        task,
-        &path,
-        AccessFlags::READ_WRITE.into(),
-    )
-    .await?;
+    Ok(File::open(virtual_file_system, task, &path, access.into()).await?)
+}
 
-    Ok(file)
+/// Open an interface to change it, or only to read it when the mode of its node
+/// does not let the user write. [`can_change`] tells which one.
+async fn open_interface_for_panel<'a>(
+    virtual_file_system: &'a VirtualFileSystem,
+    interface: &str,
+) -> Result<File<'a>> {
+    match open_interface(virtual_file_system, interface, AccessFlags::READ_WRITE).await {
+        Err(Error::VirtualFileSystem(Kind::PermissionDenied)) => {
+            open_interface(virtual_file_system, interface, AccessFlags::Read).await
+        }
+        result => result,
+    }
+}
+
+/// Core refuses the commands that change an interface on a file without write
+/// access. The panels then show the state only.
+fn can_change(file: &File<'_>) -> bool {
+    file.get_access()
+        .is_ok_and(|access| access.contains(AccessFlags::Write))
 }
 
 pub(crate) mod wifi;
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod tests {
+    use xila::{
+        file_system::Permissions,
+        users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER},
+    };
+
+    /// Register an account that is only in its own group. An open needs the
+    /// primary group of the user, thus an identifier alone is not sufficient.
+    pub(crate) fn add_guest(context: &xila::executable::ExecutableContext) -> UserIdentifier {
+        let (user, group) = (UserIdentifier::new(1001), GroupIdentifier::new(1001));
+        let users = context.users_manager;
+        users.add_group(group, "guest", &[user]).unwrap();
+        users.add_user(user, "guest", group, "/").unwrap();
+        user
+    }
+
+    /// Let each user read the node, and only root and the `sudo` group change
+    /// it. The task runs as root.
+    pub(crate) async fn restrict_changes(
+        context: &xila::executable::ExecutableContext,
+        path: &str,
+    ) {
+        let files = context.virtual_file_system;
+        let task = context.task_manager.get_current_task_identifier().await;
+        files
+            .set_ownership(task, path, None, Some(SUDO_GROUP_IDENTIFIER))
+            .await
+            .unwrap();
+        files
+            .set_permissions(task, path, Permissions::from_octal(0o664).unwrap())
+            .await
+            .unwrap();
+    }
+}
