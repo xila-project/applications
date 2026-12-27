@@ -60,6 +60,11 @@ impl VirtualStorage {
     }
 }
 
+// The fixed parts of the messages, for a program that must recognize a problem.
+pub(crate) const WRITE: &str = "cannot write";
+#[cfg(any(feature = "fleet", feature = "package-rollback"))]
+pub(crate) const OTHER_ARCHIVE: &str = "another archive than the pinned one";
+
 fn error(context: &str, path: &str, detail: impl core::fmt::Display) -> String {
     format!("{context} {path}: {detail}")
 }
@@ -126,12 +131,12 @@ impl Storage for VirtualStorage {
                 })
                 .is_ok()
         {
-            return Err(error("cannot write", path, "injected failure"));
+            return Err(error(WRITE, path, "injected failure"));
         }
         // Writes everything, then closes the file, which flushes it.
         File::write_to_path(self.vfs, self.task, Path::from_str(path), bytes)
             .await
-            .map_err(|e| error("cannot write", path, e))
+            .map_err(|e| error(WRITE, path, e))
     }
 
     async fn list(&mut self, path: &str) -> Result<Vec<String>, String> {
@@ -211,9 +216,7 @@ impl Session {
     /// Refuse an archive that is not the pinned one.
     pub fn check_archive(&self, sha256: &str) -> Result<(), String> {
         match &self.pinned_archive {
-            Some(expected) if expected != sha256 => {
-                Err("another archive than the pinned one".into())
-            }
+            Some(expected) if expected != sha256 => Err(OTHER_ARCHIVE.into()),
             _ => Ok(()),
         }
     }

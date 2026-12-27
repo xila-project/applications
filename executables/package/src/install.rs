@@ -55,6 +55,18 @@ use crate::{
 pub const INSTALLED_ROOT: &str = "/applications/bundles";
 static NEXT_STAGING: AtomicUsize = AtomicUsize::new(1);
 
+// The fixed parts of the messages, for a program that must recognize a problem.
+pub(crate) const CREATE_DIRECTORY: &str = "cannot create directory";
+pub(crate) const CREATE_FILE: &str = "cannot create package file";
+pub(crate) const CREATE_STAGING: &str = "cannot create package staging directory";
+pub(crate) const WRITE_FAILED: &str = "package write failed";
+pub(crate) const WRITE_STALLED: &str = "package write stalled";
+pub(crate) const NOT_WASI: &str = "package is not a WASI Preview 1 application";
+#[cfg(not(feature = "package-services"))]
+pub(crate) const HAS_SERVICES: &str = "package has services, which this firmware cannot install";
+pub(crate) const PACKAGE_MISMATCH: &str = "package differs from its registry entry";
+pub(crate) const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
+
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
     format!("{context}: {detail}")
 }
@@ -77,7 +89,7 @@ async fn ensure_directory(
                 Err(format!("not a directory: {path}"))
             }
         }
-        Err(e) => Err(error("cannot create directory", e)),
+        Err(e) => Err(error(CREATE_DIRECTORY, e)),
     }
 }
 
@@ -114,7 +126,7 @@ async fn open_target(
         ),
     )
     .await
-    .map_err(|e| error("cannot create package file", e))
+    .map_err(|e| error(CREATE_FILE, e))
 }
 
 async fn write_all(file: &mut File<'_>, bytes: &[u8]) -> Result<(), String> {
@@ -123,9 +135,9 @@ async fn write_all(file: &mut File<'_>, bytes: &[u8]) -> Result<(), String> {
         let count = file
             .write(&bytes[offset..])
             .await
-            .map_err(|e| error("package write failed", e))?;
+            .map_err(|e| error(WRITE_FAILED, e))?;
         if count == 0 {
-            return Err("package write stalled".into());
+            return Err(WRITE_STALLED.into());
         }
         offset += count;
     }
@@ -223,18 +235,20 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     let native_package = is_native(manifest.target());
     if !native_package {
         if manifest.target() != WASM_TARGET {
-            return Err("package is not a WASI Preview 1 application".into());
+            return Err(NOT_WASI.into());
         }
     } else if !target_compatible(manifest.target(), device) {
         return Err(format!(
-            "package targets {}, this device runs {device} and {WASM_TARGET}",
-            manifest.target()
+            concat!(text!(targets), "{}, this device runs {} and {}"),
+            manifest.target(),
+            device,
+            WASM_TARGET
         ));
     }
     let running = running_xila_version();
     if !xila_package_manifest::compatible(manifest.xila_version(), running) {
         return Err(format!(
-            "package requires Xila {}, running Xila {}",
+            concat!(text!(requires), "{}, running Xila {}"),
             manifest.xila_version(),
             running
         ));
@@ -245,7 +259,7 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
         // Without its services, the package installs but does not work.
         #[cfg(not(feature = "package-services"))]
         if file.path.starts_with("services/") && file.path.ends_with(".json") {
-            return Err("package has services, which this firmware cannot install".into());
+            return Err(HAS_SERVICES.into());
         }
         // A native executable has no extension convention; `.wasm` marks WebAssembly.
         has_program |= xila_package_manifest::is_bundle_executable(&file.path)
@@ -323,7 +337,7 @@ impl Blocks<'_> {
             let chunk = self
                 .verifier
                 .extract(&self.block)
-                .map_err(|e| format!("package rejected: {e:?}"))?;
+                .map_err(|e| format!(concat!(text!(archive_rejected), "{:?}"), e))?;
             if let Some(chunk) = chunk {
                 return Ok(Some(Part {
                     first: chunk.first,
@@ -430,7 +444,7 @@ async fn extract(
             let manifest = blocks
                 .verifier
                 .finish()
-                .map_err(|e| format!("package verification failed: {e:?}"))?;
+                .map_err(|e| format!(concat!(text!(verification), "{:?}"), e))?;
             if !checked {
                 // A package without files has no executable.
                 check_compatibility(&manifest, RUNNING_TARGET)?;
@@ -622,7 +636,7 @@ async fn new_staging(
                 return Ok((name, path));
             }
             Err(xila::io_error::Kind::AlreadyExists) => continue,
-            Err(e) => return Err(error("cannot create package staging directory", e)),
+            Err(e) => return Err(error(CREATE_STAGING, e)),
         }
     }
     Err("could not allocate a staging directory".into())
@@ -666,8 +680,6 @@ async fn developer_key(
 
 pub(crate) const CAPABILITIES_REFUSED: &str =
     "package requests capabilities; installation policy is not implemented";
-
-pub(crate) const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
 
 /// Where an archive comes from, and what authenticates it.
 pub enum Source<'a> {
@@ -727,7 +739,7 @@ pub async fn install_verified(
         if let Some(entry) = entry {
             entry
                 .check_indexed_manifest(&manifest)
-                .map_err(|_| "package differs from its registry entry".to_string())?;
+                .map_err(|_| PACKAGE_MISMATCH.to_string())?;
         }
         #[cfg(feature = "package-rollback")]
         session.check_archive(&hexadecimal(&digest))?;

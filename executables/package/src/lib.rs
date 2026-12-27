@@ -5,6 +5,9 @@ xila::internationalization::i18n!("locales");
 #[cfg(test)]
 extern crate std;
 
+#[macro_use]
+mod text;
+
 mod cli;
 #[cfg(feature = "code-store")]
 pub mod code_store;
