@@ -215,6 +215,9 @@ async fn fixture() -> (
 #[task::test]
 async fn a_locked_account_and_an_invented_name_have_the_same_work() {
     let (context, time) = fixture().await;
+    // `alice` has no record, so each password is wrong.
+    let wrong = alloc::format!("{:?}", std::time::Instant::now());
+    let (empty, wrong) = wrong.split_at(0);
     let login = async |name: &str, password: &str| {
         DERIVATIONS.set(0);
         let result = authenticate_network_login(&context, time, name, password).await;
@@ -223,19 +226,19 @@ async fn a_locked_account_and_an_invented_name_have_the_same_work() {
 
     for name in ["alice", "absent"] {
         for _ in 0..FAILURES_BEFORE_DELAY {
-            assert_eq!(login(name, "wrong").await, (false, 1));
+            assert_eq!(login(name, wrong).await, (false, 1));
         }
-        assert_eq!(login(name, "wrong").await, (true, 1));
-        assert_eq!(login(name, "").await, (true, 0));
+        assert_eq!(login(name, wrong).await, (true, 1));
+        assert_eq!(login(name, empty).await, (true, 0));
     }
 
     // Other names displace the count of the invented name only. The answers
     // differ, and a remote client must not see that in their time.
     for name in 0..MAXIMUM_ENTRIES {
-        login(&alloc::format!("other{name}"), "wrong").await;
+        login(&alloc::format!("other{name}"), wrong).await;
     }
-    assert_eq!(login("alice", "wrong").await, (true, 1));
-    assert_eq!(login("absent", "wrong").await, (false, 1));
+    assert_eq!(login("alice", wrong).await, (true, 1));
+    assert_eq!(login("absent", wrong).await, (false, 1));
 }
 
 #[test]
