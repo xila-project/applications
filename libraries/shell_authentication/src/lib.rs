@@ -20,6 +20,9 @@ const INACTIVE_LIMIT: Duration = Duration::from_secs(10 * 60);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Account {
     Registered(UserIdentifier),
+    /// An account in the logins over the network. These logins have their own
+    /// count, so that a remote client cannot refuse the login on the console.
+    Network(UserIdentifier),
     Unknown(u32),
 }
 
@@ -109,13 +112,19 @@ impl Limiter {
         } else if self.entries.len() == MAXIMUM_ENTRIES {
             // An unknown name has no password to find, so its count gives way.
             // If not, invented names could refuse the login of each account.
-            let (_, index) = self
+            // The count of a network login gives way to the console only.
+            let console = matches!(account, Account::Registered(_));
+            let (_, _, index) = self
                 .entries
                 .iter()
                 .enumerate()
                 .filter_map(|(index, entry)| Some((entry.as_ref()?, index)))
-                .filter(|(entry, _)| !entry.active && matches!(entry.account, Account::Unknown(_)))
-                .map(|(entry, index)| (entry.last_failure, index))
+                .filter(|(entry, _)| !entry.active)
+                .filter_map(|(entry, index)| match entry.account {
+                    Account::Unknown(_) => Some((false, entry.last_failure, index)),
+                    Account::Network(_) if console => Some((true, entry.last_failure, index)),
+                    _ => None,
+                })
                 .min()
                 .ok_or(Refusal::Busy)?;
             self.entries[index] = Some(Entry::new(account));
@@ -212,25 +221,81 @@ pub enum LoginError {
 }
 
 /// Verify the credentials after checking the shared retry limit.
+///
+/// Each refused password that is not empty costs one key derivation. An absent,
+/// disabled or locked account thus needs about the time of a wrong password.
 pub async fn authenticate_login(
     context: &authentication::Context<'_>,
     time: &time::Manager<'_>,
     name: &str,
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
+    authenticate(context, time, name, password, Account::Registered).await
+}
+
+/// Verify the credentials of a remote client, as [`authenticate_login`] does.
+///
+/// The failures count only for the logins over the network.
+pub async fn authenticate_network_login(
+    context: &authentication::Context<'_>,
+    time: &time::Manager<'_>,
+    name: &str,
+    password: &str,
+) -> Result<UserIdentifier, LoginError> {
+    authenticate(context, time, name, password, Account::Network).await
+}
+
+async fn authenticate(
+    context: &authentication::Context<'_>,
+    time: &time::Manager<'_>,
+    name: &str,
+    password: &str,
+    registered: fn(UserIdentifier) -> Account,
+) -> Result<UserIdentifier, LoginError> {
     let account = match context.users_manager.get_user_identifier(name) {
-        Ok(user) => Account::Registered(user),
+        Ok(user) => registered(user),
         Err(_) => Account::unknown(name),
     };
     let now = time.monotonic_now();
-    let attempt = Attempt::admit(account, now).map_err(|_| LoginError::Wait)?;
+    let Ok(attempt) = Attempt::admit(account, now) else {
+        // The limit can forget an invented name before an account. A fast
+        // refusal would then show that the account exists.
+        derive_for_nothing(password);
+        return Err(LoginError::Wait);
+    };
     attempt.record_failure(now);
     let result = authentication::user::authenticate_user(context, name, password).await;
+    if skipped_derivation(&result) {
+        derive_for_nothing(password);
+    }
     // A seeded account has no password to verify. Leave it free to set one.
     if matches!(result, Ok(_) | Err(authentication::Error::PasswordNotSet)) {
         attempt.record_success();
     }
     result.map_err(LoginError::Authentication)
+}
+
+/// Iterations of the password records that Core writes.
+const ITERATIONS: u32 = 2_000;
+
+/// Whether the check ended before it derived a key.
+fn skipped_derivation(result: &authentication::Result<UserIdentifier>) -> bool {
+    !matches!(result, Ok(_) | Err(authentication::Error::InvalidPassword))
+}
+
+/// Do the work of a password check without a record.
+///
+/// Core refuses an empty password of each account without a derivation.
+fn derive_for_nothing(password: &str) {
+    if password.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    tests::DERIVATIONS.with(|count| count.set(count.get() + 1));
+    let mut derived = [0; 32];
+    // Core uses a salt of the same length.
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &[0; 32], ITERATIONS, &mut derived);
+    core::hint::black_box(&derived);
 }
 
 /// Run `operation` in a short-lived task with the root identity and wait for

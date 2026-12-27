@@ -1,4 +1,15 @@
+extern crate std;
+
 use super::*;
+use alloc::{boxed::Box, string::String};
+use core::cell::Cell;
+
+testing_support::instantiate_global_allocator!();
+
+std::thread_local! {
+    /// Derivations of this test without a record.
+    pub(super) static DERIVATIONS: Cell<usize> = const { Cell::new(0) };
+}
 
 const ALICE: Account = Account::Registered(UserIdentifier::new(1));
 const BOB: Account = Account::Registered(UserIdentifier::new(2));
@@ -124,4 +135,118 @@ fn a_table_of_accounts_refuses_new_entries_until_a_slot_is_available() {
     assert_eq!(limiter.entries.len(), MAXIMUM_ENTRIES);
     assert_eq!(limiter.admit(ALICE, seconds(1)), Err(Refusal::Busy));
     assert!(limiter.admit(ALICE, INACTIVE_LIMIT).is_ok());
+}
+
+#[test]
+fn network_failures_do_not_refuse_the_console() {
+    let mut limiter = Limiter::new();
+    let network = Account::Network(UserIdentifier::new(1));
+    for at in [0, 1, 2] {
+        fail(&mut limiter, network, at);
+    }
+    assert_eq!(
+        limiter.admit(network, seconds(2)),
+        Err(Refusal::LockedOut(seconds(30)))
+    );
+    let console = limiter.admit(ALICE, seconds(2)).unwrap();
+    limiter.record_failure(console, seconds(2));
+    limiter.finish(console);
+
+    // A table of network counts gives way to the console, not to the network.
+    let mut limiter = Limiter::new();
+    for user in 0..MAXIMUM_ENTRIES as u16 {
+        let account = Account::Network(UserIdentifier::new(1000 + user));
+        fail(&mut limiter, account, 0);
+    }
+    assert_eq!(limiter.admit(network, seconds(1)), Err(Refusal::Busy));
+    assert!(limiter.admit(ALICE, seconds(1)).is_ok());
+}
+
+#[test]
+fn each_refusal_of_a_password_has_one_derivation() {
+    use authentication::Error;
+    for error in [
+        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
+        Error::LoginDisabled,
+        Error::PasswordNotSet,
+    ] {
+        assert!(skipped_derivation(&Err(error)));
+    }
+    // Core derived the key of these checks.
+    assert!(!skipped_derivation(&Ok(UserIdentifier::new(1))));
+    assert!(!skipped_derivation(&Err(Error::InvalidPassword)));
+}
+
+/// A context with the account `alice` in memory and no account records.
+async fn fixture() -> (
+    authentication::Context<'static>,
+    &'static time::Manager<'static>,
+) {
+    let task_manager = task::test_manager();
+    let users_manager = Box::leak(Box::new(users::Manager::new()));
+    users_manager
+        .add_user(
+            UserIdentifier::new(1000),
+            "alice",
+            GroupIdentifier::ROOT,
+            "/",
+        )
+        .unwrap();
+    let time = &*Box::leak(Box::new(
+        time::Manager::new(&testing_support::TimeDevice).unwrap(),
+    ));
+    let file_system = little_fs::FileSystem::new_format(
+        file_system::MemoryDevice::<512>::new_static(64 * 1024),
+        little_fs::Options::new(256),
+    )
+    .unwrap();
+    let virtual_file_system = Box::leak(Box::new(
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
+    ));
+    let context = authentication::Context {
+        virtual_file_system,
+        task_manager,
+        users_manager,
+        task: task_manager.get_current_task_identifier().await,
+    };
+    (context, time)
+}
+
+#[task::test]
+async fn a_locked_account_and_an_invented_name_have_the_same_work() {
+    let (context, time) = fixture().await;
+    let login = async |name: &str, password: &str| {
+        DERIVATIONS.set(0);
+        let result = authenticate_network_login(&context, time, name, password).await;
+        (matches!(result, Err(LoginError::Wait)), DERIVATIONS.get())
+    };
+
+    for name in ["alice", "absent"] {
+        for _ in 0..FAILURES_BEFORE_DELAY {
+            assert_eq!(login(name, "wrong").await, (false, 1));
+        }
+        assert_eq!(login(name, "wrong").await, (true, 1));
+        assert_eq!(login(name, "").await, (true, 0));
+    }
+
+    // Other names displace the count of the invented name only. The answers
+    // differ, and a remote client must not see that in their time.
+    for name in 0..MAXIMUM_ENTRIES {
+        login(&alloc::format!("other{name}"), "wrong").await;
+    }
+    assert_eq!(login("alice", "wrong").await, (true, 1));
+    assert_eq!(login("absent", "wrong").await, (false, 1));
+}
+
+#[test]
+fn the_derivation_has_the_iterations_of_the_records() {
+    let records =
+        authentication::offline::create_account_records("alice", "password", [0; 16], false)
+            .unwrap();
+    let hash = alloc::format!("pbkdf2-sha256${ITERATIONS}$");
+    assert!(
+        String::from_utf8(records.user_record)
+            .unwrap()
+            .contains(&hash)
+    );
 }

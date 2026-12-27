@@ -3106,12 +3106,20 @@ dependencies = [
 name = "xila-shell-authentication"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-sync",
  "fnv",
+ "pbkdf2",
+ "sha2",
  "xila-authentication",
+ "xila-file-system",
+ "xila-io-error",
+ "xila-little-fs",
  "xila-task",
+ "xila-testing-support",
  "xila-time",
  "xila-users",
+ "xila-virtual-file-system",
 ]
 
 [[package]]
