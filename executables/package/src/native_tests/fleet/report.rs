@@ -13,7 +13,7 @@ use xila_package_manifest::fleet_report::{
 const RECEIVER: &str = "https://receiver.example/reports";
 
 /// Start the receiver, and copy the file that selects it to the device.
-pub(super) async fn receive(device: &Device, registry: &Registry) {
+pub(in crate::native_tests) async fn receive(device: &Device, registry: &Registry) {
     let destination = FleetReportDestination {
         format_version: FLEET_REPORT_DESTINATION_FORMAT_VERSION,
         address: RECEIVER.into(),
@@ -37,7 +37,7 @@ fn count(registry: &Registry) -> usize {
     registry.pages.lock().unwrap().documents.len()
 }
 
-pub(super) fn last(registry: &Registry) -> Option<FleetReport> {
+pub(in crate::native_tests) fn last(registry: &Registry) -> Option<FleetReport> {
     let pages = registry.pages.lock().unwrap();
     let (url, document) = pages.documents.last()?;
     assert_eq!(url, RECEIVER);

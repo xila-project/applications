@@ -322,3 +322,29 @@ async fn the_task_of_a_fleet_installs_a_program() {
     let generation = check(index, &device, PROGRAM, 1).await;
     assert_eq!(active(index), [generation]);
 }
+
+/// The task installs a program and then replaces it. It reports each of the two lists.
+#[cfg(feature = "fleet-report")]
+#[task::test]
+async fn the_task_of_a_fleet_reports_an_installed_program() {
+    let (device, mut registry) = fleet::member(true).await;
+    fleet::report::receive(&device, &registry).await;
+    let key = signer(1);
+    let context = device.standard.context;
+    // One version replaces the other, so the store has space for two images.
+    let index = Index::open(None, &erased(2 * BLOCKS));
+    for (list, version, mark) in [(2, "1.0.0", 1), (3, "1.1.0", 2)] {
+        let program = elf(mark);
+        let mut release = Fixture::native(version, &key);
+        release.program_bytes = &program;
+        registry.publish(&[&release]);
+        fleet::publish(&registry, &fleet::list(list, &[&release]));
+        let checked = crate::fleet::schedule::run_check(context, device.task, None, index).await;
+        assert!(checked.is_ok());
+        let generation = check(index, &device, PROGRAM, mark).await;
+        assert_eq!(active(index), [generation]);
+        let report = fleet::report::last(&registry).unwrap();
+        assert_eq!((report.packages.len(), &*report.result), (0, "complete"));
+        assert_eq!(report.list.unwrap().version, list);
+    }
+}
