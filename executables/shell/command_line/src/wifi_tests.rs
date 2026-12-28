@@ -1,6 +1,9 @@
 //! Tests of the `wifi` command on the deterministic mock Wi-Fi interface.
 use super::*;
-use crate::execution::write_all;
+use crate::execution::{
+    tests::{LoginTerminal, LoginTerminalState},
+    write_all,
+};
 use core::{
     task::{Context, Poll},
     time::Duration,
@@ -903,8 +906,7 @@ async fn ip_address_shows_an_interface_without_a_hardware_address() {
 
 /// Run `command`, ask the shell task to stop, and expect the command to end
 /// long before its own timeout and without a message.
-#[cfg(feature = "terminal-interrupt")]
-async fn assert_stops(mut shell: Shell, command: &str) {
+async fn assert_stops(shell: &mut Shell, command: &str) {
     use embassy_futures::{
         join::join,
         select::{Either, select},
@@ -922,22 +924,50 @@ async fn assert_stops(mut shell: Shell, command: &str) {
         task::Manager::sleep(Duration::from_secs(3)),
     )
     .await;
-    assert!(matches!(result, Either::First(_)), "{command}");
-    assert_eq!(contents(&shell, "/shell-errors").await, "", "{command}");
+    assert!(matches!(result, Either::First((Ok(130), ()))), "{command}");
+    assert_eq!(contents(shell, "/shell-errors").await, "", "{command}");
 }
 
-#[cfg(feature = "terminal-interrupt")]
 #[task::test]
 async fn a_stop_request_ends_a_wifi_scan() {
     let mut fixture = MockWifiConfiguration::demo();
     fixture.scan_latency = Duration::from_secs(20);
-    assert_stops(shell_with_fixture_timings(b"", fixture).await, "wifi scan").await;
+    let mut shell = shell_with_fixture_timings(b"", fixture).await;
+    assert_stops(&mut shell, "wifi scan").await;
 }
 
-#[cfg(feature = "terminal-interrupt")]
+/// The command turns the echo on again, thus the shell must not drop it.
+#[task::test]
+async fn a_stop_request_during_the_password_input_restores_the_echo() {
+    let mut shell = shell(b"").await;
+    let terminal = LoginTerminalState::new(b"");
+    terminal.set_blocked(true);
+    let path = "/devices/password_terminal";
+    let file_system = shell.context.virtual_file_system;
+    file_system
+        .mount_character_device(shell.task, path, LoginTerminal(terminal))
+        .await
+        .unwrap();
+    shell.standard.standard_in =
+        File::open(file_system, shell.task, path, AccessFlags::Read.into())
+            .await
+            .unwrap();
+    let echo_during_the_input = async {
+        task::Manager::sleep(Duration::from_millis(100)).await;
+        terminal.attributes().is_echo_enabled()
+    };
+    let ((), echo) = embassy_futures::join::join(
+        assert_stops(&mut shell, "wifi connect unknown"),
+        echo_during_the_input,
+    )
+    .await;
+    assert!(!echo);
+    assert!(terminal.attributes().is_echo_enabled());
+}
+
 #[task::test]
 async fn a_stop_request_ends_a_ping() {
-    let shell = shell(b"").await;
+    let mut shell = shell(b"").await;
     let context = shell.context;
     let (packets, controller) = xila::network::create_loopback_device();
     context
@@ -961,5 +991,5 @@ async fn a_stop_request_ends_a_ping() {
         .unwrap();
     interface.close(context.virtual_file_system).await.unwrap();
     // No host has this address, so each request waits for its timeout.
-    assert_stops(shell, "ping -c 100 -t 60 10.0.0.2").await;
+    assert_stops(&mut shell, "ping -c 100 -t 60 10.0.0.2").await;
 }

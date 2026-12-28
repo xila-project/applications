@@ -7,7 +7,7 @@ use xila::{
 
 use crate::Error;
 
-use super::{CommandContext, UserCommand, dns::resolution_failure, interrupt::unless_stopped};
+use super::{CommandContext, UserCommand, dns::resolution_failure};
 
 pub struct PingCommand;
 
@@ -22,12 +22,7 @@ impl UserCommand for PingCommand {
         I: Iterator<Item = &'a str>,
         C: CommandContext,
     {
-        // A dropped ping frees its name query or its socket.
-        unless_stopped!(
-            context.stop_request(),
-            execute_ping(context, options),
-            Ok(())
-        )
+        execute_ping(context, options).await
     }
 }
 

@@ -117,16 +117,14 @@ use self::{
     word_count::WordCountCommand,
 };
 
+pub(crate) use interrupt::STOPPED_STATUS;
 pub use interrupt::StopRequest;
 
 pub trait CommandContext {
     fn executable_context(&self) -> &'static ExecutableContext;
     fn task_id(&self) -> TaskIdentifier;
     fn stop_request(&self) -> StopRequest {
-        #[cfg(feature = "terminal-interrupt")]
-        return StopRequest::new(self.executable_context().task_manager, self.task_id());
-        #[cfg(not(feature = "terminal-interrupt"))]
-        StopRequest::default()
+        StopRequest::new(self.executable_context().task_manager, self.task_id())
     }
     fn current_directory(&self) -> &Path;
     fn set_current_directory(&mut self, directory: PathOwned);
@@ -581,6 +579,29 @@ where
     }
 }
 
+/// Whether a command must see a stop request itself, because it must not be
+/// dropped at each await point.
+fn handles_stop_request(kind: UserCommandKind) -> bool {
+    match kind {
+        // Turns the terminal echo on again after the password input.
+        #[cfg(feature = "wifi-command")]
+        UserCommandKind::Wifi => true,
+        // Erases the password from the memory.
+        #[cfg(feature = "mqtt-command")]
+        UserCommandKind::Mqtt => true,
+        // An erase that started runs to its end and restarts the device.
+        #[cfg(feature = "factory-reset")]
+        UserCommandKind::Reset => true,
+        _ => false,
+    }
+}
+
+/// Run one built-in command until it ends or until its task must stop.
+///
+/// A stop request drops the command. The drop closes its files, directories,
+/// sockets and device nodes, and a closed device node cancels its request. The
+/// file system keeps what the command wrote before, for example the first part
+/// of a copy.
 pub async fn dispatch_user_command<'a, I, C>(
     kind: UserCommandKind,
     context: &mut C,
@@ -591,7 +612,16 @@ where
     I: Iterator<Item = &'a str>,
     C: CommandContext,
 {
-    let result = start_user_command(kind, context, options, paths).await;
+    let stop = if handles_stop_request(kind) {
+        StopRequest::default()
+    } else {
+        context.stop_request()
+    };
+    let result = {
+        let mut command = start_user_command(kind, context, options, paths);
+        stop.unless(command.as_mut()).await
+    }
+    .unwrap_or(Err(crate::Error::ExitStatus(STOPPED_STATUS)));
 
     match result {
         Err(crate::Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {

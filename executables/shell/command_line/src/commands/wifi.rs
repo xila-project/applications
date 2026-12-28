@@ -36,7 +36,7 @@ use xila::{
     virtual_file_system::{Directory, File},
 };
 
-use super::{CommandContext, UserCommand, interrupt::unless_stopped};
+use super::{CommandContext, STOPPED_STATUS, StopRequest, UserCommand};
 use crate::{
     Error,
     sudo::{Password, PasswordReadError, read_hidden_line},
@@ -54,15 +54,39 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Run a wait for the radio until it ends or until a stop request.
+/// The pauses between the readings of the state of the radio.
+///
+/// They end the command after a time limit or after a stop request. The shell
+/// does not drop this command, because a drop during the password input would
+/// leave the terminal echo off.
 ///
 /// The controller has no command that cancels a scan or a connection attempt.
 /// It completes an operation that it accepted, also after the command stops.
 /// Thus a stopped `connect` can still join the network and save it.
-macro_rules! stoppable {
-    ($stop:expr, $wait:expr $(,)?) => {
-        unless_stopped!($stop, $wait, Err(WifiError::Control(Kind::Interrupted)))
-    };
+struct Pauses {
+    stop: StopRequest,
+    left: u32,
+}
+
+impl Pauses {
+    fn new(stop: StopRequest, limit: Duration) -> Self {
+        Self {
+            stop,
+            left: limit.as_millis() as u32 / POLL_INTERVAL.as_millis() as u32,
+        }
+    }
+
+    async fn next(&mut self) -> Result<(), WifiError> {
+        if self.left == 0 {
+            return Err(WifiError::Timeout);
+        }
+        self.left -= 1;
+        xila::task::sleep(POLL_INTERVAL).await;
+        if self.stop.requested() {
+            return Err(WifiError::Control(Kind::Interrupted));
+        }
+        Ok(())
+    }
 }
 
 pub struct WifiCommand;
@@ -217,13 +241,11 @@ impl UserCommand for WifiCommand {
         C: CommandContext,
     {
         let arguments = WifiArguments::parse(options)?;
-        #[cfg(feature = "terminal-interrupt")]
         let stop = context.stop_request();
         let result = run(context, arguments.action, arguments.name).await;
         // A stop request ends the command without a message.
-        #[cfg(feature = "terminal-interrupt")]
         if result.is_err() && stop.requested() {
-            return Ok(());
+            return Err(Error::ExitStatus(STOPPED_STATUS));
         }
         result.map_err(Error::Wifi)
     }
@@ -303,18 +325,15 @@ async fn open_interface<C: CommandContext>(
     Err(WifiError::NoInterface)
 }
 
-async fn turn_radio_on(interface: &mut File<'_>) -> Result<(), WifiError> {
+async fn turn_radio_on(interface: &mut File<'_>, stop: StopRequest) -> Result<(), WifiError> {
     if interface.control(GET_WIFI_RADIO_STATE, &()).await? != WifiRadioState::ON {
         interface
             .control(SET_WIFI_RADIO_STATE, &WifiRadioState::ON)
             .await?;
-        for _ in 0..SCAN_TIMEOUT.as_millis() / POLL_INTERVAL.as_millis() {
-            if interface.control(GET_WIFI_RADIO_STATE, &()).await? == WifiRadioState::ON {
-                return Ok(());
-            }
-            xila::task::sleep(POLL_INTERVAL).await;
+        let mut pauses = Pauses::new(stop, SCAN_TIMEOUT);
+        while interface.control(GET_WIFI_RADIO_STATE, &()).await? != WifiRadioState::ON {
+            pauses.next().await?;
         }
-        return Err(WifiError::Timeout);
     }
     Ok(())
 }
@@ -341,11 +360,11 @@ async fn scan<C: CommandContext>(
     interface: &mut File<'_>,
 ) -> Result<(), WifiError> {
     let stop = context.stop_request();
-    stoppable!(stop, turn_radio_on(interface))?;
+    turn_radio_on(interface, stop).await?;
     interface
         .control(START_WIFI_SCAN, &WifiScanConfiguration::default())
         .await?;
-    stoppable!(stop, wait_for_scan(interface))?;
+    wait_for_scan(interface, stop).await?;
     let count = interface.control(GET_WIFI_SCAN_RESULT_COUNT, &()).await?;
     let mut output = String::new();
     if count.count == 0 {
@@ -371,19 +390,15 @@ async fn scan<C: CommandContext>(
     Ok(())
 }
 
-async fn wait_for_scan(interface: &mut File<'_>) -> Result<(), WifiError> {
-    let mut waited = Duration::ZERO;
+async fn wait_for_scan(interface: &mut File<'_>, stop: StopRequest) -> Result<(), WifiError> {
+    let mut pauses = Pauses::new(stop, SCAN_TIMEOUT);
     loop {
         match interface.control(GET_WIFI_SCAN_STATE, &()).await?.phase {
             WifiScanPhase::COMPLETED => return Ok(()),
             WifiScanPhase::FAILED => return Err(WifiError::ScanFailed),
             _ => {}
         }
-        if waited >= SCAN_TIMEOUT {
-            return Err(WifiError::Timeout);
-        }
-        xila::task::sleep(POLL_INTERVAL).await;
-        waited += POLL_INTERVAL;
+        pauses.next().await?;
     }
 }
 
@@ -487,7 +502,7 @@ async fn connect<C: CommandContext>(
     write_name(&mut display_name, &ssid);
     let display_name = display_name.as_str();
     let stop = context.stop_request();
-    stoppable!(stop, turn_radio_on(interface))?;
+    turn_radio_on(interface, stop).await?;
     let capabilities: WifiCapabilities = interface.control(GET_WIFI_CAPABILITIES, &()).await?;
     // The scan of an earlier command or of Settings names the security of the
     // network. A hidden network is not in the results: its security follows
@@ -526,7 +541,7 @@ async fn connect<C: CommandContext>(
     if interface.control(GET_WIFI_CONNECTION_STATE, &()).await? != WifiConnectionState::DISCONNECTED
     {
         // The controller accepts a connection only while it is disconnected.
-        stoppable!(stop, disconnect(interface))?;
+        disconnect(interface, stop).await?;
     }
     // Name the security, so that an open network is never joined unnoticed.
     context
@@ -540,12 +555,10 @@ async fn connect<C: CommandContext>(
         .control(CONNECT_WIFI_CLIENT, &configuration)
         .await?;
     drop(configuration);
-    stoppable!(
-        stop,
-        wait_for_state(interface, CONNECT_TIMEOUT, |state| {
-            state == WifiConnectionState::CONNECTED || state == WifiConnectionState::DISCONNECTED
-        }),
-    )?;
+    wait_for_state(interface, CONNECT_TIMEOUT, stop, |state| {
+        state == WifiConnectionState::CONNECTED || state == WifiConnectionState::DISCONNECTED
+    })
+    .await?;
     if interface.control(GET_WIFI_CONNECTION_STATE, &()).await? != WifiConnectionState::CONNECTED {
         let reason = interface
             .control(GET_WIFI_LAST_CONNECTION_ERROR, &())
@@ -567,20 +580,17 @@ async fn connect<C: CommandContext>(
 async fn wait_for_state(
     interface: &mut File<'_>,
     timeout: Duration,
+    stop: StopRequest,
     done: impl Fn(WifiConnectionState) -> bool,
 ) -> Result<(), WifiError> {
-    let mut waited = Duration::ZERO;
+    let mut pauses = Pauses::new(stop, timeout);
     loop {
         // The state is `CONNECTING` or `DISCONNECTING` from the moment that
         // the request is accepted, so the first reading never misses it.
         if done(interface.control(GET_WIFI_CONNECTION_STATE, &()).await?) {
             return Ok(());
         }
-        if waited >= timeout {
-            return Err(WifiError::Timeout);
-        }
-        xila::task::sleep(POLL_INTERVAL).await;
-        waited += POLL_INTERVAL;
+        pauses.next().await?;
     }
 }
 
@@ -591,21 +601,17 @@ async fn wait_for_state(
 /// already in progress, so the command sends the request again until the
 /// radio accepts it. `Timeout` means that the radio stayed busy, or that the
 /// driver did not report the disconnection in time.
-async fn disconnect(interface: &mut File<'_>) -> Result<(), WifiError> {
-    let mut waited = Duration::ZERO;
+async fn disconnect(interface: &mut File<'_>, stop: StopRequest) -> Result<(), WifiError> {
+    let mut pauses = Pauses::new(stop, DISCONNECT_TIMEOUT);
     loop {
         match interface.control(DISCONNECT_WIFI_CLIENT, &()).await {
             Ok(()) => break,
             Err(Kind::AlreadyInProgress) => (),
             Err(error) => return Err(WifiError::Control(error)),
         }
-        if waited >= DISCONNECT_TIMEOUT {
-            return Err(WifiError::Timeout);
-        }
-        xila::task::sleep(POLL_INTERVAL).await;
-        waited += POLL_INTERVAL;
+        pauses.next().await?;
     }
-    wait_for_state(interface, DISCONNECT_TIMEOUT, |state| {
+    wait_for_state(interface, DISCONNECT_TIMEOUT, stop, |state| {
         state == WifiConnectionState::DISCONNECTED
     })
     .await
@@ -657,7 +663,7 @@ async fn forget<C: CommandContext>(
                     information.ssid.as_bytes().ok() != Some(name.as_bytes())
                 }));
     if !skip {
-        stoppable!(context.stop_request(), disconnect(interface))?;
+        disconnect(interface, context.stop_request()).await?;
     }
     // The driver keeps its own in-memory copy of this profile until the
     // radio restarts, and reads this file again at every start.

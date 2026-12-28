@@ -77,10 +77,10 @@ async fn run_with_input(
     let mut shell = command_line_shell::Shell::new(standard).await;
     let arguments = arguments.iter().map(|&value| String::from(value)).collect();
     let limit = task::Manager::sleep(Duration::from_millis(600));
-    let succeeded = matches!(
-        select(shell.main(arguments), limit).await,
-        Either::First(Ok(()))
-    );
+    let succeeded = match select(shell.main(arguments), limit).await {
+        Either::First(result) => result.is_ok(),
+        Either::Second(()) => panic!("the command did not end"),
+    };
     drop(shell);
 
     let output = read_to_string(context, "/gpio_output").await;
@@ -143,7 +143,8 @@ async fn write_and_interrupt(
 
     let ((succeeded, output, errors), ()) =
         join(run(context, &["gpio", "write", "pin0", level]), stop).await;
-    assert!(succeeded, "{errors}");
+    assert!(!succeeded);
+    assert!(errors.is_empty(), "{errors}");
     assert!(output.is_empty(), "{output}");
 
     // Consume the interrupt signal before the next sub-test.

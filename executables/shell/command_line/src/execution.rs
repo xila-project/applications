@@ -72,7 +72,7 @@ impl Shell {
                 .take_interrupt(self.task)
                 .unwrap_or(false)
         {
-            self.last_status = 130;
+            self.last_status = crate::commands::STOPPED_STATUS.get();
             write_all(self.standard.out(), b"\n").await?;
             return Ok(self.last_status);
         }
@@ -129,7 +129,6 @@ impl Shell {
             if !self.running {
                 break;
             }
-            #[cfg(feature = "terminal-interrupt")]
             if self.context.task_manager.termination_requested(self.task) {
                 break;
             }
@@ -217,7 +216,6 @@ impl Shell {
             if end != tokens.len() && !matches!(tokens[end].kind, Kind::And | Kind::Or) {
                 continue;
             }
-            #[cfg(feature = "terminal-interrupt")]
             if self.context.task_manager.termination_requested(self.task) {
                 break;
             }
@@ -505,4 +503,4 @@ impl Shell {
 
 #[cfg(test)]
 #[path = "execution_tests.rs"]
-mod tests;
+pub(crate) mod tests;
