@@ -275,8 +275,18 @@ async fn answer(
     let mut account = None;
     let mut channel = None;
     let mut terminal = false;
+    // The channel holds one request, and a connection has one.
+    let start = |(channel, account), command, terminal| {
+        let _ = requests.try_send(Request {
+            channel,
+            account,
+            command,
+            terminal,
+        });
+    };
     loop {
         let mut holder = ProgressHolder::new();
+        // Dropping an event refuses it.
         match protocol.progress(&mut holder).await? {
             ServEvent::Hostkeys(event) => {
                 allowance.exchange_keys()?;
@@ -284,35 +294,30 @@ async fn answer(
             }
             ServEvent::FirstAuth(mut event) => {
                 event.set_auth_methods(passwords_are_enabled(server).await, true)?;
-                event.reject()?;
             }
             ServEvent::PubkeyAuth(event) => {
                 allowance.show_key()?;
-                let found = match event.pubkey()? {
+                account = match event.pubkey()? {
                     PubKey::Ed25519(key) => {
                         Box::pin(check_key(server, event.username()?, &key.key.0)).await
                     }
                     _ => None,
                 };
-                if found.is_some() {
-                    account = found;
+                if account.is_some() {
                     event.allow()?;
                 } else {
-                    event.reject()?;
                     allowance.refuse()?;
                 }
             }
             ServEvent::PasswordAuth(event) => {
-                let found = if passwords_are_enabled(server).await {
+                account = if passwords_are_enabled(server).await {
                     Box::pin(check_password(server, event.username()?, event.password()?)).await
                 } else {
                     None
                 };
-                if found.is_some() {
-                    account = found;
+                if account.is_some() {
                     event.allow()?;
                 } else {
-                    event.reject()?;
                     allowance.refuse()?;
                 }
             }
@@ -321,7 +326,7 @@ async fn answer(
                 server.sign_in(index);
             }
             ServEvent::OpenSession(event) => {
-                // Dropping the event refuses the second session.
+                // One session only.
                 if allowance.is_signed_in() && channel.is_none() && account.is_some() {
                     channel = Some(event.accept()?);
                 }
@@ -330,37 +335,23 @@ async fn answer(
                 terminal = true;
                 event.succeed()?;
             }
-            ServEvent::SessionShell(event) => match (channel.take(), account.take()) {
-                (Some(channel), Some(account)) => {
+            ServEvent::SessionShell(event) => {
+                if let Some(session) = channel.take().zip(account.take()) {
                     event.succeed()?;
-                    let _ = requests.try_send(Request {
-                        channel,
-                        account,
-                        command: None,
-                        terminal,
-                    });
+                    start(session, None, terminal);
                 }
-                _ => event.fail()?,
-            },
+            }
             ServEvent::SessionExec(event) => {
                 let command = event.command().ok().map(ToString::to_string);
-                match (channel.take(), account.take(), command) {
-                    (Some(channel), Some(account), Some(command)) => {
-                        event.succeed()?;
-                        let _ = requests.try_send(Request {
-                            channel,
-                            account,
-                            command: Some(command),
-                            terminal,
-                        });
-                    }
-                    _ => event.fail()?,
+                let session = channel.take().zip(account.take());
+                if let (Some(session), Some(_)) = (session, &command) {
+                    event.succeed()?;
+                    start(session, command, terminal);
                 }
             }
             // The client can keep its socket open after its goodbye.
             ServEvent::Disconnected(_) | ServEvent::Defunct => return Ok(()),
-            // Dropping an event refuses it: environment variables, subsystems
-            // and window changes.
+            // Environment variables, subsystems and window changes.
             _ => {}
         }
     }
