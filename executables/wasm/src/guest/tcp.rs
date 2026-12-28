@@ -53,13 +53,11 @@
 
 extern crate std;
 
-use super::device_file::set_waiting;
+use super::{control, device_file::set_waiting};
 use device::tcp_client::{CONNECT, ConnectParameters};
-use file_system::ControlCommand;
 use std::{
     fs::{File, OpenOptions},
     io::{self, ErrorKind, Read, Write},
-    os::fd::AsRawFd,
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -68,10 +66,6 @@ use std::{
 pub const DEVICE_PATH: &str = "/devices/network/tcp_client";
 /// The time between two attempts while a call waits.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
-
-/// The host reads the input of a control command at a multiple of 16.
-#[repr(align(16))]
-struct Aligned(ConnectParameters);
 
 /// A connection to a server.
 pub struct Client {
@@ -94,10 +88,9 @@ impl Client {
             .write(true)
             .open(DEVICE_PATH)?;
         let mut client = Self { file, deadline };
-        let input = Aligned(parameters);
         client
             // The device ignores the parameters of a repeated command.
-            .wait(|file| control(file, &input))
+            .wait(|file| control(file, CONNECT, parameters))
             .map_err(|error| match error.kind() {
                 // An open connection does not exist yet, so this is a refusal.
                 ErrorKind::ConnectionReset => ErrorKind::ConnectionRefused.into(),
@@ -126,26 +119,6 @@ impl Client {
             }
             sleep(rest.min(POLL_INTERVAL));
         }
-    }
-}
-
-fn control(file: &File, input: &Aligned) -> io::Result<()> {
-    let mut output = [0_u128; 0];
-    // SAFETY: both spans are in guest memory, aligned to 16 bytes and
-    // separate, and the output is empty.
-    let status = unsafe {
-        super::fd_control(
-            file.as_raw_fd(),
-            CONNECT::IDENTIFIER.raw(),
-            (&raw const input.0).cast(),
-            size_of::<ConnectParameters>() as u32,
-            output.as_mut_ptr().cast(),
-            0,
-        )
-    };
-    match status {
-        0 => Ok(()),
-        error => Err(io::Error::from_raw_os_error(error)),
     }
 }
 

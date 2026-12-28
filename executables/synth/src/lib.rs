@@ -2,19 +2,9 @@
 
 extern crate alloc;
 
+use device::audio::{Configuration, SampleFormat};
 use nanoaudio::{Format, Stream};
 use nanoaudio_synth::{Adsr, Patch, Synth, Waveform};
-
-const fn control_identifier(direction: u32, payload_size: u32, number: u8) -> u32 {
-    direction | (payload_size << 16) | ((b'A' as u32) << 8) | number as u32
-}
-
-pub const GET_CONFIGURATION: u32 = control_identifier(1 << 30, 8, 0x02);
-pub const GET_WRITABLE: u32 = control_identifier(1 << 30, 4, 0x03);
-pub const SET_VOLUME: u32 = control_identifier(2 << 30, 1, 0x04);
-pub const GET_VOLUME: u32 = control_identifier(1 << 30, 1, 0x05);
-pub const START: u32 = control_identifier(2 << 30, 0, 0x06);
-pub const STOP: u32 = control_identifier(2 << 30, 0, 0x07);
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u8 = 2;
@@ -26,26 +16,6 @@ pub const BLOCK_BYTES: usize = BLOCK_FRAMES * FRAME_BYTES;
 /// turn of an interpreted guest can take longer than one 2.7 ms block, so
 /// submitting a single block per turn starves the device queue.
 pub const MAX_BLOCKS_PER_TURN: usize = 16;
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AudioConfiguration {
-    pub sample_rate: u32,
-    pub channels: u8,
-    pub format: u8,
-    pub reserved: [u8; 2],
-}
-
-impl AudioConfiguration {
-    pub const fn new(sample_rate: u32, channels: u8, format: u8) -> Self {
-        Self {
-            sample_rate,
-            channels,
-            format,
-            reserved: [0; 2],
-        }
-    }
-}
 
 /// Held keys retain their MIDI pitch until release. Transposing clears held
 /// keys; the caller must stop the instrument before changing octaves.
@@ -104,21 +74,13 @@ pub struct Instrument {
 }
 
 impl Instrument {
-    pub fn new(configuration: AudioConfiguration) -> Result<Self, ConfigurationError> {
-        if configuration.sample_rate == 0
-            || !(1..=8).contains(&configuration.channels)
-            || configuration.reserved != [0; 2]
-        {
-            return Err(ConfigurationError::Invalid);
-        }
-        if configuration.sample_rate != SAMPLE_RATE
-            || configuration.channels != CHANNELS
-            || configuration.format != 4
-        {
-            return Err(ConfigurationError::Unsupported);
+    /// Returns `None` if the instrument cannot play with `configuration`.
+    pub fn new(configuration: Configuration) -> Option<Self> {
+        if configuration != Configuration::new(SAMPLE_RATE, CHANNELS, SampleFormat::F32) {
+            return None;
         }
 
-        Ok(Self {
+        Some(Self {
             synth: Synth::new(SAMPLE_RATE),
             patch: Patch::new(
                 Waveform::Sine,
@@ -224,12 +186,6 @@ impl Instrument {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfigurationError {
-    Invalid,
-    Unsupported,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteProgress {
     Partial,
     Backpressure,
@@ -247,12 +203,6 @@ pub trait PcmWriter {
 mod tests {
     use super::*;
     use alloc::vec::Vec;
-    use device::audio::{
-        GET_CONFIGURATION as DEVICE_GET_CONFIGURATION, GET_VOLUME as DEVICE_GET_VOLUME,
-        GET_WRITABLE as DEVICE_GET_WRITABLE, SET_VOLUME as DEVICE_SET_VOLUME,
-        START as DEVICE_START, STOP as DEVICE_STOP,
-    };
-    use file_system::ControlCommand;
 
     struct Sink {
         maximum: usize,
@@ -274,7 +224,7 @@ mod tests {
     }
 
     fn instrument() -> Instrument {
-        Instrument::new(AudioConfiguration::new(SAMPLE_RATE, CHANNELS, 4)).unwrap()
+        Instrument::new(Configuration::new(SAMPLE_RATE, CHANNELS, SampleFormat::F32)).unwrap()
     }
 
     #[test]
@@ -460,14 +410,12 @@ mod tests {
 
     #[test]
     fn rejects_formats_the_synth_cannot_render() {
-        assert!(matches!(
-            Instrument::new(AudioConfiguration::new(44_100, 2, 4)),
-            Err(ConfigurationError::Unsupported)
-        ));
-        assert!(matches!(
-            Instrument::new(AudioConfiguration::new(48_000, 2, 1)),
-            Err(ConfigurationError::Unsupported)
-        ));
+        for configuration in [
+            Configuration::new(44_100, 2, SampleFormat::F32),
+            Configuration::new(48_000, 2, SampleFormat::I16),
+        ] {
+            assert!(Instrument::new(configuration).is_none());
+        }
     }
 
     #[test]
@@ -511,22 +459,5 @@ mod tests {
             Err("writer returned an invalid byte count")
         );
         assert_eq!(instrument.offset, 0);
-    }
-
-    #[test]
-    fn generic_control_ids_match_the_audio_device_contract() {
-        assert_eq!(
-            GET_CONFIGURATION,
-            DEVICE_GET_CONFIGURATION::IDENTIFIER.raw()
-        );
-        assert_eq!(GET_VOLUME, DEVICE_GET_VOLUME::IDENTIFIER.raw());
-        assert_eq!(GET_WRITABLE, DEVICE_GET_WRITABLE::IDENTIFIER.raw());
-        assert_eq!(SET_VOLUME, DEVICE_SET_VOLUME::IDENTIFIER.raw());
-        assert_eq!(START, DEVICE_START::IDENTIFIER.raw());
-        assert_eq!(STOP, DEVICE_STOP::IDENTIFIER.raw());
-        assert_eq!(
-            size_of::<AudioConfiguration>(),
-            size_of::<::device::audio::Configuration>()
-        );
     }
 }

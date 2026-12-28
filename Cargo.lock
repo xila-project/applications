@@ -2407,7 +2407,6 @@ dependencies = [
  "calendrier",
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-time-zone",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -2524,7 +2523,6 @@ version = "0.6.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-pixel-painter",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -2726,7 +2724,6 @@ version = "0.2.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3042,7 +3039,6 @@ version = "0.1.0"
 dependencies = [
  "one-wire-bus",
  "xila-device",
- "xila-file-system",
  "xila-mqtt-service",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -3054,6 +3050,7 @@ name = "xila-serpent"
 version = "0.2.1"
 dependencies = [
  "embedded-i18n",
+ "xila-device",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3173,7 +3170,6 @@ version = "0.2.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3186,7 +3182,6 @@ dependencies = [
  "nanoaudio",
  "nanoaudio-synth",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]

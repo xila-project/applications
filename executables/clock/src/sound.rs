@@ -10,12 +10,15 @@
 //! [`AlarmSound::is_active`] is true, wait only a few milliseconds between turns:
 //! the device queue holds a few milliseconds of PCM and never waits for a writer.
 
+use device::audio::{Configuration, SampleFormat};
+
 /// Device sample rate; the audio service mixes at a fixed 48 kHz.
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const CHANNELS: u8 = 2;
-/// F32 in the `device::audio::SampleFormat` numbering.
-pub const FORMAT_F32: u8 = 4;
 pub const FRAME_BYTES: usize = CHANNELS as usize * size_of::<f32>();
+/// The only stream configuration that the tone can be written to.
+pub const CONFIGURATION: Configuration =
+    Configuration::new(SAMPLE_RATE, CHANNELS, SampleFormat::F32);
 
 const FREQUENCY: u64 = 880;
 const PERIOD_FRAMES: u64 = SAMPLE_RATE as u64;
@@ -23,36 +26,6 @@ const BEEP_FRAMES: u64 = SAMPLE_RATE as u64 * 150 / 1000;
 const SECOND_BEEP_START: u64 = SAMPLE_RATE as u64 * 250 / 1000;
 const RAMP_FRAMES: u64 = SAMPLE_RATE as u64 * 5 / 1000;
 const AMPLITUDE: f32 = 0.5;
-
-const fn control_identifier(direction: u32, payload_size: u32, number: u8) -> u32 {
-    direction | (payload_size << 16) | ((b'A' as u32) << 8) | number as u32
-}
-
-pub const GET_CONFIGURATION: u32 = control_identifier(1 << 30, 8, 0x02);
-pub const GET_WRITABLE: u32 = control_identifier(1 << 30, 4, 0x03);
-pub const SET_VOLUME: u32 = control_identifier(2 << 30, 1, 0x04);
-pub const START: u32 = control_identifier(2 << 30, 0, 0x06);
-pub const STOP: u32 = control_identifier(2 << 30, 0, 0x07);
-
-/// The device's eight-byte `Configuration` payload.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AudioConfiguration {
-    pub sample_rate: u32,
-    pub channels: u8,
-    pub format: u8,
-    pub reserved: [u8; 2],
-}
-
-impl AudioConfiguration {
-    /// Whether the tone can be written to this stream without conversion.
-    pub fn is_supported(&self) -> bool {
-        self.sample_rate == SAMPLE_RATE
-            && self.channels == CHANNELS
-            && self.format == FORMAT_F32
-            && self.reserved == [0; 2]
-    }
-}
 
 /// Position in the repeating two-beep pattern.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -113,19 +86,17 @@ impl AlarmTone {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use device::AlarmSound;
+pub use playback::AlarmSound;
 
 #[cfg(target_arch = "wasm32")]
-mod device {
-    use super::{
-        AlarmTone, AudioConfiguration, FRAME_BYTES, GET_CONFIGURATION, GET_WRITABLE, SET_VOLUME,
-        START, STOP,
-    };
+mod playback {
+    use super::{AlarmTone, CONFIGURATION, FRAME_BYTES};
+    use device::audio::{GET_CONFIGURATION, GET_WRITABLE, SET_VOLUME, START, STOP};
     use std::{
         fs::{File, OpenOptions},
         io::{self, Write},
-        os::fd::AsRawFd,
     };
+    use wasm::control;
 
     /// Bytes rendered per write: 128 frames, the mixer's block size.
     const CHUNK_BYTES: usize = 128 * FRAME_BYTES;
@@ -133,50 +104,16 @@ mod device {
     const MAX_CHUNKS_PER_UPDATE: usize = 16;
     const VOLUME: u8 = 80;
 
-    #[repr(align(16))]
-    struct Aligned<T>(T);
-
-    fn control<I, O>(
-        file: &File,
-        command: u32,
-        input: I,
-        output: &mut Aligned<O>,
-    ) -> io::Result<()> {
-        let input = Aligned(input);
-        let result = unsafe {
-            wasm::fd_control(
-                file.as_raw_fd(),
-                command,
-                core::ptr::from_ref(&input).cast(),
-                size_of::<I>() as u32,
-                core::ptr::from_mut(output).cast(),
-                size_of::<O>() as u32,
-            )
-        };
-        if result == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::from_raw_os_error(result))
-        }
-    }
-
     fn open() -> io::Result<File> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .open("/devices/audio/playback")?;
-        let mut configuration = Aligned(AudioConfiguration {
-            sample_rate: 0,
-            channels: 0,
-            format: 0,
-            reserved: [0; 2],
-        });
-        control(&file, GET_CONFIGURATION, (), &mut configuration)?;
-        if !configuration.0.is_supported() {
+        if control(&file, GET_CONFIGURATION, ())? != CONFIGURATION {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        control(&file, SET_VOLUME, VOLUME, &mut Aligned(()))?;
-        control(&file, START, (), &mut Aligned(()))?;
+        control(&file, SET_VOLUME, VOLUME)?;
+        control(&file, START, ())?;
         Ok(file)
     }
 
@@ -224,12 +161,11 @@ mod device {
             };
             let mut chunk = [0u8; CHUNK_BYTES];
             for _ in 0..MAX_CHUNKS_PER_UPDATE {
-                let mut writable = Aligned(0u32);
-                match control(file, GET_WRITABLE, (), &mut writable) {
+                let writable = match control(file, GET_WRITABLE, ()) {
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
                     result => result?,
-                }
-                let bytes = (writable.0 as usize).min(CHUNK_BYTES) / FRAME_BYTES * FRAME_BYTES;
+                };
+                let bytes = (writable as usize).min(CHUNK_BYTES) / FRAME_BYTES * FRAME_BYTES;
                 if bytes == 0 {
                     return Ok(());
                 }
@@ -251,7 +187,7 @@ mod device {
 
         fn release(&mut self) {
             if let Some(file) = self.file.take() {
-                let _ = control(&file, STOP, (), &mut Aligned(()));
+                let _ = control(&file, STOP, ());
             }
         }
     }
@@ -266,11 +202,6 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::device::audio::{
-        GET_CONFIGURATION as DEVICE_GET_CONFIGURATION, GET_WRITABLE as DEVICE_GET_WRITABLE,
-        SET_VOLUME as DEVICE_SET_VOLUME, START as DEVICE_START, STOP as DEVICE_STOP,
-    };
-    use file_system::ControlCommand;
     use std::vec::Vec;
 
     fn rendered(tone: &AlarmTone, frames: usize) -> Vec<f32> {
@@ -286,37 +217,6 @@ mod tests {
 
     fn rms(samples: &[f32]) -> f32 {
         (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
-    }
-
-    #[test]
-    fn control_ids_and_configuration_match_the_audio_device_contract() {
-        assert_eq!(
-            GET_CONFIGURATION,
-            DEVICE_GET_CONFIGURATION::IDENTIFIER.raw()
-        );
-        assert_eq!(GET_WRITABLE, DEVICE_GET_WRITABLE::IDENTIFIER.raw());
-        assert_eq!(SET_VOLUME, DEVICE_SET_VOLUME::IDENTIFIER.raw());
-        assert_eq!(START, DEVICE_START::IDENTIFIER.raw());
-        assert_eq!(STOP, DEVICE_STOP::IDENTIFIER.raw());
-        assert_eq!(
-            size_of::<AudioConfiguration>(),
-            size_of::<::device::audio::Configuration>()
-        );
-        let mixer = ::device::audio::Configuration::new(
-            SAMPLE_RATE,
-            CHANNELS,
-            ::device::audio::SampleFormat::F32,
-        );
-        // SAFETY: both are eight-byte `repr(C)` payloads without padding.
-        let payload: AudioConfiguration = unsafe { core::mem::transmute(mixer) };
-        assert!(payload.is_supported());
-        assert!(
-            !AudioConfiguration {
-                sample_rate: 44_100,
-                ..payload
-            }
-            .is_supported()
-        );
     }
 
     #[test]

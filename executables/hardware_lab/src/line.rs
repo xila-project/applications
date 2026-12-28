@@ -9,13 +9,12 @@
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, RELEASE, VersionAbi,
 };
-use file_system::ControlCommand;
 use hardware_lab::{Capabilities, Drive, Failure, Mode, Pull, compare_names};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    os::fd::AsRawFd,
 };
+use wasm::control;
 
 pub const DIRECTORY: &str = "/devices/gpio";
 
@@ -23,34 +22,6 @@ const VERSION: VersionAbi = VersionAbi {
     version: ABI_VERSION,
     reserved: 0,
 };
-
-/// The host requires 16-byte-aligned control payloads.
-#[repr(align(16))]
-struct Aligned<T>(T);
-
-fn control<C: ControlCommand>(file: &File, _: C, value: C::Input) -> io::Result<C::Output>
-where
-    C::Output: Default,
-{
-    let input = Aligned(value);
-    let mut output = Aligned(C::Output::default());
-    // SAFETY: disjoint live input and output, both aligned to 16 bytes. Each
-    // command uses its Core-defined payload layout and identifier.
-    let result = unsafe {
-        wasm::fd_control(
-            file.as_raw_fd(),
-            C::IDENTIFIER.raw(),
-            core::ptr::from_ref(&input.0).cast(),
-            size_of::<C::Input>() as u32,
-            core::ptr::from_mut(&mut output.0).cast(),
-            size_of::<C::Output>() as u32,
-        )
-    };
-    if result != 0 {
-        return Err(io::Error::from_raw_os_error(result));
-    }
-    Ok(output.0)
-}
 
 pub fn failure(error: &io::Error) -> Failure {
     error

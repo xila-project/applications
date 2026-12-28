@@ -1,6 +1,7 @@
 #[cfg(feature = "graphics")]
 mod graphics;
 
+mod control;
 #[cfg(any(feature = "mqtt", feature = "tcp"))]
 mod device_file;
 #[cfg(feature = "mqtt")]
@@ -13,4 +14,5 @@ mod wasi;
 #[cfg(feature = "graphics")]
 pub use graphics::*;
 
+pub use control::{control, control_with_retries};
 pub use wasi::fd_control;

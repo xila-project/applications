@@ -4,94 +4,20 @@
 //! exist or has a format that the game does not support, and the game then runs
 //! without sound.
 
+use device::audio::{GET_CONFIGURATION, GET_WRITABLE, SET_VOLUME, START, STOP, SampleFormat};
 use serpent::tone::{Note, Tone};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::fd::AsRawFd,
-    thread::sleep,
-    time::Duration,
 };
+use wasm::control_with_retries;
 
-const fn control_identifier(direction: u32, payload_size: u32, number: u8) -> u32 {
-    direction | (payload_size << 16) | ((b'A' as u32) << 8) | number as u32
-}
-
-// The controls of the audio device (see the synth application).
-const GET_CONFIGURATION: u32 = control_identifier(1 << 30, 8, 0x02);
-const GET_WRITABLE: u32 = control_identifier(1 << 30, 4, 0x03);
-const SET_VOLUME: u32 = control_identifier(2 << 30, 1, 0x04);
-const START: u32 = control_identifier(2 << 30, 0, 0x06);
-const STOP: u32 = control_identifier(2 << 30, 0, 0x07);
-
-/// Value of the format field for 32-bit float samples.
-const FORMAT_FLOAT_32: u8 = 4;
 const VOLUME: u8 = 60;
 /// Frames in one write. The block buffers are on the stack of `pump`.
 const BLOCK_FRAMES: usize = 128;
 const MAXIMUM_CHANNELS: usize = 2;
 /// Blocks per call of `pump`: 4 blocks hold at least 10 ms at 48 kHz.
 const BLOCKS_PER_PUMP: usize = 4;
-
-#[repr(align(16))]
-struct Aligned<T>(T);
-
-fn call_control(
-    file: &File,
-    command: u32,
-    input: *const u8,
-    input_length: usize,
-    output: *mut u8,
-    output_length: usize,
-) -> io::Result<()> {
-    const RETRIES: usize = 8;
-    for attempt in 0..=RETRIES {
-        let result = unsafe {
-            wasm::fd_control(
-                file.as_raw_fd(),
-                command,
-                input,
-                input_length as u32,
-                output,
-                output_length as u32,
-            )
-        };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = io::Error::from_raw_os_error(result);
-        if error.kind() != io::ErrorKind::WouldBlock || attempt == RETRIES {
-            return Err(error);
-        }
-        sleep(Duration::from_millis(1));
-    }
-    unreachable!()
-}
-
-fn read_control<T>(file: &File, command: u32, output: &mut Aligned<T>) -> io::Result<()> {
-    let input = Aligned(());
-    call_control(
-        file,
-        command,
-        core::ptr::from_ref(&input).cast(),
-        0,
-        core::ptr::from_mut(output).cast(),
-        size_of::<T>(),
-    )
-}
-
-fn write_control<T>(file: &File, command: u32, input_value: T) -> io::Result<()> {
-    let input = Aligned(input_value);
-    let mut output = Aligned(());
-    call_control(
-        file,
-        command,
-        core::ptr::from_ref(&input).cast(),
-        size_of::<T>(),
-        core::ptr::from_mut(&mut output).cast(),
-        0,
-    )
-}
 
 pub struct Audio {
     file: File,
@@ -105,15 +31,11 @@ impl Audio {
             .read(true)
             .write(true)
             .open("/devices/audio/playback")?;
-        // Layout of the configuration: sample rate (u32), channels (u8),
-        // format (u8), two reserved bytes.
-        let mut configuration = Aligned([0u8; 8]);
-        read_control(&file, GET_CONFIGURATION, &mut configuration)?;
-        let [r0, r1, r2, r3, channels, format, ..] = configuration.0;
-        let sample_rate = u32::from_le_bytes([r0, r1, r2, r3]);
-        let channels = usize::from(channels);
+        let configuration = control_with_retries(&file, GET_CONFIGURATION, ())?;
+        let sample_rate = configuration.sample_rate;
+        let channels = usize::from(configuration.channels);
         if sample_rate == 0
-            || format != FORMAT_FLOAT_32
+            || configuration.sample_format() != Ok(SampleFormat::F32)
             || !(1..=MAXIMUM_CHANNELS).contains(&channels)
         {
             return Err(io::Error::new(
@@ -121,8 +43,8 @@ impl Audio {
                 "unsupported audio configuration",
             ));
         }
-        write_control(&file, SET_VOLUME, VOLUME)?;
-        write_control(&file, START, ())?;
+        control_with_retries(&file, SET_VOLUME, VOLUME)?;
+        control_with_retries(&file, START, ())?;
         Ok(Self {
             file,
             tone: Tone::new(sample_rate),
@@ -156,14 +78,13 @@ impl Audio {
             if !self.tone.is_playing() {
                 break;
             }
-            let mut writable = Aligned(0u32);
-            match read_control(&self.file, GET_WRITABLE, &mut writable) {
-                Ok(()) => {}
+            let writable = match control_with_retries(&self.file, GET_WRITABLE, ()) {
+                Ok(writable) => writable as usize,
                 // A busy device is full for this turn.
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) => return Err(error),
-            }
-            let frames = (writable.0 as usize / frame_bytes).min(BLOCK_FRAMES);
+            };
+            let frames = (writable / frame_bytes).min(BLOCK_FRAMES);
             if frames == 0 {
                 break;
             }
@@ -187,6 +108,6 @@ impl Audio {
 
 impl Drop for Audio {
     fn drop(&mut self) {
-        let _ = write_control(&self.file, STOP, ());
+        let _ = control_with_retries(&self.file, STOP, ());
     }
 }
