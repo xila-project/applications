@@ -245,7 +245,8 @@ pub async fn authenticate_login(
 /// Verify the credentials that a host sends over the console, with the retry
 /// limit of [`authenticate_login`].
 ///
-/// A refusal has no reason and always takes the same time. Invented names make the
+/// A refusal has no reason and takes [`REFUSAL_TIME`], or longer when the check itself
+/// takes longer. Invented names make the
 /// limit forget another invented name, but not an account. A host that sees the
 /// limit, or the time of a check, could thus find the accounts. The host cannot
 /// set the first password of an account: an account without a password counts as
@@ -275,7 +276,8 @@ pub async fn authenticate_network_login(
     authenticate_in_equal_time(context, time, name, password, Account::Network).await
 }
 
-/// Verify the credentials. Each refusal takes [`REFUSAL_TIME`].
+/// Verify the credentials. Each refusal takes [`REFUSAL_TIME`]. This hides the time
+/// of the check only when the check takes less.
 async fn authenticate_in_equal_time(
     context: &authentication::Context<'_>,
     time: &time::Manager<'_>,

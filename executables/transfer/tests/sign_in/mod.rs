@@ -611,21 +611,24 @@ async fn a_silent_session_ends_10_seconds_after_the_last_request() {
 #[task::test]
 async fn a_session_reads_the_end_of_a_line_before_it_ends() {
     let (context, task) = initialize_accounts().await;
-    let mut host = Host::connect(context, task).await;
-    host.answer().await;
     let password = testing::administrator_password();
-    assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
-    let console = host.console;
-    task::sleep(Duration::from_millis(9_500)).await;
-    // The checksum is wrong, so this is not a request.
-    host.write(*b"~XCAAAA");
-    let rest = async {
-        task::sleep(Duration::from_secs(1)).await;
-        console.0.lock().unwrap().input.extend(*b"AAAA\n");
+    let session = async |part: &'static str| {
+        let mut host = Host::connect(context, task).await;
+        host.answer().await;
+        assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+        let console = host.console;
+        task::sleep(Duration::from_millis(9_500)).await;
+        // The checksum is wrong, so this is not a request.
+        host.write(part.bytes());
+        let rest = async {
+            task::sleep(Duration::from_secs(1)).await;
+            console.0.lock().unwrap().input.extend(*b"AAAA\n");
+        };
+        let (time, ()) = embassy_futures::join::join(host.silence(), rest).await;
+        assert!(time < Duration::from_secs(3), "{part}: {time:?}");
+        assert!(console.0.lock().unwrap().input.is_empty(), "{part}");
     };
-    let (time, ()) = embassy_futures::join::join(host.silence(), rest).await;
-    assert!(time < Duration::from_secs(3), "{time:?}");
-    assert!(console.0.lock().unwrap().input.is_empty());
+    embassy_futures::join::join3(session("~X"), session("~XC"), session("~XCAAAA")).await;
 }
 
 /// Writes the variables that `sudo` also sets.
@@ -697,7 +700,17 @@ impl log::LoggerTrait for Log {
     }
 }
 
-/// The console of the host can show the log, so a line has no reason and no password.
+/// Run `session` and return the lines that it writes to the log.
+async fn logged(session: impl Future<Output = ()>) -> Vec<(log::Level, String)> {
+    LOG.0.lock().unwrap().clear();
+    session.await;
+    let mut lines = core::mem::take(&mut *LOG.0.lock().unwrap());
+    lines.retain(|(_, line)| line.starts_with("transfer:"));
+    lines
+}
+
+/// The console of the host can show the log. A line has no reason, and no text that
+/// the host sent.
 #[task::test]
 async fn each_sign_in_has_one_line_in_the_log() {
     // The first logger stays, so this comes before the one of the harness.
@@ -705,35 +718,74 @@ async fn each_sign_in_has_one_line_in_the_log() {
     let (context, task) = initialize_accounts().await;
     let password = testing::administrator_password();
     let wrong = format!("{password}-wrong");
-    let mut host = Host::connect(context, task).await;
-    host.answer().await;
-    for name in ["administrator", "absent\n\u{1b}[2J\u{202e}\""] {
-        host.sign_in(name, &wrong).await;
-    }
-    host.sign_in("administrator", password).await;
-    host.end().await;
-    let lines = LOG.0.lock().unwrap();
-    assert!(!lines.iter().any(|(_, line)| line.contains(password)));
-    let lines: Vec<_> = lines
-        .iter()
-        .filter(|(_, line)| line.starts_with("transfer:"))
-        .map(|(level, line)| (*level, line.as_str()))
-        .collect();
+    let lines = logged(async {
+        for user_name in ["administrator", "guest"] {
+            let mut host = Host::connect(context, task).await;
+            host.answer().await;
+            for refused in [user_name, "absent"] {
+                host.sign_in(refused, &wrong).await;
+            }
+            host.sign_in(user_name, password).await;
+            host.end().await;
+        }
+    })
+    .await;
+    // A member of `sudo` has a session of root, and the line has their own account.
+    let line = |user_name, state| {
+        let user = context.users_manager.get_user_identifier(user_name);
+        let user = user.unwrap().as_u16();
+        let line = format!("transfer: user {user} signed in: {state}");
+        (log::Level::Information, line)
+    };
+    let refused = (log::Level::Warning, "transfer: sign-in refused".to_string());
     assert_eq!(
         lines,
         [
-            (
-                log::Level::Warning,
-                r#"transfer: sign-in of "administrator": refused"#
-            ),
-            (
-                log::Level::Warning,
-                r#"transfer: sign-in of "absent\n\u{1b}[2J\u{202e}\"": refused"#
-            ),
-            (
-                log::Level::Information,
-                r#"transfer: sign-in of "administrator": Privileged"#
-            ),
+            refused.clone(),
+            refused.clone(),
+            line("administrator", "Privileged"),
+            refused.clone(),
+            refused,
+            line("guest", "Unprivileged"),
         ]
     );
+}
+
+/// The refusal of a first account is fast, so it must not remove older lines.
+#[task::test]
+async fn only_a_created_first_account_has_a_line_in_the_log() {
+    log::initialize(&LOG).unwrap();
+    let (context, task) = initialize_without_account().await;
+    let password = Password(testing::administrator_password());
+    let lines = logged(async {
+        let mut host = Host::connect(context, task).await;
+        let mut other = Host::connect(context, task).await;
+        host.answer().await;
+        other.answer().await;
+        for user_name in ["not a name", "alice"] {
+            host.request(Message::CreateFirstAccount {
+                user_name,
+                password,
+            })
+            .await;
+        }
+        for _ in 0..3 {
+            let answer = other
+                .request(Message::CreateFirstAccount {
+                    user_name: "bob",
+                    password,
+                })
+                .await;
+            assert_eq!(code(&answer), FailureCode::Failed);
+        }
+        host.end().await;
+        other.end().await;
+    })
+    .await;
+    let user = context.users_manager.get_user_identifier("alice").unwrap();
+    let line = format!(
+        "transfer: user {} created the first account: Disabled",
+        user.as_u16()
+    );
+    assert_eq!(lines, [(log::Level::Information, line)]);
 }

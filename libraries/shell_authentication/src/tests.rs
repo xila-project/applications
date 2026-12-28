@@ -268,8 +268,9 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
 async fn a_host_does_not_see_the_limit_of_an_account() {
     let (context, time) = fixture().await;
     let wrong = alloc::format!("{:?}", std::time::Instant::now());
+    let (empty, wrong) = wrong.split_at(0);
     let login = async |name: &str| {
-        authenticate(&context, time, name, &wrong, Account::Registered, false).await
+        authenticate(&context, time, name, wrong, Account::Registered, false).await
     };
     for name in ["alice", "absent"] {
         for _ in 0..FAILURES_BEFORE_DELAY {
@@ -289,10 +290,10 @@ async fn a_host_does_not_see_the_limit_of_an_account() {
     };
     // An empty password has no derivation.
     embassy_futures::join::join4(
-        refused("alice", &wrong),
-        refused("absent", &wrong),
-        refused("alice", ""),
-        refused("another", ""),
+        refused("alice", wrong),
+        refused("absent", wrong),
+        refused("alice", empty),
+        refused("another", empty),
     )
     .await;
 }

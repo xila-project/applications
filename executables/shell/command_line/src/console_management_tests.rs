@@ -236,3 +236,54 @@ async fn login_continues_when_the_board_has_no_responder() {
     assert_eq!(shell.user, "administrator");
     assert_ne!(errors_written(&mut shell).await, "");
 }
+
+/// Asks its shell to stop, as the shutdown does.
+struct StopShell;
+
+impl xila::executable::ExecutableTrait for StopShell {
+    fn main(
+        standard: xila::executable::Standard<'static>,
+        _: Vec<String>,
+    ) -> xila::executable::MainFuture {
+        Box::pin(async move {
+            let tasks = standard.context.task_manager;
+            let task = tasks.get_current_task_identifier().await;
+            let shell = tasks.get_parent(task).unwrap();
+            tasks
+                .send_signal(shell, task::signal::Signal::Termination)
+                .unwrap();
+            Ok(())
+        })
+    }
+}
+
+/// The shutdown must not wait for a host, and must not see a new prompt.
+#[task::test]
+async fn a_stop_request_ends_the_login_of_a_host() {
+    for before_the_session in [true, false] {
+        let mut input = format!("{}\n", frame(1, &HELLO)).into_bytes();
+        input.extend(login_input());
+        let (mut shell, state) = shell_with_login_terminal("/devices/stop", &input).await;
+        let (tasks, task) = (shell.context.task_manager, shell.task);
+        if before_the_session {
+            // There is no responder, so its start would give an error.
+            tasks
+                .send_signal(task, task::signal::Signal::Termination)
+                .unwrap();
+        } else {
+            mount_executables!(
+                shell.context,
+                shell.context.virtual_file_system,
+                task,
+                &[(&"/applications/executables/transfer", StopShell)]
+            )
+            .await
+            .unwrap();
+        }
+        let status = shell.main(Vec::new()).await;
+        while tasks.pop_signal(task).unwrap().is_some() {}
+        assert_eq!(status, Err(crate::commands::STOPPED_STATUS));
+        assert_eq!(state.unread(), login_input());
+        assert_eq!(errors_written(&mut shell).await, "");
+    }
+}

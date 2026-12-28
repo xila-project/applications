@@ -60,7 +60,7 @@ impl Session<'_> {
             users_manager: context.users_manager,
             task: self.task,
         };
-        // The name of an account, and its user after a correct password.
+        // The user after a correct password, and the event for the log.
         let account = match message {
             Message::Authenticate {
                 user_name,
@@ -73,14 +73,16 @@ impl Session<'_> {
                     user_name,
                     password.0,
                 ));
-                // The answer does not show the reason.
-                let user = result.await.ok_or_else(|| {
-                    (
+                // Neither the answer nor the log shows the reason. The fixed time
+                // of a refusal limits the number of these lines.
+                let Some(user) = result.await else {
+                    xila::log::warning!("transfer: sign-in refused");
+                    return Err((
                         FailureCode::AuthenticationFailed,
                         String::from(t!("errors.authentication")),
-                    )
-                });
-                Some((user_name, user))
+                    ));
+                };
+                Some((user, "signed in"))
             }
             Message::CreateFirstAccount {
                 user_name,
@@ -96,14 +98,15 @@ impl Session<'_> {
                     ));
                 }
                 // Core refuses this when an account exists, also when two
-                // requests come at the same time.
+                // requests come at the same time. This refusal is fast and has no
+                // line in the log: a host could remove the older lines with it.
                 let result = Box::pin(authentication::user::create_first_user(
                     &accounts, user_name, password.0,
                 ));
                 let user = result
                     .await
-                    .map_err(|error| (FailureCode::Failed, error.to_string()));
-                Some((user_name, user))
+                    .map_err(|error| (FailureCode::Failed, error.to_string()))?;
+                Some((user, "created the first account"))
             }
             Message::Enable => {
                 // Only a member of the group `sudo` still has the root identity.
@@ -130,13 +133,13 @@ impl Session<'_> {
                 None
             }
         };
-        if let Some((user_name, user)) = account {
-            let state = match user {
-                Ok(user) => self.open(user).await,
-                Err(failure) => Err(failure),
-            };
-            audit(user_name, state.as_ref().ok());
-            self.state = state?;
+        if let Some((user, event)) = account {
+            // The task of a member of `sudo` stays root, so the line has the
+            // account that signed in. The console of the host can show the log:
+            // the line has no text that the host sent.
+            self.state = self.open(user).await?;
+            let (user, state) = (user.as_u16(), self.state);
+            xila::log::information!("transfer: user {user} {event}: {state:?}");
         }
         Ok(self
             .send(&Message::Welcome {
@@ -186,8 +189,9 @@ impl Session<'_> {
     }
 
     /// Give the task the user, the group and the variables that `sudo` gives.
-    /// [`None`] is an error. The task then has the identity from before, or no
-    /// right of a group.
+    /// [`None`] is an error. The task then is still root, and can already have the
+    /// variables and the group of the user. The state of the session does not
+    /// change, so the host gets no right.
     fn take_identity(&self, user: UserIdentifier) -> Option<()> {
         let context = self.standard.context;
         let (users, tasks) = (context.users_manager, context.task_manager);
@@ -201,21 +205,5 @@ impl Session<'_> {
         }
         tasks.set_group(self.task, group).ok()?;
         tasks.set_user(self.task, user).ok()
-    }
-}
-
-/// Write one line to the system log for a sign-in, as `sudo` does.
-///
-/// The console of the host can show this log. The line thus says no more than the
-/// answer: not why a sign-in is refused, and not if the account exists. The host
-/// selects the name. The protocol limits its length, and the escape removes the
-/// control characters.
-fn audit(user_name: &str, state: Option<&SessionState>) {
-    let user_name = user_name.escape_debug();
-    match state {
-        Some(state) => {
-            xila::log::information!("transfer: sign-in of \"{user_name}\": {state:?}");
-        }
-        None => xila::log::warning!("transfer: sign-in of \"{user_name}\": refused"),
     }
 }

@@ -255,9 +255,13 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
     let mut decoder = LineDecoder::new();
     let mut deadline = session.deadline();
     let mut expired = false;
+    // Whether the end of a line is missing. The decoder does not count the prefix
+    // of a frame.
+    let mut open_line = false;
     'session: loop {
         while let Some(index) = session.input.pending.next() {
             let byte = session.input.bytes[index];
+            open_line = byte != b'\n';
             let frame = match decoder.push(byte) {
                 None => continue,
                 Some(Event::Interrupt) => break 'session Ok(()),
@@ -285,7 +289,7 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         }
         // A ready read can win over an expired deadline when input is continuous.
         if embassy_time::Instant::now() >= deadline {
-            if expired || decoder.partial_line().is_empty() {
+            if expired || !open_line {
                 break Ok(());
             }
             expired = true;
