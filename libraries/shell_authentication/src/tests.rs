@@ -213,14 +213,14 @@ async fn fixture() -> (
 }
 
 #[task::test]
-async fn a_locked_account_and_an_invented_name_have_the_same_work() {
+async fn refused_network_logins_have_the_same_work_and_duration() {
     let (context, time) = fixture().await;
     // `alice` has no record, so each password is wrong.
     let wrong = alloc::format!("{:?}", std::time::Instant::now());
     let (empty, wrong) = wrong.split_at(0);
     let login = async |name: &str, password: &str| {
         DERIVATIONS.set(0);
-        let result = authenticate_network_login(&context, time, name, password).await;
+        let result = authenticate(&context, time, name, password, Account::Network).await;
         (matches!(result, Err(LoginError::Wait)), DERIVATIONS.get())
     };
 
@@ -239,6 +239,36 @@ async fn a_locked_account_and_an_invented_name_have_the_same_work() {
     }
     assert_eq!(login("alice", wrong).await, (true, 1));
     assert_eq!(login("absent", wrong).await, (false, 1));
+
+    let refused = async |name: &str, password: &str| {
+        let start = time.monotonic_now();
+        let result = authenticate_network_login(&context, time, name, password).await;
+        assert!(result.is_err());
+        let duration = time.monotonic_now() - start;
+        assert!(duration >= NETWORK_REFUSAL_TIME, "{name}: {duration:?}");
+    };
+    // The name is not busy while its first client waits for the answer.
+    let second_client = async {
+        task::Manager::sleep(NETWORK_REFUSAL_TIME / 2).await;
+        let result = authenticate(&context, time, "absent", wrong, Account::Network).await;
+        assert!(matches!(result, Err(LoginError::Authentication(_))));
+    };
+    embassy_futures::join::join4(
+        refused("alice", wrong),
+        refused("absent", wrong),
+        refused("another", empty),
+        second_client,
+    )
+    .await;
+}
+
+#[test]
+fn only_the_console_forgives_an_account_without_a_password() {
+    let network = Account::Network(UserIdentifier::new(1));
+    let result = Err(authentication::Error::PasswordNotSet);
+    assert!(clears_failures(ALICE, &result));
+    assert!(!clears_failures(network, &result));
+    assert!(clears_failures(network, &Ok(UserIdentifier::new(1))));
 }
 
 #[test]

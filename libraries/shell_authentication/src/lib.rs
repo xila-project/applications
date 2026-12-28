@@ -10,12 +10,16 @@ use core::{cell::RefCell, future::Future, hash::Hasher, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
+use zeroize::Zeroizing;
 
 const MAXIMUM_ENTRIES: usize = 16;
 const FAILURES_BEFORE_DELAY: u8 = 3;
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 const MAXIMUM_DELAY: Duration = Duration::from_secs(5 * 60);
 const INACTIVE_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// Time of each refused login over the network. The key derivation and the reads
+/// of the account record must fit in it on the slowest board.
+const NETWORK_REFUSAL_TIME: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Account {
@@ -235,14 +239,23 @@ pub async fn authenticate_login(
 
 /// Verify the credentials of a remote client, as [`authenticate_login`] does.
 ///
-/// The failures count only for the logins over the network.
+/// The failures count only for the logins over the network. Each refusal takes
+/// the same time, because a remote client can measure the reads of an account
+/// record. The caller can accept other clients in this time.
 pub async fn authenticate_network_login(
     context: &authentication::Context<'_>,
     time: &time::Manager<'_>,
     name: &str,
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
-    authenticate(context, time, name, password, Account::Network).await
+    let start = time.monotonic_now();
+    let result = authenticate(context, time, name, password, Account::Network).await;
+    // The attempt is over: the wait does not make its account busy.
+    if result.is_err() {
+        let elapsed = time.monotonic_now().saturating_sub(start);
+        task::Manager::sleep(NETWORK_REFUSAL_TIME.saturating_sub(elapsed)).await;
+    }
+    result
 }
 
 async fn authenticate(
@@ -268,11 +281,21 @@ async fn authenticate(
     if skipped_derivation(&result) {
         derive_for_nothing(password);
     }
-    // A seeded account has no password to verify. Leave it free to set one.
-    if matches!(result, Ok(_) | Err(authentication::Error::PasswordNotSet)) {
+    if clears_failures(account, &result) {
         attempt.record_success();
     }
     result.map_err(LoginError::Authentication)
+}
+
+fn clears_failures(account: Account, result: &authentication::Result<UserIdentifier>) -> bool {
+    match result {
+        Ok(_) => true,
+        // A seeded account has no password to verify. Leave it free to set one.
+        // Nobody can do that over the network, and an account without a limit
+        // would be different from the others.
+        Err(authentication::Error::PasswordNotSet) => matches!(account, Account::Registered(_)),
+        Err(_) => false,
+    }
 }
 
 /// Iterations of the password records that Core writes.
@@ -292,9 +315,10 @@ fn derive_for_nothing(password: &str) {
     }
     #[cfg(test)]
     tests::DERIVATIONS.with(|count| count.set(count.get() + 1));
-    let mut derived = [0; 32];
+    // It comes from a password that can be correct, so do not leave it in memory.
+    let mut derived = Zeroizing::new([0; 32]);
     // Core uses a salt of the same length.
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &[0; 32], ITERATIONS, &mut derived);
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &[0; 32], ITERATIONS, &mut *derived);
     core::hint::black_box(&derived);
 }
 
