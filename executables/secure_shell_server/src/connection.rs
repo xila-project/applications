@@ -495,6 +495,7 @@ async fn serve_request(
                 return Ok(());
             }
             active.set(true);
+            server.connections.places.borrow_mut().open(index);
             writer.write_all(&buffer[..count]).await?;
         }
     };

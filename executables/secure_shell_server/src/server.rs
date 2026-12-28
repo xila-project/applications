@@ -43,7 +43,7 @@ const FINISH_LIMIT: Duration = Duration::from_millis(200);
 /// Time before a new try after an error of the listening socket.
 const RETRY_INTERVAL: Duration = Duration::from_millis(500);
 
-/// A connection needs one free block of this size.
+/// Each connection needs one free block of this size until its shell runs.
 const FREE_MEMORY: usize = 24 * 1024;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -201,15 +201,17 @@ async fn close(socket: Option<TcpSocket>) {
     }
 }
 
-/// Whether the heap has a free block of `size` bytes.
+/// Whether the heap has a free block of `size` bytes for each of `count`
+/// connections.
 ///
 /// The buffers of a connection cannot report a full heap: the board restarts.
-fn has_free_memory(size: usize) -> bool {
-    let mut block = Vec::<u8>::new();
-    let result = block.try_reserve_exact(size);
-    // Without it, the compiler can remove the block and assume a success.
-    black_box(&block);
-    result.is_ok()
+fn has_free_memory(count: usize, size: usize) -> bool {
+    let mut blocks = [const { Vec::<u8>::new() }; MAXIMUM_CONNECTIONS];
+    let mut needed = blocks.iter_mut().take(count);
+    let result = needed.all(|block| block.try_reserve_exact(size).is_ok());
+    // Without it, the compiler can remove the blocks and assume a success.
+    black_box(&blocks);
+    result
 }
 
 /// Serve the client of `socket` in its own task, or refuse it.
@@ -217,40 +219,41 @@ async fn admit(server: &Rc<Server>, mut socket: TcpSocket) {
     let context = server.context;
     let connections = &server.connections;
     let now = || context.time_manager.monotonic_now();
+    let has_memory = |count| has_free_memory(count, FREE_MEMORY);
     let Ok(Some((address, _))) = socket.get_remote_endpoint().await else {
         return close(Some(socket)).await;
     };
     // `disable` can come between the last check and the client.
     let enabled = is_marked(context, server.task, MARKER_PATH).await;
-    let index = connections.places.borrow().admit(&address, now());
+    let places = &connections.places;
+    let index = places.borrow().admit(&address, now(), has_memory);
     let Some(mut index) = index.filter(|_| enabled) else {
         return close(Some(socket)).await;
     };
-    let finished = connections.places.borrow().is_finished(index);
+    let finished = places.borrow().is_finished(index);
     if finished {
         // The client before has not closed its connection. For example a script
         // runs one command after the other.
         let free = connections.wait_until_free(index);
         if let Either::Second(()) = select(free, Manager::sleep(FINISH_LIMIT)).await {
             // For example a program of that client does not stop.
-            let other = connections.places.borrow().oldest_unknown();
+            let other = places.borrow().oldest_unknown();
             let Some(other) = other else {
                 return close(Some(socket)).await;
             };
             index = other;
         }
     }
-    if !connections.places.borrow().is_free(index) {
+    if !places.borrow().is_free(index) {
         SLOTS[index].end.signal(());
         connections.wait_until_free(index).await;
     }
     log::information!("SSH: connection from {address}");
     SLOTS[index].end.reset();
-    connections
-        .places
+    let occupied = places
         .borrow_mut()
-        .occupy(index, address, now());
-    if !has_free_memory(FREE_MEMORY) {
+        .occupy(index, address, now(), has_memory);
+    if !occupied {
         log::warning!("SSH: not enough free memory for a connection");
         close(Some(socket)).await;
         return release(server, index);
@@ -283,7 +286,7 @@ async fn admit(server: &Rc<Server>, mut socket: TcpSocket) {
         .await;
     if spawned.is_err() {
         log::warning!("SSH: no task for the connection");
-        connections.places.borrow_mut().release(index, now());
+        places.borrow_mut().release(index, now());
     }
 }
 
@@ -310,4 +313,17 @@ async fn mount_slots(context: &'static ExecutableContext, task: TaskIdentifier) 
             .await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_connection_needs_its_block() {
+        assert!(has_free_memory(MAXIMUM_CONNECTIONS, FREE_MEMORY));
+        // No allocator has a block of this size.
+        assert!(has_free_memory(0, isize::MAX as usize));
+        assert!(!has_free_memory(1, isize::MAX as usize));
+    }
 }

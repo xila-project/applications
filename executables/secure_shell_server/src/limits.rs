@@ -128,7 +128,10 @@ impl Allowance {
 #[derive(PartialEq, Eq)]
 enum State {
     SigningIn,
+    /// The shell did not write its prompt, or the command its first output.
     SignedIn,
+    /// The programs have the memory that they need for their start.
+    Open,
     /// The shell ended. The connection ends when the client has the last bytes.
     Finished,
 }
@@ -169,8 +172,14 @@ impl Places {
     /// The place for a new client of `address`, or `None` to refuse it.
     ///
     /// The place can have a connection: a finished one, or the oldest one
-    /// without a sign-in, which must end first.
-    pub(crate) fn admit(&self, address: &IpAddress, now: Duration) -> Option<usize> {
+    /// without a sign-in, which must end first. Without memory for the
+    /// connections of `has_memory`, a free place does not help.
+    pub(crate) fn admit(
+        &self,
+        address: &IpAddress,
+        now: Duration,
+        has_memory: impl FnOnce(usize) -> bool,
+    ) -> Option<usize> {
         let paused = self
             .paused
             .iter()
@@ -183,7 +192,19 @@ impl Places {
         }
         let free = self.places.iter().position(Option::is_none);
         let finished = || (0..MAXIMUM_CONNECTIONS).find(|index| self.is_finished(*index));
-        free.or_else(finished).or_else(|| self.oldest_unknown())
+        free.filter(|_| has_memory(self.starting() + 1))
+            .or_else(finished)
+            .or_else(|| self.oldest_unknown())
+            // `occupy` refuses this client.
+            .or(free)
+    }
+
+    /// The connections that can still take the memory of a new session.
+    fn starting(&self) -> usize {
+        let places = self.places.iter().flatten();
+        places
+            .filter(|place| matches!(place.state, State::SigningIn | State::SignedIn))
+            .count()
     }
 
     /// The oldest connection without a sign-in from an unknown address.
@@ -205,7 +226,16 @@ impl Places {
             .filter(|(_, place)| place.state == State::SigningIn)
     }
 
-    pub(crate) fn occupy(&mut self, index: usize, address: IpAddress, now: Duration) {
+    /// Returns false without memory for this connection and the others that
+    /// start. The caller then releases the place.
+    #[must_use]
+    pub(crate) fn occupy(
+        &mut self,
+        index: usize,
+        address: IpAddress,
+        now: Duration,
+        has_memory: impl FnOnce(usize) -> bool,
+    ) -> bool {
         if !self.is_known(&address) {
             self.next_unknown = now.saturating_add(UNKNOWN_INTERVAL);
         }
@@ -214,6 +244,7 @@ impl Places {
             start: now,
             state: State::SigningIn,
         });
+        has_memory(self.starting())
     }
 
     pub(crate) fn sign_in(&mut self, index: usize) {
@@ -224,6 +255,13 @@ impl Places {
         if self.known[0].as_ref() != Some(&place.address) {
             self.known.rotate_right(1);
             self.known[0] = Some(place.address.clone());
+        }
+    }
+
+    /// The shell or the command wrote its first output.
+    pub(crate) fn open(&mut self, index: usize) {
+        if let Some(place) = &mut self.places[index] {
+            place.state = State::Open;
         }
     }
 
@@ -263,7 +301,7 @@ impl Places {
 
     /// Whether the client signed in, also after the end of its shell.
     pub(crate) fn is_signed_in(&self, index: usize) -> bool {
-        self.has_state(index, State::SignedIn) || self.is_finished(index)
+        !self.is_free(index) && !self.has_state(index, State::SigningIn)
     }
 
     pub(crate) fn is_finished(&self, index: usize) -> bool {
@@ -272,7 +310,7 @@ impl Places {
 
     /// Whether open sessions have all places, so that no client can come.
     pub(crate) fn is_full(&self) -> bool {
-        (0..MAXIMUM_CONNECTIONS).all(|index| self.has_state(index, State::SignedIn))
+        (0..MAXIMUM_CONNECTIONS).all(|index| self.is_signed_in(index) && !self.is_finished(index))
     }
 }
 
@@ -292,9 +330,9 @@ mod tests {
     /// the unknown addresses has its own test.
     fn connect(places: &mut Places, last: u8, now: Duration) -> Option<usize> {
         places.next_unknown = Duration::ZERO;
-        let index = places.admit(&address(last), now)?;
+        let index = places.admit(&address(last), now, |_| true)?;
         places.release(index, now);
-        places.occupy(index, address(last), now);
+        assert!(places.occupy(index, address(last), now, |_| true));
         Some(index)
     }
 
@@ -407,10 +445,10 @@ mod tests {
         places.release(0, seconds(0));
         assert_eq!(connect(&mut places, 2, seconds(1)), Some(0));
         let early = seconds(1) + UNKNOWN_INTERVAL - Duration::from_millis(1);
-        assert_eq!(places.admit(&address(3), early), None);
-        assert_eq!(places.admit(&address(1), early), Some(1));
+        assert_eq!(places.admit(&address(3), early, |_| true), None);
+        assert_eq!(places.admit(&address(1), early, |_| true), Some(1));
         let later = seconds(1) + UNKNOWN_INTERVAL;
-        assert_eq!(places.admit(&address(3), later), Some(1));
+        assert_eq!(places.admit(&address(3), later, |_| true), Some(1));
     }
 
     #[test]
@@ -423,7 +461,37 @@ mod tests {
         places.finish(1);
         assert!(!places.is_full());
         assert!(places.is_signed_in(1) && !places.is_free(1));
-        assert_eq!(places.admit(&address(1), seconds(0)), Some(1));
+        assert_eq!(places.admit(&address(1), seconds(0), |_| true), Some(1));
+    }
+
+    #[test]
+    fn a_connection_that_starts_keeps_its_memory() {
+        // The heap has memory for the start of one session.
+        let has_memory = |count| count <= 1;
+        let mut places = Places::new();
+        assert_eq!(connect(&mut places, 1, seconds(0)), Some(0));
+        places.sign_in(0);
+        places.release(0, seconds(0));
+
+        // An unknown client gives way, although a place is free.
+        assert_eq!(connect(&mut places, 2, seconds(1)), Some(0));
+        let owner = places.admit(&address(1), seconds(1), has_memory);
+        assert_eq!(owner, Some(0));
+        places.release(0, seconds(1));
+        assert!(places.occupy(0, address(1), seconds(1), has_memory));
+
+        // The owner does not, before and after the sign-in.
+        for now in [seconds(3), seconds(5)] {
+            assert_eq!(places.admit(&address(3), now, has_memory), Some(1));
+            assert!(!places.occupy(1, address(3), now, has_memory));
+            places.release(1, now);
+            places.sign_in(0);
+        }
+
+        // The open shell has its memory, and a check sees what remains.
+        places.open(0);
+        assert_eq!(places.admit(&address(3), seconds(7), has_memory), Some(1));
+        assert!(places.occupy(1, address(3), seconds(7), has_memory));
     }
 
     #[test]
