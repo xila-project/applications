@@ -296,7 +296,10 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
 
     let (succeeded, text, errors) = output(&device, APPLY).await;
     assert!(!succeeded);
-    assert_eq!(text, format!("Installed {LAST} 1.0.0\n"));
+    assert_eq!(
+        text,
+        format!("Downloading {LAST} 1.0.0...\nInstalled {LAST} 1.0.0\n")
+    );
     for expected in [
         "example.xila.first: no repository has the address",
         "example.xila.foreign: example.xila.foreign 1.0.0 not found for",

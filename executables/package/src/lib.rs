@@ -229,16 +229,21 @@ fn program_command(name: &str, native: bool, file: &str) -> Option<String> {
     }
 }
 
-/// Write one command line for each program of `manifest`.
+/// Write the command for each program of `manifest`, after one line that says
+/// what the commands are.
 async fn write_manifest_programs(
     standard: &mut Standard<'static>,
     name: &str,
     manifest: &xila_package_manifest::IndexedManifest,
 ) -> Result<(), String> {
     let native = install::is_native(manifest.target());
+    let mut heading = Some("Start it with:");
     for file in manifest.files() {
         let file = file.map_err(|error| format!("invalid package manifest: {error:?}"))?;
         if let Some(command) = program_command(name, native, &file.path) {
+            if let Some(heading) = heading.take() {
+                write_line(standard, heading).await?;
+            }
             write_line(standard, &command).await?;
         }
     }
@@ -284,6 +289,11 @@ fn describe(installed: &install::Installed) -> String {
             format!("Upgraded {} to {}", installed.name, installed.version)
         }
     }
+}
+
+/// The name of a new package. After an upgrade, the user knows its programs.
+fn new_package(installed: install::Installed) -> Option<String> {
+    matches!(installed.activated, Activated::Installed).then_some(installed.name)
 }
 
 /// The lines about the developer key that an upgrade discarded, or nothing
@@ -359,7 +369,7 @@ async fn install_command(
         )
         .await?;
     }
-    let (name, line) = match target {
+    let (new_name, line) = match target {
         cli::Target::Package { name, version } => {
             #[cfg(feature = "fleet")]
             fleet::warn(standard, task, name, fleet::Change::Install).await;
@@ -374,7 +384,7 @@ async fn install_command(
             }
             let installed = repository::install(
                 session,
-                standard.context,
+                standard,
                 task,
                 name,
                 version,
@@ -383,11 +393,11 @@ async fn install_command(
             )
             .await?;
             let line = format!(
-                "{} from {} (verified from its root key: entry, publisher, signature and hashes).",
+                "{} from {}. Verified.",
                 describe(&installed.installed),
                 installed.repository
             );
-            (installed.installed.name, line)
+            (new_package(installed.installed), line)
         }
         cli::Target::Archive(archive) => {
             #[cfg(feature = "fleet")]
@@ -417,22 +427,17 @@ async fn install_command(
                 .await?;
                 let line = if options.allow_untrusted {
                     #[allow(unused_mut)]
-                    let mut line = format!(
-                        "{} (publisher NOT authenticated; hashes verified).",
-                        describe(&installed)
-                    );
+                    let mut line =
+                        format!("{}. The publisher is NOT verified.", describe(&installed));
                     #[cfg(feature = "discard-developer-key")]
                     if mode == Mode::UpgradeDiscardingKey {
                         line.push_str(&discarded_key(&installed));
                     }
                     line
                 } else {
-                    format!(
-                        "{} (manifest signature with the given key and payload hashes verified).",
-                        describe(&installed)
-                    )
+                    format!("{}. Verified.", describe(&installed))
                 };
-                (installed.name, line)
+                (new_package(installed), line)
             } else {
                 let installed = repository::install_archive(
                     session,
@@ -445,11 +450,11 @@ async fn install_command(
                 )
                 .await?;
                 let line = format!(
-                    "{} (verified through {}: entry, publisher, signature and hashes).",
+                    "{} through {}. Verified.",
                     describe(&installed.installed),
                     installed.repository
                 );
-                (installed.installed.name, line)
+                (new_package(installed.installed), line)
             }
         }
     };
@@ -457,7 +462,10 @@ async fn install_command(
     write_report(standard, session).await?;
     write_line(standard, &line).await?;
     drop(line);
-    write_program_paths(standard, vfs, task, &name).await
+    match new_name {
+        Some(name) => write_program_paths(standard, vfs, task, &name).await,
+        None => Ok(()),
+    }
 }
 
 /// Reinstall the previous version recorded in the origin of one package.
@@ -679,10 +687,11 @@ async fn updates_command(
         if session.is_none() && unfinished.is_none() {
             unfinished = transaction::unfinished(vfs, task).await?;
         }
-        let line = match repositories
-            .update(standard.context, task, &name, session.as_deref_mut())
-            .await
-        {
+        let context = standard.context;
+        let change = session
+            .as_deref_mut()
+            .map(|session| (session, &mut *standard));
+        let line = match repositories.update(context, task, &name, change).await {
             Ok(Status::Available(line) | Status::Upgraded(line)) => {
                 changed = true;
                 line

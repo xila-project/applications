@@ -43,7 +43,9 @@ async fn a_named_older_version_needs_the_downgrade_option() {
     let (succeeded, output, errors) = super::output(&device, &["upgrade", NAME]).await;
     assert!(succeeded, "{errors}");
     assert!(
-        output.starts_with(&format!("Upgraded {NAME} from 1.0.0 to 1.1.0")),
+        output.starts_with(&format!(
+            "Downloading {NAME} 1.1.0...\nUpgraded {NAME} from 1.0.0 to 1.1.0"
+        )),
         "{output}"
     );
 }

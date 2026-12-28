@@ -291,6 +291,27 @@ async fn names_a_package_with_an_unfinished_operation() {
 }
 
 #[task::test]
+async fn names_each_package_before_its_download() {
+    let (device, mut registry) = setup(&[FIRST, LAST]).await;
+    let developer = signer(1);
+    registry.publish(&[
+        &named(FIRST, "1.1.0", &developer),
+        &named(LAST, "1.2.0", &developer),
+    ]);
+    // The line of a package is also there when its download fails.
+    registry.pages.lock().unwrap().disconnect = Some(format!("/archives/{FIRST}/1.1.0.xpk"));
+    let (succeeded, text, _) = output(&device, UPGRADE).await;
+    assert!(!succeeded);
+    let lines: Vec<&str> = text.lines().collect();
+    let expected = [
+        format!("Downloading {FIRST} 1.1.0..."),
+        format!("Downloading {LAST} 1.2.0..."),
+        format!("Upgraded {LAST} from 1.0.0 to 1.2.0"),
+    ];
+    assert_eq!(lines, expected, "{text}");
+}
+
+#[task::test]
 async fn a_disconnected_download_does_not_stop_later_upgrades() {
     let (mut device, mut registry) = setup(&[FIRST, NAME, LAST]).await;
     let developer = signer(1);

@@ -9,7 +9,10 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use xila::{executable::ExecutableContext, task::TaskIdentifier};
+use xila::{
+    executable::{ExecutableContext, Standard},
+    task::TaskIdentifier,
+};
 use xila_package_manager::{installation::Mode, trust};
 use xila_package_manifest::SemanticVersion;
 
@@ -40,13 +43,14 @@ pub struct Repositories {
 }
 
 impl Repositories {
-    /// Check one installed package. With a session, also apply its upgrade.
+    /// Check one installed package. With a session, also apply its upgrade and
+    /// name the package on its output before the download.
     pub async fn update(
         &mut self,
         context: &'static ExecutableContext,
         task: TaskIdentifier,
         name: &str,
-        session: Option<&mut Session>,
+        change: Option<(&mut Session, &mut Standard<'static>)>,
     ) -> Result<Status, String> {
         let vfs = context.virtual_file_system;
         let Some(installed) = origin(vfs, task, name).await? else {
@@ -69,7 +73,7 @@ impl Repositories {
             Some(found) => (found.repository, found.trusted, found.index),
             None => {
                 let state = load(vfs, task, repository).await?;
-                let persist = if session.is_some() {
+                let persist = if change.is_some() {
                     Persist::Save
                 } else {
                     Persist::ReadOnly
@@ -111,7 +115,7 @@ impl Repositories {
         }
         let records =
             rotation_records(vfs, task, found, None, Some(&installed), Mode::Upgrade).await?;
-        let Some(session) = session else {
+        let Some((session, standard)) = change else {
             return Ok(Status::Available(format!(
                 "{name}\t{}\t{}\t{repository}",
                 installed.version, found.entry.version
@@ -119,7 +123,9 @@ impl Repositories {
         };
         // A lost archive connection does not count: another server can hold
         // the archives, and the next download can succeed.
-        let upgraded = apply(session, vfs, task, found, &records, None, Mode::Upgrade).await?;
+        let announce = Some(standard);
+        let mode = Mode::Upgrade;
+        let upgraded = apply(session, announce, vfs, task, found, &records, None, mode).await?;
         Ok(Status::Upgraded(crate::describe(&upgraded)))
     }
 }

@@ -13,7 +13,7 @@ use alloc::{
 };
 use miniserde::{Deserialize, Serialize};
 use xila::{
-    executable::ExecutableContext,
+    executable::{ExecutableContext, Standard},
     file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permissions},
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
@@ -1213,18 +1213,20 @@ pub async fn with_address(
 #[allow(clippy::too_many_arguments)]
 pub async fn install(
     session: &mut Session,
-    context: &'static ExecutableContext,
+    standard: &mut Standard<'static>,
     task: TaskIdentifier,
     name: &str,
     version: Option<&str>,
     only: Option<&str>,
     mode: Mode,
 ) -> Result<Installed, String> {
+    let context = standard.context;
     let vfs = context.virtual_file_system;
     let (installed, repositories) = sources(vfs, task, name, only, mode).await?;
     let found = resolve(context, task, repositories, None, name, version).await?;
     let records = rotation_records(vfs, task, &found, None, installed.as_ref(), mode).await?;
-    let installed = apply(session, vfs, task, &found, &records, None, mode).await?;
+    let announce = Some(standard);
+    let installed = apply(session, announce, vfs, task, &found, &records, None, mode).await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,
@@ -1232,9 +1234,12 @@ pub async fn install(
 }
 
 /// Install or upgrade `found` from the local `archive`, or from a download
-/// that is deleted afterwards.
+/// that is deleted afterwards. `announce` gets the name of the package before
+/// its download starts.
+#[allow(clippy::too_many_arguments)]
 async fn apply(
     session: &mut Session,
+    announce: Option<&mut Standard<'static>>,
     vfs: &'static VirtualFileSystem,
     task: TaskIdentifier,
     found: &Match,
@@ -1248,6 +1253,13 @@ async fn apply(
     let rotations = signed_rotations(records);
     let downloaded = archive.is_none().then(install::new_download_path);
     let path = archive.or(downloaded.as_deref()).unwrap_or_default();
+    if let Some(standard) = announce.filter(|_| downloaded.is_some()) {
+        let entry = &found.entry;
+        let line = format!("Downloading {} {}...", entry.name, entry.version);
+        // The change does not depend on this line.
+        let _ = crate::write_line(standard, &line).await;
+        let _ = standard.out().flush().await;
+    }
     let ready = match downloaded {
         Some(_) => download(vfs, task, &found.entry, path).await,
         None => Ok(()),
@@ -1424,7 +1436,8 @@ pub async fn install_archive(
     let files = files.map(|files| files.trim_end_matches('/'));
     let found = resolve(context, task, repositories, files, &name, Some(&version)).await?;
     let records = rotation_records(vfs, task, &found, files, installed.as_ref(), mode).await?;
-    let installed = apply(session, vfs, task, &found, &records, Some(archive), mode).await?;
+    let archive = Some(archive);
+    let installed = apply(session, None, vfs, task, &found, &records, archive, mode).await?;
     Ok(Installed {
         installed,
         repository: found.repository.name,
