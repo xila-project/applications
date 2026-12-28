@@ -27,8 +27,8 @@ Clock needs a date picker, and a French Republican date as an option. The librar
 
 ## Impact on the design priorities
 
-- RAM: the memory of the guest starts at 54,256 bytes, of which 9,440 bytes belong to the feature, only while Clock runs. The Rollers use host memory only while the Date tab is active.
-- Flash memory: the module is 112,035 bytes, of which 15,590 bytes belong to the feature.
+- RAM: the memory of the guest starts at 54,256 bytes, of which 9,424 bytes belong to the feature, only while Clock runs. The Rollers use host memory only while the Date tab is active.
+- Flash memory: the module is 111,989 bytes, of which 15,729 bytes belong to the feature.
 - CPU time: one conversion for each day while the setting is on, and one for each refresh of an enabled alarm. While the Date tab is active, each refresh of the window reads its four Rollers.
 - Security and stability: no new permission and no new host function. Old settings stay valid.
 - Maintainability: one external library. Corrections go upstream.

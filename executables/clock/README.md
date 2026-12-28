@@ -70,8 +70,8 @@ builds show the accents, because the fonts of the other builds do not have all
 these letters.
 
 The Cargo feature `republican_calendar` is on by default. Without it, Clock
-keeps the Date tab, and the module is 15,590 bytes smaller (112,035 to
-96,445 bytes).
+keeps the Date tab, and the module is 15,729 bytes smaller (111,989 to
+96,260 bytes).
 
 ## Build and run
 
