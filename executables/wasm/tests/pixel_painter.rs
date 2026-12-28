@@ -266,7 +266,8 @@ async fn real_painter_guest_draws_saves_opens_and_preserves_work_on_errors() {
     status(manager, "errors.invalid_file_drawing_preserved").await;
 
     action(manager, 2).await;
-    select(manager, path, Selection::Confirm(other_path)).await;
+    // The file exists, so the browser asks before the application gets its path.
+    select(manager, path, Selection::Replace(other_path)).await;
     status(manager, "status.saved").await;
     File::read_from_path(vfs, task, other_path, &mut after_undo)
         .await
