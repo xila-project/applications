@@ -60,7 +60,7 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
 | State | Permitted requests |
 |---|---|
 | `AccountRequired`, `SignInRequired` | `Hello`, `Describe`, `Authenticate`, `CreateFirstAccount`, `End` |
-| `Disabled` (no marker file) | `Hello`, `Enable`, `End` |
+| `Disabled` (no marker file) | `Hello`, `Describe` without the storage values, `Enable`, `End` |
 | `Unprivileged` | All except the sign-in requests. Write, remove and run are refused. |
 | `Privileged` | All except the sign-in requests |
 
