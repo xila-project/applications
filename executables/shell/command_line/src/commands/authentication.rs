@@ -24,27 +24,40 @@ const fn is_unsupported(error: xila::io_error::Kind) -> bool {
 /// Longest login line in bytes, the same as for the passwords of `sudo`.
 const LOGIN_LINE_CAPACITY: usize = crate::sudo::MAXIMUM_PASSWORD_BYTES;
 
-/// A password line, overwritten when it is dropped.
+/// Longest user name in bytes, the limit of a new account.
+const NAME_LINE_CAPACITY: usize = 32;
+
+/// A line of the login, overwritten when it is dropped.
 ///
-/// Its buffer is allocated once for [`LOGIN_LINE_CAPACITY`] bytes, so the
-/// line never grows and no copy is left behind by a reallocation.
+/// Its buffer is allocated once, so the line never grows and no copy is left
+/// behind by a reallocation.
 struct SecretLine(String);
 
 impl SecretLine {
     fn new() -> Self {
         Self(String::with_capacity(LOGIN_LINE_CAPACITY))
     }
+
+    /// For a user name. A frame with a password can arrive in its place.
+    fn for_name() -> Self {
+        Self(String::with_capacity(NAME_LINE_CAPACITY))
+    }
 }
 
 impl Drop for SecretLine {
     fn drop(&mut self) {
-        // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
-        crate::sudo::wipe(unsafe { self.0.as_mut_vec() });
+        wipe_text(&mut self.0);
     }
 }
 
+/// Overwrite the buffer of `text` and empty it.
+fn wipe_text(text: &mut String) {
+    // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
+    crate::sudo::wipe(unsafe { text.as_mut_vec() });
+}
+
 #[cfg(feature = "console-management")]
-pub(crate) mod console_management;
+mod console_management;
 
 impl Shell {
     /// Read one line of UTF-8 text. Return `false` at the end of the input.
@@ -54,9 +67,14 @@ impl Shell {
     /// A refused line is read to its end, so that the next prompt does not take
     /// the rest of a password as a user name, with echo on.
     ///
+    /// The capacity of `buffer` limits the line, so that the buffer never grows.
+    ///
     /// With `console-management`, a `Hello` of the console protocol gives
-    /// [`Error::ConsoleManagement`], and each other frame is discarded.
-    async fn read_login_line(&mut self, buffer: &mut String) -> Result<bool> {
+    /// [`Error::ConsoleManagement`], and each other frame is discarded. In the
+    /// line of a name (`is_name`), a frame can follow other text.
+    async fn read_login_line(&mut self, buffer: &mut String, is_name: bool) -> Result<bool> {
+        #[cfg(not(feature = "console-management"))]
+        let _ = is_name;
         buffer.clear();
         let mut refusal = None;
         let mut character = [0u8; 4];
@@ -79,8 +97,7 @@ impl Shell {
                         return Err(Error::ConsoleManagement(hello.into()));
                     }
                     if console_management::is_frame(buffer) {
-                        // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
-                        crate::sudo::wipe(unsafe { buffer.as_mut_vec() });
+                        wipe_text(buffer);
                         (refusal, length) = (None, 0);
                         continue;
                     }
@@ -90,17 +107,17 @@ impl Shell {
             if refusal.is_some() {
                 continue;
             }
-            #[cfg(feature = "console-management")]
-            let capacity = console_management::line_capacity(buffer);
-            #[cfg(not(feature = "console-management"))]
-            let capacity = LOGIN_LINE_CAPACITY;
             match core::str::from_utf8(&character[..=length]) {
-                Ok(text) if buffer.len() + text.len() > capacity => {
+                Ok(text) if buffer.len() + text.len() > buffer.capacity() => {
                     refusal = Some(Error::LineTooLong);
                 }
                 Ok(text) => {
                     buffer.push_str(text);
                     length = 0;
+                    #[cfg(feature = "console-management")]
+                    if is_name {
+                        console_management::start_frame(buffer);
+                    }
                 }
                 // The character is not complete.
                 Err(error) if error.error_len().is_none() => length += 1,
@@ -143,7 +160,7 @@ impl Shell {
             }
         }
 
-        let result = self.read_login_line(buffer).await;
+        let result = self.read_login_line(buffer, false).await;
 
         if let Some(attributes) = restore {
             self.restore_terminal_attributes(attributes).await;
@@ -230,8 +247,8 @@ impl Shell {
             )
             .await?;
             let _ = self.standard.out().flush().await;
-            let mut user_name = String::with_capacity(32);
-            if !self.read_login_line(&mut user_name).await? {
+            let mut user_name = SecretLine::for_name();
+            if !self.read_login_line(&mut user_name.0, true).await? {
                 return Ok(None);
             }
             let Some(password) = self.read_new_password().await? else {
@@ -239,14 +256,14 @@ impl Shell {
             };
             let user_identifier = authentication::user::create_first_user(
                 &authentication_context,
-                &user_name,
+                &user_name.0,
                 &password.0,
             )
             .await
             .map_err(Error::AuthenticationFailed)?;
-            self.start_session(task, task_manager, user_identifier, &user_name)
+            self.start_session(task, task_manager, user_identifier, &user_name.0)
                 .await?;
-            return Ok(Some(user_name));
+            return Ok(Some(core::mem::take(&mut user_name.0)));
         }
 
         write_all(
@@ -256,8 +273,8 @@ impl Shell {
         .await?;
         let _ = self.standard.out().flush().await;
 
-        let mut user_name = String::with_capacity(32);
-        if !self.read_login_line(&mut user_name).await? {
+        let mut user_name = SecretLine::for_name();
+        if !self.read_login_line(&mut user_name.0, true).await? {
             return Ok(None);
         }
 
@@ -277,7 +294,7 @@ impl Shell {
         let user_identifier = match shell_authentication::authenticate_login(
             &authentication_context,
             self.context.time_manager,
-            &user_name,
+            &user_name.0,
             &password.0,
         )
         .await
@@ -292,7 +309,7 @@ impl Shell {
                 };
                 authentication::user::set_first_password(
                     &authentication_context,
-                    &user_name,
+                    &user_name.0,
                     &new_password.0,
                 )
                 .await
@@ -304,9 +321,9 @@ impl Shell {
             Err(LoginError::Wait) => return Err(Error::AuthenticationWait),
         };
 
-        self.start_session(task, task_manager, user_identifier, &user_name)
+        self.start_session(task, task_manager, user_identifier, &user_name.0)
             .await?;
-        Ok(Some(user_name))
+        Ok(Some(core::mem::take(&mut user_name.0)))
     }
 
     async fn start_session(

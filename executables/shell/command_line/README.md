@@ -443,7 +443,8 @@ The board must also mount the `transfer` executable with its Cargo feature
 `console_management`.
 
 A login prompt discards each other line that starts with `~XC`, the prefix of a
-frame. Do not use a user name or a password that starts with these characters.
+frame. Do not use a user name that contains these characters, or a password that starts
+with them.
 
 ## Accounts
 

@@ -2,7 +2,6 @@
 //!
 //! See decision record 0104, and record 0469 of Core.
 
-use super::LOGIN_LINE_CAPACITY;
 use crate::{
     Error, Result, Shell,
     commands::execute::{start_executable, wait_for_end},
@@ -25,13 +24,12 @@ pub(super) fn is_frame(line: &str) -> bool {
     line.as_bytes().starts_with(FRAME_PREFIX)
 }
 
-/// How much of a line the shell keeps. Of a frame, it needs only a `Hello`.
-/// The name buffer thus does not grow, and leaves no copy of a password.
-pub(crate) fn line_capacity(line: &str) -> usize {
-    if is_frame(line) {
-        FRAME_PREFIX.len() + HELLO_TEXT
-    } else {
-        LOGIN_LINE_CAPACITY
+/// Remove the text before a frame when `line` ends with the prefix of a frame.
+/// The frame thus always starts the line, and `Hello` fits in the buffer of a name.
+pub(super) fn start_frame(line: &mut String) {
+    if line.as_bytes().ends_with(FRAME_PREFIX) {
+        line.clear();
+        line.extend(FRAME_PREFIX.iter().copied().map(char::from));
     }
 }
 

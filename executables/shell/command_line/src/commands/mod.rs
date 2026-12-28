@@ -1,6 +1,4 @@
 mod authentication;
-#[cfg(all(test, feature = "console-management"))]
-pub(crate) use authentication::console_management;
 mod change_directory;
 mod chmod;
 #[cfg(feature = "time-commands")]

@@ -109,14 +109,35 @@ async fn login_discards_each_other_frame() {
     assert_eq!(errors_written(&mut shell).await, "");
 }
 
-/// The name buffer does not grow for a frame, so no copy of a password stays on
-/// the heap.
-#[test]
-fn a_frame_fits_in_the_buffer_of_a_user_name() {
-    use crate::commands::console_management::line_capacity;
-    assert_eq!(line_capacity("~XCAQ"), frame(1, &HELLO).len());
-    assert!(line_capacity("~XC") <= 32);
-    assert_eq!(line_capacity("alice"), 256);
+/// A person typed a part of a name, or the console has other text, before the
+/// frame of a host. The frame is not a name, and its password does not stay in
+/// memory: the shell overwrites the line, and the buffer never grows.
+#[task::test]
+async fn a_frame_after_a_part_of_a_name_is_discarded_and_overwritten() {
+    let password = testing::administrator_password();
+    let request = frame(1, &sign_in(password));
+    let input = format!("ali{request}\n~X~XC~XC{request}\nadministrator\n{password}\n");
+    let (mut shell, _) =
+        shell_with_login_terminal("/devices/frame_after_text", input.as_bytes()).await;
+    let wiped = &crate::sudo::tests::WIPED_BUFFERS;
+    wiped.set(0);
+    let user_name = shell.authenticate().await.unwrap().unwrap();
+    assert_eq!(user_name, "administrator");
+    assert_eq!(user_name.capacity(), 32);
+    // Two frames, then the lines of the name and of the password at their end.
+    assert_eq!(wiped.get(), 4);
+}
+
+/// No account has a name that is longer than its buffer.
+#[task::test]
+async fn a_name_that_does_not_fit_in_its_buffer_is_refused() {
+    for (length, fits) in [(32, true), (33, false)] {
+        let input = format!("{}\n\n", "a".repeat(length));
+        let (mut shell, _) =
+            shell_with_login_terminal("/devices/long_name", input.as_bytes()).await;
+        let result = shell.authenticate().await;
+        assert_eq!(matches!(result, Err(crate::Error::LineTooLong)), !fits);
+    }
 }
 
 /// The launch gives the root identity, so only root can ask for it.

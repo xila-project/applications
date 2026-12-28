@@ -324,6 +324,8 @@ impl Drop for Password {
 /// The whole capacity is overwritten, including bytes left over from a
 /// longer value that was cleared.
 pub(crate) fn wipe(bytes: &mut Vec<u8>) {
+    #[cfg(test)]
+    tests::WIPED_BUFFERS.with(|count| count.set(count.get() + 1));
     let capacity = bytes.capacity();
     let pointer = bytes.as_mut_ptr();
     for offset in 0..capacity {
@@ -766,4 +768,4 @@ impl Shell {
 
 #[cfg(test)]
 #[path = "sudo_tests.rs"]
-mod tests;
+pub(crate) mod tests;

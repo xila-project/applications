@@ -1,5 +1,11 @@
 use super::*;
 use alloc::{format, vec};
+use core::cell::Cell;
+
+std::thread_local! {
+    /// Calls of [`wipe`] in this test.
+    pub(crate) static WIPED_BUFFERS: Cell<usize> = const { Cell::new(0) };
+}
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| value.to_string()).collect()
