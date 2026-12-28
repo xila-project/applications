@@ -101,6 +101,7 @@ embassy-time = { version = "0.5" }
 critical-section = { version = "1.2" }
 portable-atomic = { version = "1", default-features = false }
 embedded-io = { version = "0.7", features = ["alloc"] }
+embedded-io-async = { version = "0.7" }
 # The SSH library. It exports `sunset`, so this line is the only pin. The fork is
 # https://github.com/mkj/sunset at 5f433a7, after the release 0.6.0, with its pull
 # requests #96 (merged), #99, #100, #102, #104, #105, #106 and #107. Without #96 a

@@ -23,10 +23,13 @@ terminal-interrupt = [
 
 [dependencies]
 drivers_core = { workspace = true, features = ["terminal"] }
+embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
+embedded-io-async = { workspace = true }
 portable-atomic = { workspace = true }
 portable-atomic-util = { workspace = true }
 sha2 = { version = "0.11", default-features = false }
+shell_authentication = { workspace = true }
 sunset-async = { workspace = true }
 xila = { workspace = true, features = ["network"] }
 zeroize = { workspace = true }

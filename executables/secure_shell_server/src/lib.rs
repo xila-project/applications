@@ -1,10 +1,11 @@
-//! SSH server of Xila: the keys, the limits, the sessions and the settings.
+//! SSH server of Xila: the connections, the keys and the sessions.
 
 #![no_std]
-#![expect(dead_code, reason = "the connections of the server use these modules")]
+#![expect(dead_code, reason = "the listener of the server uses these modules")]
 
 extern crate alloc;
 
+mod connection;
 mod keys;
 mod limits;
 mod session;
