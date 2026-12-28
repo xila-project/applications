@@ -22,11 +22,12 @@ fn sign_in(password: &str) -> Message<'_> {
     }
 }
 
-/// Assert that the login gives the frame of `Hello` to its caller.
-async fn assert_finds_hello(shell: &mut Shell, input: &str) {
+/// Assert that the login gives the frame of `Hello` to its caller. `case` names the input in the
+/// message of a failure, because the input can hold a password.
+async fn assert_finds_hello(shell: &mut Shell, case: &str) {
     match shell.authenticate().await {
         Err(crate::Error::ConsoleManagement(hello)) => assert_eq!(hello, frame(1, &HELLO)),
-        other => panic!("input: {input:?}, result: {other:?}"),
+        other => panic!("case: {case:?}, result: {other:?}"),
     }
 }
 
@@ -37,9 +38,9 @@ async fn login_does_not_take_a_repeated_hello_as_a_new_password() {
     let hello = frame(1, &HELLO);
     let input = format!("alice\n{hello}\n{hello}\n");
     let (mut shell, _) = shell_without_account(input.as_bytes()).await;
-    assert_finds_hello(&mut shell, &input).await;
+    assert_finds_hello(&mut shell, "first frame").await;
     // The second frame is at the prompt for the user name.
-    assert_finds_hello(&mut shell, &input).await;
+    assert_finds_hello(&mut shell, "second frame").await;
     let users = shell.context.users_manager;
     assert!(users.get_user_identifier("alice").is_err());
 }
@@ -53,19 +54,19 @@ async fn login_finds_hello_at_each_prompt() {
         let input = format!("{before}{hello}\n");
         let (mut shell, state) =
             shell_with_login_terminal("/devices/hello", input.as_bytes()).await;
-        assert_finds_hello(&mut shell, &input).await;
+        assert_finds_hello(&mut shell, before).await;
         assert_eq!(state.attributes(), interactive);
     }
     let input = format!("alice\n{password}\n{hello}\n");
     let (mut shell, _) = shell_without_account(input.as_bytes()).await;
-    assert_finds_hello(&mut shell, &input).await;
+    assert_finds_hello(&mut shell, "second prompt for a new password").await;
     // The first password of an account that has none.
     for before in ["", "password\n"] {
         let input = format!("administrator\n\n{before}{hello}\n");
         let (mut shell, state) =
             shell_with_login_terminal("/devices/hello", input.as_bytes()).await;
         remove_administrator_password(&shell).await;
-        assert_finds_hello(&mut shell, &input).await;
+        assert_finds_hello(&mut shell, before).await;
         assert_eq!(state.attributes(), interactive);
     }
 }
