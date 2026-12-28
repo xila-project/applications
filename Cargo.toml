@@ -101,7 +101,7 @@ embassy-time = { version = "0.5" }
 critical-section = { version = "1.2" }
 portable-atomic = { version = "1", default-features = false }
 embedded-io = { version = "0.7", features = ["alloc"] }
-getargs-derive = "=0.1.0"
+getargs-derive = "=0.2.0"
 zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 
 # Cargo gives debug information to a build dependency only when a normal
