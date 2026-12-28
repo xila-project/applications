@@ -175,27 +175,19 @@ pub(crate) struct Session {
 }
 
 /// Where Control+C of a terminal goes. It lives as long as the server.
-#[cfg(feature = "terminal-interrupt")]
 pub(crate) type Interrupt = drivers_core::terminal::TerminalInterrupt;
 
 impl Session {
     pub(crate) fn new(
         terminal: bool,
-        #[cfg(feature = "terminal-interrupt")] (interrupt, manager): (
-            &'static Interrupt,
-            &'static xila::task::Manager,
-        ),
+        (interrupt, manager): (&'static Interrupt, &'static xila::task::Manager),
     ) -> Self {
         let input = Arc::new(Stream::new());
         let output = Arc::new(Stream::new());
         let discipline = if terminal {
-            #[cfg_attr(not(feature = "terminal-interrupt"), expect(unused_mut))]
             let mut device = TerminalInputDevice::new(Input(input.clone()), Output(output.clone()));
-            #[cfg(feature = "terminal-interrupt")]
-            {
-                device.enable_interrupts(interrupt, manager);
-                interrupt.set_canonical(true);
-            }
+            device.enable_interrupts(interrupt, manager);
+            interrupt.set_canonical(true);
             Discipline::Terminal {
                 input: Box::new(device),
                 output: TerminalOutputDevice::new(Output(output.clone())),
@@ -227,7 +219,6 @@ impl Session {
     }
 
     /// The user interrupted the program: its input must not start a command.
-    #[cfg(feature = "terminal-interrupt")]
     pub(crate) fn discard_input(&self) {
         self.input.with(Queue::erase);
     }

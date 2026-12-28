@@ -115,7 +115,6 @@ pub(crate) struct Slot {
     pub(crate) device: SessionDevice,
     /// The server ends the connection.
     pub(crate) end: Signal<CriticalSectionRawMutex, ()>,
-    #[cfg(feature = "terminal-interrupt")]
     interrupt: crate::session::Interrupt,
 }
 
@@ -124,7 +123,6 @@ impl Slot {
         Self {
             device: SessionDevice::new(),
             end: Signal::new(),
-            #[cfg(feature = "terminal-interrupt")]
             interrupt: crate::session::Interrupt::new(),
         }
     }
@@ -455,7 +453,6 @@ async fn serve_request(
     let (mut reader, mut writer) = stream.split();
     let session = Arc::new(Session::new(
         terminal,
-        #[cfg(feature = "terminal-interrupt")]
         (&slot.interrupt, server.context.task_manager),
     ));
     slot.device.select(Some(session.clone()));
@@ -508,7 +505,6 @@ async fn serve_request(
         while let Ok(count @ 1..) = reader.read(&mut *buffer).await {
             active.set(true);
             let bytes = &buffer[..count];
-            #[cfg(feature = "terminal-interrupt")]
             let bytes = if session.is_terminal()
                 && let Some(rest) = slot.interrupt.receive(bytes)
             {

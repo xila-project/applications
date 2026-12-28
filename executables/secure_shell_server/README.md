@@ -70,4 +70,5 @@ A copy of the storage contains the host key. After you copy the storage of one d
 ## Cargo features
 
 - `post-quantum-key-exchange`: the key exchange `mlkem768x25519-sha256`. One key exchange then uses about 32 KB of stack, and not about 9 KB. The main stack of the WT32-SC01 Plus has 53 KB, and nobody has measured the largest use of the other code on it. Do not enable this feature on a board without that measurement.
-- `terminal-interrupt`: Control+C interrupts the foreground program of a session. Also enable `terminal-interrupt` of `xila-command-line-shell`.
+
+Control+C needs the feature `terminal-interrupt` of `xila-command-line-shell`. The server enables the other parts itself.

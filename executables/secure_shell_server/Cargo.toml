@@ -14,15 +14,9 @@ workspace = true
 # The hybrid key exchange mlkem768x25519-sha256. One key exchange then needs
 # about 32 KB of stack.
 post-quantum-key-exchange = ["sunset-async/mlkem"]
-# Control+C interrupts the foreground program of a session. Also enable
-# `terminal-interrupt` of `xila-command-line-shell`.
-terminal-interrupt = [
-  "drivers_core/terminal_interrupt",
-  "xila/terminal_interrupt",
-]
 
 [dependencies]
-drivers_core = { workspace = true, features = ["terminal"] }
+drivers_core = { workspace = true, features = ["terminal", "terminal_interrupt"] }
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 embedded-i18n = { workspace = true }
@@ -32,7 +26,7 @@ portable-atomic-util = { workspace = true }
 sha2 = { version = "0.11", default-features = false }
 shell_authentication = { workspace = true }
 sunset-async = { workspace = true }
-xila = { workspace = true, features = ["network"] }
+xila = { workspace = true, features = ["network", "terminal_interrupt"] }
 zeroize = { workspace = true }
 
 [dev-dependencies]
