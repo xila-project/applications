@@ -5,217 +5,62 @@ use modbus_mqtt::{
     configuration::{self, Configuration},
     modbus::{self, Buffer, DEVICE_LIMIT, Error},
     register::Group,
-    topic::{self, AVAILABLE, UNAVAILABLE, UNKNOWN},
+    topic::{self, AVAILABLE, UNAVAILABLE},
+};
+use mqtt_service::{
+    broker::next_delay,
+    service::{self, Session},
+    topic::{Topics, UNKNOWN},
 };
 use std::{
-    fs::File,
-    io::{self, BufReader, ErrorKind, Read},
-    num::NonZeroU16,
+    convert::Infallible,
+    io::ErrorKind,
     ops::Range,
-    path::{Path, PathBuf},
     process::ExitCode,
-    thread::sleep,
     time::{Duration, Instant},
 };
-use wasm::{
-    mqtt::{Command, Connect, DEFAULT_PORT, DEFAULT_SECURE_PORT, Event, NO_IDENTIFIER, Quality},
-    tcp,
-};
-use wasm_response::json::Source;
+use wasm::tcp;
 
-const FIRST_DELAY: Duration = Duration::from_secs(1);
-/// The longest time between two attempts to connect. A session with the broker
-/// that lasts this long is stable.
-const LONGEST_DELAY: Duration = Duration::from_secs(60);
+const NAME: &str = "modbus_mqtt";
 /// After this time, a device ends its turn, so a slow one does not stop the
 /// others.
 const TURN_LIMIT: Duration = Duration::from_secs(1);
-/// The identifier of the publication of a value. All the values have the same one. So a wrong
-/// broker that omits one confirmation, but sends the later ones, is not found.
-const PUBLICATION: u16 = 1;
-const BROKER_LIMIT: Duration = Duration::from_secs(30);
-/// The number of the error `ProtocolError` of Core. A broker that refuses a
-/// session gives it.
-const PROTOCOL_ERROR: u16 = 0x0414;
 /// The longest sleep. The session needs a reader for its events.
 const EVENT_INTERVAL: Duration = Duration::from_secs(1);
-/// The longest sleep while a result is missing. The next publication waits until the service
-/// reads the result.
-const RESULT_INTERVAL: Duration = Duration::from_millis(50);
-/// The longest wait for the last event of a session that ended.
-const END_LIMIT: Duration = Duration::from_secs(1);
-
-struct FileSource(io::Bytes<BufReader<File>>);
-
-impl Source for FileSource {
-    fn next_byte(&mut self) -> wasm_response::Result<Option<u8>> {
-        self.0
-            .next()
-            .transpose()
-            .map_err(|_| wasm_response::Error::Network)
-    }
-}
-
-fn read_configuration(path: &Path) -> Result<Configuration, String> {
-    let file = File::open(path).map_err(|error| error.to_string())?;
-    let source = FileSource(BufReader::with_capacity(256, file).bytes());
-    Configuration::read(source).map_err(|error| error.to_string())
-}
 
 pub fn run() -> ExitCode {
-    let path = std::env::args_os().nth(1).map_or_else(
-        || {
-            let directory = std::env::var_os("XILA_APPLICATION_CONFIGURATION");
-            PathBuf::from(directory.unwrap_or_default()).join("configuration.json")
-        },
-        PathBuf::from,
-    );
-    let configuration = match read_configuration(&path) {
-        Ok(configuration) => configuration,
-        Err(error) => {
-            eprintln!("modbus_mqtt: {}: {error}", path.display());
-            return ExitCode::FAILURE;
-        }
+    let Some(configuration) = service::load(NAME, Configuration::read) else {
+        return ExitCode::FAILURE;
     };
     let mut devices: Vec<_> = configuration
         .devices
         .iter()
         .map(|device| Device::new(&configuration, device))
         .collect();
-    let mut delay = Delay::default();
-    loop {
-        let start = Instant::now();
-        let Err(error) = serve(&configuration, &mut devices);
-        let host = &configuration.broker.host;
-        eprintln!("modbus_mqtt: broker {host}: {error}");
-        // A broker can accept a session and close it at once. Do not connect
-        // to it each second.
-        if start.elapsed() >= LONGEST_DELAY {
-            delay = Delay::default();
-        }
-        sleep(delay.next());
-    }
-}
-
-/// A delay that doubles after each failure, to a limit.
-#[derive(Default)]
-struct Delay(Duration);
-
-impl Delay {
-    fn next(&mut self) -> Duration {
-        self.0 = (2 * self.0).clamp(FIRST_DELAY, LONGEST_DELAY);
-        self.0
-    }
-}
-
-/// The reason that a new session did not start.
-fn refusal(error: Option<NonZeroU16>) -> io::Error {
-    let number = error.map_or(0, NonZeroU16::get);
-    io::Error::other(if number == PROTOCOL_ERROR {
-        "the broker refused the session: check the user name, the password and \
-         the client identifier"
-            .into()
-    } else {
-        format!("the connection failed (error 0x{number:04x})")
-    })
-}
-
-struct Broker(wasm::mqtt::Client);
-
-impl Broker {
-    fn connect(broker: &configuration::Broker) -> io::Result<Self> {
-        let port = if broker.secure {
-            DEFAULT_SECURE_PORT
-        } else {
-            DEFAULT_PORT
-        };
-        let mut client = wasm::mqtt::Client::connect(&Connect {
-            port: broker.port.unwrap_or(port),
-            secure: broker.secure,
-            client_identifier: &broker.client_identifier,
-            user_name: &broker.user_name,
-            password: broker.password.as_bytes(),
-            ..Connect::new(&broker.host)
-        })?;
-        match client.wait_event_for(BROKER_LIMIT)? {
-            Some(Event::Connected { .. }) => Ok(Self(client)),
-            Some(Event::Disconnected { error }) => Err(refusal(error)),
-            Some(_) => Err(ErrorKind::InvalidData.into()),
-            None => Err(ErrorKind::TimedOut.into()),
-        }
-    }
-
-    /// Reads the events that are ready. The session gives no message, because
-    /// this service has no subscription. It fails when publications wait and the
-    /// broker confirms none for 30 seconds.
-    fn receive(&mut self) -> io::Result<()> {
-        self.receive_for(Duration::ZERO)
-    }
-
-    /// Reads events until none arrives for `limit`.
-    fn receive_for(&mut self, limit: Duration) -> io::Result<()> {
-        while let Some(event) = self.0.wait_event_for(limit)? {
-            if let Event::Disconnected { error } = event {
-                let number = error.map_or(0, NonZeroU16::get);
-                let problem = format!("the session ended (error 0x{number:04x})");
-                return Err(io::Error::other(problem));
-            }
-        }
-        Ok(())
-    }
-
-    /// Publishes a value with a confirmation, or a retained message without one.
-    /// A part of the transmit buffer of the device is not available for messages
-    /// that wait, so a long discovery message would not fit there. The
-    /// confirmation of a later value shows that the broker has it.
-    fn publish(&mut self, topic: &str, payload: &str, retain: bool) -> io::Result<()> {
-        let (identifier, quality) = if retain {
-            (NO_IDENTIFIER, Quality::AtMostOnce)
-        } else {
-            (PUBLICATION, Quality::AtLeastOnce)
-        };
-        let command = Command::Publish {
-            identifier,
-            topic,
-            payload: payload.as_bytes(),
-            quality,
-            retain,
-        };
-        while let Err(error) = self.0.send(&command) {
-            // The last event has the reason when the session ended. It arrives after the event
-            // that the device holds.
-            let has_ended = error.kind() == ErrorKind::BrokenPipe;
-            self.receive_for(if has_ended { END_LIMIT } else { Duration::ZERO })?;
-            if error.kind() != ErrorKind::WouldBlock {
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
+    service::run(
+        NAME,
+        &configuration.broker,
+        &|_| {},
+        |session| serve(&mut devices, session),
+        || {},
+    )
 }
 
 /// Runs one session with the broker, until it fails.
-fn serve(
-    configuration: &Configuration,
-    devices: &mut [Device<'_>],
-) -> io::Result<std::convert::Infallible> {
-    let mut broker = Broker::connect(&configuration.broker)?;
+fn serve(devices: &mut [Device<'_>], session: &mut Session<'_>) -> service::Result<Infallible> {
     for device in &mut *devices {
-        device.start(&mut broker)?;
+        device.start(session)?;
     }
     loop {
         let mut next = Instant::now() + EVENT_INTERVAL;
         for device in &mut *devices {
             if device.next() <= Instant::now() {
-                device.poll(&mut broker)?;
+                device.poll(session)?;
             }
-            broker.receive()?;
+            session.receive()?;
             next = next.min(device.next());
         }
-        if broker.0.waits_for_results() {
-            next = next.min(Instant::now() + RESULT_INTERVAL);
-        }
-        sleep(next.saturating_duration_since(Instant::now()));
+        session.sleep(next.saturating_duration_since(Instant::now()));
     }
 }
 
@@ -236,25 +81,27 @@ struct State {
 struct Device<'a> {
     configuration: &'a Configuration,
     device: &'a configuration::Device,
+    topics: Topics<'a>,
     client: Option<tcp::Client>,
     transaction: u16,
     states: Vec<State>,
     /// The last published availability of this session.
     is_available: Option<bool>,
-    delay: Delay,
+    /// The time between a failure and the next connection.
+    delay: Duration,
     /// The time of the next connection, after a failure.
     retry: Instant,
 }
 
 /// The reason that ends the poll of a device.
 enum Failure {
-    Broker(io::Error),
+    Session(String),
     Device(Error),
 }
 
-impl From<io::Error> for Failure {
-    fn from(error: io::Error) -> Self {
-        Self::Broker(error)
+impl From<String> for Failure {
+    fn from(error: String) -> Self {
+        Self::Session(error)
     }
 }
 
@@ -270,21 +117,22 @@ impl<'a> Device<'a> {
         Self {
             configuration,
             device,
+            topics: topic::topics(configuration, device),
             client: None,
             transaction: 0,
             states: device.registers.iter().map(new_state).collect(),
             is_available: None,
-            delay: Delay::default(),
+            delay: Duration::ZERO,
             retry: now,
         }
     }
 
     /// Describes the registers in a new session, and makes each of them due.
-    fn start(&mut self, broker: &mut Broker) -> io::Result<()> {
+    fn start(&mut self, session: &mut Session<'_>) -> service::Result<()> {
         if self.configuration.discovery {
             for register in &self.device.registers {
                 let (topic, payload) = topic::discovery(self.configuration, self.device, register);
-                broker.publish(&topic, &payload, true)?;
+                session.publish(&topic, &payload, true)?;
             }
         }
         self.is_available = None;
@@ -310,35 +158,38 @@ impl<'a> Device<'a> {
         next.map_or(self.retry, |next| next.max(self.retry))
     }
 
-    fn set_available(&mut self, broker: &mut Broker, is_available: bool) -> io::Result<()> {
+    fn set_available(
+        &mut self,
+        session: &mut Session<'_>,
+        is_available: bool,
+    ) -> service::Result<()> {
         if self.is_available == Some(is_available) {
             return Ok(());
         }
-        let topic = topic::availability(self.configuration, self.device);
+        let topic = self.topics.availability();
         let payload = if is_available { AVAILABLE } else { UNAVAILABLE };
-        broker.publish(&topic, payload, true)?;
+        session.publish(&topic, payload, true)?;
         self.is_available = Some(is_available);
         Ok(())
     }
 
     /// Reads and publishes the registers that are due.
-    fn poll(&mut self, broker: &mut Broker) -> io::Result<()> {
-        match self.read_due(broker) {
-            Ok(()) => self.delay = Delay::default(),
-            Err(Failure::Broker(error)) => return Err(error),
+    fn poll(&mut self, session: &mut Session<'_>) -> service::Result<()> {
+        match self.read_due(session) {
+            Ok(()) => self.delay = Duration::ZERO,
+            Err(Failure::Session(error)) => return Err(error),
             Err(Failure::Device(error)) => {
                 self.client = None;
-                self.retry = Instant::now() + self.delay.next();
+                self.delay = next_delay(self.delay, Duration::ZERO);
+                self.retry = Instant::now() + self.delay;
                 if self.is_available != Some(false) {
-                    eprintln!("modbus_mqtt: {}: {error}", self.device.name);
-                }
-                if self.is_available != Some(false) {
-                    self.set_available(broker, false)?;
+                    eprintln!("{NAME}: {}: {error}", self.device.name);
+                    self.set_available(session, false)?;
                     // Home Assistant keeps the last values, and would show
                     // them again when the device returns.
                     for register in &self.device.registers {
-                        let topic = topic::value(self.configuration, self.device, register);
-                        broker.publish(&topic, UNKNOWN, false)?;
+                        let topic = self.topics.value(&register.name);
+                        session.publish(&topic, UNKNOWN, false)?;
                     }
                 }
                 self.forget();
@@ -349,7 +200,7 @@ impl<'a> Device<'a> {
 
     /// Reads the registers that are due, until the end of the turn. The other
     /// registers stay due, so the next turn starts with them.
-    fn read_due(&mut self, broker: &mut Broker) -> Result<(), Failure> {
+    fn read_due(&mut self, session: &mut Session<'_>) -> Result<(), Failure> {
         let registers = &self.device.registers;
         let now = Instant::now();
         let mut buffer: Buffer = [0; _];
@@ -370,14 +221,14 @@ impl<'a> Device<'a> {
                 }
                 Err(Error::Exception(_)) => {}
             }
-            self.set_available(broker, true)?;
+            self.set_available(session, true)?;
             for index in range {
                 if self.states[index].next <= now {
                     let bits = match &result {
                         Ok(()) => Ok(registers[index].bits(&group, modbus::data(&group, &buffer))),
                         Err(error) => Err(error),
                     };
-                    self.publish(broker, index, bits)?;
+                    self.publish(session, index, bits)?;
                 }
             }
             if now.elapsed() >= TURN_LIMIT {
@@ -450,10 +301,10 @@ impl<'a> Device<'a> {
     /// period at the next read. An error gives no value.
     fn publish(
         &mut self,
-        broker: &mut Broker,
+        session: &mut Session<'_>,
         index: usize,
         bits: Result<u32, &Error>,
-    ) -> io::Result<()> {
+    ) -> service::Result<()> {
         let register = &self.device.registers[index];
         let state = &mut self.states[index];
         let now = Instant::now();
@@ -475,7 +326,7 @@ impl<'a> Device<'a> {
             Err(error) => {
                 if !state.has_failed {
                     let device = &self.device.name;
-                    eprintln!("modbus_mqtt: {device}/{}: {error}", register.name);
+                    eprintln!("{NAME}: {device}/{}: {error}", register.name);
                     state.has_failed = true;
                 }
                 // Never an old value as a present one.
@@ -489,8 +340,8 @@ impl<'a> Device<'a> {
         {
             return Ok(());
         }
-        let topic = topic::value(self.configuration, self.device, register);
-        broker.publish(&topic, &text, false)?;
+        let topic = self.topics.value(&register.name);
+        session.publish(&topic, &text, false)?;
         state.published = Some((bits, now));
         Ok(())
     }

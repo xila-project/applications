@@ -246,7 +246,10 @@ mod tests {
 
     #[test]
     fn a_wrong_entry_of_the_broker_has_a_message_with_its_name() {
-        let long = |length| format!(r#""host": "b", "client_identifier": "{:x>length$}""#, "");
+        let long = |key, length| {
+            let start = r#""host": "b", "user_name": "u""#;
+            format!(r#"{start}, "{key}": "{:x>length$}""#, "")
+        };
         for (entries, expected) in [
             ("", "host: missing"),
             (r#""host": """#, "host: the text is empty"),
@@ -264,11 +267,21 @@ mod tests {
                 r#""host": "b", "password": "a""#,
                 "user_name: missing, but there is a password",
             ),
-            (&long(65), "client_identifier: use at most 64 bytes"),
+            (
+                &format!(r#""host": "{:x>65}""#, ""),
+                "host: use at most 64 bytes",
+            ),
+            (
+                &long("client_identifier", 65),
+                "client_identifier: use at most 64 bytes",
+            ),
+            (&long("password", 129), "password: use at most 128 bytes"),
         ] {
             assert_eq!(broker(entries).unwrap_err().to_string(), expected);
         }
-        assert_eq!(broker(&long(64)).unwrap().client_identifier.len(), 64);
+        let longest = broker(&long("client_identifier", 64)).unwrap();
+        assert_eq!(longest.client_identifier.len(), 64);
+        assert_eq!(broker(&long("password", 128)).unwrap().password.len(), 128);
     }
 
     #[test]

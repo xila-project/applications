@@ -238,7 +238,10 @@ async fn each_type_gives_its_value_and_neighbours_share_a_request() {
             let (topic, payload, retain) = publication(&mut broker).await;
             assert!(retain && topic.starts_with("homeassistant/"), "{topic}");
             let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
-            assert_eq!(payload["availability_topic"], AVAILABILITY);
+            // Home Assistant replaces `~` with the value of the member `~`.
+            let text = |member: &str| payload[member].as_str().unwrap();
+            let availability = text("availability_topic").replacen('~', text("~"), 1);
+            assert_eq!(availability, AVAILABILITY);
             identifiers.push(payload["unique_id"].as_str().unwrap().to_owned());
         }
         assert!(identifiers.contains(&"modbus-meter-f_high".into()));
@@ -580,7 +583,7 @@ async fn a_lost_session_with_an_unread_result_has_its_reason() {
             broker.close().await;
             task::sleep(Duration::from_millis(200)).await;
             meter.send(&Meter::answer(&request, Ok(&[0, 8]))).await;
-            network_guest::expect_error(&mut errors, "the session ended (error 0x").await;
+            network_guest::expect_error(&mut errors, "the broker closed the connection").await;
         },
     )
     .await;

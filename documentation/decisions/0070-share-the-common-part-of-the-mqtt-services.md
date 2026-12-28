@@ -3,7 +3,7 @@
 - Status: Proposed. The missing check for a broker that hangs is superseded by [0081](0081-confirm-the-values-of-the-mqtt-services.md).
 - Date: 2026-12-24
 - Source: Recorded ([Issue 672](https://github.com/xila-project/applications/issues/672))
-- Crates: xila-mqtt-service
+- Crates: xila-mqtt-service, xila-modbus-mqtt, xila-sensor-node
 - Review trigger: guests can set the last will of the MQTT device ([Core #1435](https://github.com/xila-project/core/issues/1435)), the device sends its keep-alive packet at a fixed interval ([Core #1465](https://github.com/xila-project/core/issues/1465)), or a service needs a session that this library does not support
 
 ## Context
@@ -19,7 +19,8 @@ The Modbus service (decision 0067) and the Sensor Node (decision 0071) publish v
 - The library has no check of its own for a broker that hangs while its computer still answers. The MQTT device sends its keep-alive packet only after 4 seconds without a publication. A service that publishes more often does not find this fault ([Core #1465](https://github.com/xila-project/core/issues/1465)). It needs a rare fault and a busy service at the same time.
 - `None` is the payload of a value that the service cannot read. Home Assistant then shows the entity as unknown.
 - The payloads of the availability are `online` and `offline`, the defaults of Home Assistant. The discovery message then needs no members for them.
-- The Sensor Node uses the library first. The Modbus service moves to it in a separate change.
+- The Sensor Node and the Modbus service use the library.
+- The payloads of the availability stay different: `online` and `offline` for the Sensor Node, `available` and `unavailable` for the Modbus service. A subscriber of the Modbus service thus sees no change. Its discovery messages name the two payloads.
 
 ## Impact on the design priorities
 
@@ -38,7 +39,6 @@ The Modbus service (decision 0067) and the Sensor Node (decision 0071) publish v
 
 ## Consequences
 
-- The Modbus service keeps its own copy until it moves.
 - An entry cannot have the name `availability`.
 - On a firmware without Core #1463, a service that publishes often does not find a lost network.
 

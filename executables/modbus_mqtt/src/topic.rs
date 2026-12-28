@@ -4,76 +4,54 @@ use crate::{
     configuration::{Configuration, Device},
     register::Register,
 };
-use std::{fmt::Write, format, string::String};
+use mqtt_service::topic::Topics;
+use std::{fmt::Write, string::String};
 use wasm_response::json::push_string;
 
-/// The last level of the topic that says whether a device answers.
-pub const AVAILABILITY: &str = "availability";
+/// The payloads of the availability of a device.
 pub const AVAILABLE: &str = "available";
 pub const UNAVAILABLE: &str = "unavailable";
-/// The payload that makes Home Assistant show an unknown state.
-pub const UNKNOWN: &str = "None";
 
-pub fn availability(configuration: &Configuration, device: &Device) -> String {
-    format!(
-        "{}/{}/{AVAILABILITY}",
-        configuration.topic_prefix, device.name
-    )
+pub fn topics<'a>(configuration: &'a Configuration, device: &'a Device) -> Topics<'a> {
+    Topics {
+        prefix: &configuration.topic_prefix,
+        device: &device.name,
+        version: env!("CARGO_PKG_VERSION"),
+    }
 }
 
-pub fn value(configuration: &Configuration, device: &Device, register: &Register) -> String {
-    let prefix = &configuration.topic_prefix;
-    format!("{prefix}/{}/{}", device.name, register.name)
-}
-
-/// The topic and the payload that describe `register` to Home Assistant. The
-/// unique identifier comes from the names only, so a new label, address or
-/// unit keeps the entity and its history.
+/// The topic and the payload that describe `register` to Home Assistant.
 pub fn discovery(
     configuration: &Configuration,
     device: &Device,
     register: &Register,
 ) -> (String, String) {
-    let device_identifier = format!("{}-{}", configuration.topic_prefix, device.name);
     let component = if register.kind.is_bit() {
         "binary_sensor"
     } else {
         "sensor"
     };
-    let topic = format!(
-        "homeassistant/{component}/{device_identifier}/{}/config",
-        register.name
-    );
     // Home Assistant shows the value as unavailable when the service stops.
     // The MQTT device has no last will that could say it.
     let expiry = 2 * configuration.longest_period.max(register.period).as_secs();
-    let mut payload = String::from("{\"name\":");
-    push_string(&mut payload, &register.label);
-    if !register.unit.is_empty() {
-        payload.push_str(",\"unit_of_measurement\":");
-        push_string(&mut payload, &register.unit);
-    }
-    // The names have no character that needs an escape.
+    let mut members = String::new();
     let _ = write!(
-        payload,
-        ",\"unique_id\":\"{device_identifier}-{}\",\"state_topic\":\"{}\",\
-         \"availability_topic\":\"{}\",\"payload_available\":\"{AVAILABLE}\",\
-         \"payload_not_available\":\"{UNAVAILABLE}\",\"expire_after\":{expiry},\
-         \"device\":{{\"identifiers\":[\"{device_identifier}\"],\"name\":\"{}\"}}}}",
-        register.name,
-        value(configuration, device, register),
-        availability(configuration, device),
-        device.name,
+        members,
+        ",\"payload_available\":\"{AVAILABLE}\",\"payload_not_available\":\"{UNAVAILABLE}\",\
+         \"expire_after\":{expiry}"
     );
-    (topic, payload)
+    if !register.unit.is_empty() {
+        members.push_str(",\"unit_of_measurement\":");
+        push_string(&mut members, &register.unit);
+    }
+    topics(configuration, device).discovery(component, &register.name, &register.label, &members)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::configuration::{
-        MAXIMUM_LABEL_LENGTH, MAXIMUM_NAME_LENGTH, MAXIMUM_UNIT_LENGTH, tests::read,
-    };
+    use crate::configuration::{MAXIMUM_UNIT_LENGTH, tests::read};
+    use mqtt_service::configuration::{MAXIMUM_LABEL_LENGTH, MAXIMUM_NAME_LENGTH};
 
     #[test]
     fn discovery_describes_a_sensor_and_a_binary_sensor() {
@@ -90,14 +68,26 @@ mod tests {
         assert_eq!(topic, "homeassistant/sensor/modbus-meter/volts/config");
         assert_eq!(
             payload,
-            r#"{"name":"Line \"1\"","unit_of_measurement":"V","unique_id":"modbus-meter-volts","state_topic":"modbus/meter/volts","availability_topic":"modbus/meter/availability","payload_available":"available","payload_not_available":"unavailable","expire_after":120,"device":{"identifiers":["modbus-meter"],"name":"meter"}}"#
+            concat!(
+                r#"{"name":"Line \"1\"","~":"modbus/meter","unique_id":"modbus-meter-volts","#,
+                r#""state_topic":"~/volts","availability_topic":"~/availability","#,
+                r#""payload_available":"available","payload_not_available":"unavailable","#,
+                r#""expire_after":120,"unit_of_measurement":"V","#,
+                r#""device":{"identifiers":["modbus-meter"],"name":"meter","sw_version":""#,
+                env!("CARGO_PKG_VERSION"),
+                r#""}}"#
+            )
         );
         let (topic, payload) = discovery(&configuration, device, &device.registers[0]);
         assert_eq!(
             topic,
             "homeassistant/binary_sensor/modbus-meter/pump/config"
         );
-        assert!(payload.starts_with(r#"{"name":"pump","unique_id":"modbus-meter-pump""#));
+        assert!(
+            payload.starts_with(
+                r#"{"name":"pump","~":"modbus/meter","unique_id":"modbus-meter-pump""#
+            )
+        );
         assert!(payload.contains(r#""expire_after":180"#));
     }
 

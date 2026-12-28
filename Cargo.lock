@@ -2849,6 +2849,7 @@ name = "xila-modbus-mqtt"
 version = "0.1.0"
 dependencies = [
  "rmodbus",
+ "xila-mqtt-service",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
