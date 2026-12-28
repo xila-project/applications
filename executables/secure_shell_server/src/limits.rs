@@ -10,13 +10,13 @@ use xila::network::IpAddress;
 /// Connections at the same time. Each one uses at most 19 KB with its shell.
 pub const MAXIMUM_CONNECTIONS: usize = 2;
 
-/// Time from the connection to the key proposal of the client.
+/// Seconds from the connection to the key proposal of the client.
 ///
 /// It does not include the answer of the client. OpenSSH asks its user about an
 /// unknown host key before it answers.
-pub(crate) const KEY_EXCHANGE_LIMIT: Duration = Duration::from_secs(5);
-/// Time from the connection to the sign-in.
-pub(crate) const SIGN_IN_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const KEY_EXCHANGE_LIMIT: u8 = 5;
+/// Seconds from the connection to the sign-in.
+pub(crate) const SIGN_IN_LIMIT: u8 = 30;
 /// Time from the sign-in to the request of a shell or a command.
 pub(crate) const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 

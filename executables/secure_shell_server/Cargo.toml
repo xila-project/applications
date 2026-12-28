@@ -30,7 +30,7 @@ xila = { workspace = true, features = ["network", "terminal_interrupt"] }
 zeroize = { workspace = true }
 
 [dev-dependencies]
-critical-section = { workspace = true, features = ["std"] }
+task = { workspace = true, features = ["test_harness"] }
 
 [lib]
 name = "secure_shell_server"

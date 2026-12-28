@@ -579,10 +579,16 @@ async fn serve_request(
 }
 
 /// End the connection after a limit of time.
+///
+/// It counts seconds: when other work stops the device for a longer time, the
+/// server reads the bytes that wait before the limit ends.
 async fn limit(allowance: &Allowance, active: &Cell<bool>) {
-    Manager::sleep(KEY_EXCHANGE_LIMIT).await;
-    if allowance.has_exchanged() {
-        Manager::sleep(SIGN_IN_LIMIT - KEY_EXCHANGE_LIMIT).await;
+    for second in 0..SIGN_IN_LIMIT {
+        let late = second >= KEY_EXCHANGE_LIMIT && !allowance.has_exchanged();
+        if allowance.is_signed_in() || late {
+            break;
+        }
+        Manager::sleep(Duration::from_secs(1)).await;
     }
     if !allowance.is_signed_in() {
         log::warning!("SSH: no sign-in in time");
@@ -656,10 +662,10 @@ pub(crate) async fn serve(
                 ended.wait(),
                 wait_for_stop(server.context, task),
             ),
-            limit(&allowance, &active),
             protocol.run(&mut reader, &mut writer),
             answers,
             session,
+            limit(&allowance, &active),
         )
         .await;
     })
@@ -682,5 +688,27 @@ pub(crate) async fn serve(
         }
         // A task that remains can open the device of the next session.
         let _ = join_shell(&shell).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use super::*;
+
+    #[task::test]
+    async fn a_stall_of_the_device_does_not_end_a_sign_in() {
+        let (allowance, active) = (Allowance::new(), Cell::new(false));
+        let stall = async {
+            Manager::sleep(Duration::from_millis(100)).await;
+            std::thread::sleep(Duration::from_secs(u64::from(KEY_EXCHANGE_LIMIT)));
+            // The server needs some time to read the bytes that waited.
+            Manager::sleep(Duration::from_millis(200)).await;
+            allowance.exchange_keys().unwrap();
+            Manager::sleep(Duration::from_millis(1500)).await;
+        };
+        let first = select(limit(&allowance, &active), stall).await;
+        assert!(matches!(first, Either::Second(())));
     }
 }
