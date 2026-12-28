@@ -26,7 +26,10 @@ console_management = [
   "dep:zeroize",
 ]
 # The size and the free space of the system volume in the answer to `Describe`.
-volume_statistics = ["virtual_file_system?/volume_statistics", "xila?/volume_statistics"]
+volume_statistics = [
+  "virtual_file_system?/volume_statistics",
+  "xila?/volume_statistics",
+]
 # Control+C from the host stops a program that the session runs. The board must
 # also enable `terminal-interrupt` in its console driver and in the shell.
 terminal-interrupt = ["executable?/terminal_interrupt"]
