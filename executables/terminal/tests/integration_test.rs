@@ -342,27 +342,39 @@ async fn stop_button_interrupts_the_selected_task() {
         .await
         .unwrap();
     task::sleep(Duration::from_millis(500)).await;
-
-    let button = graphics_manager
-        // SAFETY: the session holds the graphics lock.
-        .with_lvgl(|_lvgl| unsafe { Ok(find_button(lvgl::lv_screen_active(), "Stop")) })
-        .await
-        .unwrap()
-        .expect("the window has no Stop button");
+    let screen_button = async |text: &str| {
+        graphics_manager
+            // SAFETY: the session holds the graphics lock.
+            .with_lvgl(|_lvgl| unsafe { Ok(find_button(lvgl::lv_screen_active(), text)) })
+            .await
+            .unwrap()
+            .expect("the window has no such button")
+    };
+    let button = screen_button("Stop").await;
+    let completion = screen_button(
+        core::ffi::CStr::from_bytes_with_nul(lvgl::LV_SYMBOL_LIST)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+    )
+    .await;
     let is_disabled = || {
         graphics_manager.with_lvgl(|_lvgl| {
             // SAFETY: the session holds the graphics lock and the window is open.
             Ok(unsafe { lvgl::lv_obj_has_state(button, lvgl::lv_state_t_LV_STATE_DISABLED) })
         })
     };
-    let is_hidden = || {
+    // Whether Stop and the completion button are hidden.
+    let hidden = || {
         graphics_manager.with_lvgl(|_lvgl| {
-            // SAFETY: the session holds the graphics lock and the window is open.
-            Ok(unsafe { lvgl::lv_obj_has_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) })
+            let is_hidden = |button| {
+                // SAFETY: the session holds the graphics lock and the window is open.
+                unsafe { lvgl::lv_obj_has_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN) }
+            };
+            Ok((is_hidden(button), is_hidden(completion)))
         })
     };
-    assert!(is_disabled().await.unwrap());
-    assert!(is_hidden().await.unwrap());
+    assert_eq!(hidden().await.unwrap(), (true, false));
 
     let virtual_file_system = &context.virtual_file_system;
     let path = alloc::format!("/devices/terminal_{identifier}");
@@ -376,7 +388,7 @@ async fn stop_button_interrupts_the_selected_task() {
         .await
         .unwrap();
     assert!(!is_disabled().await.unwrap());
-    assert!(!is_hidden().await.unwrap());
+    assert_eq!(hidden().await.unwrap(), (false, true));
 
     graphics_manager
         .with_lvgl(|_lvgl| {
@@ -403,7 +415,7 @@ async fn stop_button_interrupts_the_selected_task() {
     assert!(interrupted, "Stop did not interrupt the selected task");
 
     device.control(SET_FOREGROUND_TASK, &0).await.unwrap();
-    assert!(is_disabled().await.unwrap());
+    assert_eq!(hidden().await.unwrap(), (true, false));
 
     device.close(virtual_file_system).await.unwrap();
     task_manager
