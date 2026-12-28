@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "Jasność",
       "dark_mode": "Tryb ciemny",
+      "high_contrast": "Wysoki kontrast",
       "keyboard_layout": "Układ klawiatury",
       "primary_color": "Kolor podstawowy",
       "screen_dim": "Przyciemnij ekran po",

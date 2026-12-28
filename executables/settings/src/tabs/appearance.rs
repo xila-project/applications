@@ -20,6 +20,8 @@ pub struct AppearanceTab {
     appearance: Appearance,
     load_failed: bool,
     dark_mode: *mut lvgl::lv_obj_t,
+    #[cfg(feature = "high-contrast")]
+    high_contrast: *mut lvgl::lv_obj_t,
     primary: *mut lvgl::lv_obj_t,
     secondary: *mut lvgl::lv_obj_t,
     /// Present only when the screen has brightness control.
@@ -114,6 +116,8 @@ impl AppearanceTab {
             load_failed: loaded.is_err(),
             appearance: loaded.unwrap_or_default(),
             dark_mode: null_mut(),
+            #[cfg(feature = "high-contrast")]
+            high_contrast: null_mut(),
             primary: null_mut(),
             secondary: null_mut(),
             brightness: null_mut(),
@@ -149,6 +153,11 @@ impl AppearanceTab {
             // Every setting is one row: its name, then its control.
             let row = super::setting_row(tab, t!(c"appearance.fields.dark_mode"))?;
             self.dark_mode = check(lvgl::lv_switch_create(row))?;
+            #[cfg(feature = "high-contrast")]
+            {
+                let row = super::setting_row(tab, t!(c"appearance.fields.high_contrast"))?;
+                self.high_contrast = check(lvgl::lv_switch_create(row))?;
+            }
 
             // LVGL copies this options string; no per-preset objects are needed.
             let options = CString::new(alloc::format!(
@@ -303,8 +312,15 @@ impl AppearanceTab {
             self.pending = Some(Change::KeyboardLayout);
             return true;
         }
+        let theme_controls = [
+            self.dark_mode,
+            #[cfg(feature = "high-contrast")]
+            self.high_contrast,
+            self.primary,
+            self.secondary,
+        ];
         if event.code != EventKind::ValueChanged
-            || ![self.dark_mode, self.primary, self.secondary]
+            || !theme_controls
                 .into_iter()
                 .any(|widget| event.is_target(widget))
         {
@@ -316,9 +332,16 @@ impl AppearanceTab {
                 is_dark: lvgl::lv_obj_has_state(self.dark_mode, lvgl::LV_STATE_CHECKED),
                 primary: lvgl::lv_dropdown_get_selected(self.primary) as u8,
                 secondary: lvgl::lv_dropdown_get_selected(self.secondary) as u8,
+                #[cfg(feature = "high-contrast")]
+                high_contrast: lvgl::lv_obj_has_state(self.high_contrast, lvgl::LV_STATE_CHECKED),
                 ..self.appearance
             }
         };
+        // SAFETY: the controls are live and the caller holds the lock.
+        #[cfg(feature = "high-contrast")]
+        unsafe {
+            self.disable_colors(appearance.high_contrast);
+        }
         self.pending = Some(Change::Theme(appearance));
         true
     }
@@ -377,10 +400,16 @@ impl AppearanceTab {
             // Not `Appearance::apply`: it holds the graphics lock across the
             // awaits of the brightness change.
             Change::Theme(appearance) => {
-                let (primary, secondary) = appearance.colors();
-                let mut result = graphics_manager
-                    .update_theme(primary, secondary, appearance.is_dark)
-                    .await;
+                // Without the feature, no second future wraps `update_theme`.
+                #[cfg(feature = "high-contrast")]
+                let mut result = apply_theme(graphics_manager, appearance).await;
+                #[cfg(not(feature = "high-contrast"))]
+                let mut result = {
+                    let (primary, secondary) = appearance.colors();
+                    graphics_manager
+                        .update_theme(primary, secondary, appearance.is_dark)
+                        .await
+                };
                 if result.is_ok() {
                     result = appearance.apply_brightness(graphics_manager).await;
                 }
@@ -506,6 +535,15 @@ impl AppearanceTab {
                 lvgl::LV_STATE_CHECKED,
                 self.appearance.is_dark,
             );
+            #[cfg(feature = "high-contrast")]
+            {
+                lvgl::lv_obj_set_state(
+                    self.high_contrast,
+                    lvgl::LV_STATE_CHECKED,
+                    self.appearance.high_contrast,
+                );
+                self.disable_colors(self.appearance.high_contrast);
+            }
             lvgl::lv_dropdown_set_selected(self.primary, u32::from(self.appearance.primary));
             lvgl::lv_dropdown_set_selected(self.secondary, u32::from(self.appearance.secondary));
             if !self.brightness.is_null() {
@@ -535,12 +573,35 @@ impl AppearanceTab {
         }
     }
 
+    /// The high contrast palette replaces both colors, so their choice has no
+    /// effect while it is on.
+    #[cfg(feature = "high-contrast")]
+    unsafe fn disable_colors(&self, high_contrast: bool) {
+        for control in [self.primary, self.secondary] {
+            unsafe {
+                lvgl::lv_obj_set_state(control, lvgl::lv_state_t_LV_STATE_DISABLED, high_contrast)
+            };
+        }
+    }
+
     unsafe fn set_status(&self, message: &CStr, error: bool) {
         unsafe {
             lvgl::lv_label_set_text(self.status, message.as_ptr());
             lvgl::lv_theme_shadcn_set_error(self.status, error);
         }
     }
+}
+
+/// Apply the palette of `appearance` to the displays.
+#[cfg(feature = "high-contrast")]
+async fn apply_theme(manager: &graphics::Manager, appearance: Appearance) -> graphics::Result<()> {
+    if appearance.high_contrast {
+        return manager.update_high_contrast_theme(appearance.is_dark).await;
+    }
+    let (primary, secondary) = appearance.colors();
+    manager
+        .update_theme(primary, secondary, appearance.is_dark)
+        .await
 }
 
 /// Select the layout of the system keyboard.
@@ -826,6 +887,40 @@ pub(crate) mod tests {
                 }
             );
 
+            #[cfg(feature = "high-contrast")]
+            {
+                // Each step changes one switch. A change of the mode keeps the
+                // high contrast palette.
+                for (control, checked, background) in [
+                    (tab.high_contrast, true, Color::BLACK),
+                    (tab.dark_mode, false, Color::WHITE),
+                    (tab.dark_mode, true, Color::BLACK),
+                ] {
+                    lvgl::lv_obj_set_state(control, lvgl::LV_STATE_CHECKED, checked);
+                    let event = Event::new(EventKind::ValueChanged, control, None);
+                    assert!(handle(event, &mut tab, graphics, &mut guard).await);
+                    let palette = *lvgl::lv_theme_shadcn_get_palette(display);
+                    assert_eq!(Color::from(palette.background), background);
+                    assert!(load().await.high_contrast);
+                    for dropdown in [tab.primary, tab.secondary] {
+                        assert!(lvgl::lv_obj_has_state(
+                            dropdown,
+                            lvgl::lv_state_t_LV_STATE_DISABLED
+                        ));
+                    }
+                }
+                lvgl::lv_obj_remove_state(tab.high_contrast, lvgl::LV_STATE_CHECKED);
+                let event = Event::new(EventKind::ValueChanged, tab.high_contrast, None);
+                assert!(handle(event, &mut tab, graphics, &mut guard).await);
+                let palette = *lvgl::lv_theme_shadcn_get_palette(display);
+                assert_eq!(Color::from(palette.primary), load().await.colors().0);
+                assert!(!load().await.high_contrast);
+                assert!(!lvgl::lv_obj_has_state(
+                    tab.primary,
+                    lvgl::lv_state_t_LV_STATE_DISABLED
+                ));
+            }
+
             #[cfg(feature = "screen_idle")]
             {
                 assert_eq!(lvgl::lv_dropdown_get_selected(tab.idle.dim), 0);
@@ -957,13 +1052,15 @@ pub(crate) mod tests {
             );
             // A build with one layout has no choice. Each row is one child of
             // the page, and the status label is the last one.
-            let rows =
-                3 + if tab.brightness.is_null() {
+            let rows = 3
+                + u32::from(cfg!(feature = "high-contrast"))
+                + if tab.brightness.is_null() {
                     0
                 } else {
                     1 + 2 * u32::from(cfg!(feature = "screen_idle"))
                         + u32::from(cfg!(feature = "session-lock"))
-                } + u32::from(cfg!(any(
+                }
+                + u32::from(cfg!(any(
                     feature = "keyboard-azerty",
                     feature = "keyboard-qwertz"
                 )));

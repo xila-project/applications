@@ -52,6 +52,7 @@
     "fields": {
       "brightness": "Helligkeit",
       "dark_mode": "Dunkler Modus",
+      "high_contrast": "Hoher Kontrast",
       "keyboard_layout": "Tastaturlayout",
       "primary_color": "Primärfarbe",
       "screen_dim": "Bildschirm abdunkeln nach",
