@@ -1,7 +1,7 @@
 //! Console responder for the device transfer protocol.
 
 #![no_std]
-#![cfg(feature = "development_transfer")]
+#![cfg(feature = "console_management")]
 
 extern crate alloc;
 

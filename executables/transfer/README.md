@@ -1,11 +1,11 @@
 # Console file transfer
 
-The `development_transfer` Cargo feature builds the `transfer` executable.
+The `console_management` Cargo feature builds the `transfer` executable.
 It is off by default. A board must enable the feature and mount
 `TransferExecutable` at `/applications/executables/transfer` to offer the
 command.
 
-The responder uses version 4 of the Xila console protocol and advertises the
+The responder uses version 5 of the Xila console protocol and advertises the
 file transfer service. Log in to the device console before starting
 `xila device` from the host.
 Run `sudo transfer enable` on the device to allow sessions. The command creates
@@ -14,6 +14,36 @@ file owned by root, with no group or other write permission. Its parent
 directories must belong to root and allow writes only by root or the root
 group. A fresh image has no marker. Run `sudo transfer disable` to block new
 sessions or `transfer status` to check the current setting.
+
+## Requests
+
+Each request has a number, and the answer repeats it. The host sends a request
+again with the same number when it does not get the answer. The responder then
+does not repeat the operation: it sends the last frame of its answer again. It
+keeps only this frame and its number, in the line buffer that it already has.
+The answers to `Read`, `List` and `Describe` have more than one frame. When one
+of them is lost, the host sends the request with a new number. `Hello` starts a
+new count and does not close an open upload. A frame with damage gets no
+answer. A request that the responder does not know gets `InvalidRequest`.
+
+`Describe` gives these values. A value that the firmware does not have is left
+out.
+
+| Value | Source |
+|---|---|
+| Board | The `XILA_BOARD` environment variable of the build |
+| Version, commit and build date | `xila::about` |
+| Target | The Rust target of the build |
+| Flash layout | The `XILA_FLASH_LAYOUT` environment variable of the build |
+| Language | The `EMBEDDED_I18N_LOCALE` environment variable of the build, or `en` |
+| Size and free space of the system volume | The file system, with the `volume_statistics` Cargo feature |
+
+The `volume_statistics` Cargo feature is off by default. It enables the feature
+of the same name in Core. Each `Describe` then counts the used blocks of the
+system volume, and all tasks wait during the count: 26 to 70 milliseconds on
+flash memory (calculated in decision record 0418 of Core).
+
+## Permissions and uploads
 
 The device uses the logged-in user's file system permissions. Write, remove
 and run also require both the responder task and the invoking task to be root
@@ -62,7 +92,7 @@ for the permission bits.
 
 The `development_debugging` Cargo feature adds screen capture and input
 injection to the transfer session. It is off by default and enables
-`development_transfer`. The board must use a screen that Core can capture.
+`console_management`. The board must use a screen that Core can capture.
 
 **Debugging equals physical access to the screen and keyboard.** Injected input
 reaches the object that has the focus, whatever its user: the login screen, a

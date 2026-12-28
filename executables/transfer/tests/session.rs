@@ -2,7 +2,7 @@
 //! the requests of a host, the output receives the responses.
 
 #![cfg(all(
-    feature = "development_transfer",
+    feature = "console_management",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 
@@ -16,8 +16,8 @@ use std::{
 
 use console_protocol::{
     EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request,
-    encode_frame,
+    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, SessionState, VERSION,
+    debugging::Request, encode_frame, property,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -47,6 +47,7 @@ enum Response {
         debugging: bool,
     },
     Done,
+    Property(u8, String),
     Failure(FailureCode, String),
     FileStatistics(EntryKind, u64),
     Entry(String),
@@ -60,28 +61,41 @@ enum Response {
     DebugData(Vec<u8>),
 }
 
+/// The requests of a host, with the numbers from 1.
 fn frames(messages: &[Message<'_>]) -> Vec<u8> {
+    let numbered: Vec<_> = (1..).zip(messages.iter().copied()).collect();
+    numbered_frames(&numbered)
+}
+
+fn numbered_frames(messages: &[(u8, Message<'_>)]) -> Vec<u8> {
     let mut bytes = b"log line that is not a frame\r\n".to_vec();
-    for message in messages {
+    for (number, message) in messages {
         let mut line = [0; MAXIMUM_LINE];
-        let length = encode_frame(message, &mut line).unwrap();
+        let length = encode_frame(*number, message, &mut line).unwrap();
         bytes.extend_from_slice(&line[..length]);
     }
     bytes
 }
 
 fn responses(output: &[u8]) -> Vec<Response> {
+    numbered_responses(output)
+        .into_iter()
+        .map(|(_, response)| response)
+        .collect()
+}
+
+fn numbered_responses(output: &[u8]) -> Vec<(u8, Response)> {
     let mut decoder = LineDecoder::new();
     let mut responses = Vec::new();
     for &byte in output {
         if let Some(Event::Line {
-            frame: Some(Ok(message)),
+            frame: Some(Ok(frame)),
             ..
         }) = decoder.push(byte)
         {
-            responses.push(match message {
+            let response = match frame.message.unwrap() {
                 Message::Welcome {
-                    privileged,
+                    state,
                     version,
                     services,
                     ..
@@ -93,11 +107,18 @@ fn responses(output: &[u8]) -> Vec<Response> {
                     } = services;
                     assert!(file_transfer);
                     Response::Welcome {
-                        privileged,
+                        privileged: match state {
+                            SessionState::Privileged => true,
+                            SessionState::Unprivileged => false,
+                            other => panic!("unexpected session state: {other:?}"),
+                        },
                         debugging,
                     }
                 }
                 Message::Done => Response::Done,
+                Message::Property { identifier, value } => {
+                    Response::Property(identifier, value.into())
+                }
                 Message::Failure { code, text } => Response::Failure(code, text.into()),
                 Message::FileStatistics { kind, size } => Response::FileStatistics(kind, size),
                 Message::Entry { name, .. } => Response::Entry(name.into()),
@@ -120,7 +141,8 @@ fn responses(output: &[u8]) -> Vec<Response> {
                     Response::DebugData(data.to_vec())
                 }
                 other => panic!("unexpected request in the output: {other:?}"),
-            });
+            };
+            responses.push((frame.number, response));
         }
     }
     responses
@@ -576,6 +598,284 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
 }
 
 #[task::test]
+async fn describe_names_the_firmware_and_leaves_out_values_that_it_does_not_have() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let input = frames(&[Message::Describe, Message::End]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    let [
+        Response::Welcome { .. },
+        properties @ ..,
+        Response::Done,
+        Response::Done,
+    ] = answers.as_slice()
+    else {
+        panic!("unexpected answers: {answers:?}");
+    };
+    let value = |wanted| {
+        properties.iter().find_map(|property| match property {
+            Response::Property(identifier, value) if *identifier == wanted => Some(value.as_str()),
+            _ => None,
+        })
+    };
+    // The version of Core, not the one of this crate.
+    let version = xila::about::get_version_string();
+    assert_eq!(value(property::VERSION), Some(version));
+    assert!(
+        value(property::TARGET)
+            .unwrap()
+            .contains(std::env::consts::ARCH)
+    );
+    assert_eq!(
+        value(property::LOCALE),
+        Some(option_env!("EMBEDDED_I18N_LOCALE").unwrap_or("en"))
+    );
+    // `mise run test:workspace` sets the variables of these four values.
+    assert_eq!(value(property::BOARD), option_env!("XILA_BOARD"));
+    assert_eq!(value(property::COMMIT), xila::about::get_commit());
+    assert_eq!(value(property::BUILD_DATE), xila::about::get_build_date());
+    assert_eq!(
+        value(property::FLASH_LAYOUT),
+        option_env!("XILA_FLASH_LAYOUT")
+    );
+    let size = |identifier| value(identifier).map(|value| value.parse::<u64>().unwrap());
+    let (total, free) = (size(property::STORAGE_SIZE), size(property::STORAGE_FREE));
+    assert_eq!(total.is_some(), cfg!(feature = "volume_statistics"));
+    assert_eq!(free.is_some(), total.is_some());
+    assert!(free <= total);
+}
+
+/// The host sends each request three times, as after two lost answers.
+#[task::test]
+async fn a_repeated_request_has_one_effect_and_the_same_answer() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/repeated";
+    let requests = [
+        Message::WriteBegin {
+            path,
+            size: 5,
+            mode: None,
+        },
+        Message::WriteData { data: b"abc" },
+        Message::WriteData { data: b"de" },
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: Sha256::digest(b"abcde").into(),
+        },
+        Message::Remove { path },
+        Message::Remove { path },
+        Message::Run {
+            path: "transfer",
+            arguments: "disable",
+        },
+    ];
+    let input: Vec<_> = (7..)
+        .zip(requests)
+        .flat_map(|request| [request; 3])
+        .collect();
+    let (_, output) = transfer(context, task, &["serve"], &numbered_frames(&input)).await;
+    let answers = numbered_responses(&output);
+    assert!(matches!(
+        answers[0],
+        (console_protocol::NO_REQUEST, Response::Welcome { .. })
+    ));
+    let done: Vec<_> = (7..12)
+        .flat_map(|number| [(); 3].map(|()| (number, Response::Done)))
+        .collect();
+    assert_eq!(answers[1..16], done);
+    assert!(matches!(
+        answers[16],
+        (12, Response::Failure(FailureCode::NotFound, _))
+    ));
+    assert_eq!(answers[17], answers[16]);
+    assert_eq!(answers[18], answers[16]);
+    // The repeat of `Run` gets the last frame of the answer. The program did not
+    // run again.
+    assert_eq!(
+        answers[19..],
+        [
+            (13, Response::Done),
+            (13, Response::Exited(0)),
+            (13, Response::Exited(0)),
+            (13, Response::Exited(0)),
+        ]
+    );
+}
+
+/// A second host starts with the numbers of the first one. Its first request
+/// must not get the answer that the responder kept for the first host.
+#[task::test]
+async fn hello_replaces_the_number_that_the_responder_keeps() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let file_system = context.virtual_file_system;
+    let paths = ["/transfer-test/first", "/transfer-test/second"];
+    for path in paths {
+        File::write_to_path(file_system, task, path, b"")
+            .await
+            .unwrap();
+    }
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let input = numbered_frames(&[
+        (1, hello),
+        (2, Message::Remove { path: paths[0] }),
+        (1, hello),
+        (2, Message::Remove { path: paths[1] }),
+    ]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(matches!(
+        numbered_responses(&output)[1..],
+        [
+            (1, Response::Welcome { .. }),
+            (2, Response::Done),
+            (1, Response::Welcome { .. }),
+            (2, Response::Done),
+        ]
+    ));
+    for path in paths {
+        assert!(matches!(
+            file_system.get_link_statistics_for_task(task, &path).await,
+            Err(io_error::Kind::NotFound)
+        ));
+    }
+}
+
+/// No host sends the number 0. Such a request does nothing: the upload stays
+/// open, and the responder still knows the last request.
+#[task::test]
+async fn a_request_with_the_number_zero_has_no_effect() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/zero";
+    let begin = Message::WriteBegin {
+        path,
+        size: 1,
+        mode: None,
+    };
+    let data = Message::WriteData { data: b"x" };
+    let end = Message::WriteEnd {
+        algorithm: HashAlgorithm::Sha256,
+        digest: Sha256::digest(b"x").into(),
+    };
+    let zero = (console_protocol::NO_REQUEST, Message::Remove { path });
+    let input = numbered_frames(&[zero, (1, begin), (2, data), zero, (2, data), (3, end)]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    let answers = numbered_responses(&output);
+    let refused = (
+        console_protocol::NO_REQUEST,
+        Response::Failure(FailureCode::InvalidRequest, "Unexpected message".into()),
+    );
+    assert_eq!(answers[1], refused);
+    assert_eq!(answers[2..4], [(1, Response::Done), (2, Response::Done)]);
+    // The refusal also replaced the kept frame, so the repeat gets it.
+    assert_eq!(answers[4..6], [refused.clone(), refused]);
+    // A second effect of the data would exceed the size of the file.
+    assert_eq!(answers[6..], [(3, Response::Done)]);
+}
+
+/// A host that waits for the next part of a file sends `Hello` to keep the session.
+#[task::test]
+async fn hello_does_not_close_an_open_write() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/paused";
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let input = frames(&[
+        Message::WriteBegin {
+            path,
+            size: 5,
+            mode: None,
+        },
+        hello,
+        Message::WriteData { data: b"abc" },
+        hello,
+        Message::WriteData { data: b"de" },
+        hello,
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: Sha256::digest(b"abcde").into(),
+        },
+        Message::Read { path },
+    ]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(responses(&output).contains(&Response::Data(b"abcde".to_vec())));
+}
+
+#[task::test]
+async fn hello_is_never_a_repeat() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let path = "/transfer-test";
+    // A new host starts with the number of the last request.
+    let input = numbered_frames(&[(1, Message::Statistics { path }), (1, hello), (1, hello)]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(matches!(
+        numbered_responses(&output)[1..],
+        [
+            (1, Response::FileStatistics(EntryKind::Directory, _)),
+            (1, Response::Welcome { .. }),
+            (1, Response::Welcome { .. }),
+        ]
+    ));
+}
+
+#[task::test]
+async fn an_unknown_request_has_an_answer_and_a_damaged_frame_has_none() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    // The number 9 and the kind 0x7F, with a correct checksum. No Rust type can
+    // encode it.
+    let mut input = b"~XCCX8bxaFQ\n".to_vec();
+    // The same frame with another checksum.
+    input.extend(b"~XCCX8bxaFA\n");
+    input.extend(numbered_frames(&[
+        // The console sends an answer back.
+        (9, Message::Done),
+        (
+            10,
+            Message::Authenticate {
+                user_name: "root",
+                password: console_protocol::Password(""),
+            },
+        ),
+        // A request without a number has no effect.
+        (console_protocol::NO_REQUEST, Message::End),
+        (11, Message::End),
+    ]));
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = numbered_responses(&output);
+    assert!(
+        matches!(
+            answers[..],
+            [
+                (0, Response::Welcome { .. }),
+                (9, Response::Failure(FailureCode::InvalidRequest, _)),
+                (10, Response::Failure(FailureCode::InvalidRequest, _)),
+                (0, Response::Failure(FailureCode::InvalidRequest, _)),
+                (11, Response::Done),
+            ]
+        ),
+        "{answers:?}"
+    );
+}
+
+#[task::test]
 async fn the_switch_rejects_an_untrusted_owner_or_mode() {
     let (context, task) = initialize().await;
     let file_system = context.virtual_file_system;
@@ -885,7 +1185,7 @@ async fn staged_mode(mode: Option<u16>) -> u16 {
         .lock()
         .unwrap()
         .input
-        .extend(frames(&[Message::End]));
+        .extend(numbered_frames(&[(2, Message::End)]));
     assert_eq!(handle.join().await, 0);
     staged.permissions.as_u16()
 }

@@ -1,8 +1,9 @@
 extern crate std;
 
-use super::set_permissions;
+use super::{ConsoleInput, set_permissions};
 use file_system::{Path, Permissions};
 use virtual_file_system::File;
+use zeroize::Zeroizing;
 
 testing_support::instantiate_global_allocator!();
 
@@ -37,4 +38,16 @@ async fn the_mode_is_set_after_another_task_releases_the_file_system_lock() {
 
     assert_eq!(result, Ok(()));
     file.close(file_system).await.unwrap();
+}
+
+/// The memory of a session goes back to the allocator with no private data.
+#[test]
+fn the_end_of_a_session_overwrites_the_input() {
+    fn overwrites_at_its_end(_: &impl zeroize::ZeroizeOnDrop) {}
+
+    let input = ConsoleInput {
+        bytes: Zeroizing::new([b'x'; 64]),
+        pending: 0..64,
+    };
+    overwrites_at_its_end(&input.bytes);
 }

@@ -5,13 +5,13 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Device transfer responder: file copy, listing and execution over the console"
+description = "Console management responder: identity, file copy, listing and execution"
 
 [lints]
 workspace = true
 
 [features]
-development_transfer = [
+console_management = [
   "dep:embedded-i18n",
   "dep:embassy-time",
   "dep:executable",
@@ -22,6 +22,13 @@ development_transfer = [
   "dep:console_protocol",
   "dep:users",
   "dep:virtual_file_system",
+  "dep:xila",
+  "dep:zeroize",
+]
+# The size and the free space of the system volume in the answer to `Describe`.
+volume_statistics = [
+  "virtual_file_system?/volume_statistics",
+  "xila?/volume_statistics",
 ]
 # Control+C from the host stops a program that the session runs. The board must
 # also enable `terminal-interrupt` in its console driver and in the shell.
@@ -29,7 +36,7 @@ terminal-interrupt = ["executable?/terminal_interrupt"]
 # Screen capture and input injection in a transfer session, for a root or
 # `sudo` user with a second marker file. Off by default.
 development_debugging = [
-  "development_transfer",
+  "console_management",
   "console_protocol/debugging",
   "dep:graphics",
   "dep:key_names",
@@ -52,6 +59,8 @@ graphics = { workspace = true, optional = true }
 key_names = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
+xila = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
