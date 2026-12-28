@@ -9,7 +9,9 @@ The responder uses version 5 of the Xila console protocol and advertises the
 file transfer service. A session starts in one of two ways:
 
 - A user logs in and runs `transfer serve`. The session has the identity of this
-  user, and ends after 60 seconds without a request.
+  user, and ends after 60 seconds without a request. The shutdown of the device
+  and a stop request to its task also end it, after the request in progress. An
+  upload in progress then leaves no temporary file.
 - A host sends `Hello` at a login prompt, and the login shell starts the
   responder. The host then signs in with frames, see [Sign-in](#sign-in). The
   shell must have its Cargo feature `console-management`.

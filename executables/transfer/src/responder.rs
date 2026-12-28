@@ -297,12 +297,11 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         }
         let result = {
             let (tasks, task) = (session.standard.context.task_manager, session.task);
-            let signs_in = session.signs_in;
             let mut read = pin!(session.standard.input().read(&mut *session.input.bytes));
-            // A stop request wakes the task. At the login prompt, it has the effect
-            // of a closed console: the shutdown must not wait for the time limit.
+            // A stop request wakes the task and has the effect of a closed console:
+            // the shutdown must not wait for the time limit.
             let read = poll_fn(|context| {
-                if signs_in && tasks.termination_requested(task) {
+                if tasks.termination_requested(task) {
                     return Poll::Ready(Ok(0));
                 }
                 read.as_mut().poll(context)
