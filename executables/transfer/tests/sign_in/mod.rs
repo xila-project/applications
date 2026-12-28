@@ -329,6 +329,16 @@ async fn another_user_reads_with_their_own_identity_and_cannot_write() {
             .await,
         UNPRIVILEGED
     );
+    // The task was root before the sign-in. The file system checks the user, so only
+    // this check sees a group of root that stays.
+    let (tasks, users) = (context.task_manager, context.users_manager);
+    let session = *tasks.get_children(task).unwrap().last().unwrap();
+    let user = users.get_user_identifier("guest").unwrap();
+    assert_eq!(tasks.get_user(session).unwrap(), user);
+    assert_eq!(
+        tasks.get_group(session).unwrap(),
+        users.get_user_primary_group(user).unwrap()
+    );
     let read = |path| Message::Read { path };
     assert!(matches!(
         host.request(read(public)).await,
@@ -388,8 +398,7 @@ async fn a_session_without_the_marker_can_only_enable() {
     }
 }
 
-/// A refusal must not show which account exists. The fourth attempt shows that
-/// the retry limit counts each of them.
+/// A refusal must not show which account exists, also after the retry limit.
 #[task::test]
 async fn four_attempts_have_the_same_answers_for_each_account() {
     let (context, task) = initialize_accounts().await;
@@ -419,23 +428,31 @@ async fn four_attempts_have_the_same_answers_for_each_account() {
         .unwrap();
     }
     let wrong = format!("{}-wrong", testing::administrator_password());
-    let mut answers = Vec::new();
-    for name in ["administrator", "absent", "disabled", "passwordless"] {
+    // Each refusal takes one second, so the hosts work at the same time.
+    let attempts = async |name: &str| {
         let mut host = Host::connect(context, task).await;
         host.answer().await;
-        let mut account = Vec::new();
+        let mut answers = Vec::new();
         for _ in 0..4 {
-            account.push(host.sign_in(name, &wrong).await);
+            answers.push(host.sign_in(name, &wrong).await);
         }
         host.end().await;
-        answers.push(account);
-    }
-    let codes: Vec<_> = answers[0].iter().map(code).collect();
-    let refused = FailureCode::AuthenticationFailed;
-    assert_eq!(codes, [refused, refused, refused, FailureCode::RetryLater]);
-    assert!(answers.iter().all(|account| *account == answers[0]));
+        answers
+    };
+    let answers = embassy_futures::join::join4(
+        attempts("administrator"),
+        attempts("absent"),
+        attempts("disabled"),
+        attempts("passwordless"),
+    )
+    .await;
+    let answers = [answers.0, answers.1, answers.2, answers.3].concat();
+    assert_eq!(code(&answers[0]), FailureCode::AuthenticationFailed);
+    assert_eq!(answers.len(), 16);
+    assert!(answers.iter().all(|answer| *answer == answers[0]));
 
-    // The limit is the one of the login in the shell.
+    // The fourth attempt is over the limit, which is the one of the login in the
+    // shell.
     let password = testing::administrator_password();
     assert!(matches!(
         shell_authentication::authenticate_login(
@@ -470,6 +487,7 @@ async fn a_repeated_sign_in_is_one_attempt() {
 async fn the_first_account_signs_in_and_no_second_one_follows() {
     let (context, task) = initialize_without_account().await;
     let password = testing::administrator_password();
+    let unreadable = [format!("{password}\t"), format!("~XC{password}")];
     let create = |user_name, password| Message::CreateFirstAccount {
         user_name,
         password: Password(password),
@@ -477,10 +495,11 @@ async fn the_first_account_signs_in_and_no_second_one_follows() {
     let mut host = Host::connect(context, task).await;
     let required = Response::Locked(SessionState::AccountRequired);
     assert_eq!(host.answer().await, std::slice::from_ref(&required));
-    // A person cannot type a control character at the prompt.
-    let control = format!("{password}\t");
-    let answer = host.request(create("alice", &control)).await;
-    assert_eq!(code(&answer), FailureCode::InvalidRequest);
+    // The prompt cannot read a control character or the start of a frame.
+    for refused in &unreadable {
+        let answer = host.request(create("alice", refused)).await;
+        assert_eq!(code(&answer), FailureCode::InvalidRequest);
+    }
     let answer = host.request(create("not a name", password)).await;
     assert_eq!(code(&answer), FailureCode::Failed);
     assert_eq!(host.request(HELLO).await, required);
@@ -585,5 +604,136 @@ async fn a_silent_session_ends_10_seconds_after_the_last_request() {
     assert!(
         (Duration::from_secs(9)..Duration::from_secs(13)).contains(&time),
         "{time:?}"
+    );
+}
+
+/// The rest of a frame would be a user name with echo at the next prompt.
+#[task::test]
+async fn a_session_reads_the_end_of_a_line_before_it_ends() {
+    let (context, task) = initialize_accounts().await;
+    let mut host = Host::connect(context, task).await;
+    host.answer().await;
+    let password = testing::administrator_password();
+    assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+    let console = host.console;
+    task::sleep(Duration::from_millis(9_500)).await;
+    // The checksum is wrong, so this is not a request.
+    host.write(*b"~XCAAAA");
+    let rest = async {
+        task::sleep(Duration::from_secs(1)).await;
+        console.0.lock().unwrap().input.extend(*b"AAAA\n");
+    };
+    let (time, ()) = embassy_futures::join::join(host.silence(), rest).await;
+    assert!(time < Duration::from_secs(3), "{time:?}");
+    assert!(console.0.lock().unwrap().input.is_empty());
+}
+
+/// Writes the variables that `sudo` also sets.
+struct ShowVariables;
+
+impl ExecutableTrait for ShowVariables {
+    fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            let tasks = standard.context.task_manager;
+            let task = tasks.get_current_task_identifier().await;
+            for name in ["User", "HOME"] {
+                let variable = tasks.get_environment_variable(task, name).unwrap();
+                let line = format!("{name}={}", variable.get_value());
+                standard.out().write_line(line.as_bytes()).await.unwrap();
+            }
+            Ok(())
+        })
+    }
+}
+
+/// As with `sudo`, a program of the session does not use the home of another user.
+#[task::test]
+async fn a_program_has_the_variables_of_root() {
+    let (context, task) = initialize_accounts().await;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        task,
+        &[(&"/applications/executables/show-variables", ShowVariables)]
+    )
+    .await
+    .unwrap();
+    let mut host = Host::connect(context, task).await;
+    host.answer().await;
+    let password = testing::administrator_password();
+    assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+    let run = Message::Run {
+        path: "show-variables",
+        arguments: "",
+    };
+    let mut answer = host.request(run).await;
+    if answer == Response::Done {
+        answer = host.answer().await.pop().unwrap();
+    }
+    assert_eq!(answer, Response::Exited(0));
+    let root = context.users_manager.get_user_home(UserIdentifier::ROOT);
+    let expected = format!("User=root\nHOME={}\n", root.unwrap());
+    let output = host.console.0.lock().unwrap().output.clone();
+    let output = String::from_utf8(output).unwrap().replace('\r', "");
+    assert!(output.contains(&expected), "{output}");
+    host.end().await;
+}
+
+/// Keeps the lines of the system log. Each test has its own process.
+struct Log(Mutex<Vec<(log::Level, String)>>);
+
+static LOG: Log = Log(Mutex::new(Vec::new()));
+
+impl log::LoggerTrait for Log {
+    fn enabled(&self, _: log::Level) -> bool {
+        true
+    }
+
+    fn write(&self, _: std::fmt::Arguments) {}
+
+    fn log(&self, record: &log::Record) {
+        let line = record.arguments.to_string();
+        self.0.lock().unwrap().push((record.level, line));
+    }
+}
+
+/// The console of the host can show the log, so a line has no reason and no password.
+#[task::test]
+async fn each_sign_in_has_one_line_in_the_log() {
+    // The first logger stays, so this comes before the one of the harness.
+    log::initialize(&LOG).unwrap();
+    let (context, task) = initialize_accounts().await;
+    let password = testing::administrator_password();
+    let wrong = format!("{password}-wrong");
+    let mut host = Host::connect(context, task).await;
+    host.answer().await;
+    for name in ["administrator", "absent\n\u{1b}[2J\u{202e}\""] {
+        host.sign_in(name, &wrong).await;
+    }
+    host.sign_in("administrator", password).await;
+    host.end().await;
+    let lines = LOG.0.lock().unwrap();
+    assert!(!lines.iter().any(|(_, line)| line.contains(password)));
+    let lines: Vec<_> = lines
+        .iter()
+        .filter(|(_, line)| line.starts_with("transfer:"))
+        .map(|(level, line)| (*level, line.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                log::Level::Warning,
+                r#"transfer: sign-in of "administrator": refused"#
+            ),
+            (
+                log::Level::Warning,
+                r#"transfer: sign-in of "absent\n\u{1b}[2J\u{202e}\"": refused"#
+            ),
+            (
+                log::Level::Information,
+                r#"transfer: sign-in of "administrator": Privileged"#
+            ),
+        ]
     );
 }

@@ -245,11 +245,11 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
         let result = authenticate_network_login(&context, time, name, password).await;
         assert!(result.is_err());
         let duration = time.monotonic_now() - start;
-        assert!(duration >= NETWORK_REFUSAL_TIME, "{name}: {duration:?}");
+        assert!(duration >= REFUSAL_TIME, "{name}: {duration:?}");
     };
     // The name is not busy while its first client waits for the answer.
     let second_client = async {
-        task::Manager::sleep(NETWORK_REFUSAL_TIME / 2).await;
+        task::Manager::sleep(REFUSAL_TIME / 2).await;
         let result = authenticate(&context, time, "absent", wrong, Account::Network, false).await;
         assert!(matches!(result, Err(LoginError::Authentication(_))));
     };
@@ -258,6 +258,41 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
         refused("absent", wrong),
         refused("another", empty),
         second_client,
+    )
+    .await;
+}
+
+/// The limit keeps the count of an account and forgets the one of an invented
+/// name. A host sees no difference in the answer or in its time.
+#[task::test]
+async fn a_host_does_not_see_the_limit_of_an_account() {
+    let (context, time) = fixture().await;
+    let wrong = alloc::format!("{:?}", std::time::Instant::now());
+    let login = async |name: &str| {
+        authenticate(&context, time, name, &wrong, Account::Registered, false).await
+    };
+    for name in ["alice", "absent"] {
+        for _ in 0..FAILURES_BEFORE_DELAY {
+            assert!(login(name).await.is_err());
+        }
+    }
+    for name in 0..MAXIMUM_ENTRIES {
+        let _ = login(&alloc::format!("other{name}")).await;
+    }
+    assert!(matches!(login("alice").await, Err(LoginError::Wait)));
+    let refused = async |name: &str, password: &str| {
+        let start = time.monotonic_now();
+        let user = authenticate_host(&context, time, name, password).await;
+        assert_eq!(user, None);
+        let duration = time.monotonic_now() - start;
+        assert!(duration >= REFUSAL_TIME, "{name}: {duration:?}");
+    };
+    // An empty password has no derivation.
+    embassy_futures::join::join4(
+        refused("alice", &wrong),
+        refused("absent", &wrong),
+        refused("alice", ""),
+        refused("another", ""),
     )
     .await;
 }

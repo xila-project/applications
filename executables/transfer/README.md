@@ -63,8 +63,9 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
 | `Privileged` | All except the sign-in requests |
 
 - `Authenticate` uses the password check and the retry limit of the login in the
-  shell. Each refusal has the same text. An account without a password cannot
-  sign in: set the password at the login prompt first.
+  shell. Each refusal has the same text and takes one second, also after too many
+  attempts. An account without a password cannot sign in: set the password at the
+  login prompt first. Each sign-in writes one line to the system log.
 - `CreateFirstAccount` works only when the board has no account. The new account
   is a member of the group `sudo`, and the session is signed in with it.
 - A member of the group `sudo` has a session of root, as with

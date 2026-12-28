@@ -19,11 +19,12 @@ const FAILURES_BEFORE_DELAY: u8 = 3;
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 const MAXIMUM_DELAY: Duration = Duration::from_secs(5 * 60);
 const INACTIVE_LIMIT: Duration = Duration::from_secs(10 * 60);
-/// Time of each refused login over the network. It hides the difference between
-/// the accounts only when the check takes less than this time. The check has one
+/// Time of each refused login over the network, and of a host on the console. It
+/// hides the difference between the accounts only when the check takes less than
+/// this time. The check has one
 /// key derivation and the reads of the account record. Two checks at the same
 /// time share the processor, and at 64 MHz they need about 1.02 s.
-const NETWORK_REFUSAL_TIME: Duration = Duration::from_secs(1);
+const REFUSAL_TIME: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Account {
@@ -244,15 +245,20 @@ pub async fn authenticate_login(
 /// Verify the credentials that a host sends over the console, with the retry
 /// limit of [`authenticate_login`].
 ///
-/// The host cannot set the first password of an account. An account without a
-/// password thus counts as each other refusal, so that the limit does not show it.
+/// A refusal has no reason and always takes the same time. Invented names make the
+/// limit forget another invented name, but not an account. A host that sees the
+/// limit, or the time of a check, could thus find the accounts. The host cannot
+/// set the first password of an account: an account without a password counts as
+/// each other refusal.
 pub async fn authenticate_host(
     context: &authentication::Context<'_>,
     time: &time::Manager<'_>,
     name: &str,
     password: &str,
-) -> Result<UserIdentifier, LoginError> {
-    authenticate(context, time, name, password, Account::Registered, false).await
+) -> Option<UserIdentifier> {
+    authenticate_in_equal_time(context, time, name, password, Account::Registered)
+        .await
+        .ok()
 }
 
 /// Verify the credentials of a remote client, as [`authenticate_login`] does.
@@ -266,12 +272,23 @@ pub async fn authenticate_network_login(
     name: &str,
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
+    authenticate_in_equal_time(context, time, name, password, Account::Network).await
+}
+
+/// Verify the credentials. Each refusal takes [`REFUSAL_TIME`].
+async fn authenticate_in_equal_time(
+    context: &authentication::Context<'_>,
+    time: &time::Manager<'_>,
+    name: &str,
+    password: &str,
+    registered: fn(UserIdentifier) -> Account,
+) -> Result<UserIdentifier, LoginError> {
     let start = time.monotonic_now();
-    let result = authenticate(context, time, name, password, Account::Network, false).await;
+    let result = authenticate(context, time, name, password, registered, false).await;
     // The attempt is over: the wait does not make its account busy.
     if result.is_err() {
         let elapsed = time.monotonic_now().saturating_sub(start);
-        task::Manager::sleep(NETWORK_REFUSAL_TIME.saturating_sub(elapsed)).await;
+        task::Manager::sleep(REFUSAL_TIME.saturating_sub(elapsed)).await;
     }
     result
 }

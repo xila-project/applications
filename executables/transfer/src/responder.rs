@@ -42,6 +42,10 @@ const IDLE_TIMEOUT_NANOSECONDS: u64 = 60_000_000_000;
 /// a person removed the cable, and the next person must not use the session.
 const SIGNED_IN_TIMEOUT_NANOSECONDS: u64 = 10_000_000_000;
 
+/// Time for the rest of a line after the end of the time limit. Without it, the
+/// login prompt would take the rest of a frame as a user name, with echo on.
+const LINE_TIMEOUT_NANOSECONDS: u64 = 1_000_000_000;
+
 /// Wait between two polls of the console input when it has no byte.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
@@ -121,6 +125,14 @@ enum Flow {
 struct ConsoleInput {
     bytes: Zeroizing<[u8; 64]>,
     pending: Range<usize>,
+}
+
+/// Overwrite a line that can have a password, also when its frame is damaged.
+fn erase_line(decoder: &mut LineDecoder, input: &mut ConsoleInput) {
+    #[cfg(test)]
+    tests::ERASED_LINES.with(|count| count.set(count.get() + 1));
+    decoder.erase();
+    input.erase_used();
 }
 
 impl ConsoleInput {
@@ -242,6 +254,7 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
     }
     let mut decoder = LineDecoder::new();
     let mut deadline = session.deadline();
+    let mut expired = false;
     'session: loop {
         while let Some(index) = session.input.pending.next() {
             let byte = session.input.bytes[index];
@@ -261,12 +274,10 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
                 None => Ok(Flow::Ignore),
             };
             if locked {
-                // The line can have a password, also when the frame is damaged.
-                decoder.erase();
-                session.input.erase_used();
+                erase_line(&mut decoder, &mut session.input);
             }
             match flow {
-                Ok(Flow::Continue) => deadline = session.deadline(),
+                Ok(Flow::Continue) => (deadline, expired) = (session.deadline(), false),
                 Ok(Flow::Ignore) => {}
                 Ok(Flow::End) => break 'session Ok(()),
                 Err(error) => break 'session Err(error),
@@ -274,7 +285,11 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         }
         // A ready read can win over an expired deadline when input is continuous.
         if embassy_time::Instant::now() >= deadline {
-            break Ok(());
+            if expired || decoder.partial_line().is_empty() {
+                break Ok(());
+            }
+            expired = true;
+            deadline = task::deadline_after_nanoseconds(LINE_TIMEOUT_NANOSECONDS);
         }
         let count = match with_deadline(
             deadline,
@@ -282,7 +297,8 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         )
         .await
         {
-            Err(_) | Ok(Ok(0)) => break Ok(()),
+            Err(_) => continue,
+            Ok(Ok(0)) => break Ok(()),
             Ok(Ok(count)) => count,
             Ok(Err(io_error::Kind::WouldBlock)) => {
                 task::sleep(POLL_INTERVAL).await;

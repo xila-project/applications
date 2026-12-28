@@ -3351,6 +3351,7 @@ dependencies = [
  "xila-graphics",
  "xila-io-error",
  "xila-key-names",
+ "xila-log",
  "xila-memory-file-system",
  "xila-shell-authentication",
  "xila-task",

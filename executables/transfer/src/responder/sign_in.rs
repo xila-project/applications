@@ -9,9 +9,10 @@ use alloc::{
     boxed::Box,
     string::{String, ToString},
 };
-use console_protocol::{FailureCode, MAXIMUM_DATA, Message, Services, SessionState, VERSION};
+use console_protocol::{
+    FRAME_PREFIX, FailureCode, MAXIMUM_DATA, Message, Services, SessionState, VERSION,
+};
 use embedded_i18n::t;
-use shell_authentication::LoginError;
 use users::UserIdentifier;
 
 impl Session<'_> {
@@ -59,7 +60,8 @@ impl Session<'_> {
             users_manager: context.users_manager,
             task: self.task,
         };
-        let user = match message {
+        // The name of an account, and its user after a correct password.
+        let account = match message {
             Message::Authenticate {
                 user_name,
                 password,
@@ -71,32 +73,26 @@ impl Session<'_> {
                     user_name,
                     password.0,
                 ));
-                match result.await {
-                    Ok(user) => Some(user),
-                    Err(LoginError::Wait) => {
-                        return Err((
-                            FailureCode::RetryLater,
-                            String::from(t!("errors.retry_later")),
-                        ));
-                    }
-                    // The answer does not show the reason.
-                    Err(LoginError::Authentication(_)) => {
-                        return Err((
-                            FailureCode::AuthenticationFailed,
-                            String::from(t!("errors.authentication")),
-                        ));
-                    }
-                }
+                // The answer does not show the reason.
+                let user = result.await.ok_or_else(|| {
+                    (
+                        FailureCode::AuthenticationFailed,
+                        String::from(t!("errors.authentication")),
+                    )
+                });
+                Some((user_name, user))
             }
             Message::CreateFirstAccount {
                 user_name,
                 password,
             } => {
-                // Nobody can type this character at a prompt.
-                if password.0.chars().any(char::is_control) {
+                // The login prompt cannot read such a password.
+                if password.0.as_bytes().starts_with(FRAME_PREFIX)
+                    || password.0.chars().any(char::is_control)
+                {
                     return Err((
                         FailureCode::InvalidRequest,
-                        String::from(t!("errors.control_character")),
+                        String::from(t!("errors.password_characters")),
                     ));
                 }
                 // Core refuses this when an account exists, also when two
@@ -104,10 +100,10 @@ impl Session<'_> {
                 let result = Box::pin(authentication::user::create_first_user(
                     &accounts, user_name, password.0,
                 ));
-                match result.await {
-                    Ok(user) => Some(user),
-                    Err(error) => return Err((FailureCode::Failed, error.to_string())),
-                }
+                let user = result
+                    .await
+                    .map_err(|error| (FailureCode::Failed, error.to_string()));
+                Some((user_name, user))
             }
             Message::Enable => {
                 // Only a member of the group `sudo` still has the root identity.
@@ -134,8 +130,13 @@ impl Session<'_> {
                 None
             }
         };
-        if let Some(user) = user {
-            self.state = self.open(user).await?;
+        if let Some((user_name, user)) = account {
+            let state = match user {
+                Ok(user) => self.open(user).await,
+                Err(failure) => Err(failure),
+            };
+            audit(user_name, state.as_ref().ok());
+            self.state = state?;
         }
         Ok(self
             .send(&Message::Welcome {
@@ -164,20 +165,17 @@ impl Session<'_> {
         // The user cannot always read the directory of the marker.
         let enabled = crate::is_enabled(self.standard, self.task, crate::Service::Transfer).await;
         let privileged = is_privileged(context.users_manager, user).await;
-        if !privileged {
-            let tasks = context.task_manager;
-            let changed = context
-                .users_manager
-                .get_user_primary_group(user)
-                .is_ok_and(|group| tasks.set_group(self.task, group).is_ok())
-                && tasks.set_user(self.task, user).is_ok();
-            if !changed {
-                return Err((
-                    FailureCode::Failed,
-                    String::from(t!("errors.session_state")),
-                ));
-            }
-        }
+        let target = if privileged {
+            UserIdentifier::ROOT
+        } else {
+            user
+        };
+        self.take_identity(target).ok_or_else(|| {
+            (
+                FailureCode::Failed,
+                String::from(t!("errors.session_state")),
+            )
+        })?;
         Ok(if !enabled {
             SessionState::Disabled
         } else if privileged {
@@ -185,5 +183,39 @@ impl Session<'_> {
         } else {
             SessionState::Unprivileged
         })
+    }
+
+    /// Give the task the user, the group and the variables that `sudo` gives.
+    /// [`None`] is an error. The task then has the identity from before, or no
+    /// right of a group.
+    fn take_identity(&self, user: UserIdentifier) -> Option<()> {
+        let context = self.standard.context;
+        let (users, tasks) = (context.users_manager, context.task_manager);
+        let name = users.get_user_name(user).ok()?;
+        let home = users.get_user_home(user).ok()?;
+        let group = users.get_user_primary_group(user).ok()?;
+        for (variable, value) in [("User", &name), ("HOME", &home)] {
+            tasks
+                .set_environment_variable(self.task, variable, value)
+                .ok()?;
+        }
+        tasks.set_group(self.task, group).ok()?;
+        tasks.set_user(self.task, user).ok()
+    }
+}
+
+/// Write one line to the system log for a sign-in, as `sudo` does.
+///
+/// The console of the host can show this log. The line thus says no more than the
+/// answer: not why a sign-in is refused, and not if the account exists. The host
+/// selects the name. The protocol limits its length, and the escape removes the
+/// control characters.
+fn audit(user_name: &str, state: Option<&SessionState>) {
+    let user_name = user_name.escape_debug();
+    match state {
+        Some(state) => {
+            xila::log::information!("transfer: sign-in of \"{user_name}\": {state:?}");
+        }
+        None => xila::log::warning!("transfer: sign-in of \"{user_name}\": refused"),
     }
 }
