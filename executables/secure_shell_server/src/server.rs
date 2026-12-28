@@ -25,8 +25,8 @@ use crate::{
 
 pub const PORT: u16 = 22;
 
-const SOCKET_CAPACITY: usize = 1536;
-/// Sockets that wait for a client. Each one costs about 3 KB. A handshake
+const SOCKET_CAPACITY: usize = 1024;
+/// Sockets that wait for a client. Each one costs about 2.5 KB. A handshake
 /// occupies its socket for one round trip, or for 10 seconds if the client does
 /// not end it, and the other sockets accept clients in this time.
 const LISTENERS: usize = 2;
@@ -84,7 +84,8 @@ pub async fn run(context: &'static ExecutableContext, task: TaskIdentifier) {
 async fn run_until_stop(context: &'static ExecutableContext, task: TaskIdentifier) -> Result<()> {
     let _running = Running::start()?;
     context.network_manager.ok_or(Kind::NetworkDown)?;
-    mount_slots(context, task).await?;
+    // On the heap only for its time, as the other steps before the connections.
+    Box::pin(mount_slots(context, task)).await?;
     let connections = Rc::new(Connections {
         places: RefCell::new(Places::new()),
         changed: Signal::new(),
@@ -122,7 +123,7 @@ async fn listen(
     connections: &Rc<Connections>,
 ) -> Result<()> {
     NEW_HOST_KEY.store(false, Ordering::Release);
-    let key = keys::load_or_make_host_key(context, task).await?;
+    let key = Box::pin(keys::load_or_make_host_key(context, task)).await?;
     log::information!(
         "SSH: port {PORT}, host key {}",
         keys::fingerprint(key.verifying_key().as_bytes())
@@ -141,7 +142,7 @@ async fn listen(
                 // Without a listening socket, a new client gets a refusal at once.
                 close(listener.take()).await;
             } else if listener.is_none() {
-                *listener = Some(open_listener(context).await?);
+                *listener = Some(Box::pin(open_listener(context)).await?);
             }
         }
         let accepted = select_array(listeners.each_mut().map(accept));
@@ -150,7 +151,7 @@ async fn listen(
             Either3::First(()) | Either3::Second(_) => {}
             Either3::Third((Ok(()), index)) => {
                 // The next client gets a refusal while no socket listens.
-                let next = open_listener(context).await;
+                let next = Box::pin(open_listener(context)).await;
                 if let Some(socket) = core::mem::replace(&mut listeners[index], next.ok()) {
                     admit(&server, socket).await;
                 }

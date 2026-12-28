@@ -25,7 +25,7 @@ use xila::{
 /// Bytes from the client that no program has read.
 const INPUT_CAPACITY: usize = 256;
 /// Bytes of the programs that the connection has not sent.
-const OUTPUT_CAPACITY: usize = 1024;
+const OUTPUT_CAPACITY: usize = 512;
 /// Tasks that can wait for one direction of a session.
 const WAITERS: usize = 4;
 

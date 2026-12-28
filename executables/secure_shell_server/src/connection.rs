@@ -62,7 +62,7 @@ const STOP_LIMIT: Duration = Duration::from_secs(2);
 
 /// The largest packet of the key exchange is the key proposal of the client.
 const RECEIVE_CAPACITY: usize = 2000;
-const TRANSMIT_CAPACITY: usize = 1500;
+const TRANSMIT_CAPACITY: usize = 1024;
 
 const SHELL: &str = "/applications/executables/command_line_shell";
 
@@ -291,7 +291,9 @@ async fn answer(
             ServEvent::PubkeyAuth(event) => {
                 allowance.show_key()?;
                 let found = match event.pubkey()? {
-                    PubKey::Ed25519(key) => check_key(server, event.username()?, &key.key.0).await,
+                    PubKey::Ed25519(key) => {
+                        Box::pin(check_key(server, event.username()?, &key.key.0)).await
+                    }
                     _ => None,
                 };
                 if found.is_some() {
@@ -304,7 +306,7 @@ async fn answer(
             }
             ServEvent::PasswordAuth(event) => {
                 let found = if passwords_are_enabled(server).await {
-                    check_password(server, event.username()?, event.password()?).await
+                    Box::pin(check_password(server, event.username()?, event.password()?)).await
                 } else {
                     None
                 };
@@ -366,17 +368,17 @@ async fn answer(
     }
 }
 
-/// Give the calling task the identity of `account`, and run its shell.
+/// Give the calling task the identity of `account`, and start its shell.
 ///
 /// The task starts as root to open the device. The shell and each program get
 /// the user and the group of the account, as after a login on the console.
-async fn run_shell(
+async fn start_shell(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     path: String,
     account: Account,
     command: Option<String>,
-) -> Result<isize, executable::Error> {
+) -> Result<JoinHandle<isize>, executable::Error> {
     let manager = context.task_manager;
     let file_system = context.virtual_file_system;
     let path = path.as_str();
@@ -405,8 +407,7 @@ async fn run_shell(
     manager.set_user(task, account.identifier)?;
 
     let arguments = command.map_or_else(Vec::new, |command| vec!["-c".to_string(), command]);
-    let shell = executable::execute(context, SHELL, arguments, standard, None).await?;
-    Ok(shell.join().await)
+    executable::execute(context, SHELL, arguments, standard, None).await
 }
 
 /// Ends the session when the connection ends, also when its future is dropped.
@@ -469,7 +470,11 @@ async fn serve_request(
             server.task,
             "Secure shell session",
             None,
-            move |task| async move { run_shell(context, task, path, account, command).await },
+            move |task| async move {
+                // On the heap only until the shell runs.
+                let shell = Box::pin(start_shell(context, task, path, account, command)).await?;
+                Ok(shell.join().await)
+            },
         )
         .await;
     let Ok(spawned) = spawned else {
@@ -621,7 +626,8 @@ pub(crate) async fn serve(
                 log::warning!("SSH: no request of a shell in time");
                 return;
             };
-            if let Err(error) = serve_request(
+            // On the heap, only for a connection with a shell.
+            let result = Box::pin(serve_request(
                 server,
                 &protocol,
                 (slot, index),
@@ -629,9 +635,9 @@ pub(crate) async fn serve(
                 request,
                 &shell,
                 &active,
-            )
-            .await
-            {
+            ))
+            .await;
+            if let Err(error) = result {
                 log::warning!("SSH: session failed: {error}");
             }
         };
