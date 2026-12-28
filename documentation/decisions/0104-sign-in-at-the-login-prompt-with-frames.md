@@ -28,9 +28,8 @@ The login shell runs as root before the login. A check of the identity of its ta
 
 Measured with `tools/size_probe` (`thumbv7em-none-eabihf`, `release-embedded`).
 
-- Flash: 6,980 bytes for the shell and the responder together. The audit line is 556 bytes of them, and the variables of the new identity are 280 bytes. With the Cargo features off, the shell grows by 72 bytes, because two callers now share the start of a program and the selection of the terminal.
+- Flash: 7,278 bytes for the shell and the responder together. With the Cargo features off, the shell grows by 248 bytes, because two callers now share the start of a program and the selection of the terminal, and the buffer of a user name now has a limit and is overwritten.
 - RAM: no static RAM. During a session, the future of `transfer` is 3,752 bytes, 144 bytes more than before. The future of the shell that waits for the responder is 256 bytes. The other futures of the shell do not grow by more than 8 bytes.
-
 - CPU time: before the sign-in, the responder overwrites its line and its input after each line.
 - Security and stability: a host without an account can start the responder. It can then hold the console for 60 seconds without a request, or longer when it continues to send requests. The end of an open line can add one second. Control+C ends the session. A person at the console has the same power over the prompt today.
 - Maintainability: one file in each executable has the sign-in.
