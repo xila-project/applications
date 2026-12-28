@@ -62,11 +62,6 @@ pub fn load<T>(
 /// the session, for a person.
 pub type Result<T> = core::result::Result<T, String>;
 
-/// The keep-alive time of a session, in seconds. The MQTT device ends the session
-/// when the network gives no answer for 1.5 times this time, so after 12 seconds
-/// (xila-project/core#1463).
-const KEEP_ALIVE: u16 = 8;
-
 /// The identifiers of the commands with a result. With the results, the client
 /// finds a broker that hangs: the session ends when commands wait and no result
 /// arrives for 30 seconds. The publications have the same identifier. So a wrong
@@ -87,7 +82,11 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn connect(broker: &Broker, on_message: &'a dyn Fn(&Message<'_>)) -> Result<Self> {
+    fn connect(
+        broker: &Broker,
+        keep_alive: u16,
+        on_message: &'a dyn Fn(&Message<'_>),
+    ) -> Result<Self> {
         let port = if broker.secure {
             DEFAULT_SECURE_PORT
         } else {
@@ -99,7 +98,7 @@ impl<'a> Session<'a> {
             client_identifier: &broker.client_identifier,
             user_name: &broker.user_name,
             password: broker.password.as_bytes(),
-            keep_alive: KEEP_ALIVE,
+            keep_alive,
             ..Connect::new(&broker.host)
         };
         let mut client = match Client::connect(&connect) {
@@ -121,7 +120,8 @@ impl<'a> Session<'a> {
         })
     }
 
-    /// Reads the events that are ready. Call it at least each second.
+    /// Reads the events that are ready. The keep-alive time of [`run`] limits the
+    /// time between two calls.
     pub fn receive(&mut self) -> Result<()> {
         self.receive_for(Duration::ZERO)
     }
@@ -214,9 +214,22 @@ impl<'a> Session<'a> {
 /// Connects to the broker again and again. `serve` runs one session until it
 /// fails, and `lost` runs after each session. One session can publish the values
 /// of several devices.
+///
+/// `keep_alive` is in seconds. The MQTT device ends the session when the network
+/// gives no answer for 1.5 times this time (xila-project/core#1463).
+///
+/// A short time needs a service that calls [`Session::receive`] often. The device
+/// holds one event. While a second one waits, it sends nothing and reads nothing.
+/// It asks the broker for an answer when it sent nothing for half of `keep_alive`,
+/// or for `keep_alive` less 5 seconds if that is longer. It ends the session when
+/// it does not read this answer in 5 seconds. Several events can wait, and each
+/// call can free only one of them. So use 8 only if `serve` calls `receive` each
+/// second. If not, use 60: then the device asks only after 55 seconds without a
+/// packet to the broker.
 pub fn run(
     service: &str,
     broker: &Broker,
+    keep_alive: u16,
     on_message: &dyn Fn(&Message<'_>),
     mut serve: impl FnMut(&mut Session<'_>) -> Result<Infallible>,
     mut lost: impl FnMut(),
@@ -226,7 +239,7 @@ pub fn run(
     let mut last_error = String::new();
     loop {
         let mut length = Duration::ZERO;
-        let error = match Session::connect(broker, on_message) {
+        let error = match Session::connect(broker, keep_alive, on_message) {
             Ok(mut session) => {
                 eprintln!("{service}: broker {host}: connected");
                 last_error.clear();

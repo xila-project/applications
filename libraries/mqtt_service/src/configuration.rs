@@ -157,7 +157,7 @@ pub fn period<S: Source>(json: &mut Json<S>) -> Result<Duration> {
 }
 
 pub fn choice<S: Source, T: Copy>(json: &mut Json<S>, choices: &[(&str, T)]) -> Result<T> {
-    let text = json.string(MAXIMUM_CHOICE_LENGTH)?;
+    let text = optional_text(json, MAXIMUM_CHOICE_LENGTH)?;
     if let Some((_, value)) = choices.iter().find(|(name, _)| *name == text) {
         return Ok(*value);
     }
@@ -316,6 +316,10 @@ mod tests {
             (
                 r#"[{"name": "x", "kind": "c"}]"#.into(),
                 "item 1 (x), kind: use one of a, b",
+            ),
+            (
+                r#"[{"name": "x", "kind": "a_long_wrong_kind"}]"#.into(),
+                "item 1 (x), kind: use at most 16 bytes",
             ),
             (
                 r#"[{"name": "a-b"}]"#.into(),

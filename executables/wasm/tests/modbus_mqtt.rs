@@ -20,7 +20,7 @@ mod installation;
 use embassy_futures::select::{Either, select};
 use mqtt_broker::{Broker, RETAIN, loopback};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
@@ -646,6 +646,87 @@ async fn a_slow_device_does_not_stop_the_others() {
             if let Either::First(_) = select(select(slow, publications), fast).await {
                 panic!("the service closed the slow connection");
             }
+        },
+    )
+    .await;
+}
+
+/// Silent devices block the service for 12 seconds in a row, while results of
+/// the broker wait. A session with a short keep-alive time ends then.
+#[task::test]
+async fn silent_devices_do_not_end_the_session() {
+    let port = 51361;
+    let silent_ports = port + 2..port + 6;
+    let registers: Vec<_> = (0..6)
+        .map(|number| {
+            format!(
+                r#"{{"name": "r{number}", "kind": "holding", "address": {number}, "type": "u16",
+                    "period": 1}}"#
+            )
+        })
+        .collect();
+    let silent: Vec<_> = silent_ports
+        .clone()
+        .map(|port| {
+            format!(
+                r#"{{"name": "s{port}", "address": "127.0.0.1", "port": {port}, "unit": 17,
+                    "registers": [{{"name": "a", "kind": "coil", "address": 0}}]}}"#
+            )
+        })
+        .collect();
+    let configuration = format!(
+        r#"{{"broker": {{"host": "127.0.0.1", "port": {port}}}, "discovery": false, "devices": [
+            {{"name": "meter", "address": "127.0.0.1", "port": {}, "unit": 17,
+                "registers": [{}]}}, {}]}}"#,
+        port + 1,
+        registers.join(","),
+        silent.join(",")
+    );
+    run_text(
+        port,
+        &configuration,
+        async |context, mut broker, mut meter, _| {
+            let turn = Cell::new(0);
+            // Each value changes in each turn, so each one has a result.
+            let meter = async {
+                meter.accept().await;
+                while let Some((request, ..)) = meter.request().await {
+                    turn.set(turn.get() + 1);
+                    let data = [0, turn.get()].repeat(6);
+                    meter.send(&Meter::answer(&request, Ok(&data))).await;
+                }
+            };
+            with_meter(meter, async {
+                // The ports refuse the first connection, so the service publishes
+                // nothing about these devices later.
+                for _ in silent_ports.clone() {
+                    while publication(&mut broker).await.1 != "unavailable" {}
+                }
+                let mut sockets = Vec::new();
+                for port in silent_ports {
+                    // The network accepts the connection, and no program answers.
+                    sockets.push(loopback::listen(context, port).await);
+                }
+                let start = Instant::now();
+                let mut results = Vec::new();
+                while turn.get() < 3 {
+                    let packet = broker.packet().await;
+                    if packet[0] == 0xc0 {
+                        broker.send(&[0xd0, 0]).await;
+                        continue;
+                    }
+                    assert_eq!(packet[..3], [0x32, packet[1] & 0x7f, 0], "{packet:?}");
+                    let identifier = 4 + usize::from(packet[3]);
+                    let [high, low] = [packet[identifier], packet[identifier + 1]];
+                    results.extend_from_slice(&[0x40, 2, high, low]);
+                    // The results of one turn arrive together, as from a distant broker.
+                    if packet[..identifier].ends_with(b"/r5") {
+                        broker.send(&core::mem::take(&mut results)).await;
+                    }
+                }
+                assert!(start.elapsed() >= Duration::from_secs(12));
+            })
+            .await;
         },
     )
     .await;

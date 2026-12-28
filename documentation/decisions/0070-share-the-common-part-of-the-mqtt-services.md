@@ -15,8 +15,10 @@ The Modbus service (decision 0067) and the Sensor Node (decision 0071) publish v
 - The crate `xila-mqtt-service` holds the common part: the readers of the configuration with the names of the entries, the entry `broker`, the topics, the discovery messages, the reasons of a failure, the delay before the next attempt and the loop of the sessions.
 - Each service keeps what only it needs: its entries, its devices and the times of its measurements.
 - The library is compiled into each guest. The firmware does not change.
-- The keep-alive time of a session is 8 seconds. The MQTT device ends a session when the network gives no answer for 1.5 times this time ([Core #1463](https://github.com/xila-project/core/pull/1463)). So a service finds a lost network after about 12 seconds, also while a publication waits.
-- The library has no check of its own for a broker that hangs while its computer still answers. The MQTT device sends its keep-alive packet only after 4 seconds without a publication. A service that publishes more often does not find this fault ([Core #1465](https://github.com/xila-project/core/issues/1465)). It needs a rare fault and a busy service at the same time.
+- Each service gives the keep-alive time of its session. The MQTT device ends a session when the network gives no answer for 1.5 times this time ([Core #1463](https://github.com/xila-project/core/pull/1463)).
+- The Sensor Node uses 8 seconds. So it finds a lost network after about 12 seconds, also while a publication waits, and its outputs change to their state without a broker.
+- The Modbus service uses 60 seconds, so it finds a lost network after 90 seconds, or after 30 seconds when a value waits for its confirmation. Each silent Modbus device blocks its loop for 3 seconds. The MQTT device holds one event, and reads no answer of the broker while a second one waits. With 8 seconds, a few silent devices end a good session.
+- The library has no check of its own for a broker that hangs while its computer still answers. The MQTT device sends its keep-alive packet only after half of the keep-alive time without a publication, or 5 seconds before its end if that is later. A service that publishes more often does not find this fault ([Core #1465](https://github.com/xila-project/core/issues/1465)). It needs a rare fault and a busy service at the same time.
 - `None` is the payload of a value that the service cannot read. Home Assistant then shows the entity as unknown.
 - The payloads of the availability are `online` and `offline`, the defaults of Home Assistant. The discovery message then needs no members for them.
 - The Sensor Node and the Modbus service use the library.
@@ -26,7 +28,7 @@ The Modbus service (decision 0067) and the Sensor Node (decision 0071) publish v
 
 - Flash memory: zero in the firmware. Each package contains its own copy, so the library saves source code and no package bytes.
 - RAM: one session. The library reads the configuration file through a buffer of 256 bytes.
-- CPU time: one keep-alive packet after 4 seconds without a publication, and one probe of the connection every 4 seconds when it is quiet.
+- CPU time: for the Sensor Node, one keep-alive packet after 4 seconds without a publication, and one probe of the connection every 4 seconds when it is quiet. For the Modbus service, these times are 55 and 30 seconds.
 - Security and stability: the names in topics have letters, digits and `_` only, so a configuration cannot make a different topic. The password goes into no message, and the `Debug` text of the entry `broker` shows the host only.
 - Maintainability: one implementation of the parts that are difficult to test on a board.
 

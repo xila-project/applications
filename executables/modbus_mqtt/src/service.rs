@@ -27,6 +27,9 @@ const NAME: &str = "modbus_mqtt";
 const TURN_LIMIT: Duration = Duration::from_secs(1);
 /// The longest sleep. The session needs a reader for its events.
 const EVENT_INTERVAL: Duration = Duration::from_secs(1);
+/// The keep-alive time of the session, in seconds. Each silent device blocks the
+/// loop for [`DEVICE_LIMIT`], so a short time would end a good session.
+const KEEP_ALIVE: u16 = 60;
 
 pub fn run() -> ExitCode {
     let Some(configuration) = service::load(NAME, Configuration::read) else {
@@ -40,6 +43,7 @@ pub fn run() -> ExitCode {
     service::run(
         NAME,
         &configuration.broker,
+        KEEP_ALIVE,
         &|_| {},
         |session| serve(&mut devices, session),
         || {},

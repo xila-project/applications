@@ -169,8 +169,10 @@ command `mqtt` needs the Cargo feature `mqtt-command` of the shell.
   again with the same delays. The delay starts again at 1 second only after a
   session of 60 seconds. It reads no device while it has no broker.
 - **The network is lost.** The MQTT device of Xila ends the session when the
-  network gives no answer for 12 seconds. Then the service connects again. Home
-  Assistant shows the values as unavailable after two times the longest period.
+  network gives no answer for 90 seconds. It ends earlier, after 30 seconds, when
+  a value waits for its confirmation or a command finds no room. Then the service
+  connects again. Home Assistant shows
+  the values as unavailable after two times the longest period.
 - **The broker hangs, but the network answers.** The service ends the session
   when values wait and the broker confirms none for 30 seconds. Then it connects
   again.
