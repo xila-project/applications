@@ -24,6 +24,15 @@ impl Session<'_> {
         )
     }
 
+    /// Whether the session has the rights of a user. Without the marker file, it
+    /// has none.
+    pub(super) fn has_rights(&self) -> bool {
+        matches!(
+            self.state,
+            SessionState::Unprivileged | SessionState::Privileged
+        )
+    }
+
     /// When the session ends without another request.
     pub(super) fn deadline(&self) -> embassy_time::Instant {
         task::deadline_after_nanoseconds(if self.signs_in && !self.is_locked() {
@@ -35,14 +44,11 @@ impl Session<'_> {
 
     /// Whether the state of the session permits the request.
     pub(super) fn permits(&self, message: &Message<'_>) -> bool {
-        let locked = self.is_locked();
-        let disabled = self.state == SessionState::Disabled;
         match message {
-            Message::Hello { .. } | Message::End => true,
-            Message::Describe => !disabled,
-            Message::Authenticate { .. } | Message::CreateFirstAccount { .. } => locked,
-            Message::Enable => disabled,
-            _ => !locked && !disabled,
+            Message::Hello { .. } | Message::Describe | Message::End => true,
+            Message::Authenticate { .. } | Message::CreateFirstAccount { .. } => self.is_locked(),
+            Message::Enable => self.state == SessionState::Disabled,
+            _ => self.has_rights(),
         }
     }
 
@@ -147,10 +153,7 @@ impl Session<'_> {
                 state: self.state,
                 maximum_data: MAXIMUM_DATA as u16,
                 services: Services {
-                    file_transfer: matches!(
-                        self.state,
-                        SessionState::Privileged | SessionState::Unprivileged
-                    ),
+                    file_transfer: self.has_rights(),
                     #[cfg(feature = "development_debugging")]
                     debugging: self.debugging_allowed().await,
                     #[cfg(not(feature = "development_debugging"))]

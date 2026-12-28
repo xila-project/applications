@@ -614,7 +614,8 @@ impl Session<'_> {
         Ok(Flow::Continue)
     }
 
-    /// Send the values that name the board and its firmware, then `Done`.
+    /// Send the values that name the board and its firmware, then `Done`. Each
+    /// session gets them. Only a session with rights gets the other values.
     async fn describe(&mut self) -> Result<(), String> {
         for (identifier, value) in IDENTITY {
             if let Some(value) = value {
@@ -622,7 +623,7 @@ impl Session<'_> {
             }
         }
         #[cfg(feature = "volume_statistics")]
-        if !self.is_locked()
+        if self.has_rights()
             && let Ok(volume) = self
                 .virtual_file_system()
                 .get_volume_statistics(self.task, &"/")

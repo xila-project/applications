@@ -104,6 +104,13 @@ impl Host {
         .await
     }
 
+    /// All frames of the answer.
+    async fn describe(&mut self) -> Vec<Response> {
+        self.number += 1;
+        self.write(numbered_frames(&[(self.number, Message::Describe)]));
+        self.answer().await
+    }
+
     async fn end(mut self) {
         assert_eq!(self.request(Message::End).await, Response::Done);
         assert_eq!(self.handle.join().await, 0);
@@ -251,9 +258,7 @@ async fn describe_gives_the_storage_only_after_the_sign_in() {
     host.answer().await;
     let mut storage = Vec::new();
     for _ in 0..2 {
-        host.number += 1;
-        host.write(numbered_frames(&[(host.number, Message::Describe)]));
-        let answers = host.answer().await;
+        let answers = host.describe().await;
         let has = |wanted| {
             answers
                 .iter()
@@ -367,7 +372,7 @@ async fn another_user_reads_with_their_own_identity_and_cannot_write() {
 }
 
 #[task::test]
-async fn a_session_without_the_marker_can_only_enable() {
+async fn a_session_without_the_marker_can_only_describe_and_enable() {
     let (context, task) = initialize_accounts().await;
     let password = testing::administrator_password();
     assert_eq!(transfer(context, task, &["disable"], b"").await.0, 0);
@@ -375,14 +380,28 @@ async fn a_session_without_the_marker_can_only_enable() {
     for (user_name, enables) in [("guest", false), ("administrator", true)] {
         let mut host = Host::connect(context, task).await;
         host.answer().await;
+        let public = host.describe().await;
         assert_eq!(host.sign_in(user_name, password).await, disabled);
-        for request in management_requests("/transfer-test/file")
-            .into_iter()
-            .take(8)
-            .chain([Message::Describe])
-        {
+        // The answer does not show the user or that they are signed in.
+        assert_eq!(host.describe().await, public);
+        for request in management_requests("/transfer-test/file") {
             let answer = host.request(request).await;
             assert_eq!(code(&answer), FailureCode::PermissionDenied, "{request:?}");
+        }
+        // No request in the message of a failed check: these have a password.
+        let password = Password(password);
+        for request in [
+            Message::Authenticate {
+                user_name: "administrator",
+                password,
+            },
+            Message::CreateFirstAccount {
+                user_name: "first",
+                password,
+            },
+        ] {
+            let answer = host.request(request).await;
+            assert_eq!(code(&answer), FailureCode::PermissionDenied);
         }
         assert_eq!(host.request(HELLO).await, disabled);
         let answer = host.request(Message::Enable).await;
