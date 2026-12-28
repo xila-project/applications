@@ -286,3 +286,4 @@ device.
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
 - [0036. Build released guests with a standard library for size and abort on panic](../../documentation/decisions/0036-standard-library-for-size-and-immediate-abort.md)
 - [0101. Sign in to Home Assistant and store a refresh token](../../documentation/decisions/0101-sign-in-to-home-assistant-and-store-a-refresh-token.md)
+- [0106. Share the interface code of three applications](../../documentation/decisions/0106-share-the-interface-code-of-the-applications.md)

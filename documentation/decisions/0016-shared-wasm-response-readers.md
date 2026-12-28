@@ -1,6 +1,6 @@
 # 0016. Share the JSON and HTTP response readers of the guests
 
-- Status: Accepted
+- Status: Accepted (validation of the server address superseded by [0106](0106-share-the-interface-code-of-the-applications.md))
 - Date: 2026-11-28
 - Source: Recorded (https://github.com/xila-project/applications/pull/245, https://github.com/xila-project/applications/issues/243)
 - Crates: xila-wasm-response, xila-dashboard, xila-home-assistant

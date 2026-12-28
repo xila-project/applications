@@ -15,6 +15,7 @@ wasm_guest_build = { workspace = true }
 [dependencies]
 device = { workspace = true }
 embedded-i18n = { workspace = true }
+guest_interface = { workspace = true }
 miniserde = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

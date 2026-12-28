@@ -76,6 +76,7 @@ pixel_painter = { package = "xila-pixel-painter", path = "executables/pixel_pain
 # - Libraries
 shell_authentication = { package = "xila-shell-authentication", path = "libraries/shell_authentication" }
 xila_shell_shortcut = { package = "xila-shell-shortcut", path = "libraries/shell_shortcut" }
+guest_interface = { package = "xila-guest-interface", path = "libraries/guest_interface" }
 key_names = { package = "xila-key-names", path = "libraries/key_names" }
 mqtt_frames = { package = "xila-mqtt-frames", path = "libraries/mqtt_frames" }
 mqtt_service = { package = "xila-mqtt-service", path = "libraries/mqtt_service" }
@@ -146,6 +147,7 @@ members = [
   "executables/web_server",
   "executables/shell/command_line",
   "executables/shell/graphical",
+  "libraries/guest_interface",
   "libraries/key_names",
   "libraries/mqtt_frames",
   "libraries/mqtt_service",

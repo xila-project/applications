@@ -16,7 +16,7 @@ use home_assistant::{
     net::{Endpoint, device::Devices},
     picker::{self, Entry},
     sign_in::{Access, Flow, Step},
-    storage::{MAXIMUM_TOKEN_LENGTH, Storage},
+    storage::{self, MAXIMUM_TOKEN_LENGTH, Storage},
     text::{error_message, invalid_message},
 };
 use std::{path::Path, string::String, thread::sleep, time::Duration, vec::Vec};
@@ -134,10 +134,6 @@ unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle
     }
 }
 
-unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
-    unsafe { paragraph(parent, text, FONT_MEDIUM) }
-}
-
 /// A page filling the window: a bar, a message line, then a scrolling body.
 struct Page {
     root: ObjectHandle,
@@ -185,7 +181,7 @@ impl Settings {
         replace: bool,
     ) -> wasm::Result<Self> {
         let saved_endpoint =
-            configuration.and_then(|configuration| Endpoint::parse(&configuration.url).ok());
+            configuration.and_then(|configuration| Endpoint::parse(&configuration.url));
         let draft = configuration.cloned().unwrap_or_else(|| Configuration {
             url: String::from("http://"),
             refresh_seconds: DEFAULT_REFRESH_SECONDS,
@@ -291,9 +287,9 @@ impl Settings {
             let length = secret_text(self.password)?.len();
             clear_secret(self.password, length, MAXIMUM_CREDENTIAL_LENGTH)?;
             if let Some(picker) = &self.picker {
-                delete(picker.root)?;
+                object_delete(picker.root)?;
             }
-            delete(self.root)
+            object_delete(self.root)
         }
     }
 
@@ -302,7 +298,7 @@ impl Settings {
     /// Show and Hide only act on the text typed here.
     unsafe fn build_token(&mut self, replace: bool) -> wasm::Result<()> {
         unsafe {
-            delete(self.token_content)?;
+            object_delete(self.token_content)?;
             self.actions.retain(|(_, action)| {
                 !matches!(
                     action,
@@ -363,7 +359,7 @@ impl Settings {
     /// the add buttons.
     unsafe fn build_entities(&mut self) -> wasm::Result<()> {
         unsafe {
-            delete(self.entities_content)?;
+            object_delete(self.entities_content)?;
             self.actions.retain(|(_, action)| {
                 !matches!(
                     action,
@@ -460,10 +456,8 @@ impl Settings {
         if let Err(invalid) = unsafe { self.read_fields()? } {
             return Ok(Err(String::from(invalid_message(invalid))));
         }
-        match Endpoint::parse(&self.draft.url) {
-            Ok(endpoint) => Ok(Ok(endpoint)),
-            Err(error) => Ok(Err(error_message(&error))),
-        }
+        let endpoint = Endpoint::parse(&self.draft.url);
+        Ok(endpoint.ok_or_else(|| error_message(&Error::Configuration)))
     }
 
     unsafe fn typed_token(&self) -> wasm::Result<String> {
@@ -654,7 +648,7 @@ impl Settings {
         })?
         .to_str()
         .map_err(|_| -1)?;
-        let result = Storage::read_token_file(path);
+        let result = storage::read_token_file(path);
         unsafe { self.drain_events(context)? };
         match result {
             Ok(token) => {
@@ -740,7 +734,7 @@ impl Settings {
                 !matches!(action, Action::PickerArea(_) | Action::PickerWithoutArea)
             });
             if let Some(picker) = &mut self.picker {
-                delete(picker.content)?;
+                object_delete(picker.content)?;
                 picker.switches.clear();
                 picker.content = flex(picker.parent, FlexFlow::Column)?;
                 let content = picker.content;
@@ -801,7 +795,7 @@ impl Settings {
             let Some(picker) = &mut self.picker else {
                 return Ok(());
             };
-            delete(picker.content)?;
+            object_delete(picker.content)?;
             picker.switches.clear();
             picker.content = flex(picker.parent, FlexFlow::Column)?;
             let content = picker.content;
@@ -841,7 +835,7 @@ impl Settings {
                 )
             });
             unsafe {
-                delete(picker.root)?;
+                object_delete(picker.root)?;
                 set_hidden(self.root, false)?;
             }
         }
@@ -882,12 +876,9 @@ impl Settings {
                 self.show_error(&Error::Storage)?;
                 return Ok(Outcome::Stay);
             };
-            let endpoint = match Endpoint::parse(&self.draft.url) {
-                Ok(endpoint) => endpoint,
-                Err(error) => {
-                    self.show_error(&error)?;
-                    return Ok(Outcome::Stay);
-                }
+            let Some(endpoint) = Endpoint::parse(&self.draft.url) else {
+                self.show_error(&Error::Configuration)?;
+                return Ok(Outcome::Stay);
             };
             // A deleted token needs no replacement.
             let token = match self.token(&endpoint)? {
@@ -901,10 +892,10 @@ impl Settings {
             // The token is written first: a failed write then cannot leave the
             // old token beside the address of a new server.
             let written = match &token {
-                Some(token) => storage.save_token(token),
-                None => storage.remove_token(),
+                Some(token) => storage::save_token(storage, token),
+                None => storage::remove_token(storage),
             };
-            if let Err(error) = written.and_then(|()| storage.save(&self.draft)) {
+            if let Err(error) = written.and_then(|()| storage::save(storage, &self.draft)) {
                 self.show_error(&error)?;
                 return Ok(Outcome::Stay);
             }

@@ -3,6 +3,7 @@
 //! its own file next to it, see [`crate::storage`].
 
 use crate::error::{Error, Result};
+use guest_interface::endpoint::Endpoint;
 use miniserde::{Deserialize, Serialize, json};
 use std::{string::String, vec::Vec};
 
@@ -66,7 +67,7 @@ impl Configuration {
 
     /// Checks the connection and every entity identifier.
     pub fn validate(&self) -> core::result::Result<(), Invalid> {
-        validate_url(&self.url)?;
+        Endpoint::parse(&self.url).ok_or(Invalid::Url)?;
         if self.refresh_seconds < MINIMUM_REFRESH_SECONDS {
             return Err(Invalid::Refresh);
         }
@@ -82,26 +83,6 @@ impl Configuration {
         }
         Ok(())
     }
-}
-
-/// Accepts `http://` and `https://` URLs with a host, no spaces and no
-/// `?`, `#` or `@`, which a request line or header could misread.
-pub fn validate_url(url: &str) -> core::result::Result<(), Invalid> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or(Invalid::Url)?;
-    let host = rest.split('/').next().unwrap_or("");
-    if host.is_empty()
-        || url.chars().any(|character| {
-            character.is_whitespace()
-                || character.is_control()
-                || matches!(character, '?' | '#' | '@')
-        })
-    {
-        return Err(Invalid::Url);
-    }
-    Ok(())
 }
 
 /// An entity identifier holds a domain and an object identifier, both

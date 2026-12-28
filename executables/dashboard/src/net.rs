@@ -1,7 +1,8 @@
 //! HTTP requests and status handling for Grafana.
 
-use crate::error::{Error, Result};
-use std::{format, string::String, vec::Vec};
+use crate::error::Error;
+pub use guest_interface::endpoint::Endpoint;
+use std::{format, vec::Vec};
 
 #[cfg(target_arch = "wasm32")]
 pub use wasm_response::http::device;
@@ -9,62 +10,30 @@ pub use wasm_response::http::{Body, Connector, Transport, read_response};
 
 const USER_AGENT: &str = "Xila-Dashboard";
 
-/// Grafana's base URL, split for requests.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
-    secure: bool,
-    host: String,
-    /// Path prefix without a trailing slash, for Grafana behind a sub-path.
-    base_path: String,
-}
-
-impl Endpoint {
-    pub fn parse(url: &str) -> Result<Self> {
-        crate::configuration::validate_url(url).map_err(|_| Error::Configuration)?;
-        let (secure, rest) = match url.strip_prefix("https://") {
-            Some(rest) => (true, rest),
-            None => (
-                false,
-                url.strip_prefix("http://").ok_or(Error::Configuration)?,
-            ),
-        };
-        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-        Ok(Self {
-            secure,
-            host: String::from(host),
-            base_path: format!("/{}", path.trim_end_matches('/'))
-                .trim_end_matches('/')
-                .into(),
-        })
+/// The request bytes for `path`, below the base path.
+pub fn request(
+    endpoint: &Endpoint,
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut head = format!(
+        "{method} {}{path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: {USER_AGENT}\r\nAuthorization: Bearer {token}\r\n",
+        endpoint.base_path, endpoint.host
+    );
+    if let Some(body) = body {
+        head.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        ));
     }
-
-    pub fn device(&self) -> &'static str {
-        if self.secure {
-            "/devices/network/https_client"
-        } else {
-            "/devices/network/http_client"
-        }
+    head.push_str("\r\n");
+    let mut request = head.into_bytes();
+    if let Some(body) = body {
+        request.extend_from_slice(body);
     }
-
-    /// The request bytes for `path`, below the base path.
-    pub fn request(&self, method: &str, path: &str, token: &str, body: Option<&[u8]>) -> Vec<u8> {
-        let mut head = format!(
-            "{method} {}{path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: {USER_AGENT}\r\nAuthorization: Bearer {token}\r\n",
-            self.base_path, self.host
-        );
-        if let Some(body) = body {
-            head.push_str(&format!(
-                "Content-Type: application/json\r\nContent-Length: {}\r\n",
-                body.len()
-            ));
-        }
-        head.push_str("\r\n");
-        let mut request = head.into_bytes();
-        if let Some(body) = body {
-            request.extend_from_slice(body);
-        }
-        request
-    }
+    request
 }
 
 /// Errors for statuses no caller handles.
@@ -113,21 +82,18 @@ pub mod tests {
         let endpoint = Endpoint::parse("https://grafana.example.com").unwrap();
         assert_eq!(endpoint.device(), "/devices/network/https_client");
         assert_eq!(
-            endpoint.request("GET", "/api/health", "secret", None),
+            request(&endpoint, "GET", "/api/health", "secret", None),
             b"GET /api/health HTTP/1.1\r\nHost: grafana.example.com\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: Xila-Dashboard\r\nAuthorization: Bearer secret\r\n\r\n"
         );
         let endpoint = Endpoint::parse("http://192.0.2.1:3000/grafana/").unwrap();
         assert_eq!(endpoint.device(), "/devices/network/http_client");
-        let request = endpoint.request("POST", "/api/ds/query", "t", Some(b"{}"));
+        let request = request(&endpoint, "POST", "/api/ds/query", "t", Some(b"{}"));
         let text = core::str::from_utf8(&request).unwrap();
         assert!(
             text.starts_with("POST /grafana/api/ds/query HTTP/1.1\r\nHost: 192.0.2.1:3000\r\n")
         );
         assert!(text.ends_with("Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"));
-        assert_eq!(
-            Endpoint::parse("grafana.example.com"),
-            Err(Error::Configuration)
-        );
+        assert_eq!(Endpoint::parse("grafana.example.com"), None);
     }
 
     #[test]

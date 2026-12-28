@@ -91,7 +91,7 @@ pub fn refresh_states<C: Connector>(
     token: &str,
     entities: &[String],
 ) -> Result<Vec<Result<EntityState>>> {
-    let endpoint = Endpoint::parse(&configuration.url)?;
+    let endpoint = Endpoint::parse(&configuration.url).ok_or(Error::Configuration)?;
     let mut results: Vec<Result<EntityState>> = Vec::with_capacity(entities.len());
     for entity_id in entities {
         let result = fetch_state(connector, &endpoint, token, entity_id);

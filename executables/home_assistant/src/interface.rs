@@ -19,7 +19,7 @@ use home_assistant::{
     service,
     sign_in::Access,
     state::{Control, Domain, EntityState, controls},
-    storage::Storage,
+    storage::{self, Storage},
     text::{age, error_message, invalid_message},
 };
 use wasm::*;
@@ -130,7 +130,7 @@ impl Interface {
             object_set_text_color(notice, ERROR_COLOR, 0)?;
             set_hidden(notice, true)?;
 
-            let grid = Self::create_grid(window)?;
+            let grid = create_grid(window)?;
 
             Ok(Self {
                 window,
@@ -164,32 +164,22 @@ impl Interface {
         }
     }
 
-    unsafe fn create_grid(window: ObjectHandle) -> wasm::Result<ObjectHandle> {
-        unsafe {
-            let grid = container(window)?;
-            object_set_width(grid, percentage(100)?)?;
-            object_set_flex_grow(grid, 1)?;
-            object_set_flex_flow(grid, FlexFlow::Column)?;
-            object_set_flex_align(grid, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
-            object_add_flag(grid, ObjectFlag::Scrollable)?;
-            Ok(grid)
-        }
-    }
-
     /// Reads the files, builds the cards and shows the first states; opens the
     /// settings when the configuration or the token is missing.
     fn start(&mut self) -> wasm::Result<()> {
         match &self.storage {
             None => self.startup_error = Some(Error::Storage),
             Some(storage) => {
-                match storage.load() {
+                match storage::load(storage) {
                     Ok(configuration) => self.configuration = configuration,
                     Err(error) => self.startup_error = Some(error),
                 }
                 match storage.token() {
                     Ok(token) => self.token = token,
                     // A configuration error shows first when both fail.
-                    Err(error) if self.startup_error.is_none() => self.startup_error = Some(error),
+                    Err(error) if self.startup_error.is_none() => {
+                        self.startup_error = Some(error.into());
+                    }
                     Err(_) => (),
                 }
             }
@@ -261,7 +251,7 @@ impl Interface {
                     self.token = token;
                     self.startup_error = None;
                 }
-                Err(error) => self.startup_error = Some(error),
+                Err(error) => self.startup_error = Some(error.into()),
             }
         }
         self.configuration = Some(configuration);
@@ -290,8 +280,8 @@ impl Interface {
     /// Recreates the cards from the configuration.
     fn rebuild(&mut self) -> wasm::Result<()> {
         unsafe {
-            delete(self.grid)?;
-            self.grid = Self::create_grid(self.window)?;
+            object_delete(self.grid)?;
+            self.grid = create_grid(self.window)?;
         }
         self.cards.clear();
         self.send_due = None;
@@ -474,6 +464,7 @@ impl Interface {
             Some(configuration) => {
                 let entities = self.entities.clone();
                 Endpoint::parse(&configuration.url)
+                    .ok_or(Error::Configuration)
                     .and_then(|endpoint| self.access.bearer(&mut Devices, &endpoint, &token))
                     .and_then(|token| {
                         api::refresh_states(&mut Devices, configuration, token, &entities)
@@ -520,7 +511,7 @@ impl Interface {
     }
 
     fn endpoint(&self) -> Option<Endpoint> {
-        Endpoint::parse(&self.configuration.as_ref()?.url).ok()
+        Endpoint::parse(&self.configuration.as_ref()?.url)
     }
 
     /// Why the server refused the saved token, `None` if it did not.
@@ -649,9 +640,9 @@ impl Interface {
             return;
         };
         let result = match (Endpoint::parse(&configuration.url), &self.token) {
-            (Err(error), _) => Err(error),
-            (Ok(_), None) => Err(Error::MissingToken),
-            (Ok(endpoint), Some(token)) => self
+            (None, _) => Err(Error::Configuration),
+            (Some(_), None) => Err(Error::MissingToken),
+            (Some(endpoint), Some(token)) => self
                 .access
                 .bearer(&mut Devices, &endpoint, token)
                 .and_then(|token| {
@@ -808,7 +799,7 @@ impl Interface {
         self.start()?;
         loop {
             if self.close_requested {
-                unsafe { delete(self.window)? };
+                unsafe { object_delete(self.window)? };
                 return Ok(());
             }
             while let Some(EventRecord {

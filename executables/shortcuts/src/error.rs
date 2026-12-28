@@ -1,6 +1,7 @@
 //! Errors of the Shortcuts application.
 
 use core::fmt;
+use guest_interface::storage;
 
 /// What can go wrong while reading the files or talking to the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,3 +47,12 @@ impl core::error::Error for Error {}
 
 /// Result of the Shortcuts application.
 pub type Result<T> = core::result::Result<T, Error>;
+
+impl From<storage::Error> for Error {
+    fn from(error: storage::Error) -> Self {
+        match error {
+            storage::Error::TooLarge => Self::TooLarge,
+            _ => Self::Storage,
+        }
+    }
+}
