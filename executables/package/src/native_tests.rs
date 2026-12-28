@@ -2133,14 +2133,11 @@ async fn install_prints_the_command_for_each_program_of_a_package() {
     assert!(succeeded, "{errors}");
     assert!(errors.is_empty(), "{errors}");
     let lines: Vec<&str> = text.lines().collect();
-    let (first, rest) = lines.split_first().expect("status line");
-    assert!(
-        first.starts_with(&format!("Installed {NAME} 1.0.0 (")),
-        "{text}"
-    );
+    let installed = format!("Installed {NAME} 1.0.0. Verified.");
     let hello = format!("/applications/bundles/{NAME}/executables/hello");
     let world = format!("/applications/bundles/{NAME}/executables/world");
-    assert_eq!(rest, [hello.as_str(), world.as_str()]);
+    let expected = [&installed, "Start it with:", &hello, &world];
+    assert_eq!(lines, expected, "{text}");
 
     let wasm = Fixture::webassembly("1.1.0", &developer);
     write(device.vfs, device.task, &archive_path, &wasm.archive()).await;
@@ -2151,17 +2148,23 @@ async fn install_prints_the_command_for_each_program_of_a_package() {
     .await;
     assert!(succeeded, "{errors}");
     assert!(errors.is_empty(), "{errors}");
-    let lines: Vec<&str> = text.lines().collect();
-    let (first, rest) = lines.split_first().expect("status line");
-    assert!(
-        first.starts_with(&format!("Upgraded {NAME} from 1.0.0 to 1.1.0 (")),
-        "{text}"
-    );
-    let expected = format!(
+    // After an upgrade, the user knows the program.
+    let upgraded = format!("Upgraded {NAME} from 1.0.0 to 1.1.0. Verified.\n");
+    assert_eq!(text, upgraded);
+
+    let (succeeded, _, errors) = output(&device, &["remove", NAME]).await;
+    assert!(succeeded, "{errors}");
+    let (succeeded, text, errors) = output(
+        &device,
+        &["install", &archive_path, "--public-key", KEY_PATH],
+    )
+    .await;
+    assert!(succeeded, "{errors}");
+    let command = format!(
         "{} /applications/bundles/{NAME}/executables/hello.wasm",
         crate::WEBASSEMBLY_RUNTIME
     );
-    assert_eq!(rest, [expected.as_str()]);
+    assert_eq!(text.lines().last(), Some(command.as_str()), "{text}");
 }
 
 #[task::test]

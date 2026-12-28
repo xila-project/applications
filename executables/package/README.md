@@ -47,6 +47,8 @@ the offered generation. One upgrade accepts at most 32 rotations.
 - `package install NAME` resolves the package in the configured repositories
   and downloads the archive the registry entry pins (SHA-256 and size). It
   checks them during the download, then again on the blocks that it extracts.
+  `package install` and `package upgrade` name each package and its version
+  before its download starts.
 - `package install ARCHIVE` reads the archive's manifest, finds the registry
   entry of that exact name and version in the configured repositories, and
   requires the entry to pin this archive. Only registry metadata is fetched;
@@ -61,6 +63,10 @@ the offered generation. One upgrade accepts at most 32 rotations.
   unsigned or unknown publisher. It still verifies the complete manifest,
   SHA-256 inventory, file order, TAR headers, end marker, compatibility and
   sizes. It must not be used for unattended deployment.
+
+The result line ends with `Verified.`, or says that the publisher is not
+verified. After a new installation, the command also prints the command that
+starts each program of the package.
 
 An upgrade of a package that pins a developer key needs `--public-key` with
 that key. To change the key, also give `--rotation PATH`, the rotation record

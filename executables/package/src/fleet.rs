@@ -376,7 +376,7 @@ async fn check(
                     session.pinned_archive = Some(package.archive_sha256.clone());
                     repository::install(
                         session,
-                        context,
+                        standard,
                         task,
                         name,
                         version,
