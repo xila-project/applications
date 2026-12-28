@@ -135,6 +135,11 @@ impl<'a> Notification<'a> {
         parts.next().is_none().then_some(notification)
     }
 
+    /// Whether root, a service or a verified package sent the message.
+    pub(crate) fn is_verified(&self) -> bool {
+        has_verified_origin(UserIdentifier::new(self.user), self.source)
+    }
+
     /// The identifier of the package that sent the message, or `None` for a program
     /// that no package verifies. Show the difference to the user.
     pub(crate) fn get_package(&self) -> Option<&'a str> {
@@ -241,15 +246,18 @@ fn origin(record: &str) -> (Option<&str>, Option<&str>) {
     (lines.next(), lines.next())
 }
 
-/// Whether the user of the record is root or a service, or its source a verified
-/// package. A user cannot choose such an origin: the name of a file has no `/`.
+/// Whether the user is root or a service, or the source a verified package. A user
+/// cannot choose such an origin: the name of a file has no `/`.
+fn has_verified_origin(user: UserIdentifier, source: &str) -> bool {
+    user == UserIdentifier::ROOT || user.is_service() || source.starts_with(PACKAGE_NAME_PREFIX)
+}
+
+/// Whether the origin of the record is verified.
 fn is_verified(record: &str) -> bool {
     let (user, source) = origin(record);
-    let user = user
-        .and_then(|user| user.parse().ok())
-        .map(UserIdentifier::new);
-    user.is_some_and(|user| user == UserIdentifier::ROOT || user.is_service())
-        || source.is_some_and(|source| source.starts_with(PACKAGE_NAME_PREFIX))
+    user.and_then(|user| user.parse().ok())
+        .zip(source)
+        .is_some_and(|(user, source)| has_verified_origin(UserIdentifier::new(user), source))
 }
 
 /// The oldest record of a source that also has a newer one.

@@ -46,7 +46,7 @@ The shell shows each message in a banner on the top layer of LVGL, below the sta
 - **Source.** The first line is the package identifier. The words "Not verified" are before the name of each other program, so a long name cannot hide them. Only a service and a WebAssembly guest have a package identifier. A native program has only the name of its file, also when it is part of the firmware or of an installed package, so its messages have these words ([Core issue 1602](https://github.com/xila-project/core/issues/1602)).
 - **Text.** The texts go to labels only, with one line for the source and the title and two lines for the text. The shell uses no format and no color code of LVGL.
 - **Users.** The shell shows the messages of root, of the services and of the user of the session. It discards the others, because they can be private.
-- **Time.** A tap closes the banner. It closes after 5 seconds, or 60 seconds for an error, so that one program cannot stop the messages of the others. It takes no keyboard focus.
+- **Time.** A tap closes the banner. It closes after 5 seconds. The banner of an error of a verified message closes after 60 seconds. A program that is not verified thus cannot delay the messages of the others for a longer time. It takes no keyboard focus.
 
 ## Alternatives that were rejected
 

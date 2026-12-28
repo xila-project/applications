@@ -2537,6 +2537,69 @@ mod tests {
                 }
             }
 
+            /// Milliseconds until LVGL deletes the visible banner.
+            async fn time_left(shell: &Shell) -> i32 {
+                let banner = shell.notifications.as_ref().unwrap().banner();
+                let _guard = graphics::ffi_manager().lock().await;
+                // SAFETY: the guard protects the live banner. Its delayed deletion
+                // is an animation that did not start.
+                unsafe { -(*lvgl::lv_anim_get(banner.cast(), None)).act_time }
+            }
+
+            #[task::test]
+            async fn only_a_verified_error_keeps_its_banner_longer() {
+                let standard = testing::initialize(false, false).await;
+                let context = standard.context;
+                headless_graphics_manager().await;
+                let task = context.task_manager.get_current_task_identifier().await;
+                crate::mount_notifications(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                let user = context
+                    .users_manager
+                    .get_user_identifier("administrator")
+                    .unwrap();
+                let mut shell = Shell::new(standard).await.unwrap();
+                shell.start_desktop().await.unwrap();
+                for (sender, name, message, is_longer) in [
+                    (user, "clock", "1Error", false),
+                    (user, "package/dev.example.clock", "1Error", true),
+                    (user, "package/dev.example.clock", "2Warning", false),
+                    (UserIdentifier::ROOT, "init", "1Error", true),
+                ] {
+                    post(context, sender, name, message).await;
+                    assert!(!run(&mut shell, user).await.is_empty());
+                    let time = time_left(&shell).await;
+                    assert_eq!(time > 5_000, is_longer, "{name} {message}: {time} ms");
+                    tap(&shell).await;
+                }
+            }
+
+            #[task::test]
+            async fn the_loop_of_the_shell_shows_a_message() {
+                let standard = testing::initialize(false, false).await;
+                let context = standard.context;
+                headless_graphics_manager().await;
+                let task = context.task_manager.get_current_task_identifier().await;
+                crate::mount_notifications(context.virtual_file_system, task)
+                    .await
+                    .unwrap();
+                let mut shell = Shell::new(standard).await.unwrap();
+                shell.start_desktop().await.unwrap();
+                post(context, UserIdentifier::ROOT, "clock", "3Ready").await;
+                {
+                    let mut running = core::pin::pin!(shell.main());
+                    let mut end = core::pin::pin!(task::sleep(Duration::from_secs(1)));
+                    core::future::poll_fn(|waker| {
+                        // The loop ends only when the supervisor asks.
+                        assert!(running.as_mut().poll(waker).is_pending());
+                        end.as_mut().poll(waker)
+                    })
+                    .await;
+                }
+                assert!(!shell.notifications.as_ref().unwrap().banner().is_null());
+            }
+
             #[task::test]
             async fn a_shell_without_the_queue_starts() {
                 let standard = testing::initialize(false, false).await;

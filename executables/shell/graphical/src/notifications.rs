@@ -37,7 +37,8 @@ type Object = *mut lvgl::lv_obj_t;
 
 /// Time that a banner stays without a tap, in milliseconds.
 const DURATION: u32 = 5_000;
-/// The same time for an error. The limit lets the next messages appear.
+/// The same time for an error of a verified message. The limit lets the next
+/// messages appear.
 const ERROR_DURATION: u32 = 60_000;
 /// Lines of the text of a message.
 const MAXIMUM_TEXT_LINES: i32 = 2;
@@ -133,8 +134,9 @@ impl Notifications {
         unsafe {
             let banner = checked(lvgl::lv_obj_create(lvgl::lv_layer_top()))?;
             let duration = match message.level {
-                Level::Error => ERROR_DURATION,
-                Level::Warning | Level::Information => DURATION,
+                // A program that is not verified must not delay the next messages.
+                Level::Error if message.is_verified() => ERROR_DURATION,
+                Level::Error | Level::Warning | Level::Information => DURATION,
             };
             if let Err(error) = fill(banner, message, body).and_then(|()| {
                 checked(lvgl::lv_obj_add_event_cb(

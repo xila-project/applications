@@ -76,8 +76,8 @@ again. A board without the feature has no node: a program that posts gets the er
 `NotFound`.
 
 The banner shows the package identifier of the source, the title and at most two
-lines of text. The banner closes after a tap or after 5 seconds. An error stays for
-at most 60 seconds.
+lines of text. The banner closes after a tap or after 5 seconds. An error of root, of
+a service or of a verified package stays for at most 60 seconds.
 
 **Not verified** before the source means that the kernel does not know the package of
 the program. Only a service and a WebAssembly application have a package identifier.
