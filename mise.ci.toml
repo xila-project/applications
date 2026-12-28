@@ -126,7 +126,6 @@ cargo clippy --locked --all-targets \
   xila-graphical-shell/notifications,\
   xila-graphical-shell/session-lock,\
   xila-secure-shell-server/post-quantum-key-exchange,\
-  xila-secure-shell-server/terminal-interrupt,\
   xila-settings/factory-reset,\
   xila-settings/high-contrast,\
   xila-settings/screen_idle,\
