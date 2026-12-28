@@ -14,6 +14,7 @@ wasm_guest_build = { workspace = true }
 
 [dependencies]
 embedded-i18n = { workspace = true }
+guest_interface = { workspace = true }
 miniserde = { workspace = true }
 wasm_response = { workspace = true }
 zeroize = { workspace = true }

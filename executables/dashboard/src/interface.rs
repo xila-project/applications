@@ -16,7 +16,7 @@ use dashboard::{
     net::device::Devices,
     query::CHART_POINTS,
     response::{PanelData, spread},
-    storage::Storage,
+    storage::{self, Storage},
     text::{age, error_message},
 };
 use embedded_i18n::t;
@@ -173,7 +173,7 @@ impl Interface {
             object_set_text_color(notice, colors::ERROR, 0)?;
             set_hidden(notice, true)?;
 
-            let grid = Self::create_grid(window)?;
+            let grid = create_grid(window)?;
 
             Ok(Self {
                 window,
@@ -200,25 +200,13 @@ impl Interface {
         }
     }
 
-    unsafe fn create_grid(window: ObjectHandle) -> wasm::Result<ObjectHandle> {
-        unsafe {
-            let grid = container(window)?;
-            object_set_width(grid, percentage(100)?)?;
-            object_set_flex_grow(grid, 1)?;
-            object_set_flex_flow(grid, FlexFlow::Column)?;
-            object_set_flex_align(grid, FlexAlign::Start, FlexAlign::Start, FlexAlign::Start)?;
-            object_add_flag(grid, ObjectFlag::Scrollable)?;
-            Ok(grid)
-        }
-    }
-
     /// Reads the files, imports the dashboard and shows the first values;
     /// opens the settings when there is no configuration yet.
     fn start(&mut self) -> wasm::Result<()> {
         match &self.storage {
             None => self.error = Some(Error::Storage),
             Some(storage) => {
-                match storage.load() {
+                match storage::load(storage) {
                     Ok(configuration) => self.configuration = configuration,
                     Err(error) => self.error = Some(error),
                 }
@@ -271,7 +259,7 @@ impl Interface {
             Reload::Imported => {
                 self.reload_error = None;
                 if let Some(storage) = &self.storage
-                    && let Err(error) = storage.save(configuration)
+                    && let Err(error) = storage::save(storage, configuration)
                 {
                     self.error = Some(error);
                 }
@@ -284,8 +272,8 @@ impl Interface {
     /// Recreates the header title and the tiles from the configuration.
     fn rebuild(&mut self) -> wasm::Result<()> {
         unsafe {
-            delete(self.grid)?;
-            self.grid = Self::create_grid(self.window)?;
+            object_delete(self.grid)?;
+            self.grid = create_grid(self.window)?;
         }
         self.tiles.clear();
         self.panels.clear();
@@ -720,7 +708,7 @@ impl Interface {
             }) = next_window_event(self.window)?
             {
                 if code == EVENT_CLOSE_REQUESTED {
-                    unsafe { delete(self.window)? };
+                    unsafe { object_delete(self.window)? };
                     return Ok(());
                 }
                 self.handle(code, target)?;

@@ -8,14 +8,14 @@ use dashboard::{
     configuration::{
         Configuration, DEFAULT_REFRESH_SECONDS, Invalid, Kind, MAXIMUM_EXPRESSION_LENGTH,
         MAXIMUM_PANELS, MAXIMUM_TITLE_LENGTH, Panel, RANGES, is_valid_uid, number_text,
-        parse_optional_number, validate_url,
+        parse_optional_number,
     },
     error::Error,
     format::{MAXIMUM_DECIMALS, Unit, format_value},
     grafana,
     model::Reload,
     net::{Endpoint, device::Devices},
-    storage::{MAXIMUM_TOKEN_LENGTH, Storage},
+    storage::{self, MAXIMUM_TOKEN_LENGTH, Storage},
     text::{error_message, invalid_message, kind_name, range_name, unit_name},
 };
 use embedded_i18n::t;
@@ -109,10 +109,6 @@ unsafe fn caption(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle
     }
 }
 
-unsafe fn section(parent: ObjectHandle, text: &str) -> wasm::Result<ObjectHandle> {
-    unsafe { paragraph(parent, text, FONT_MEDIUM) }
-}
-
 /// A page filling the window: a bar, a message line, then a scrolling body.
 struct Page {
     root: ObjectHandle,
@@ -160,7 +156,7 @@ impl Settings {
         token_saved: bool,
     ) -> wasm::Result<Self> {
         let saved_endpoint =
-            configuration.and_then(|configuration| Endpoint::parse(&configuration.url).ok());
+            configuration.and_then(|configuration| Endpoint::parse(&configuration.url));
         let draft = configuration.cloned().unwrap_or_else(|| Configuration {
             url: String::from("https://"),
             refresh_seconds: DEFAULT_REFRESH_SECONDS,
@@ -231,9 +227,9 @@ impl Settings {
     pub unsafe fn close(self) -> wasm::Result<()> {
         unsafe {
             if let Some(editor) = &self.editor {
-                delete(editor.root)?;
+                object_delete(editor.root)?;
             }
-            delete(self.root)
+            object_delete(self.root)
         }
     }
 
@@ -242,7 +238,7 @@ impl Settings {
     /// once it holds one; the hint shows while it is hidden.
     unsafe fn build_token(&mut self, editing: bool) -> wasm::Result<()> {
         unsafe {
-            delete(self.token_content)?;
+            object_delete(self.token_content)?;
             self.actions.retain(|(_, action)| {
                 !matches!(action, Action::ReplaceToken | Action::ToggleToken)
             });
@@ -313,7 +309,7 @@ impl Settings {
     /// manual panels with edit and delete actions.
     unsafe fn build_panels(&mut self) -> wasm::Result<()> {
         unsafe {
-            delete(self.panels_content)?;
+            object_delete(self.panels_content)?;
             self.actions.retain(|(_, action)| {
                 !matches!(
                     action,
@@ -423,12 +419,14 @@ impl Settings {
     fn saved_token_would_move(&self) -> bool {
         self.token.is_empty()
             && self.token_saved
-            && Endpoint::parse(&self.draft.url).ok() != self.saved_endpoint
+            && Endpoint::parse(&self.draft.url) != self.saved_endpoint
     }
 
     /// Checks what a request needs: the URL, the data source and a token.
     fn connection<'a>(&'a self, context: &'a Context<'_>) -> core::result::Result<&'a str, String> {
-        validate_url(&self.draft.url).map_err(|invalid| String::from(invalid_message(invalid)))?;
+        if Endpoint::parse(&self.draft.url).is_none() {
+            return Err(String::from(invalid_message(Invalid::Url)));
+        }
         if self.draft.data_source.is_empty() {
             return Err(String::from(invalid_message(Invalid::DataSource)));
         }
@@ -529,7 +527,7 @@ impl Settings {
                 return Ok(Outcome::Stay);
             }
             if !self.token.is_empty()
-                && let Err(error) = storage.save_token(&self.token)
+                && let Err(error) = storage::save_token(storage, &self.token)
             {
                 let text = match error {
                     Error::MissingToken => String::from(t!("invalid.token")),
@@ -538,7 +536,7 @@ impl Settings {
                 self.show_message(&text, Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
-            if let Err(error) = storage.save(&self.draft) {
+            if let Err(error) = storage::save(storage, &self.draft) {
                 self.show_message(&error_message(&error), Some(colors::ERROR))?;
                 return Ok(Outcome::Stay);
             }
@@ -628,7 +626,7 @@ impl Settings {
             self.actions
                 .retain(|(_, action)| !matches!(action, Action::EditorDone | Action::EditorCancel));
             unsafe {
-                delete(editor.root)?;
+                object_delete(editor.root)?;
                 set_hidden(self.root, false)?;
             }
         }

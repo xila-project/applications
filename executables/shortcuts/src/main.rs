@@ -4,8 +4,6 @@ embedded_i18n::i18n!("locales");
 mod device;
 #[cfg(target_arch = "wasm32")]
 mod interface;
-#[cfg(target_arch = "wasm32")]
-mod widgets;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {

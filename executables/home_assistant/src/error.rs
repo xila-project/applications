@@ -1,5 +1,7 @@
 //! Failures shown to the user, from the network to the entity states.
 
+use guest_interface::storage;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// The configuration is missing or cannot be used.
@@ -59,6 +61,16 @@ impl From<wasm_response::Error> for Error {
             wasm_response::Error::TooLarge => Self::TooLarge,
             wasm_response::Error::Network => Self::Network,
             wasm_response::Error::Timeout => Self::Timeout,
+        }
+    }
+}
+
+impl From<storage::Error> for Error {
+    fn from(error: storage::Error) -> Self {
+        match error {
+            storage::Error::TooLarge => Self::TooLarge,
+            storage::Error::InvalidToken => Self::MissingToken,
+            storage::Error::Storage => Self::Storage,
         }
     }
 }

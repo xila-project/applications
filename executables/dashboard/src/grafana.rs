@@ -3,7 +3,7 @@
 use crate::configuration::{Configuration, Imported, Kind, Panel, is_valid_uid};
 use crate::error::{Error, Result};
 use crate::json::Reader;
-use crate::net::{Connector, Endpoint, read_response, status_error};
+use crate::net::{Connector, Endpoint, read_response, request, status_error};
 use crate::query::batches;
 use crate::response::{PanelData, parse};
 use std::{format, vec::Vec};
@@ -18,11 +18,17 @@ pub fn query<C: Connector>(
     token: &str,
     panels: &[&Panel],
 ) -> Result<Vec<PanelData>> {
-    let endpoint = Endpoint::parse(&configuration.url)?;
+    let endpoint = Endpoint::parse(&configuration.url).ok_or(Error::Configuration)?;
     let kinds: Vec<Kind> = panels.iter().map(|panel| panel.kind()).collect();
     let mut data = std::vec![PanelData::default(); panels.len()];
     for batch in batches(panels, &configuration.data_source) {
-        let request = endpoint.request("POST", QUERY_PATH, token, Some(batch.body.as_bytes()));
+        let request = request(
+            &endpoint,
+            "POST",
+            QUERY_PATH,
+            token,
+            Some(batch.body.as_bytes()),
+        );
         drop(batch.body);
         let transport = connector.send(endpoint.device(), &request)?;
         drop(request);
@@ -55,8 +61,14 @@ pub fn import<C: Connector>(
         .as_deref()
         .filter(|uid| is_valid_uid(uid))
         .ok_or(Error::Configuration)?;
-    let endpoint = Endpoint::parse(&configuration.url)?;
-    let request = endpoint.request("GET", &format!("/api/dashboards/uid/{uid}"), token, None);
+    let endpoint = Endpoint::parse(&configuration.url).ok_or(Error::Configuration)?;
+    let request = request(
+        &endpoint,
+        "GET",
+        &format!("/api/dashboards/uid/{uid}"),
+        token,
+        None,
+    );
     let transport = connector.send(endpoint.device(), &request)?;
     drop(request);
     let (status, body) = read_response(transport)?;

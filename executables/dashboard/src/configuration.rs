@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::format::{MAXIMUM_DECIMALS, Unit};
+use guest_interface::endpoint::Endpoint;
 use miniserde::{Deserialize, Serialize, json};
 use std::{string::String, vec::Vec};
 
@@ -232,7 +233,7 @@ impl Configuration {
 
     /// Checks the connection fields and every manual panel.
     pub fn validate(&self) -> core::result::Result<(), Invalid> {
-        validate_url(&self.url)?;
+        Endpoint::parse(&self.url).ok_or(Invalid::Url)?;
         if self.data_source.trim().is_empty() {
             return Err(Invalid::DataSource);
         }
@@ -260,26 +261,6 @@ impl Configuration {
             self.hidden.push(String::from(key));
         }
     }
-}
-
-/// Accepts `http://` and `https://` URLs with a host, no spaces and no
-/// `?`, `#` or `@`, which a request line or header could misread.
-pub fn validate_url(url: &str) -> core::result::Result<(), Invalid> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or(Invalid::Url)?;
-    let host = rest.split('/').next().unwrap_or("");
-    if host.is_empty()
-        || url.chars().any(|character| {
-            character.is_whitespace()
-                || character.is_control()
-                || matches!(character, '?' | '#' | '@')
-        })
-    {
-        return Err(Invalid::Url);
-    }
-    Ok(())
 }
 
 /// Grafana dashboard uids are short and URL-safe.

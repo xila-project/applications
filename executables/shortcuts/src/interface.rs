@@ -20,11 +20,12 @@ use shortcuts::{
     pointer::{Pad, Scroll},
     profile::{self, Profile, Profiles},
     shortcut::Shortcut,
-    storage::Storage,
+    storage::{self, Storage},
 };
 use wasm::*;
 
-use crate::{device::Emulation, widgets::*};
+use crate::device::Emulation;
+use guest_interface::widgets::*;
 
 include!(concat!(env!("OUT_DIR"), "/shortcut_icon.rs"));
 
@@ -33,6 +34,11 @@ const SUCCESS_COLOR: u32 = 0x22C55E;
 const MUTED_COLOR: u32 = 0x71717A;
 const PAD_COLOR: u32 = 0x27272F;
 const PAD_BORDER_COLOR: u32 = 0x52525B;
+
+/// Glyphs of the LVGL icon font.
+const SYMBOL_MUTE: &str = "\u{F026}";
+const SYMBOL_VOLUME_DOWN: &str = "\u{F027}";
+const SYMBOL_VOLUME_UP: &str = "\u{F028}";
 
 /// How often the connection state is polled.
 const STATUS_POLL_PERIOD: Duration = Duration::from_millis(1000);
@@ -176,7 +182,7 @@ impl Interface {
     fn start(&mut self) -> wasm::Result<()> {
         let mut startup_lines: Vec<String> = Vec::new();
         if let Some(storage) = &self.storage {
-            match storage.load_settings() {
+            match storage::load_settings(storage) {
                 Ok(Some(settings)) => self.settings = settings,
                 Ok(None) => (),
                 Err(error) => {
@@ -184,7 +190,7 @@ impl Interface {
                     startup_lines.push(error_text(error));
                 }
             }
-            match storage.load_profiles(self.settings.layout) {
+            match storage::load_profiles(storage, self.settings.layout) {
                 Ok(Some(profiles)) => self.profiles = profiles,
                 Ok(None) => (),
                 // Both broken files are shown, one per line.
@@ -258,7 +264,7 @@ impl Interface {
     unsafe fn build_tabs(&mut self) -> wasm::Result<()> {
         unsafe {
             if self.tabs != 0 {
-                delete(self.tabs)?;
+                object_delete(self.tabs)?;
             }
             self.media_buttons.clear();
             self.shortcut_buttons.clear();
@@ -313,7 +319,7 @@ impl Interface {
             object_set_flex_align(row, FlexAlign::Center, FlexAlign::Center, FlexAlign::Center)?;
             object_add_flag(row, ObjectFlag::Scrollable)?;
             let controls: [(&str, u16); 7] = [
-                (SYMBOL_PLAY_PAUSE, consumer::PLAY_PAUSE),
+                (SYMBOL_PAUSE, consumer::PLAY_PAUSE),
                 (SYMBOL_PREVIOUS, consumer::PREVIOUS_TRACK),
                 (SYMBOL_NEXT, consumer::NEXT_TRACK),
                 (SYMBOL_STOP, consumer::STOP),
@@ -351,7 +357,7 @@ impl Interface {
     unsafe fn rebuild_shortcuts(&mut self) -> wasm::Result<()> {
         unsafe {
             for button in self.shortcut_buttons.drain(..) {
-                delete(button.object)?;
+                object_delete(button.object)?;
             }
             // The layout may have changed: recompute the report of ignored
             // buttons, then compile.
@@ -682,7 +688,7 @@ impl Interface {
 
     fn save_settings(&mut self) {
         if let Some(storage) = &self.storage
-            && storage.save_settings(&self.settings).is_ok()
+            && storage::save_settings(storage, &self.settings).is_ok()
             && self.settings_broken
         {
             // The broken file was replaced: the start-up line that reported
@@ -706,7 +712,7 @@ impl Interface {
                 if let Some(device) = &mut self.device {
                     let _ = channel::release_all(device);
                 }
-                unsafe { delete(self.window)? };
+                unsafe { object_delete(self.window)? };
                 return Ok(());
             }
             // Bound the work per turn even if an input device floods the

@@ -2477,6 +2477,7 @@ version = "0.5.1"
 dependencies = [
  "embedded-i18n",
  "miniserde",
+ "xila-guest-interface",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
@@ -2719,6 +2720,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "xila-guest-interface"
+version = "0.1.0"
+dependencies = [
+ "xila-wasm",
+]
+
+[[package]]
 name = "xila-hardware-lab"
 version = "0.2.1"
 dependencies = [
@@ -2742,6 +2750,7 @@ version = "0.5.1"
 dependencies = [
  "embedded-i18n",
  "miniserde",
+ "xila-guest-interface",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
@@ -3149,6 +3158,7 @@ dependencies = [
  "embedded-i18n",
  "miniserde",
  "xila-device",
+ "xila-guest-interface",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
