@@ -3,9 +3,9 @@
 Enable the `native-linked` feature of `xila-hexdump`. Mount
 `hexdump::HexdumpExecutable` at `/applications/executables/hexdump` with the
 firmware's executable mount helper. The crate uses the linked runner without
-the native ELF loader. The program receives read access to the user's home
-directory. The POSIX layer uses that directory
-(`XilaStartup.home`) as its root and resolves absolute paths relative to it.
+the native ELF loader. The program receives read access to the root directory of
+the system (`XilaStartup.root`). Its paths are the paths of the shell, and the
+file permissions of the user are the limit.
 One instance can run at a time because the POSIX library uses shared state.
 Keep `--gc-sections` in the firmware link flags.
 
