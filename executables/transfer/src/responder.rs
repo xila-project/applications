@@ -15,7 +15,7 @@ use console_protocol::{
     property,
 };
 use core::{
-    future::Future,
+    future::{Future, poll_fn},
     ops::Range,
     pin::pin,
     task::{Context, Poll, Waker},
@@ -295,12 +295,21 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
             expired = true;
             deadline = task::deadline_after_nanoseconds(LINE_TIMEOUT_NANOSECONDS);
         }
-        let count = match with_deadline(
-            deadline,
-            session.standard.input().read(&mut *session.input.bytes),
-        )
-        .await
-        {
+        let result = {
+            let (tasks, task) = (session.standard.context.task_manager, session.task);
+            let signs_in = session.signs_in;
+            let mut read = pin!(session.standard.input().read(&mut *session.input.bytes));
+            // A stop request wakes the task. At the login prompt, it has the effect
+            // of a closed console: the shutdown must not wait for the time limit.
+            let read = poll_fn(|context| {
+                if signs_in && tasks.termination_requested(task) {
+                    return Poll::Ready(Ok(0));
+                }
+                read.as_mut().poll(context)
+            });
+            with_deadline(deadline, read).await
+        };
+        let count = match result {
             Err(_) => continue,
             Ok(Ok(0)) => break Ok(()),
             Ok(Ok(count)) => count,

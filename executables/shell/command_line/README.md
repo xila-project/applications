@@ -439,6 +439,11 @@ The host then signs in with frames, see the
 [README of `transfer`](../../transfer/README.md). The prompt comes back at the
 end of the session.
 
+Control+C ends the session, and the prompt comes back. The shutdown of the
+device ends the session after the request in progress. No prompt follows, and
+the shell returns 130. `stop SHELL` signals only the task of the shell, which
+waits for the end of the session, shows no prompt and returns 130.
+
 The board must also mount the `transfer` executable with its Cargo feature
 `console_management`.
 

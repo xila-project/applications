@@ -327,13 +327,11 @@ impl Shell {
                     }
                     #[cfg(feature = "console-management")]
                     Err(Error::ConsoleManagement(hello)) => {
-                        // As for a command: no session starts after a stop
-                        // request, and no prompt follows one.
-                        if !self.must_stop()
-                            && let Err(error) = Box::pin(self.manage_console(hello)).await
-                        {
+                        if let Err(error) = Box::pin(self.manage_console(hello)).await {
                             self.diagnostic(error).await;
                         }
+                        // As after a command. Before the session, the read of
+                        // the prompt sees the stop request.
                         if self.must_stop() {
                             return Err(commands::STOPPED_STATUS);
                         }

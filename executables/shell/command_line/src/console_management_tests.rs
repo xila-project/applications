@@ -257,33 +257,26 @@ impl xila::executable::ExecutableTrait for StopShell {
     }
 }
 
-/// The shutdown must not wait for a host, and must not see a new prompt.
+/// The shutdown must not see a new prompt after the session of a host.
 #[task::test]
-async fn a_stop_request_ends_the_login_of_a_host() {
-    for before_the_session in [true, false] {
-        let mut input = format!("{}\n", frame(1, &HELLO)).into_bytes();
-        input.extend(login_input());
-        let (mut shell, state) = shell_with_login_terminal("/devices/stop", &input).await;
-        let (tasks, task) = (shell.context.task_manager, shell.task);
-        if before_the_session {
-            // There is no responder, so its start would give an error.
-            tasks
-                .send_signal(task, task::signal::Signal::Termination)
-                .unwrap();
-        } else {
-            mount_executables!(
-                shell.context,
-                shell.context.virtual_file_system,
-                task,
-                &[(&"/applications/executables/transfer", StopShell)]
-            )
-            .await
-            .unwrap();
-        }
-        let status = shell.main(Vec::new()).await;
-        while tasks.pop_signal(task).unwrap().is_some() {}
-        assert_eq!(status, Err(crate::commands::STOPPED_STATUS));
-        assert_eq!(state.unread(), login_input());
-        assert_eq!(errors_written(&mut shell).await, "");
-    }
+async fn a_stop_request_during_the_session_of_a_host_ends_the_login() {
+    let mut input = format!("{}\n", frame(1, &HELLO)).into_bytes();
+    input.extend(login_input());
+    let (mut shell, state) = shell_with_login_terminal("/devices/stop", &input).await;
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[(&"/applications/executables/transfer", StopShell)]
+    )
+    .await
+    .unwrap();
+    let status = shell.main(Vec::new()).await;
+    let tasks = shell.context.task_manager;
+    while tasks.pop_signal(shell.task).unwrap().is_some() {}
+    assert_eq!(status, Err(crate::commands::STOPPED_STATUS));
+    assert_eq!(state.unread(), login_input());
+    let output = contents(&shell, "/shell-output").await;
+    let prompt = xila::internationalization::t!("authentication.prompts.username");
+    assert_eq!(output.matches(&*prompt.to_string()).count(), 1, "{output}");
 }

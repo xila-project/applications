@@ -61,7 +61,7 @@ impl Session<'_> {
             task: self.task,
         };
         // The user after a correct password, and the event for the log.
-        let account = match message {
+        let signed_in = match message {
             Message::Authenticate {
                 user_name,
                 password,
@@ -133,7 +133,7 @@ impl Session<'_> {
                 None
             }
         };
-        if let Some((user, event)) = account {
+        if let Some((user, event)) = signed_in {
             // The task of a member of `sudo` stays root, so the line has the
             // account that signed in. The console of the host can show the log:
             // the line has no text that the host sent.

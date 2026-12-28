@@ -569,6 +569,26 @@ async fn control_c_and_a_closed_console_end_the_locked_state() {
     );
 }
 
+/// The shutdown of the board must not wait for a host.
+#[task::test]
+async fn a_stop_request_ends_the_session_of_a_silent_host() {
+    let (context, task) = initialize_accounts().await;
+    for signed_in in [false, true] {
+        let mut host = Host::connect(context, task).await;
+        host.answer().await;
+        if signed_in {
+            let password = testing::administrator_password();
+            assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+        }
+        let children = context.task_manager.get_children(task).unwrap();
+        for child in children {
+            let signal = task::signal::Signal::Termination;
+            context.task_manager.send_signal(child, signal).unwrap();
+        }
+        assert!(host.silence().await < Duration::from_secs(5));
+    }
+}
+
 /// The locked state stays open longer than a signed-in session. In this one, an
 /// upload can wait 7 seconds, and 10 seconds without a request end the session.
 #[task::test]
@@ -612,12 +632,18 @@ async fn a_silent_session_ends_10_seconds_after_the_last_request() {
 async fn a_session_reads_the_end_of_a_line_before_it_ends() {
     let (context, task) = initialize_accounts().await;
     let password = testing::administrator_password();
-    let session = async |part: &'static str| {
+    // The retry limit permits one check of an account at a time, so the hosts sign
+    // in one after the other. The sessions then end at the same time.
+    let mut hosts = Vec::new();
+    for part in ["~X", "~XC", "~XCAAAA"] {
         let mut host = Host::connect(context, task).await;
         host.answer().await;
         assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+        hosts.push((host, part, Instant::now()));
+    }
+    let session = async |(host, part, start): (Host, &str, Instant)| {
         let console = host.console;
-        task::sleep(Duration::from_millis(9_500)).await;
+        task::sleep(Duration::from_millis(9_500).saturating_sub(start.elapsed())).await;
         // The checksum is wrong, so this is not a request.
         host.write(part.bytes());
         let rest = async {
@@ -628,7 +654,8 @@ async fn a_session_reads_the_end_of_a_line_before_it_ends() {
         assert!(time < Duration::from_secs(3), "{part}: {time:?}");
         assert!(console.0.lock().unwrap().input.is_empty(), "{part}");
     };
-    embassy_futures::join::join3(session("~X"), session("~XC"), session("~XCAAAA")).await;
+    let hosts: [_; 3] = hosts.try_into().ok().unwrap();
+    embassy_futures::join::join_array(hosts.map(session)).await;
 }
 
 /// Writes the variables that `sudo` also sets.

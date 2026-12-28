@@ -65,9 +65,11 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
 - `Authenticate` uses the password check and the retry limit of the login in the
   shell. Each refusal has the same text and takes one second, also after too many
   attempts. An account without a password cannot sign in: set the password at the
-  login prompt first. Each sign-in writes one line to the system log.
+  login prompt first. Each `Authenticate` writes one line to the system log: the
+  number of the user and the new state, or only that the sign-in is refused.
 - `CreateFirstAccount` works only when the board has no account. The new account
-  is a member of the group `sudo`, and the session is signed in with it.
+  is a member of the group `sudo`, and the session is signed in with it. Only a
+  success writes a line to the system log.
 - A member of the group `sudo` has a session of root, as with
   `sudo transfer serve`. Another user has a session with their own identity.
 - `Enable` creates the marker file. Only a member of the group `sudo` can do
@@ -75,6 +77,10 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
 - The locked state ends after 60 seconds without a request. A signed-in session
   ends after 10 seconds, because the board does not see that a person removed
   the cable. A host sends `Hello` to keep it open.
+- Control+C ends the session, and the login prompt comes back. The shutdown of
+  the device ends the session after the request in progress. No prompt follows,
+  and the shell returns 130. `stop SHELL` signals only the task of the shell,
+  which waits for the end of the session, shows no prompt and returns 130.
 
 ## Permissions and uploads
 
