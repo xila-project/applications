@@ -23,6 +23,7 @@ console_management = [
   "dep:users",
   "dep:virtual_file_system",
   "dep:xila",
+  "dep:zeroize",
 ]
 # The size and the free space of the system volume in the answer to `Describe`.
 volume_statistics = ["virtual_file_system?/volume_statistics", "xila?/volume_statistics"]
@@ -56,6 +57,7 @@ key_names = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 xila = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }

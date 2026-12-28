@@ -19,11 +19,12 @@ sessions or `transfer status` to check the current setting.
 
 Each request has a number, and the answer repeats it. The host sends a request
 again with the same number when it does not get the answer. The responder then
-sends its last answer again and does not repeat the operation. It keeps only the
-number and the answer of the last request, in the line buffer that it already
-has. `Hello` starts a new count and does not close an open upload. A frame with
-damage gets no answer. A request that the responder does not know gets
-`InvalidRequest`.
+does not repeat the operation: it sends the last frame of its answer again. It
+keeps only this frame and its number, in the line buffer that it already has.
+The answers to `Read`, `List` and `Describe` have more than one frame. When one
+of them is lost, the host sends the request with a new number. `Hello` starts a
+new count and does not close an open upload. A frame with damage gets no
+answer. A request that the responder does not know gets `InvalidRequest`.
 
 `Describe` gives these values. A value that the firmware does not have is left
 out.
@@ -38,7 +39,9 @@ out.
 | Size and free space of the system volume | The file system, with the `volume_statistics` Cargo feature |
 
 The `volume_statistics` Cargo feature is off by default. It enables the feature
-of the same name in Core.
+of the same name in Core. Each `Describe` then counts the used blocks of the
+system volume, and all tasks wait during the count: 26 to 70 milliseconds on
+flash memory (calculated in decision record 0418 of Core).
 
 ## Permissions and uploads
 

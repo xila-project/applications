@@ -47,8 +47,10 @@ cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb88
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet-report,package-rollback
 cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused
 # The workspace run enables debugging. This run covers file transfer without it, and Control+C
-# during a program, and the size of the system volume.
-cargo nextest run --locked -p xila-transfer-application --features console_management,terminal-interrupt,volume_statistics
+# during a program, and the size of the system volume. The variables are the identity of the
+# firmware, which a board build sets.
+XILA_BOARD=test-board XILA_BUILD_COMMIT=0123abc XILA_FLASH_LAYOUT=0123456789abcdef SOURCE_DATE_EPOCH=1798416000 \\
+  cargo nextest run --locked -p xila-transfer-application --features console_management,terminal-interrupt,volume_statistics
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 # The workspace run has one keyboard layout. This run covers the choice of the layout
 # and the number of upgrades.

@@ -12,7 +12,7 @@ use alloc::{
 use console_protocol::{
     EntryKind, Event, FailureCode, Frame, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
     MAXIMUM_LINE, MAXIMUM_TEXT, Message, NO_REQUEST, Services, SessionState, VERSION, encode_frame,
-    erase, property, select_version,
+    property, select_version,
 };
 use core::{
     future::Future,
@@ -32,6 +32,7 @@ use sha2::{Digest, Sha256};
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{Directory, DirectoryCapability, File, RemovalMode, VirtualFileSystem};
+use zeroize::Zeroizing;
 
 /// A session ends after this time without a valid request, so that a host
 /// that disappears does not keep the console.
@@ -69,6 +70,17 @@ const IDENTITY: [(u8, Option<&str>); 7] = [
     ),
 ];
 
+// A longer value would end the session.
+const _: () = {
+    let mut index = 0;
+    while index < IDENTITY.len() {
+        if let Some(value) = IDENTITY[index].1 {
+            assert!(value.len() <= MAXIMUM_TEXT);
+        }
+        index += 1;
+    }
+};
+
 #[cfg(feature = "development_debugging")]
 mod debugging;
 
@@ -97,8 +109,10 @@ enum Flow {
     End,
 }
 
+// The buffers of a session can have private data. `Zeroizing` overwrites them
+// when they are dropped, also when the task is stopped.
 struct ConsoleInput {
-    bytes: [u8; 64],
+    bytes: Zeroizing<[u8; 64]>,
     pending: Range<usize>,
 }
 
@@ -140,7 +154,7 @@ struct Session<'s> {
     /// Number of the last request.
     number: u8,
     /// The last frame of the answer. The host can ask for it again.
-    line: [u8; MAXIMUM_LINE],
+    line: Zeroizing<[u8; MAXIMUM_LINE]>,
     length: usize,
 }
 
@@ -158,11 +172,11 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
         write: None,
         terminal,
         input: ConsoleInput {
-            bytes: [0; 64],
+            bytes: Zeroizing::new([0; 64]),
             pending: 0..0,
         },
         number: NO_REQUEST,
-        line: [0; MAXIMUM_LINE],
+        line: Zeroizing::new([0; MAXIMUM_LINE]),
         length: 0,
     };
     let result = match session.set_terminal(TerminalAttributes::RAW).await {
@@ -171,8 +185,6 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
     };
     session.abort_write().await;
     let restored = session.restore_terminal().await;
-    // The last answer can have data of a private file.
-    erase(&mut session.line);
     result.and(restored)
 }
 
@@ -198,7 +210,7 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         }
         let count = match with_deadline(
             deadline,
-            session.standard.input().read(&mut session.input.bytes),
+            session.standard.input().read(&mut *session.input.bytes),
         )
         .await
         {
@@ -454,23 +466,29 @@ impl Session<'_> {
     /// Answer one request. A failure of the request is sent to the host; an
     /// error of the console ends the session.
     async fn handle(&mut self, Frame { number, message }: Frame<'_>) -> Result<Flow, String> {
+        if number == NO_REQUEST {
+            // Only an answer has this number. The number of the last request
+            // stays, so that a repeat of that request still does nothing.
+            let last = core::mem::replace(&mut self.number, NO_REQUEST);
+            let result = self.send_failure(unexpected_message()).await;
+            self.number = last;
+            return result.map(|()| Flow::Continue);
+        }
         // The number of the last request again means that the host did not get
         // the answer: send its last frame, and do nothing else. `Hello` can come
         // from a new host, which starts to count again.
-        let repeated = number != NO_REQUEST && number == self.number;
+        let repeated = number == self.number;
         if repeated && !matches!(message, Ok(Message::Hello { .. })) {
             return self.send_line().await.map(|()| Flow::Continue);
         }
         self.number = number;
-        // Only an answer has the number zero.
-        let message = message.ok().filter(|_| number != NO_REQUEST);
         if !matches!(
             message,
-            Some(Message::WriteData { .. } | Message::WriteEnd { .. } | Message::Hello { .. })
+            Ok(Message::WriteData { .. } | Message::WriteEnd { .. } | Message::Hello { .. })
         ) {
             self.abort_write().await;
         }
-        let Some(message) = message else {
+        let Ok(message) = message else {
             // This version does not have the request.
             self.send_failure(unexpected_message()).await?;
             return Ok(Flow::Continue);
@@ -647,9 +665,9 @@ impl Session<'_> {
             return Err(not_regular());
         }
         let mut hasher = Sha256::new();
-        let mut buffer = [0u8; MAXIMUM_DATA];
+        let mut buffer = Zeroizing::new([0; MAXIMUM_DATA]);
         let result = loop {
-            let count = match file.read(&mut buffer).await {
+            let count = match file.read(&mut *buffer).await {
                 Ok(count) => count,
                 Err(error) => {
                     // The host already received data: it sees the failure

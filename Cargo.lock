@@ -3353,6 +3353,7 @@ dependencies = [
  "xila-testing-support",
  "xila-users",
  "xila-virtual-file-system",
+ "zeroize",
 ]
 
 [[package]]

@@ -621,7 +621,9 @@ async fn describe_names_the_firmware_and_leaves_out_values_that_it_does_not_have
             _ => None,
         })
     };
-    assert_eq!(value(property::VERSION), Some(env!("CARGO_PKG_VERSION")));
+    // The version of Core, not the one of this crate.
+    let version = xila::about::get_version_string();
+    assert_eq!(value(property::VERSION), Some(version));
     assert!(
         value(property::TARGET)
             .unwrap()
@@ -631,8 +633,10 @@ async fn describe_names_the_firmware_and_leaves_out_values_that_it_does_not_have
         value(property::LOCALE),
         Some(option_env!("EMBEDDED_I18N_LOCALE").unwrap_or("en"))
     );
+    // `mise run test:workspace` sets the variables of these four values.
     assert_eq!(value(property::BOARD), option_env!("XILA_BOARD"));
-    assert_eq!(value(property::COMMIT), option_env!("XILA_BUILD_COMMIT"));
+    assert_eq!(value(property::COMMIT), xila::about::get_commit());
+    assert_eq!(value(property::BUILD_DATE), xila::about::get_build_date());
     assert_eq!(
         value(property::FLASH_LAYOUT),
         option_env!("XILA_FLASH_LAYOUT")
@@ -644,7 +648,7 @@ async fn describe_names_the_firmware_and_leaves_out_values_that_it_does_not_have
     assert!(free <= total);
 }
 
-/// The host sends each request two times, as after a lost answer.
+/// The host sends each request three times, as after two lost answers.
 #[task::test]
 async fn a_repeated_request_has_one_effect_and_the_same_answer() {
     let (context, task) = initialize().await;
@@ -671,7 +675,7 @@ async fn a_repeated_request_has_one_effect_and_the_same_answer() {
     ];
     let input: Vec<_> = (7..)
         .zip(requests)
-        .flat_map(|request| [request; 2])
+        .flat_map(|request| [request; 3])
         .collect();
     let (_, output) = transfer(context, task, &["serve"], &numbered_frames(&input)).await;
     let answers = numbered_responses(&output);
@@ -679,25 +683,101 @@ async fn a_repeated_request_has_one_effect_and_the_same_answer() {
         answers[0],
         (console_protocol::NO_REQUEST, Response::Welcome { .. })
     ));
-    assert_eq!(
-        answers[1..11],
-        [7, 7, 8, 8, 9, 9, 10, 10, 11, 11].map(|number| (number, Response::Done))
-    );
+    let done: Vec<_> = (7..12)
+        .flat_map(|number| [(); 3].map(|()| (number, Response::Done)))
+        .collect();
+    assert_eq!(answers[1..16], done);
     assert!(matches!(
-        answers[11],
+        answers[16],
         (12, Response::Failure(FailureCode::NotFound, _))
     ));
-    assert_eq!(answers[12], answers[11]);
+    assert_eq!(answers[17], answers[16]);
+    assert_eq!(answers[18], answers[16]);
     // The repeat of `Run` gets the last frame of the answer. The program did not
     // run again.
     assert_eq!(
-        answers[13..],
+        answers[19..],
         [
             (13, Response::Done),
             (13, Response::Exited(0)),
             (13, Response::Exited(0)),
+            (13, Response::Exited(0)),
         ]
     );
+}
+
+/// A second host starts with the numbers of the first one. Its first request
+/// must not get the answer that the responder kept for the first host.
+#[task::test]
+async fn hello_replaces_the_number_that_the_responder_keeps() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let file_system = context.virtual_file_system;
+    let paths = ["/transfer-test/first", "/transfer-test/second"];
+    for path in paths {
+        File::write_to_path(file_system, task, path, b"")
+            .await
+            .unwrap();
+    }
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let input = numbered_frames(&[
+        (1, hello),
+        (2, Message::Remove { path: paths[0] }),
+        (1, hello),
+        (2, Message::Remove { path: paths[1] }),
+    ]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(matches!(
+        numbered_responses(&output)[1..],
+        [
+            (1, Response::Welcome { .. }),
+            (2, Response::Done),
+            (1, Response::Welcome { .. }),
+            (2, Response::Done),
+        ]
+    ));
+    for path in paths {
+        assert!(matches!(
+            file_system.get_link_statistics_for_task(task, &path).await,
+            Err(io_error::Kind::NotFound)
+        ));
+    }
+}
+
+/// No host sends the number 0. Such a request does nothing: the upload stays
+/// open, and the responder still knows the last request.
+#[task::test]
+async fn a_request_with_the_number_zero_has_no_effect() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/zero";
+    let begin = Message::WriteBegin {
+        path,
+        size: 1,
+        mode: None,
+    };
+    let data = Message::WriteData { data: b"x" };
+    let end = Message::WriteEnd {
+        algorithm: HashAlgorithm::Sha256,
+        digest: Sha256::digest(b"x").into(),
+    };
+    let zero = (console_protocol::NO_REQUEST, Message::Remove { path });
+    let input = numbered_frames(&[zero, (1, begin), (2, data), zero, (2, data), (3, end)]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    let answers = numbered_responses(&output);
+    let refused = (
+        console_protocol::NO_REQUEST,
+        Response::Failure(FailureCode::InvalidRequest, "Unexpected message".into()),
+    );
+    assert_eq!(answers[1], refused);
+    assert_eq!(answers[2..4], [(1, Response::Done), (2, Response::Done)]);
+    // The refusal also replaced the kept frame, so the repeat gets it.
+    assert_eq!(answers[4..6], [refused.clone(), refused]);
+    // A second effect of the data would exceed the size of the file.
+    assert_eq!(answers[6..], [(3, Response::Done)]);
 }
 
 /// A host that waits for the next part of a file sends `Hello` to keep the session.
