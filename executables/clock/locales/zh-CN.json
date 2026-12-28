@@ -37,7 +37,6 @@
   },
   "clock": {
     "controls": {
-      "close": "关闭",
       "show_republican_date": "显示法国共和历日期",
       "today": "今天",
       "toggle_hour_format": "12 / 24 小时制"
@@ -67,6 +66,7 @@
   "tabs": {
     "alarm": "闹钟",
     "clock": "时钟",
+    "date": "日期",
     "stopwatch": "秒表",
     "timer": "计时器"
   },

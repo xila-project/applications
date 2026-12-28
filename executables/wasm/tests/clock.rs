@@ -92,7 +92,7 @@ unsafe fn open_tab(root: *mut lvgl::lv_obj_t, index: i32) -> *mut lvgl::lv_obj_t
         find_class(root, &lvgl::lv_tabview_class, &mut tabviews);
         assert_eq!(tabviews.len(), 1);
         let tabs = tabviews[0];
-        assert_eq!(lvgl::lv_tabview_get_tab_count(tabs), 4);
+        assert_eq!(lvgl::lv_tabview_get_tab_count(tabs), 5);
         lvgl::lv_tabview_set_active(tabs, index as u32, false);
         lvgl::lv_obj_get_child(lvgl::lv_tabview_get_content(tabs), index)
     }
@@ -218,6 +218,57 @@ async fn wait_rollers(manager: &Manager, tab: i32, count: usize) {
     panic!("tab {tab} did not get {count} rollers");
 }
 
+/// Activates the Clock tab and waits until the Date tab has no rollers.
+async fn wait_date_rollers_gone(manager: &Manager) {
+    let root = manager
+        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
+        .await
+        .unwrap() as *mut lvgl::lv_obj_t;
+    for _ in 0..1000 {
+        let count = {
+            let _lock = manager.synchronous_lock();
+            let mut rollers = Vec::new();
+            unsafe {
+                open_tab(root, 0);
+                let mut tabviews = Vec::new();
+                find_class(root, &lvgl::lv_tabview_class, &mut tabviews);
+                let content = lvgl::lv_tabview_get_content(tabviews[0]);
+                let page = lvgl::lv_obj_get_child(content, 1);
+                find_class(page, &lvgl::lv_roller_class, &mut rollers);
+            }
+            rollers.len()
+        };
+        if count == 0 {
+            return;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the Date tab kept its rollers");
+}
+
+/// Sets the clock of the guest to `seconds` since 1970.
+fn set_clock(context: &xila::executable::ExecutableContext, seconds: i64) {
+    context
+        .time_manager
+        .set_realtime(xila::time::RealtimeSample {
+            timestamp: xila::time::Timestamp::new(seconds, 0).unwrap(),
+            source: xila::time::ClockSource::Manual,
+            resolution: Duration::from_nanos(1),
+            accuracy: None,
+        })
+        .unwrap();
+}
+
+async fn wait_first_roller(manager: &Manager, tab: i32, value: u32) {
+    for _ in 0..1000 {
+        if first_roller(manager, tab).await == value {
+            return;
+        }
+        xila::task::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the first roller of tab {tab} did not show {value}");
+}
+
 /// Reads the selected value of a tab's first roller.
 async fn first_roller(manager: &Manager, tab: i32) -> u32 {
     let root = manager
@@ -303,18 +354,26 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     .await
     .unwrap();
     wait_label(manager, &text("timer.controls.cancel"), true).await;
-    click(manager, Some(2), &text("stopwatch.controls.toggle_pause")).await;
+    click(manager, Some(3), &text("stopwatch.controls.toggle_pause")).await;
     xila::task::sleep(Duration::from_millis(300)).await;
-    click(manager, Some(2), &text("stopwatch.controls.record_lap")).await;
+    click(manager, Some(3), &text("stopwatch.controls.record_lap")).await;
     wait_label(manager, "1: ", true).await;
-    click(manager, Some(2), &text("stopwatch.controls.toggle_pause")).await;
+    click(manager, Some(3), &text("stopwatch.controls.toggle_pause")).await;
 
-    // The date opens the picker. Its rollers are the day, the month, the decade
-    // from the 1790s and the last digit of the year.
-    click_label(manager, Some(0), "UTC", true).await;
-    // The guest creates this button after it sets the rollers.
-    wait_label(manager, &text("clock.controls.close"), false).await;
-    set_rollers(manager, 0, &[21, 8, 0, 2]).await;
+    // The Date tab creates its rollers when it becomes active: the day, the
+    // month, the decade from the 1790s and the last digit of the year.
+    wait_rollers(manager, 1, 4).await;
+    // A selection of today follows the clock while the tab is open: 17 March
+    // 2030, then the next day.
+    set_clock(context, 1_900_000_000);
+    wait_first_roller(manager, 1, 16).await;
+    set_clock(context, 1_900_000_000 + 86_400);
+    wait_first_roller(manager, 1, 17).await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    set_clock(context, now.as_secs() as i64);
+    set_rollers(manager, 1, &[21, 8, 0, 2]).await;
     let first_day = if text("tabs.clock") == "Horloge" {
         "1 Vendémiaire 1, Raisin"
     } else {
@@ -322,20 +381,23 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     };
     wait_label(manager, first_day, true).await;
     // 31 February 2023 moves back to 28 February.
-    set_rollers(manager, 0, &[30, 1, 23, 3]).await;
+    set_rollers(manager, 1, &[30, 1, 23, 3]).await;
     wait_label(manager, " 231, ", true).await;
-    assert_eq!(first_roller(manager, 0).await, 27);
+    assert_eq!(first_roller(manager, 1).await, 27);
+    // The rollers leave host memory with the tab and return with the day.
+    wait_date_rollers_gone(manager).await;
+    wait_rollers(manager, 1, 4).await;
+    assert_eq!(first_roller(manager, 1).await, 27);
     // Go back to today and show its Republican date below the date.
-    click(manager, Some(0), &text("clock.controls.today")).await;
+    click(manager, Some(1), &text("clock.controls.today")).await;
     wait_label(manager, &format!(" {}\n", current_year()), true).await;
-    turn_on_last_switch(manager, 0).await;
-    click(manager, Some(0), &text("clock.controls.close")).await;
-    wait_rollers(manager, 0, 0).await;
+    turn_on_last_switch(manager, 1).await;
+    wait_date_rollers_gone(manager).await;
     wait_republican_date(manager).await;
 
     // Select a one-second countdown on the hour, minute and second rollers.
-    set_rollers(manager, 3, &[0, 0, 1]).await;
-    click(manager, Some(3), &text("timer.controls.start")).await;
+    set_rollers(manager, 4, &[0, 0, 1]).await;
+    click(manager, Some(4), &text("timer.controls.start")).await;
     // The alert banner shows catalog messages without their trailing space.
     wait_label(manager, text("alerts.timer_finished").trim(), true).await;
     click(manager, None, &text("alerts.dismiss")).await;
@@ -349,8 +411,8 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
         / 3600
         % 24;
     let alarm_hour = (current_hour + 12) % 24;
-    set_rollers(manager, 1, &[alarm_hour as u32, 0]).await;
-    click(manager, Some(1), &text("alarm.controls.save_and_enable")).await;
+    set_rollers(manager, 2, &[alarm_hour as u32, 0]).await;
+    click(manager, Some(2), &text("alarm.controls.save_and_enable")).await;
     wait_label(
         manager,
         &format!("{}{alarm_hour:02}:00\n", text("alarm.status.enabled")),
@@ -402,7 +464,7 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
         true,
     )
     .await;
-    assert_eq!(first_roller(manager, 1).await, alarm_hour as u32);
+    assert_eq!(first_roller(manager, 2).await, alarm_hour as u32);
     close_and_join(manager, reopened).await;
 }
 
@@ -413,7 +475,7 @@ async fn open_alarm_tab(manager: &Manager) {
         .unwrap() as *mut lvgl::lv_obj_t;
     let _lock = manager.synchronous_lock();
     unsafe {
-        open_tab(root, 1);
+        open_tab(root, 2);
     }
 }
 

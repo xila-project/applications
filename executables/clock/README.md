@@ -7,9 +7,13 @@ Shadcn theme. This is the first increment of [#310](https://github.com/xila-proj
 
 - **Clock:** local date and time with the zone abbreviation (for example
   `CET`), with a saved 12/24-hour switch. Wide windows frame the time with a
-  seconds ring. A tap on the date opens the date picker: it shows the weekday
-  of a day from 1790 to 2299, and its French Republican date from 22 September
-  1792. Without a valid clock, it opens on 1 January 1970.
+  seconds ring.
+- **Date:** a date picker for the days from 1790 to 2299. It shows the weekday
+  of the selected day, and its French Republican date from 22 September 1792.
+  The rollers exist only while the tab is active, so that they use host memory
+  only then; after a swipe, they appear when the scroll ends. The selected day
+  stays when you leave the tab; a selection of today follows the date. Without a valid clock, it starts on 1 January 1970. The
+  date in the Clock tab is plain text: a guest cannot select a tab.
 - **Alarm:** one saved alarm. Hour and minute come from wrapping rollers, and
   weekday chips select repeat days (none means a one-time occurrence). Actions
   enable, disable or delete it; a ringing alarm offers a five-minute snooze and
@@ -39,7 +43,7 @@ bytes for `release-wasm`).
 
 ## Republican date
 
-The switch in the date picker shows the French Republican date of today below
+The switch in the Date tab shows the French Republican date of today below
 the date, for example `2 Nivose 235, Houille`: the day, the month, the year and
 the name of the day. The setting is saved and is off at first. The date changes
 at local midnight. The library `calendrier` computes it from the astronomical
@@ -49,8 +53,8 @@ The names are French in all languages. Only French builds show the accents,
 because the fonts of the other builds do not have all these letters.
 
 The Cargo feature `republican_calendar` is on by default. Without it, Clock
-keeps the date picker, and the module is 12,167 bytes smaller (110,268 to
-98,101 bytes).
+keeps the Date tab, and the module is 12,203 bytes smaller (108,929 to
+96,726 bytes).
 
 ## Build and run
 

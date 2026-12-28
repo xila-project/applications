@@ -25,7 +25,8 @@ const FONT_MEDIUM: u32 = 1;
 const FONT_LARGE: u32 = 2;
 const FONT_EXTRA_LARGE: u32 = 3;
 
-const TAB_STOPWATCH: u32 = 2;
+const TAB_DATE: u32 = 1;
+const TAB_STOPWATCH: u32 = 3;
 
 /// Windows narrower or shorter than this use the compact arrangement.
 const WIDE_MINIMUM_WIDTH: i32 = 560;
@@ -46,9 +47,7 @@ enum Action {
     TimerCancel,
     Snooze,
     Dismiss,
-    PickDate,
     PickToday,
-    ClosePicker,
 }
 
 /// Labels whose text is refreshed by `render`, indexed into `rendered`.
@@ -69,16 +68,30 @@ const TEXT_COUNT: usize = 9;
 /// Only the fonts of French builds have all the letters of the French names.
 const FRENCH_LETTERS: bool = matches!(embedded_i18n::locale!().as_bytes(), b"fr");
 
-/// The date picker. It exists only while it is open, because its rollers use
-/// memory in the host.
+/// The day of the picker without a valid clock.
+const NO_CLOCK_DAY: Day = Day {
+    year: 1970,
+    month: 1,
+    day: 1,
+};
+
+/// The Date tab. Its rollers exist only while the tab is active, because they
+/// use memory in the host.
+#[derive(Default)]
 struct DatePicker {
-    panel: ObjectHandle,
+    /// The row that holds the rollers.
+    row: ObjectHandle,
     /// Day, month, decade and last digit of the year.
-    rollers: [ObjectHandle; 4],
+    rollers: Option<[ObjectHandle; 4]>,
     result: ObjectHandle,
     republican_switch: Option<ObjectHandle>,
+    /// The day that the user selected; `None` follows today.
+    day: Option<Day>,
     /// The day of `result`.
     shown: Option<Day>,
+    /// The values that Clock wrote to the rollers: other values come from the
+    /// user.
+    written: [u32; 4],
 }
 
 struct Interface {
@@ -87,10 +100,7 @@ struct Interface {
     compact: bool,
     /// Seconds ring around the time (wide windows only).
     clock_ring: ObjectHandle,
-    clock_tab: ObjectHandle,
-    /// The objects of the Clock tab that the date picker replaces.
-    clock_view: Vec<ObjectHandle>,
-    picker: Option<DatePicker>,
+    picker: DatePicker,
     /// The local day of the Republican date on the screen, so that the date is
     /// converted once for each day.
     republican_day: Option<i64>,
@@ -197,9 +207,7 @@ pub fn run() -> wasm::Result<()> {
                     ui.settings.twelve_hour = state & STATE_CHECKED != 0;
                     ui.persist();
                 }
-                if let Some(picker) = &ui.picker
-                    && Some(target) == picker.republican_switch
-                {
+                if Some(target) == ui.picker.republican_switch {
                     let state = unsafe { object_get_state(target)? };
                     ui.settings.republican_date = state & STATE_CHECKED != 0;
                     ui.persist();
@@ -207,8 +215,9 @@ pub fn run() -> wasm::Result<()> {
                 dirty = true;
             }
         }
-        let visible_stopwatch =
-            unsafe { tabview_get_tab_active(ui.tabs)? } == TAB_STOPWATCH && ui.watch.is_running();
+        let active_tab = unsafe { tabview_get_tab_active(ui.tabs)? };
+        dirty |= unsafe { ui.sync_date_rollers(active_tab, wall)? };
+        let visible_stopwatch = active_tab == TAB_STOPWATCH && ui.watch.is_running();
         let stopwatch_tenth = visible_stopwatch.then(|| ui.watch.elapsed(now) / 100);
         let wall_changed = rendered_wall != Some(wall)
             || (wall.is_none()
@@ -334,9 +343,7 @@ impl Interface {
                 tabs: 0,
                 compact: false,
                 clock_ring: 0,
-                clock_tab: 0,
-                clock_view: Vec::with_capacity(5),
-                picker: None,
+                picker: DatePicker::default(),
                 republican_day: None,
                 laps_card: 0,
                 controls: Vec::with_capacity(24),
@@ -400,12 +407,13 @@ impl Interface {
             object_set_width(tabs, percentage(100)?)?;
             object_set_flex_grow(tabs, 1)?;
             if ui.compact {
-                // Smaller tab titles keep all four tabs on a 320 px screen;
+                // Smaller titles leave more of the five tabs on a 320 px screen;
                 // each tab page restores the normal font for its content.
                 object_set_font(tabs, FONT_SMALL, 0)?;
             }
             ui.tabs = tabs;
             ui.build_clock_tab()?;
+            ui.build_date_tab()?;
             ui.build_alarm_tab()?;
             ui.build_stopwatch_tab()?;
             ui.build_timer_tab()?;
@@ -416,27 +424,26 @@ impl Interface {
     unsafe fn build_clock_tab(&mut self) -> wasm::Result<()> {
         unsafe {
             let tab = self.tab(t!(c"tabs.clock"))?;
-            self.clock_tab = tab;
             if self.compact {
                 let time = self.centered(tab, FONT_EXTRA_LARGE)?;
-                let date = self.date_button(tab, FONT_LARGE)?;
+                let date = self.centered(tab, FONT_LARGE)?;
                 let republican = self.centered(tab, FONT_MEDIUM)?;
                 self.texts[Text::Time as usize] = time;
+                self.texts[Text::Date as usize] = date;
                 self.texts[Text::RepublicanDate as usize] = republican;
-                self.clock_view.extend([time, date]);
             } else {
                 // A seconds ring frames the time like a watch face.
                 let ring = Self::ring(tab, 280, 60)?;
                 let time = self.label(ring, "", FONT_EXTRA_LARGE)?;
                 object_align(time, Align::Center, 0, -20)?;
-                let date = self.date_button(ring, FONT_MEDIUM)?;
+                let date = self.label(ring, "", FONT_MEDIUM)?;
                 object_align(date, Align::Center, 0, 20)?;
                 let republican = self.label(ring, "", FONT_SMALL)?;
                 object_align(republican, Align::Center, 0, 52)?;
                 self.texts[Text::Time as usize] = time;
+                self.texts[Text::Date as usize] = date;
                 self.texts[Text::RepublicanDate as usize] = republican;
                 self.clock_ring = ring;
-                self.clock_view.push(ring);
             }
             let note = self.centered(tab, FONT_SMALL)?;
             Self::text(note, t!("clock.instructions.local_time"))?;
@@ -452,43 +459,64 @@ impl Interface {
                 object_add_state(format_switch, STATE_CHECKED)?;
             }
             self.format_switch = format_switch;
-            self.clock_view.extend([note, format_row]);
             Ok(())
         }
     }
 
-    /// The date is a button that opens the date picker.
-    unsafe fn date_button(
-        &mut self,
-        parent: ObjectHandle,
-        font: u32,
-    ) -> wasm::Result<ObjectHandle> {
+    unsafe fn build_date_tab(&mut self) -> wasm::Result<()> {
         unsafe {
-            let button = self.button(parent, c"", GHOST, Action::PickDate)?;
-            let label = self.label(button, "", font)?;
-            object_align(label, Align::Center, 0, 0)?;
-            self.texts[Text::Date as usize] = label;
-            Ok(button)
+            let tab = self.tab(t!(c"tabs.date"))?;
+            self.picker.row = self.row(tab)?;
+            self.picker.result = self.centered(tab, FONT_MEDIUM)?;
+            let actions = self.row(tab)?;
+            self.button(
+                actions,
+                t!(c"clock.controls.today"),
+                OUTLINE,
+                Action::PickToday,
+            )?;
+            if cfg!(feature = "republican_calendar") {
+                let row = self.row(tab)?;
+                let label = label_create(row)?;
+                label_set_text(label, t!(c"clock.controls.show_republican_date").as_ptr())?;
+                let switch = switch_create(row)?;
+                if self.settings.republican_date {
+                    object_add_state(switch, STATE_CHECKED)?;
+                }
+                self.picker.republican_switch = Some(switch);
+            }
+            Ok(())
         }
     }
 
-    unsafe fn open_picker(&mut self, today: Option<Day>) -> wasm::Result<()> {
+    /// Creates the rollers when the Date tab becomes active and deletes them when
+    /// it is not. Returns `true` for new rollers, which need a first render.
+    unsafe fn sync_date_rollers(
+        &mut self,
+        active_tab: u32,
+        wall: Option<u64>,
+    ) -> wasm::Result<bool> {
         unsafe {
-            if self.picker.is_some() {
-                return Ok(());
+            match (active_tab == TAB_DATE, self.picker.rollers) {
+                (true, None) => {
+                    let day = self.picker.day.or_else(|| self.today(wall));
+                    self.create_date_rollers(day.unwrap_or(NO_CLOCK_DAY))?;
+                    Ok(true)
+                }
+                (false, Some(rollers)) => {
+                    for roller in rollers {
+                        object_delete(roller)?;
+                    }
+                    self.picker.rollers = None;
+                    Ok(false)
+                }
+                _ => Ok(false),
             }
-            for object in &self.clock_view {
-                Self::set_hidden(*object, true)?;
-            }
-            // The picker can be higher than the tab, which then scrolls from the top.
-            Self::align_tab(self.clock_tab, FlexAlign::Start)?;
-            let panel = self.row(self.clock_tab)?;
-            object_set_padding(panel, 0)?;
-            let day = today.unwrap_or(Day {
-                year: 1970,
-                month: 1,
-                day: 1,
-            });
+        }
+    }
+
+    unsafe fn create_date_rollers(&mut self, day: Day) -> wasm::Result<()> {
+        unsafe {
             let formatter = local_formatter(&zone_from_environment(None), 0);
             let months = (1..=12).map(|month| {
                 let mut name = String::new();
@@ -508,80 +536,44 @@ impl Interface {
                     .collect(),
                 (0..10).map(|digit| digit.to_string()).collect(),
             ];
-            let row = self.row(panel)?;
             let mut rollers = [0; 4];
-            for ((roller, options), selected) in rollers.iter_mut().zip(options).zip(day.rollers())
+            self.picker.written = day.rollers();
+            for ((roller, options), selected) in
+                rollers.iter_mut().zip(options).zip(self.picker.written)
             {
                 let options = CString::new(options.join("\n")).map_err(|_| -1)?;
-                *roller = self.roller(row, &options, selected, false)?;
+                *roller = self.roller(self.picker.row, &options, selected, false)?;
             }
-            let result = self.centered(panel, FONT_MEDIUM)?;
-            let actions = self.row(panel)?;
-            self.button(
-                actions,
-                t!(c"clock.controls.today"),
-                OUTLINE,
-                Action::PickToday,
-            )?;
-            self.button(
-                actions,
-                t!(c"clock.controls.close"),
-                PRIMARY,
-                Action::ClosePicker,
-            )?;
-            let mut republican_switch = None;
-            if cfg!(feature = "republican_calendar") {
-                let row = self.row(panel)?;
-                let label = label_create(row)?;
-                label_set_text(label, t!(c"clock.controls.show_republican_date").as_ptr())?;
-                let switch = switch_create(row)?;
-                if self.settings.republican_date {
-                    object_add_state(switch, STATE_CHECKED)?;
-                }
-                republican_switch = Some(switch);
-            }
-            self.picker = Some(DatePicker {
-                panel,
-                rollers,
-                result,
-                republican_switch,
-                shown: None,
-            });
+            self.picker.rollers = Some(rollers);
             Ok(())
         }
     }
 
-    unsafe fn close_picker(&mut self) -> wasm::Result<()> {
-        if let Some(picker) = self.picker.take() {
-            self.controls
-                .retain(|(_, action)| !matches!(action, Action::PickToday | Action::ClosePicker));
-            unsafe {
-                object_delete(picker.panel)?;
-                for object in &self.clock_view {
-                    Self::set_hidden(*object, false)?;
-                }
-                Self::align_tab(self.clock_tab, self.tab_alignment())?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Shows the selected day. A day after the end of the month moves back to
-    /// the last day.
-    unsafe fn render_picker(&mut self) -> wasm::Result<()> {
-        let Some(picker) = &mut self.picker else {
+    /// Shows the selected day, or `today` without a selection. A day after the
+    /// end of the month moves back to the last day.
+    unsafe fn render_picker(&mut self, today: Option<Day>) -> wasm::Result<()> {
+        let Some(rollers) = self.picker.rollers else {
             return Ok(());
         };
         let mut selected = [0; 4];
-        for (value, roller) in selected.iter_mut().zip(picker.rollers) {
+        for (value, roller) in selected.iter_mut().zip(rollers) {
             *value = unsafe { roller_get_selected(roller)? };
         }
-        let day = Day::from_rollers(selected);
-        if day.rollers()[0] != selected[0] {
-            unsafe { roller_set_selected(picker.rollers[0], day.rollers()[0], AnimEnable::Off)? };
+        if selected != self.picker.written {
+            // A selection of today follows the date.
+            self.picker.day = Some(Day::from_rollers(selected)).filter(|day| Some(*day) != today);
         }
-        if picker.shown != Some(day) {
-            picker.shown = Some(day);
+        let day = self.picker.day.or(today).unwrap_or(NO_CLOCK_DAY);
+        self.picker.written = day.rollers();
+        for ((roller, current), target) in
+            rollers.into_iter().zip(selected).zip(self.picker.written)
+        {
+            if current != target {
+                unsafe { roller_set_selected(roller, target, AnimEnable::Off)? };
+            }
+        }
+        if self.picker.shown != Some(day) {
+            self.picker.shown = Some(day);
             let mut text = String::new();
             let _ = local_formatter(&zone_from_environment(None), 0).write(
                 &mut text,
@@ -592,7 +584,7 @@ impl Interface {
                 text.push('\n');
                 text.push_str(&republican);
             }
-            unsafe { Self::text(picker.result, &text)? };
+            unsafe { Self::text(self.picker.result, &text)? };
         }
         Ok(())
     }
@@ -874,25 +866,18 @@ impl Interface {
         }
     }
 
-    /// Centered on wide screens; compact tabs overflow and must scroll from the
-    /// top, which centering would clip.
-    fn tab_alignment(&self) -> FlexAlign {
-        if self.compact {
-            FlexAlign::Start
-        } else {
-            FlexAlign::Center
-        }
-    }
-
-    unsafe fn align_tab(tab: ObjectHandle, main: FlexAlign) -> wasm::Result<()> {
-        unsafe { object_set_flex_align(tab, main, FlexAlign::Center, FlexAlign::Center) }
-    }
-
     unsafe fn tab(&self, name: &CStr) -> wasm::Result<ObjectHandle> {
         unsafe {
             let tab = tabview_add_tab(self.tabs, name.as_ptr())?;
             object_set_flex_flow(tab, FlexFlow::Column)?;
-            Self::align_tab(tab, self.tab_alignment())?;
+            // Centered on wide screens; compact tabs overflow and must scroll
+            // from the top, which centering would clip.
+            let main = if self.compact {
+                FlexAlign::Start
+            } else {
+                FlexAlign::Center
+            };
+            object_set_flex_align(tab, main, FlexAlign::Center, FlexAlign::Center)?;
             object_set_font(tab, FONT_MEDIUM, 0)?;
             object_set_padding(tab, 6)?;
             Ok(tab)
@@ -1030,15 +1015,8 @@ impl Interface {
                 Action::Snooze => {
                     self.alarm_alert.snooze(now);
                 }
-                Action::PickDate => self.open_picker(self.today(wall))?,
-                Action::PickToday => {
-                    if let (Some(picker), Some(today)) = (&self.picker, self.today(wall)) {
-                        for (roller, selected) in picker.rollers.iter().zip(today.rollers()) {
-                            roller_set_selected(*roller, selected, AnimEnable::Off)?;
-                        }
-                    }
-                }
-                Action::ClosePicker => self.close_picker()?,
+                // The next render moves the rollers.
+                Action::PickToday => self.picker.day = None,
                 Action::Dismiss => {
                     self.alarm_alert.dismiss();
                     self.timer.acknowledge();
@@ -1089,9 +1067,7 @@ impl Interface {
             snooze: Some(self.alarm_alert.is_ringing()),
             timer_active: Some(self.timer.is_active()),
             laps: Some(!self.watch.laps().is_empty()),
-            republican_date: Some(
-                !self.rendered[Text::RepublicanDate as usize].is_empty() && self.picker.is_none(),
-            ),
+            republican_date: Some(!self.rendered[Text::RepublicanDate as usize].is_empty()),
         };
         self.set_text(Text::Alert, alert.join("\n"))?;
         unsafe {
@@ -1144,7 +1120,7 @@ impl Interface {
             );
             self.set_text(Text::Time, time)?;
             self.set_text(Text::Date, date)?;
-            unsafe { self.render_picker()? };
+            unsafe { self.render_picker(self.today(wall))? };
             if let (false, Some(wall)) = (self.clock_ring == 0, wall) {
                 unsafe { range_set_value(self.clock_ring, (wall % 60) as i32, false)? };
             }
