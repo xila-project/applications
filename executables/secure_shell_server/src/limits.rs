@@ -7,7 +7,8 @@ use core::{cell::Cell, time::Duration};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use xila::network::IpAddress;
 
-/// Connections at the same time. Each one uses at most 19 KB with its shell.
+/// Connections at the same time. Each one uses at most 16 KB until its shell is
+/// open. The programs of the shell use more.
 pub const MAXIMUM_CONNECTIONS: usize = 2;
 
 /// Seconds from the connection to the key proposal of the client.

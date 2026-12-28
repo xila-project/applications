@@ -50,6 +50,7 @@ A copy of the storage contains the host key. After you copy the storage of one d
 
 ## Limits
 
+- The client needs the cipher `chacha20-poly1305@openssh.com`. OpenSSH, PuTTY and Dropbear have it. A client without it, for example Paramiko, cannot connect. The other ciphers are absent because of their size.
 - Two connections at the same time, one session for each connection.
 - Before the sign-in: 8 KB of input, one key exchange, 12 keys that a client shows, six refusals, 5 seconds to the key exchange and 30 seconds in total.
 - One connection without a sign-in for each address. After a connection without a sign-in, the address waits one second.
@@ -58,10 +59,10 @@ A copy of the storage contains the host key. After you copy the storage of one d
 - After the sign-in, a client has 30 seconds to ask for a shell or a command. `ssh -N` thus ends after 30 seconds.
 - The name of an account has at most 31 bytes, and a command about 1950 bytes. A longer one ends the connection. Send a long text as the input of the command.
 - In a terminal, a program that does not read has 256 bytes of input that wait. After one second, the server discards the bytes that follow. Control+C interrupts the program and also discards the bytes that wait.
-- Without a terminal, no byte is discarded. While the program does not read, the server sees that the client is gone, but it answers no other request. A client with `ServerAliveInterval` then ends the connection. When about 1.5 KB of packets wait, the server also does not see that the client is gone. In this state, it ends the session when the program takes no input for 5 minutes, also if the client is still there. Use `ssh -n` for a long program that reads no input.
+- Without a terminal, no byte is discarded. While the program does not read, the server sees that the client is gone, but it answers no other request. A client with `ServerAliveInterval` then ends the connection. When about 1 KB of packets wait, the server also does not see that the client is gone. In this state, it ends the session when the program takes no input for 5 minutes, also if the client is still there. Use `ssh -n` for a long program that reads no input.
 - A session ends after 30 minutes without input or output. A client without a network ends after 90 seconds.
 - A program that ignores a stop request keeps the place of its session until it ends. A new client then replaces a connection without a sign-in, if there is one.
-- Each connection needs a free block of 24 KB in the heap when it starts. Without it, the server refuses the client. An allocation that fails later restarts the device.
+- Each connection needs a free block of 24 KB in the heap when it starts, in addition to one for each other connection that has no shell yet. Without it, the server refuses the client. The check covers one new session and not the programs that run in it. An allocation that fails later restarts the device.
 - Root and the accounts with a disabled login cannot sign in.
 - A session gets `User`, `HOME`, and the values of `PATH`, `Host` and `TZ` of the device.
 - No SFTP, no `scp`, no port forwarding, no agent forwarding and no size of the terminal.

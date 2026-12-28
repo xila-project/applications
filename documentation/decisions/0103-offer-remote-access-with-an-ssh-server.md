@@ -35,6 +35,9 @@ is the choice.
   server on the device, and enables passwords separately. Port 22.
 - **Keys.** Ed25519 only, for the host and for the users. The host key file
   names its algorithm. The device makes the key, so an image has none.
+- **Cipher.** Only `chacha20-poly1305@openssh.com`, the first choice of OpenSSH.
+  PuTTY and Dropbear have it too. AES-256 with its HMAC would cost 17 KB of
+  flash. A client without this cipher, for example Paramiko, cannot connect.
 - **Identity.** The server starts as root from the board, because it opens the
   device of a session, reads the key files and gives the session its account.
   The shell gets the group and the user before it starts. Its environment is new.
@@ -58,17 +61,23 @@ is the choice.
   were refused while another session was open.
 - **Two listening sockets.** A handshake occupies its socket for a round trip.
   With one socket, 11 of 20 sign-ins of the owner failed during a test with two
-  silent clients. With two sockets, none failed. The second one costs 3 KB.
+  silent clients. With two sockets, none failed. The second one costs 2.4 KB.
+- **Buffers.** Each socket has 1,024 bytes for each direction. With a delay of
+  10 ms in the network, a session then sends 21 KB each second and receives 27 KB.
+  Buffers of 1,536 bytes give about 40 KB each second, and cost 1 KB more for each
+  socket. `SOCKET_CAPACITY` in `server.rs` is the only value to change.
 - **Time.** 5 seconds to the key proposal of the client, 30 seconds to the
   sign-in. The first limit does not include the answer to the key of the host,
-  because OpenSSH asks its user about an unknown key at that point. A client that
+  because OpenSSH asks its user about an unknown key at that point. The server reads
+  the bytes that wait before it ends a sign-in, so that a stall of the device does
+  not refuse a client. A client that
   signed in has 30 seconds to ask for a shell or a command.
 - **Input that no program reads.** The library has one queue for the input of a
   connection, so a program that does not read stops the input of its complete
   connection. A terminal discards the new bytes after one second, as a full
   terminal of Linux does, and Control+C continues to work. A command must not lose
   bytes, so it waits, and the server looks at the state of the TCP connection. It
-  does not see the end of the client while the receive buffer of 1.5 KB is full:
+  does not see the end of the client while the receive buffer of 1 KB is full:
   with 60 packets of 16 bytes, a lost client kept its place for more than 8
   minutes. The server thus looks at the buffer each 5 minutes in this state, and
   ends the session if it is full. A client that is still there also loses its
@@ -77,11 +86,12 @@ is the choice.
   bytes.
 - **Memory.** The buffers of a connection cannot report a full heap: the device
   restarts. Without a limit, a person without an account could cause this. The
-  server thus refuses a client unless the heap has a free block of 24 KB. One
-  connection used at most 19 KB, with its sign-in, its shell and `sudo` (see
-  below). One block proves more than the sum of the free bytes, because the heap
-  can be in small parts. The programs of a session can still fill the heap, as on
-  the console.
+  server thus refuses a client unless the heap has a free block of 24 KB for it,
+  and one more for each other connection that has no shell yet. One connection used
+  at most 16 KB until its shell was open, and 21.5 KB with a pipeline of three
+  programs (see below). A block proves more than the sum of the free bytes, because
+  the heap can be in small parts. The check covers one new session and not the
+  programs that run in it: they can still fill the heap, as on the console.
 - **Stop of the device.** The lifecycle waits 5 seconds for all tasks, and commits
   the storage only when no program has an open file. The board starts the server
   after it recorded its runtime services, so that the stop includes the sessions. A
@@ -98,7 +108,7 @@ risk of the choice.
 
 | Person | Can | Cannot |
 |---|---|---|
-| On the network, without an account | Use 14 KB of heap for each of two connections. Cause one key exchange and about 18 signature checks for each address and second. If passwords are enabled, lock the network password login of a known account: three wrong passwords refuse it for 30 seconds, and more of them for up to 5 minutes. Keys and the console continue to work | Stop a session, or lock the login on the console |
+| On the network, without an account | Use 11 KB of heap for each of two connections. Cause one key exchange and about 18 signature checks for each address and second. If passwords are enabled, lock the network password login of a known account: three wrong passwords refuse it for 30 seconds, and more of them for up to 5 minutes. Keys and the console continue to work | Stop a session, or lock the login on the console |
 | With many addresses | Use about half of the processor, and refuse a part of the sign-ins. See below | Stop a session, or take the place of a known address |
 | With incomplete handshakes | Refuse new clients for as long as the attacker repeats them. With two packets each second, 2 of 55 sign-ins worked in 35 seconds | Stop a session: the open sessions continue |
 | With the address of the owner, for example behind the same router | Refuse the sign-in of the owner: an address has one connection without a sign-in. The address stays known, but its pause limits the load to the load of one address | Stop a session |
@@ -123,6 +133,10 @@ person with an unknown address who types a password probably loses the place bef
 the answer, which takes one second.
 Then use the console, or remove the attacker from the network.
 
+With 40 addresses, a sign-in can also wait for 5 seconds: 5 of 236 did. The network
+stack knows the hardware addresses of 8 neighbors only, and must ask again for the
+address of the owner.
+
 **Accounts.** The time of the answer to a key request shows which accounts have a
 key file. The medians were 23.1 ms with a key file, 20.7 ms without one, and 20.5 ms
 for an invented name. The last two are close, but they can also show which accounts
@@ -146,9 +160,22 @@ Firmware of the WT32-SC01 Plus of 2026-12-28:
 
 | Build | Flash (bytes) | Static internal RAM (bytes) |
 |---|---:|---:|
-| Without the server | 2,732,189 | 350,484 |
-| With the server | +202,404 | +936 |
-| With the server and ML-KEM | +219,988 | +968 |
+| Without the server | 2,732,549 | 350,492 |
+| With the server | +154,868 | +520 |
+| With the server and ML-KEM | +181,060 | +552 |
+
+The server enables `terminal-interrupt`, which is about 7 KB of its flash. The
+largest savings were:
+
+| Change | Flash (bytes) |
+|---|---:|
+| No `trace!` and `debug!` output of the library | -29,332 |
+| No AES-256 and HMAC | -17,248 |
+| No `Debug` output of errors and packets in the library | -6,668 |
+
+These changes did not help and are not in the server: algorithm names as constants
+(+1,144 bytes), one shared function that starts the tasks (+1,120), and the side of
+the connection as a constant (+576).
 
 Used heap of the native example on 2026-12-28, in a debug build for a 32-bit
 computer. The sizes on a board must still be measured:
@@ -156,9 +183,11 @@ computer. The sizes on a board must still be measured:
 | State | Increase |
 |---|---:|
 | Built in, off | 1.1 KB |
-| Enabled, no client | 7.5 KB more |
-| One client before its sign-in, at most | 14 KB more |
-| One session with a shell, at most | 19 KB more |
+| Enabled, no client | 5.2 KB more |
+| One client before its sign-in, at most | 10.3 KB more |
+| One session until its shell is open, at most | 16 KB more |
+| One session with an open shell | 12.4 KB more |
+| One session with a pipeline of three programs, at most | 21.5 KB more |
 
 - Processor: a sign-in needs about 94 ms on the ESP32-S3, and its longest step
   about 45 ms, estimated from the instruction count. The user interface stops
@@ -170,5 +199,6 @@ computer. The sizes on a board must still be measured:
 No physical board has run the server.
 
 The dependency is a fork of `sunset` with eight pull requests of the original,
-which `Cargo.toml` names. One of them is merged. Return to the original when it has
-all of them.
+which `Cargo.toml` names. One of them is merged. The fork also has four changes for
+the size, which the original does not have. Return to the original when it has all
+of them.
