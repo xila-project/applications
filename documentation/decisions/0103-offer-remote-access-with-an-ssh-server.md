@@ -124,18 +124,18 @@ estimated from the instruction count.
 
 Each new connection also occupies one of the two listening sockets for a round
 trip, and a client that comes at that time is refused. An owner with a known
-address signed in 16 and 17 times of 20 while four silent clients came back at once,
-and 1 to 8 times of 10 while 5 or 40 addresses came back each 10 ms. A new attempt can
-work at once. An owner with an unknown address, for example after a restart of the
+address was refused 27 times of 436 while four silent clients came back at once,
+never two times in a row, and signed in 1 to 8 times of 10 while 5 or 40 addresses
+came back each 10 ms. A new attempt can work at once. An owner with an unknown address, for example after a restart of the
 device, competes with the attacker for the next 500 ms: 1 and 6 of 20 sign-ins worked in
 two measurements. These values are for sign-ins with a key, which end quickly. A
 person with an unknown address who types a password probably loses the place before
 the answer, which takes one second.
 Then use the console, or remove the attacker from the network.
 
-With 40 addresses, a sign-in can also wait for 5 seconds: 5 of 236 did. The network
-stack knows the hardware addresses of 8 neighbors only, and must ask again for the
-address of the owner.
+With 40 addresses, a sign-in can also wait for some seconds: 19 of 187 needed more
+than 3 seconds. The network stack knows the hardware addresses of 8 neighbors only,
+and must ask again for the address of the owner. With 64 entries, 0 of 504 did.
 
 **Accounts.** The time of the answer to a key request shows which accounts have a
 key file. The medians were 23.1 ms with a key file, 20.7 ms without one, and 20.5 ms
@@ -161,8 +161,8 @@ Firmware of the WT32-SC01 Plus of 2026-12-28:
 | Build | Flash (bytes) | Static internal RAM (bytes) |
 |---|---:|---:|
 | Without the server | 2,732,549 | 350,492 |
-| With the server | +154,868 | +520 |
-| With the server and ML-KEM | +181,060 | +552 |
+| With the server | +155,652 | +520 |
+| With the server and ML-KEM | +177,768 | +552 |
 
 The server enables `terminal-interrupt`, which is about 7 KB of its flash. The
 largest savings were:
@@ -200,5 +200,5 @@ No physical board has run the server.
 
 The dependency is a fork of `sunset` with eight pull requests of the original,
 which `Cargo.toml` names. One of them is merged. The fork also has four changes for
-the size, which the original does not have. Return to the original when it has all
-of them.
+the size and two corrections, which the original does not have. Return to the
+original when it has all of them.

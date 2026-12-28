@@ -62,7 +62,7 @@ A copy of the storage contains the host key. After you copy the storage of one d
 - Without a terminal, no byte is discarded. While the program does not read, the server sees that the client is gone, but it answers no other request. A client with `ServerAliveInterval` then ends the connection. When about 1 KB of packets wait, the server also does not see that the client is gone. In this state, it ends the session when the program takes no input for 5 minutes, also if the client is still there. Use `ssh -n` for a long program that reads no input.
 - A session ends after 30 minutes without input or output. A client without a network ends after 90 seconds.
 - A program that ignores a stop request keeps the place of its session until it ends. A new client then replaces a connection without a sign-in, if there is one.
-- Each connection needs a free block of 24 KB in the heap when it starts, in addition to one for each other connection that has no shell yet. Without it, the server refuses the client. The check covers one new session and not the programs that run in it. An allocation that fails later restarts the device.
+- Each connection needs a free block of 24 KB in the heap when it starts, in addition to one for each other connection that starts. A connection starts until its shell or command writes output or takes more than 256 bytes of input. Without it, the server refuses the client. The check covers one new session and not the programs that run in it. An allocation that fails later restarts the device.
 - Root and the accounts with a disabled login cannot sign in.
 - A session gets `User`, `HOME`, and the values of `PATH`, `Host` and `TZ` of the device.
 - No SFTP, no `scp`, no port forwarding, no agent forwarding and no size of the terminal.

@@ -25,6 +25,9 @@ use crate::{
 
 pub const PORT: u16 = 22;
 
+/// Bytes of a socket for each direction. With a delay of 10 ms in the network, a
+/// session sends 21 KB each second and receives 27 KB. A size of 1536 gives about
+/// 40 KB, and costs 1 KB more for each socket.
 const SOCKET_CAPACITY: usize = 1024;
 /// Sockets that wait for a client. Each one costs about 2.5 KB. A handshake
 /// occupies its socket for one round trip, or for 10 seconds if the client does
