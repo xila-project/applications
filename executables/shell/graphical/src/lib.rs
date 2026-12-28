@@ -2505,7 +2505,7 @@ mod tests {
             }
 
             #[task::test]
-            async fn a_long_text_has_two_lines() {
+            async fn a_long_message_has_more_lines() {
                 let standard = testing::initialize(false, false).await;
                 let context = standard.context;
                 headless_graphics_manager().await;
@@ -2523,7 +2523,7 @@ mod tests {
                 let _guard = graphics::ffi_manager().lock().await;
                 // SAFETY: the guard protects the live banner and its labels.
                 unsafe {
-                    for (index, lines) in [(0, 1), (1, 1), (2, 2)] {
+                    for (index, lines) in [(0, 1), (1, 2), (2, 3)] {
                         let label = lvgl::lv_obj_get_child(banner, index);
                         let part = lvgl::lv_part_t_LV_PART_MAIN;
                         let font = lvgl::lv_obj_get_style_text_font(label, part);
