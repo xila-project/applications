@@ -1,6 +1,6 @@
 # 0068. Stop the network commands with one wait
 
-- Status: Proposed
+- Status: Superseded by [0105](0105-stop-each-shell-command-at-one-place.md)
 - Date: 2026-12-24
 - Source: Recorded ([Issue 675](https://github.com/xila-project/applications/issues/675))
 - Crates: xila-command-line-shell
