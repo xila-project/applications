@@ -12,12 +12,14 @@ workspace = true
 
 [features]
 console_management = [
+  "dep:authentication",
   "dep:embedded-i18n",
   "dep:embassy-time",
   "dep:executable",
   "dep:file_system",
   "dep:io_error",
   "dep:sha2",
+  "dep:shell_authentication",
   "dep:task",
   "dep:console_protocol",
   "dep:users",
@@ -46,12 +48,14 @@ development_debugging = [
 ]
 
 [dependencies]
+authentication = { workspace = true, optional = true }
 embedded-i18n = { workspace = true, optional = true }
 embassy-time = { version = "0.5", optional = true }
 executable = { workspace = true, optional = true }
 file_system = { workspace = true, optional = true }
 io_error = { workspace = true, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
+shell_authentication = { workspace = true, optional = true }
 task = { workspace = true, optional = true }
 console_protocol = { workspace = true, optional = true }
 device = { workspace = true, optional = true }
@@ -63,6 +67,7 @@ xila = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+authentication = { workspace = true }
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
 console_protocol = { workspace = true, features = ["debugging"] }
 graphics = { workspace = true, features = ["headless_screen"] }
@@ -70,7 +75,9 @@ device = { workspace = true }
 memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
 testing = { workspace = true }
 testing_support = { workspace = true }
+shell_authentication = { workspace = true, features = ["test-harness"] }
 embassy-futures = { workspace = true }
+log = { workspace = true }
 virtual_file_system = { workspace = true, features = ["test_harness"] }
 critical-section = { workspace = true, features = ["std"] }
 task = { workspace = true, features = ["test_harness"] }

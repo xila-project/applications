@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Use um caminho absoluto do dispositivo sem componentes vazios, . ou ..",
+    "authentication": "Falha ao entrar: nome ou senha incorretos, conta sem acesso ou muitas tentativas. Aguarde e tente novamente",
     "close_file": "Não foi possível fechar o arquivo",
     "commit_write": "Não foi possível substituir o arquivo de destino",
     "console_read": "Não foi possível ler o console ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "Não foi possível abrir o diretório",
     "open_file": "Não foi possível abrir o arquivo",
     "ownership_path": "Não é possível manter o proprietário do arquivo: o caminho tem um link ou um diretório que o root não controla",
+    "password_characters": "O prompt de login não consegue ler esta senha. Use outros caracteres",
     "privilege": "Esta operação exige root ou associação ao grupo sudo",
     "read_directory": "Não foi possível ler o diretório",
     "read_file": "Não foi possível ler o arquivo",
@@ -27,6 +29,7 @@
     "reserved_suffix": "O sufixo .transfer é reservado para arquivos temporários",
     "root_required": "Execute este comando como root",
     "run_path": "Indique um caminho absoluto do dispositivo ou o nome de um executável",
+    "session_state": "A sessão não permite esta solicitação em seu estado atual",
     "size_mismatch": "Foram recebidos {written} de {expected} bytes",
     "start": "Não foi possível iniciar {path} ({error})",
     "statistics": "Não foi possível ler as estatísticas do arquivo",

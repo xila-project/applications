@@ -29,7 +29,7 @@ use graphical_shell::ShellExecutable as Executable;
 use installer::PackageExecutable as Executable;
 #[cfg(feature = "settings")]
 use settings::SettingsExecutable as Executable;
-#[cfg(feature = "shell")]
+#[cfg(all(feature = "shell", not(feature = "transfer")))]
 use shell::ShellExecutable as Executable;
 #[cfg(feature = "transfer")]
 use transfer::TransferExecutable as Executable;
@@ -121,6 +121,8 @@ impl xila::log::LoggerTrait for Console {
 fn probe(
     standard: Standard<'static>,
     arguments: Vec<String>,
+    // `shell` with `transfer` links both, as a board does: they share code.
+    #[cfg(all(feature = "shell", feature = "transfer"))] shell: (Standard<'static>, Vec<String>),
     heap: &'static mut [MaybeUninit<u8>],
     #[cfg(feature = "graphics")] screen: &'static dyn xila::file_system::DirectCharacterDevice,
     #[cfg(feature = "graphics")] time: &'static xila::time::Manager<'static>,
@@ -141,6 +143,8 @@ fn probe(
         ));
         xila::graphics::set_ffi_manager(alloc::boxed::Box::leak(alloc::boxed::Box::new(manager)));
     }
+    #[cfg(all(feature = "shell", feature = "transfer"))]
+    let _ = black_box(drive(shell::ShellExecutable::main(shell.0, shell.1)));
     let _ = black_box(drive(Executable::main(standard, arguments)));
 }
 

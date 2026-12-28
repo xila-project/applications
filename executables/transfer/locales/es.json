@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Use una ruta absoluta del dispositivo sin componentes vacíos, . ni ..",
+    "authentication": "Error al iniciar sesión: nombre o contraseña incorrectos, cuenta sin acceso o demasiados intentos. Espere y vuelva a intentarlo",
     "close_file": "No se puede cerrar el archivo",
     "commit_write": "No se puede sustituir el archivo de destino",
     "console_read": "No se puede leer la consola ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "No se puede abrir el directorio",
     "open_file": "No se puede abrir el archivo",
     "ownership_path": "No se puede conservar el propietario del archivo: la ruta tiene un enlace o un directorio que root no controla",
+    "password_characters": "El inicio de sesión no puede leer esta contraseña. Use otros caracteres",
     "privilege": "Esta operación requiere ser root o pertenecer al grupo sudo",
     "read_directory": "No se puede leer el directorio",
     "read_file": "No se puede leer el archivo",
@@ -27,6 +29,7 @@
     "reserved_suffix": "El sufijo .transfer se reserva para archivos temporales",
     "root_required": "Ejecute este comando como root",
     "run_path": "Indique una ruta absoluta del dispositivo o un nombre de ejecutable",
+    "session_state": "La sesión no permite esta solicitud en su estado actual",
     "size_mismatch": "Se recibieron {written} de {expected} bytes",
     "start": "No se puede iniciar {path} ({error})",
     "statistics": "No se pueden leer las estadísticas del archivo",

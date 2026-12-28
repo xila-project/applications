@@ -83,32 +83,35 @@ impl Shell {
     // shell must select itself before each pipeline, with its own waker.
     #[cfg(feature = "terminal-interrupt")]
     async fn run_selected_pipeline(&mut self, tokens: &[Token<'_>]) -> Result<usize> {
-        use xila::file_system::character_device::SET_FOREGROUND_TASK;
-        let selected = if self.terminal_selected.is_some() {
-            let generation = self
-                .context
-                .task_manager
-                .authority(self.task)
-                .map_err(|_| Error::FailedToGetTaskIdentifier)?
-                .generation();
-            self.standard
-                .input()
-                .control(SET_FOREGROUND_TASK, &generation)
-                .await
-                .is_ok()
-        } else {
-            false
-        };
+        let selected = self.terminal_selected.is_some() && self.select_terminal(true).await.is_ok();
         let result = self.run_pipeline(tokens).await;
         if selected {
             self.terminal_selected = Some(true);
-            self.standard
-                .input()
-                .control(SET_FOREGROUND_TASK, &0)
+            self.select_terminal(false)
                 .await
                 .map_err(Error::FailedToReadFile)?;
         }
         result
+    }
+
+    /// Give the interrupts of the terminal to this task, or to no task.
+    #[cfg(feature = "terminal-interrupt")]
+    pub(super) async fn select_terminal(&mut self, selected: bool) -> xila::io_error::Result<()> {
+        use xila::file_system::character_device::SET_FOREGROUND_TASK;
+        let generation = if selected {
+            self.context
+                .task_manager
+                .authority(self.task)
+                .map_err(|_| xila::io_error::Kind::PermissionDenied)?
+                .generation()
+        } else {
+            0
+        };
+        self.standard
+            .input()
+            .control(SET_FOREGROUND_TASK, &generation)
+            .await
+            .map(|_| ())
     }
 
     #[cfg(not(feature = "terminal-interrupt"))]

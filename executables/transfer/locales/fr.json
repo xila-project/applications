@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Utilisez un chemin absolu sur l’appareil, sans composant vide, point ni double point",
+    "authentication": "Échec de la connexion : nom ou mot de passe incorrect, compte sans accès ou trop de tentatives. Attendez, puis réessayez",
     "close_file": "Impossible de fermer le fichier",
     "commit_write": "Impossible de remplacer le fichier cible",
     "console_read": "Impossible de lire la console ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "Impossible d’ouvrir le répertoire",
     "open_file": "Impossible d’ouvrir le fichier",
     "ownership_path": "Impossible de conserver le propriétaire du fichier : le chemin contient un lien ou un répertoire que root ne contrôle pas",
+    "password_characters": "L’invite de connexion ne peut pas lire ce mot de passe. Utilisez d’autres caractères",
     "privilege": "Cette opération nécessite le compte root ou l’appartenance au groupe sudo",
     "read_directory": "Impossible de lire le répertoire",
     "read_file": "Impossible de lire le fichier",
@@ -27,6 +29,7 @@
     "reserved_suffix": "Le suffixe .transfer est réservé aux fichiers temporaires",
     "root_required": "Exécutez cette commande en tant que root",
     "run_path": "Indiquez un chemin absolu sur l’appareil ou un nom d’exécutable",
+    "session_state": "La session n’autorise pas cette requête dans son état actuel",
     "size_mismatch": "{written} octets reçus sur {expected}",
     "start": "Impossible de lancer {path} ({error})",
     "statistics": "Impossible de lire les statistiques du fichier",

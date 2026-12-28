@@ -4680,3 +4680,7 @@ async fn interrupt_nested_shell(command: &str, marker: &str) {
     assert!(matches!(result, Either::First((Ok(130), ()))));
     assert!(terminal.foreground.lock().unwrap().is_none());
 }
+
+#[cfg(feature = "console-management")]
+#[path = "console_management_tests.rs"]
+mod console_management;

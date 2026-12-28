@@ -6,8 +6,14 @@ It is off by default. A board must enable the feature and mount
 command.
 
 The responder uses version 5 of the Xila console protocol and advertises the
-file transfer service. Log in to the device console before starting
-`xila device` from the host.
+file transfer service. A session starts in one of two ways:
+
+- A user logs in and runs `transfer serve`. The session has the identity of this
+  user, and ends after 60 seconds without a request.
+- A host sends `Hello` at a login prompt, and the login shell starts the
+  responder. The host then signs in with frames, see [Sign-in](#sign-in). The
+  shell must have its Cargo feature `console-management`.
+
 Run `sudo transfer enable` on the device to allow sessions. The command creates
 `/configuration/system/device_transfer_enabled`. This marker must be a regular
 file owned by root, with no group or other write permission. Its parent
@@ -42,6 +48,39 @@ The `volume_statistics` Cargo feature is off by default. It enables the feature
 of the same name in Core. Each `Describe` then counts the used blocks of the
 system volume, and all tasks wait during the count: 26 to 70 milliseconds on
 flash memory (calculated in decision record 0418 of Core).
+
+## Sign-in
+
+Before the sign-in, a session has no right. It gives an answer to `Hello`,
+`Describe` without the storage values, `Authenticate`, `CreateFirstAccount` and
+`End`, and refuses each other request.
+
+| State | Permitted requests |
+|---|---|
+| `AccountRequired`, `SignInRequired` | `Hello`, `Describe`, `Authenticate`, `CreateFirstAccount`, `End` |
+| `Disabled` (no marker file) | `Hello`, `Enable`, `End` |
+| `Unprivileged` | All except the sign-in requests. Write, remove and run are refused. |
+| `Privileged` | All except the sign-in requests |
+
+- `Authenticate` uses the password check and the retry limit of the login in the
+  shell. Each refusal has the same text and takes one second, also after too many
+  attempts. An account without a password cannot sign in: set the password at the
+  login prompt first. Each `Authenticate` writes one line to the system log: the
+  number of the user and the new state, or only that the sign-in is refused.
+- `CreateFirstAccount` works only when the board has no account. The new account
+  is a member of the group `sudo`, and the session is signed in with it. Only a
+  success writes a line to the system log.
+- A member of the group `sudo` has a session of root, as with
+  `sudo transfer serve`. Another user has a session with their own identity.
+- `Enable` creates the marker file. Only a member of the group `sudo` can do
+  this.
+- The locked state ends after 60 seconds without a request. A signed-in session
+  ends after 10 seconds, because the board does not see that a person removed
+  the cable. A host sends `Hello` to keep it open.
+- Control+C ends the session, and the login prompt comes back. The shutdown of
+  the device ends the session after the request in progress. No prompt follows,
+  and the shell returns 130. `stop SHELL` signals only the task of the shell,
+  which waits for the end of the session, shows no prompt and returns 130.
 
 ## Permissions and uploads
 
@@ -86,7 +125,9 @@ you pull and push back stays executable.
 See [decision record 0031](../../documentation/decisions/0031-recover-interrupted-device-transfers.md)
 for the recovery policy and
 [decision record 0069](../../documentation/decisions/0069-take-the-file-mode-from-the-transfer-host.md)
-for the permission bits.
+for the permission bits, and
+[decision record 0104](../../documentation/decisions/0104-sign-in-at-the-login-prompt-with-frames.md)
+for the sign-in.
 
 ## Console debugging
 

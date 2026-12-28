@@ -49,7 +49,7 @@ cargo nextest run --locked -p xila-package-application --features xila/graphics_
 # The workspace run enables debugging. This run covers file transfer without it, and Control+C
 # during a program, and the size of the system volume. The variables are the identity of the
 # firmware, which a board build sets.
-XILA_BOARD=test-board XILA_BUILD_COMMIT=0123abc XILA_FLASH_LAYOUT=0123456789abcdef SOURCE_DATE_EPOCH=1798416000 \\
+XILA_BOARD=test-board XILA_BUILD_COMMIT=0123abc XILA_FLASH_LAYOUT=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef SOURCE_DATE_EPOCH=1798416000 \\
   cargo nextest run --locked -p xila-transfer-application --features console_management,terminal-interrupt,volume_statistics
 cargo test --locked --workspace --features xila/graphics_rendering_xrgb8888 --doc
 # The workspace run has one keyboard layout. This run covers the choice of the layout
@@ -59,6 +59,7 @@ cargo nextest run --locked -p xila-command-line-shell --features crash-command c
 cargo nextest run --locked -p xila-network-control --features static-address
 cargo nextest run --locked -p xila-command-line-shell --features static-address,xila/network_persistent_configuration static_address
 cargo nextest run --locked -p xila-command-line-shell --features mqtt-command mqtt
+cargo nextest run --locked -p xila-command-line-shell --features console-management,terminal-interrupt console_management
 """
 
 [tasks."size:heap"]

@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "请使用设备上的绝对路径，路径不得含有空组件、. 或 ..",
+    "authentication": "登录失败：用户名或密码错误、账户无法登录或尝试次数过多。请稍候再试",
     "close_file": "无法关闭文件",
     "commit_write": "无法替换目标文件",
     "console_read": "无法读取控制台（{error}）",
@@ -19,6 +20,7 @@
     "open_directory": "无法打开目录",
     "open_file": "无法打开文件",
     "ownership_path": "无法保留文件所有者：路径中包含链接或不受 root 控制的目录",
+    "password_characters": "登录提示无法读取此密码。请使用其他字符",
     "privilege": "此操作需要使用 root 账户或加入 sudo 组",
     "read_directory": "无法读取目录",
     "read_file": "无法读取文件",
@@ -27,6 +29,7 @@
     "reserved_suffix": ".transfer 后缀保留给临时文件",
     "root_required": "请以 root 身份运行此命令",
     "run_path": "请提供设备上的绝对路径或可执行文件名",
+    "session_state": "会话在当前状态下不允许此请求",
     "size_mismatch": "已接收 {written} 字节，预期 {expected} 字节",
     "start": "无法启动 {path}（{error}）",
     "statistics": "无法读取文件统计信息",

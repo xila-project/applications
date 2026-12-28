@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Verwenden Sie einen absoluten Gerätepfad ohne leere Komponenten, . oder ..",
+    "authentication": "Anmeldung fehlgeschlagen: falscher Name oder falsches Passwort, gesperrtes Konto oder zu viele Versuche. Warten Sie und versuchen Sie es erneut",
     "close_file": "Die Datei kann nicht geschlossen werden",
     "commit_write": "Die Zieldatei kann nicht ersetzt werden",
     "console_read": "Die Konsole kann nicht gelesen werden ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "Das Verzeichnis kann nicht geöffnet werden",
     "open_file": "Die Datei kann nicht geöffnet werden",
     "ownership_path": "Der Dateieigentümer kann nicht erhalten werden: Der Pfad enthält eine Verknüpfung oder ein Verzeichnis, das root nicht kontrolliert",
+    "password_characters": "Die Anmeldung kann dieses Passwort nicht lesen. Verwenden Sie andere Zeichen",
     "privilege": "Dieser Vorgang erfordert root-Rechte oder die Mitgliedschaft in der Gruppe sudo",
     "read_directory": "Das Verzeichnis kann nicht gelesen werden",
     "read_file": "Die Datei kann nicht gelesen werden",
@@ -27,6 +29,7 @@
     "reserved_suffix": "Die Endung .transfer ist für temporäre Dateien reserviert",
     "root_required": "Führen Sie diesen Befehl als root aus",
     "run_path": "Geben Sie einen absoluten Gerätepfad oder einen Programmnamen an",
+    "session_state": "Die Sitzung erlaubt diese Anfrage in ihrem aktuellen Zustand nicht",
     "size_mismatch": "{written} von {expected} Byte empfangen",
     "start": "{path} kann nicht gestartet werden ({error})",
     "statistics": "Die Dateistatistik kann nicht gelesen werden",
