@@ -116,6 +116,7 @@ async fn a_message_outside_the_limits_is_refused() {
         "3\ntext".into(),
         "3 \t\u{202e}\ntext".into(),
         "3\u{061c}\u{200e}\u{200f}\ntext".into(),
+        "3\u{200b}\u{2060}\u{feff} \ntext".into(),
         "0title".into(),
         "4title".into(),
         "title".into(),
@@ -143,6 +144,12 @@ async fn a_message_outside_the_limits_is_refused() {
             ["11999", "program", "a [2J  b", ""],
         ]
     );
+    // Characters without width are not in the record.
+    program
+        .write("3a\u{200b}b\u{2060}c\n\u{feff}d".as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(drain(&mut reader).await, [["31999", "program", "abc", "d"]]);
     close(context, [program, reader]).await;
 }
 
@@ -199,6 +206,57 @@ async fn each_program_keeps_its_newest_message() {
     assert_eq!(titles(&mut reader).await, ["late"]);
 
     files.extend([late, reader]);
+    close(context, files).await;
+}
+
+#[task::test]
+async fn a_verified_message_gets_a_place_in_a_full_queue() {
+    let (task, context, mut reader) = initialize().await;
+    let service = UserIdentifier::SERVICE_MINIMUM;
+    context
+        .users_manager
+        .register_service(service, "service.dev.example.sensor", "/")
+        .unwrap();
+    // One user fills each place with the name of another file.
+    let mut files = Vec::new();
+    for number in 0..MAXIMUM_WAITING {
+        let mut file = open_as(context, task, PLAIN, &format!("p{number}")).await;
+        file.write(format!("3p{number}").as_bytes()).await.unwrap();
+        files.push(file);
+    }
+    // A service, root and a verified package each replace the oldest of them.
+    for (user, name) in [
+        (service, "sensor"),
+        (UserIdentifier::ROOT, "init"),
+        (PLAIN, "package/dev.example.clock"),
+    ] {
+        let mut file = open_as(context, task, user, name).await;
+        file.write(format!("3{name}").as_bytes()).await.unwrap();
+        files.push(file);
+    }
+    let mut late = open_as(context, task, PLAIN, "late").await;
+    assert_eq!(late.write(b"3late").await, Err(Kind::NoSpace));
+    // A verified message does not replace the newest message of another one.
+    for name in ["package/a", "package/b", "package/c"] {
+        let mut file = open_as(context, task, PLAIN, name).await;
+        file.write(format!("3{name}").as_bytes()).await.unwrap();
+        files.push(file);
+    }
+    let mut full = open_as(context, task, PLAIN, "package/d").await;
+    assert_eq!(full.write(b"3d").await, Err(Kind::NoSpace));
+    assert_eq!(
+        titles(&mut reader).await,
+        [
+            "sensor",
+            "init",
+            "package/dev.example.clock",
+            "package/a",
+            "package/b",
+            "package/c"
+        ]
+    );
+
+    files.extend([late, full, reader]);
     close(context, files).await;
 }
 

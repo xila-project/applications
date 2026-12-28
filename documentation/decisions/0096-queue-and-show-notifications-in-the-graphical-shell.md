@@ -20,9 +20,9 @@ The Cargo feature `notifications` of `xila-graphical-shell` adds the queue and t
 
 The module `notification_queue` has the device `/devices/notifications`, its format and its limits.
 
-- **Message.** One write is one message: a digit for the level, the title, a line break and the text. A title has at most 48 bytes and a text 128 bytes. The device refuses a longer message and does not cut it, so the program knows that the user does not see its complete text. It replaces each control character, each line or paragraph separator and each mark that changes the direction of the text with a space. The device ignores a write of only one line break, because `echo` writes the line break separately.
+- **Message.** One write is one message: a digit for the level, the title, a line break and the text. A title has at most 48 bytes and a text 128 bytes. The device refuses a longer message and does not cut it, so the program knows that the user does not see its complete text. It replaces each control character, each line or paragraph separator and each mark that changes the direction of the text with a space. It removes the zero width space, the word joiner and the byte order mark, so a title of only these characters is blank. The device ignores a write of only one line break, because `echo` writes the line break separately.
 - **Source.** The record has the user and the program that Core gives. The name of a verified package or of a service starts with `package/`. The source belongs to the opening, so a program that inherits the descriptor posts with the name of the program that opened it.
-- **Limits.** The queue has six places. One source (user and name) has at most two, and its next message replaces its oldest one. When the queue is full, the message of a source that has fewer than two replaces the oldest message of a source that has two. If no source has two, it replaces the message of the same source, or the write fails with `NoSpace`. So a program can remove the older message of another program, but never its newest one. A write never waits.
+- **Limits.** The queue has six places. One source (user and name) has at most two, and its next message replaces its oldest one. A message is verified when its user is root or a service, or when its source is a verified package. When the queue is full, a verified message replaces the oldest message that is not verified. Without such a message, and for a message that is not verified, a source that has fewer than two replaces the oldest message of a source that has two. If no source has two, it replaces the message of the same source, or the write fails with `NoSpace`. So a user with the names of many files cannot keep a service or a verified package out of the queue, and a message that is not verified never removes the newest message of another source. A write never waits.
 - **Permissions.** The mode is 0622, and the owner and the group of the node are root. Each program can post. Only root can read, because a read removes the message, and the programs of a session have the same user as its shell. `/devices` is a sticky directory, so only root can remove or replace the node.
 
 ### Mount
@@ -67,8 +67,8 @@ The shell shows each message in a banner on the top layer of LVGL, below the sta
 The size probe of the repository gave the flash memory and the static RAM on 2026-12-28, for `thumbv7em-none-eabihf` with the `release-embedded` profile, with a temporary call of `mount_notifications` as on a board. The heap sizes are calculated from the types for a 32-bit target, without the overhead of the allocator. They are not measured.
 
 - RAM: none with the feature off. The queue, the mount and the banner add 64 bytes of static RAM. A message uses at most 289 bytes and the full queue at most 1,734 bytes. Each opening of a program uses at most 119 bytes. Without a visible banner, the shell keeps the open descriptor and one pointer in one block of approximately 100 bytes. A visible banner uses four LVGL objects and their styles, approximately 1 KB.
-- Flash memory: 10,004 bytes for the queue, the mount and the banner, with `xila/device_opener` and `xila/screen_idle`. The figure includes the code of these two Core features. No code with the feature off.
-- CPU time: one lock and one read of an empty queue in each pass of the shell. A write compares at most six records in a critical section, and at most 15 pairs of records when the queue is full.
+- Flash memory: 10,284 bytes for the queue, the mount and the banner, with `xila/device_opener` and `xila/screen_idle`. The figure includes the code of these two Core features. No code with the feature off.
+- CPU time: one lock and one read of an empty queue in each pass of the shell. A write compares at most six records in a critical section, and at most 15 pairs of records when the queue is full. A verified message in a full queue also reads the origin of at most six records.
 - Security: a message cannot imitate a package, and cannot take the focus or the keypad. Each user can post, so a program can show up to two messages at a time without a grant.
 
 ## Limits
@@ -76,6 +76,7 @@ The size probe of the repository gave the flash memory and the static RAM on 202
 - A board that enables the feature must mount the node before it starts a program. If it does not, a program can make a file at the path, and the shell reads false messages from it.
 - A read removes the message before the shell shows it. A shell that stops at this time loses this one message.
 - A program that ended leaves its messages in the queue.
+- In a full queue, a verified message can remove the only message of a program that is not verified. The user does not see it.
 - The banner covers the top of the application in front.
 - A program can post again after its banner closed, so its messages can appear one after the other. The banner shows the source, and the user can stop the program.
 - If the screen turns off while a banner is visible, the message can close before the user sees it.

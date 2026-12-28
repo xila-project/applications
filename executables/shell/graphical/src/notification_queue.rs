@@ -14,14 +14,19 @@
 //! The device refuses a message with `InvalidArgument` if the level is unknown,
 //! the title is blank, a part is longer than its limit, or the bytes are not
 //! UTF-8. It replaces each control character, each line or paragraph separator and
-//! each mark that changes the direction of the text with a space.
+//! each mark that changes the direction of the text with a space. It removes the
+//! zero width space, the word joiner and the byte order mark, so a title of only
+//! these characters is blank.
 //!
 //! A program has at most [`MAXIMUM_WAITING_FOR_EACH_PROGRAM`] messages in the
-//! queue. A new message then replaces its oldest one. In a full queue, the message
-//! of another program replaces the oldest message of a program that has two, or
-//! else its own message. If this is not possible, the write fails with `NoSpace`.
-//! So the newest message of a program stays until the reader gets it. A write never
-//! waits.
+//! queue. A new message then replaces its oldest one.
+//!
+//! A message is verified when its user is root or a service, or when its source is
+//! a verified package. In a full queue, a verified message replaces the oldest
+//! message that is not verified. Without such a message, and for a message that is
+//! not verified, a new message replaces the oldest message of a program that has
+//! two, or else its own message. If this is not possible, the write fails with
+//! `NoSpace`. A write never waits.
 //!
 //! One `read` removes the oldest message and gives one record:
 //!
@@ -134,22 +139,24 @@ pub async fn mount(virtual_file_system: &VirtualFileSystem, task: TaskIdentifier
         .await
 }
 
-/// Return a space for a character that controls a terminal, starts a line or changes
-/// the direction of the text.
-fn make_printable(character: char) -> char {
+/// Return the character as a record has it: a space for a character that controls a
+/// terminal, starts a line or changes the direction of the text, and `None` for a
+/// character without width.
+fn make_printable(character: char) -> Option<char> {
     match character {
+        '\u{200b}' | '\u{2060}' | '\u{feff}' => None,
         '\u{061c}'
         | '\u{200e}'
         | '\u{200f}'
         | '\u{2028}'..='\u{202e}'
-        | '\u{2066}'..='\u{2069}' => ' ',
-        _ if character.is_control() => ' ',
-        _ => character,
+        | '\u{2066}'..='\u{2069}' => Some(' '),
+        _ if character.is_control() => Some(' '),
+        _ => Some(character),
     }
 }
 
 fn push_printable(record: &mut String, text: &str) {
-    record.extend(text.chars().map(make_printable));
+    record.extend(text.chars().filter_map(make_printable));
 }
 
 /// Make the record of a message.
@@ -165,7 +172,8 @@ fn encode(origin: &Origin, message: &[u8]) -> Result<Box<str>> {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let is_blank = title
         .chars()
-        .all(|character| make_printable(character).is_whitespace());
+        .filter_map(make_printable)
+        .all(char::is_whitespace);
     if is_blank || title.len() > MAXIMUM_TITLE_LENGTH || text.len() > MAXIMUM_TEXT_LENGTH {
         return Err(Kind::InvalidArgument);
     }
@@ -186,6 +194,17 @@ fn encode(origin: &Origin, message: &[u8]) -> Result<Box<str>> {
 fn origin(record: &str) -> (Option<&str>, Option<&str>) {
     let mut lines = record[1..].split('\n');
     (lines.next(), lines.next())
+}
+
+/// Whether the user of the record is root or a service, or its source a verified
+/// package. A user cannot choose such an origin: the name of a file has no `/`.
+fn is_verified(record: &str) -> bool {
+    let (user, source) = origin(record);
+    let user = user
+        .and_then(|user| user.parse().ok())
+        .map(UserIdentifier::new);
+    user.is_some_and(|user| user == UserIdentifier::ROOT || user.is_service())
+        || source.is_some_and(|source| source.starts_with(PACKAGE_NAME_PREFIX))
 }
 
 /// The oldest record of a source that also has a newer one.
@@ -251,7 +270,9 @@ impl BaseOperations for NotificationDevice {
             let origin = context
                 .get_private_data_of_type::<Origin>()
                 .ok_or(Kind::InvalidState)?;
-            let mut record = Some(encode(origin, message)?);
+            let record = encode(origin, message)?;
+            let verified = is_verified(&record);
+            let mut record = Some(record);
             // The old record and a refused one are freed after the critical section.
             let replaced = self.with_queue(|queue| -> Result<_> {
                 let is_own = |record: &Option<Box<str>>| {
@@ -264,7 +285,17 @@ impl BaseOperations for NotificationDevice {
                 let index = if waiting >= MAXIMUM_WAITING_FOR_EACH_PROGRAM {
                     oldest
                 } else if queue.iter().all(Option::is_some) {
-                    find_repeated(queue).or(oldest)
+                    // Programs with the names of many files must not keep a verified
+                    // message out.
+                    let unverified = verified
+                        .then(|| {
+                            queue
+                                .iter()
+                                .flatten()
+                                .position(|record| !is_verified(record))
+                        })
+                        .flatten();
+                    unverified.or_else(|| find_repeated(queue)).or(oldest)
                 } else {
                     None
                 };

@@ -67,7 +67,8 @@ information. The title follows, with at most 48 bytes. An optional text of at mo
 128 bytes can follow after a line break.
 Only root can read the queue. It has six messages, with at most two for each
 program. The kernel adds the user and the program, so a program cannot use the name
-of a verified package.
+of a verified package. When the queue is full, a message of root, of a service or of
+a verified package replaces the oldest message that has none of these origins.
 
 The messages wait in the queue until the Shell reads them, also when the Shell starts
 again. A board without the feature has no node: a program that posts gets the error
