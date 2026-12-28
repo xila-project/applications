@@ -6,14 +6,16 @@ Shadcn theme. This is the first increment of [#310](https://github.com/xila-proj
 ## Available views
 
 - **Clock:** local date and time with the zone abbreviation (for example
-  `CET`), with a saved 12/24-hour switch. Wide windows frame the time with a
-  seconds ring.
-- **Date:** a date picker for the days from 1790 to 2299. It shows the weekday
-  of the selected day, and its French Republican date from 22 September 1792.
+  `CET`), with a saved 12/24-hour switch and a saved **Republican calendar**
+  switch. Wide windows frame the time with a seconds ring.
+- **Date:** a date picker for the days from 1790 to 2299, in the calendar of
+  the switch. It always shows the selected day in both calendars, so it converts
+  in the two directions. The French Republican date starts on 22 September 1792.
   The rollers exist only while the tab is active, so that they use host memory
   only then; after a swipe, they appear when the scroll ends. The selected day
-  stays when you leave the tab; a selection of today follows the date. Without a valid clock, it starts on 1 January 1970. The
-  date in the Clock tab is plain text: a guest cannot select a tab.
+  stays when you leave the tab; a selection of today follows the date. Without a
+  valid clock, it starts on 1 January 1970. The date in the Clock tab is plain
+  text: a guest cannot select a tab.
 - **Alarm:** one saved alarm. Hour and minute come from wrapping rollers, and
   weekday chips select repeat days (none means a one-time occurrence). Actions
   enable, disable or delete it; a ringing alarm offers a five-minute snooze and
@@ -41,20 +43,35 @@ string that does not parse, Clock uses UTC. Conversions use `xila-time-zone`
 with no zone table, which adds about 8 KB to the guest (125,934 to 134,184
 bytes for `release-wasm`).
 
-## Republican date
+## Republican calendar
 
-The switch in the Date tab shows the French Republican date of today below
-the date, for example `2 Nivose 235, Houille`: the day, the month, the year and
-the name of the day. The setting is saved and is off at first. The date changes
-at local midnight. The library `calendrier` computes it from the astronomical
-equinoxes of the Observatoire de Paris.
+The **Republican calendar** switch in the Clock tab selects the calendar for each
+date in Clock. The setting is saved and is off at first.
 
-The names are French in all languages. Only French builds show the accents,
-because the fonts of the other builds do not have all these letters.
+- On: the main date in the Clock tab is Republican, with the name of the day,
+  for example `2 Nivose 235, Houille`. A wide window puts the name on a second
+  line. The Gregorian date is small below. The date changes at local midnight. The
+  next alarm shows its Republican date, after the usual weekday. The Date tab
+  selects by day, month and year of the Republican calendar.
+- Off: Clock shows Gregorian dates only, except the second line of the Date tab.
+- The complementary days are the thirteenth month, `Sansculotides`: its day list
+  has 5 entries, or 6 in a sextile year.
+- A change of the setting keeps the selected day. The Republican rollers cannot
+  show a day before 22 September 1792: they show 1 Vendemiaire 1, and the
+  selected day does not change until you move a roller.
+- The Republican rollers cover the same days as the Gregorian rollers, up to
+  31 December 2299. A later selection moves back to that day.
+- The weekdays of an alarm are the seven usual ones, and hours are the usual
+  hours.
+
+The library `calendrier` computes the dates from the astronomical equinoxes of
+the Observatoire de Paris. The names are French in all languages. Only French
+builds show the accents, because the fonts of the other builds do not have all
+these letters.
 
 The Cargo feature `republican_calendar` is on by default. Without it, Clock
-keeps the Date tab, and the module is 12,203 bytes smaller (108,929 to
-96,726 bytes).
+keeps the Date tab, and the module is 15,729 bytes smaller (111,989 to
+96,260 bytes).
 
 ## Build and run
 

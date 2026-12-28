@@ -37,7 +37,7 @@
   },
   "clock": {
     "controls": {
-      "show_republican_date": "显示法国共和历日期",
+      "republican_calendar": "共和历",
       "today": "今天",
       "toggle_hour_format": "12 / 24 小时制"
     },

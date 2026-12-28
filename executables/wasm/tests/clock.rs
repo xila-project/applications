@@ -152,7 +152,7 @@ fn year_changes_at_the_first_of_january() {
     }
 }
 
-/// Waits for the Republican date of today in the Clock tab. The Republican year
+/// Waits for the Republican date of today as the main date of the Clock tab. The Republican year
 /// changes in September.
 async fn wait_republican_date(manager: &Manager) {
     let years = [current_year() - 1792, current_year() - 1791].map(|year| format!(" {year}, "));
@@ -388,12 +388,22 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     wait_date_rollers_gone(manager).await;
     wait_rollers(manager, 1, 4).await;
     assert_eq!(first_roller(manager, 1).await, 27);
-    // Go back to today and show its Republican date below the date.
+    // Go back to today. The Date tab shows its Republican date below the date.
     click(manager, Some(1), &text("clock.controls.today")).await;
     wait_label(manager, &format!(" {}\n", current_year()), true).await;
-    turn_on_last_switch(manager, 1).await;
-    wait_date_rollers_gone(manager).await;
+    // The switch of the Clock tab selects the calendar for each date.
+    turn_on_last_switch(manager, 0).await;
     wait_republican_date(manager).await;
+    // The same rollers now select by Republican day, month, decade and digit of
+    // the year. The sixth complementary day of the sextile year III.
+    wait_rollers(manager, 1, 4).await;
+    set_rollers(manager, 1, &[5, 12, 0, 3]).await;
+    wait_label(manager, " 1795\n", true).await;
+    // The year II has five complementary days.
+    set_rollers(manager, 1, &[5, 12, 0, 2]).await;
+    wait_label(manager, " 1794\n", true).await;
+    assert_eq!(first_roller(manager, 1).await, 4);
+    wait_date_rollers_gone(manager).await;
 
     // Select a one-second countdown on the hour, minute and second rollers.
     set_rollers(manager, 4, &[0, 0, 1]).await;

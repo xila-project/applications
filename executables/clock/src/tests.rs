@@ -91,13 +91,13 @@ fn weekdays_use_monday_as_bit_zero_and_skip_the_weekend() {
 fn settings_round_trip_rejects_truncation_and_invalid_values() {
     let mut settings = Settings {
         twelve_hour: true,
-        republican_date: true,
+        republican_calendar: true,
         alarm: Some(Alarm::new(23, 59, 0x1f).unwrap()),
     };
     settings.alarm.as_mut().unwrap().arm(0, &utc());
     let bytes = settings.encode();
     let decoded = Settings::decode(&bytes).unwrap();
-    assert!(decoded.twelve_hour && decoded.republican_date);
+    assert!(decoded.twelve_hour && decoded.republican_calendar);
     assert_eq!(
         decoded.alarm.unwrap().next(),
         settings.alarm.unwrap().next()
@@ -110,7 +110,7 @@ fn settings_round_trip_rejects_truncation_and_invalid_values() {
     let mut old = bytes;
     old[4] = 1;
     let old = Settings::decode(&old).unwrap();
-    assert!(old.twelve_hour && !old.republican_date);
+    assert!(old.twelve_hour && !old.republican_calendar);
 }
 
 #[test]

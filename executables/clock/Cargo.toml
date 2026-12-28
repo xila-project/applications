@@ -19,7 +19,8 @@ time_zone = { workspace = true }
 
 [features]
 default = ["republican_calendar"]
-# The French Republican date in the Clock tab and in the date picker.
+# The French Republican calendar: its switch in the Clock tab, and Republican
+# dates there, in the next alarm and in the Date tab.
 republican_calendar = ["dep:calendrier"]
 
 [dev-dependencies]

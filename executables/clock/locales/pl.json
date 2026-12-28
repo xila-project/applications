@@ -37,7 +37,7 @@
   },
   "clock": {
     "controls": {
-      "show_republican_date": "Pokaż datę republikańską",
+      "republican_calendar": "Kalendarz republikański",
       "today": "Dzisiaj",
       "toggle_hour_format": "Format 12/24-godzinny"
     },
@@ -45,7 +45,7 @@
       "host_unavailable": "Zegar systemowy niedostępny"
     },
     "instructions": {
-      "local_time": "Czas lokalny strefy czasowej ustawionej w Ustawieniach."
+      "local_time": "Czas lokalny strefy z Ustawień."
     }
   },
   "errors": {

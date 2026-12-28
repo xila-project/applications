@@ -1,6 +1,6 @@
 use clock::{
     Alarm, AlarmAlert, Settings, Stopwatch, TimeZone, Timer,
-    date::{DECADE_COUNT, Day, FIRST_DECADE},
+    date::{DECADE_COUNT, Day, FIRST_DECADE, REPUBLICAN_DECADE_COUNT, republican_months},
     join_duration, remaining_permille, split_duration,
     storage::Store,
     zone_from_environment,
@@ -55,8 +55,10 @@ enum Action {
 enum Text {
     Alert,
     Time,
+    /// The main date of the Clock tab.
     Date,
-    RepublicanDate,
+    /// The Gregorian date below a Republican main date.
+    GregorianDate,
     AlarmStatus,
     Stopwatch,
     Laps,
@@ -84,7 +86,6 @@ struct DatePicker {
     /// Day, month, decade and last digit of the year.
     rollers: Option<[ObjectHandle; 4]>,
     result: ObjectHandle,
-    republican_switch: Option<ObjectHandle>,
     /// The day that the user selected; `None` follows today.
     day: Option<Day>,
     /// The day of `result`.
@@ -92,6 +93,8 @@ struct DatePicker {
     /// The values that Clock wrote to the rollers: other values come from the
     /// user.
     written: [u32; 4],
+    /// The number of options of the day roller.
+    day_options: u32,
 }
 
 struct Interface {
@@ -111,6 +114,8 @@ struct Interface {
     banner: ObjectHandle,
     snooze: ObjectHandle,
     format_switch: ObjectHandle,
+    /// Only with the `republican_calendar` feature.
+    calendar_switch: Option<ObjectHandle>,
     alarm_hour: ObjectHandle,
     alarm_minute: ObjectHandle,
     days: [ObjectHandle; 7],
@@ -156,7 +161,7 @@ struct Shown {
     snooze: Option<bool>,
     timer_active: Option<bool>,
     laps: Option<bool>,
-    republican_date: Option<bool>,
+    republican: Option<bool>,
 }
 
 pub fn run() -> wasm::Result<()> {
@@ -207,10 +212,12 @@ pub fn run() -> wasm::Result<()> {
                     ui.settings.twelve_hour = state & STATE_CHECKED != 0;
                     ui.persist();
                 }
-                if Some(target) == ui.picker.republican_switch {
+                if Some(target) == ui.calendar_switch {
                     let state = unsafe { object_get_state(target)? };
-                    ui.settings.republican_date = state & STATE_CHECKED != 0;
+                    ui.settings.republican_calendar = state & STATE_CHECKED != 0;
                     ui.persist();
+                    // The next turn creates the rollers of the new calendar.
+                    unsafe { ui.delete_date_rollers()? };
                 }
                 dirty = true;
             }
@@ -278,6 +285,14 @@ pub fn run() -> wasm::Result<()> {
             }
         }
     }
+}
+
+/// Roller options from a range of numbers, one per line.
+fn number_options(numbers: core::ops::Range<u32>) -> String {
+    numbers
+        .map(|number| number.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Roller options `00` to `count - 1`, one per line.
@@ -352,6 +367,7 @@ impl Interface {
                 banner: 0,
                 snooze: 0,
                 format_switch: 0,
+                calendar_switch: None,
                 alarm_hour: 0,
                 alarm_minute: 0,
                 days: [0; 7],
@@ -427,39 +443,73 @@ impl Interface {
             if self.compact {
                 let time = self.centered(tab, FONT_EXTRA_LARGE)?;
                 let date = self.centered(tab, FONT_LARGE)?;
-                let republican = self.centered(tab, FONT_MEDIUM)?;
+                if cfg!(feature = "republican_calendar") {
+                    self.texts[Text::GregorianDate as usize] = self.centered(tab, FONT_SMALL)?;
+                }
                 self.texts[Text::Time as usize] = time;
                 self.texts[Text::Date as usize] = date;
-                self.texts[Text::RepublicanDate as usize] = republican;
             } else {
                 // A seconds ring frames the time like a watch face.
                 let ring = Self::ring(tab, 280, 60)?;
                 let time = self.label(ring, "", FONT_EXTRA_LARGE)?;
                 object_align(time, Align::Center, 0, -20)?;
                 let date = self.label(ring, "", FONT_MEDIUM)?;
-                object_align(date, Align::Center, 0, 20)?;
-                let republican = self.label(ring, "", FONT_SMALL)?;
-                object_align(republican, Align::Center, 0, 52)?;
+                if cfg!(feature = "republican_calendar") {
+                    // A Republican date has two lines.
+                    object_set_text_align(date, TextAlign::Center as u32, 0)?;
+                    self.texts[Text::GregorianDate as usize] = self.label(ring, "", FONT_SMALL)?;
+                }
                 self.texts[Text::Time as usize] = time;
                 self.texts[Text::Date as usize] = date;
-                self.texts[Text::RepublicanDate as usize] = republican;
                 self.clock_ring = ring;
             }
             let note = self.centered(tab, FONT_SMALL)?;
             Self::text(note, t!("clock.instructions.local_time"))?;
 
-            let format_row = self.row(tab)?;
-            let format_label = label_create(format_row)?;
-            label_set_text(
-                format_label,
-                t!(c"clock.controls.toggle_hour_format").as_ptr(),
-            )?;
-            let format_switch = switch_create(format_row)?;
-            if self.settings.twelve_hour {
-                object_add_state(format_switch, STATE_CHECKED)?;
+            let switches = self.row(tab)?;
+            // The pairs of two switches have their own padding.
+            if cfg!(feature = "republican_calendar") {
+                object_set_padding(switches, 0)?;
             }
-            self.format_switch = format_switch;
+            self.format_switch = self.labelled_switch(
+                switches,
+                t!(c"clock.controls.toggle_hour_format"),
+                self.settings.twelve_hour,
+            )?;
+            if cfg!(feature = "republican_calendar") {
+                self.calendar_switch = Some(self.labelled_switch(
+                    switches,
+                    t!(c"clock.controls.republican_calendar"),
+                    self.settings.republican_calendar,
+                )?);
+            }
             Ok(())
+        }
+    }
+
+    /// A label and its switch, which stay together when `parent` wraps.
+    unsafe fn labelled_switch(
+        &self,
+        parent: ObjectHandle,
+        text: &CStr,
+        checked: bool,
+    ) -> wasm::Result<ObjectHandle> {
+        unsafe {
+            let mut pair = parent;
+            // With one switch, the row needs no pairs.
+            if cfg!(feature = "republican_calendar") {
+                pair = self.row(parent)?;
+                object_set_width(pair, size_content())?;
+                // Also the gap between the label and the switch.
+                object_set_padding(pair, 4)?;
+            }
+            let label = label_create(pair)?;
+            label_set_text(label, text.as_ptr())?;
+            let switch = switch_create(pair)?;
+            if checked {
+                object_add_state(switch, STATE_CHECKED)?;
+            }
+            Ok(switch)
         }
     }
 
@@ -475,16 +525,6 @@ impl Interface {
                 OUTLINE,
                 Action::PickToday,
             )?;
-            if cfg!(feature = "republican_calendar") {
-                let row = self.row(tab)?;
-                let label = label_create(row)?;
-                label_set_text(label, t!(c"clock.controls.show_republican_date").as_ptr())?;
-                let switch = switch_create(row)?;
-                if self.settings.republican_date {
-                    object_add_state(switch, STATE_CHECKED)?;
-                }
-                self.picker.republican_switch = Some(switch);
-            }
             Ok(())
         }
     }
@@ -503,11 +543,8 @@ impl Interface {
                     self.create_date_rollers(day.unwrap_or(NO_CLOCK_DAY))?;
                     Ok(true)
                 }
-                (false, Some(rollers)) => {
-                    for roller in rollers {
-                        object_delete(roller)?;
-                    }
-                    self.picker.rollers = None;
+                (false, _) => {
+                    self.delete_date_rollers()?;
                     Ok(false)
                 }
                 _ => Ok(false),
@@ -515,63 +552,103 @@ impl Interface {
         }
     }
 
+    unsafe fn delete_date_rollers(&mut self) -> wasm::Result<()> {
+        for roller in self.picker.rollers.take().into_iter().flatten() {
+            unsafe { object_delete(roller)? };
+        }
+        Ok(())
+    }
+
     unsafe fn create_date_rollers(&mut self, day: Day) -> wasm::Result<()> {
         unsafe {
-            let formatter = local_formatter(&zone_from_environment(None), 0);
-            let months = (1..=12).map(|month| {
-                let mut name = String::new();
-                let first = Day {
-                    year: 1970,
-                    month,
-                    day: 1,
-                };
-                let _ = formatter.write(&mut name, first.noon(), "%b");
-                name
-            });
+            let republican = self.republican();
+            let written = day.rollers(republican);
+            let day_options = Day::day_options(written, republican);
+            let (months, decades) = if republican {
+                (
+                    republican_months(FRENCH_LETTERS).collect::<Vec<_>>(),
+                    0..REPUBLICAN_DECADE_COUNT,
+                )
+            } else {
+                let formatter = local_formatter(&zone_from_environment(None), 0);
+                let months = (1..=12).map(|month| {
+                    let mut name = String::new();
+                    let first = Day {
+                        year: 1970,
+                        month,
+                        day: 1,
+                    };
+                    let _ = formatter.write(&mut name, first.noon(), "%b");
+                    name
+                });
+                (months.collect(), FIRST_DECADE..FIRST_DECADE + DECADE_COUNT)
+            };
             let options = [
-                (1..=31).map(|day| day.to_string()).collect::<Vec<_>>(),
-                months.collect(),
-                (FIRST_DECADE..FIRST_DECADE + DECADE_COUNT)
-                    .map(|decade| decade.to_string())
-                    .collect(),
-                (0..10).map(|digit| digit.to_string()).collect(),
+                number_options(1..day_options + 1),
+                months.join("\n"),
+                number_options(decades),
+                number_options(0..10),
             ];
             let mut rollers = [0; 4];
-            self.picker.written = day.rollers();
-            for ((roller, options), selected) in
-                rollers.iter_mut().zip(options).zip(self.picker.written)
-            {
-                let options = CString::new(options.join("\n")).map_err(|_| -1)?;
+            self.picker.written = written;
+            for ((roller, options), selected) in rollers.iter_mut().zip(options).zip(written) {
+                let options = CString::new(options).map_err(|_| -1)?;
                 *roller = self.roller(self.picker.row, &options, selected, false)?;
             }
             self.picker.rollers = Some(rollers);
+            self.picker.day_options = day_options;
             Ok(())
         }
     }
 
-    /// Shows the selected day, or `today` without a selection. A day after the
-    /// end of the month moves back to the last day.
-    unsafe fn render_picker(&mut self, today: Option<Day>) -> wasm::Result<()> {
-        let Some(rollers) = self.picker.rollers else {
-            return Ok(());
-        };
-        let mut selected = [0; 4];
-        for (value, roller) in selected.iter_mut().zip(rollers) {
-            *value = unsafe { roller_get_selected(roller)? };
+    /// Selects `day` on rollers that show `current`.
+    unsafe fn move_date_rollers(
+        &mut self,
+        rollers: [ObjectHandle; 4],
+        mut current: [u32; 4],
+        day: Day,
+    ) -> wasm::Result<()> {
+        let republican = self.republican();
+        let target = day.rollers(republican);
+        let day_options = Day::day_options(target, republican);
+        // Only the Republican months change the number of days of the list.
+        if cfg!(feature = "republican_calendar") && day_options != self.picker.day_options {
+            let options = CString::new(number_options(1..day_options + 1)).map_err(|_| -1)?;
+            unsafe { roller_set_options(rollers[0], options.as_ptr(), RollerMode::Normal)? };
+            self.picker.day_options = day_options;
+            current[0] = u32::MAX;
         }
-        if selected != self.picker.written {
-            // A selection of today follows the date.
-            self.picker.day = Some(Day::from_rollers(selected)).filter(|day| Some(*day) != today);
-        }
-        let day = self.picker.day.or(today).unwrap_or(NO_CLOCK_DAY);
-        self.picker.written = day.rollers();
-        for ((roller, current), target) in
-            rollers.into_iter().zip(selected).zip(self.picker.written)
-        {
+        for ((roller, current), target) in rollers.into_iter().zip(current).zip(target) {
             if current != target {
                 unsafe { roller_set_selected(roller, target, AnimEnable::Off)? };
             }
         }
+        self.picker.written = target;
+        Ok(())
+    }
+
+    unsafe fn selected_rollers(rollers: [ObjectHandle; 4]) -> wasm::Result<[u32; 4]> {
+        let mut selected = [0; 4];
+        for (value, roller) in selected.iter_mut().zip(rollers) {
+            *value = unsafe { roller_get_selected(roller)? };
+        }
+        Ok(selected)
+    }
+
+    /// Shows the selected day in both calendars, or `today` without a
+    /// selection. A day after the end of the month moves back to the last day.
+    unsafe fn render_picker(&mut self, today: Option<Day>) -> wasm::Result<()> {
+        let Some(rollers) = self.picker.rollers else {
+            return Ok(());
+        };
+        let selected = unsafe { Self::selected_rollers(rollers)? };
+        if selected != self.picker.written {
+            // A selection of today follows the date.
+            let day = Day::from_rollers(selected, self.republican());
+            self.picker.day = Some(day).filter(|day| Some(*day) != today);
+        }
+        let day = self.picker.day.or(today).unwrap_or(NO_CLOCK_DAY);
+        unsafe { self.move_date_rollers(rollers, selected, day)? };
         if self.picker.shown != Some(day) {
             self.picker.shown = Some(day);
             let mut text = String::new();
@@ -587,6 +664,11 @@ impl Interface {
             unsafe { Self::text(self.picker.result, &text)? };
         }
         Ok(())
+    }
+
+    /// Whether each date is a Republican date.
+    fn republican(&self) -> bool {
+        cfg!(feature = "republican_calendar") && self.settings.republican_calendar
     }
 
     fn local_seconds(&self, wall: Option<u64>) -> Option<i64> {
@@ -1049,7 +1131,8 @@ impl Interface {
         if self.persistence_error {
             alert.push(t!("errors.settings_save_failed").trim());
         }
-        let republican_day = if self.settings.republican_date {
+        let republican = self.republican();
+        let republican_day = if republican {
             self.local_seconds(wall)
                 .map(|seconds| seconds.div_euclid(86_400))
         } else {
@@ -1057,17 +1140,26 @@ impl Interface {
         };
         if republican_day != self.republican_day {
             self.republican_day = republican_day;
-            let republican = republican_day
+            if let Some(date) = republican_day
                 .and_then(|day| Day::from_local_seconds(day * 86_400))
-                .and_then(|day| day.republican(FRENCH_LETTERS));
-            self.set_text(Text::RepublicanDate, republican.unwrap_or_default())?;
+                .and_then(|day| day.republican(FRENCH_LETTERS))
+            {
+                // The ring puts the name of the day on a second line. A compact
+                // tab has less height, and wraps only a long date.
+                let date = if self.compact {
+                    date
+                } else {
+                    date.replace(", ", "\n")
+                };
+                self.set_text(Text::Date, date)?;
+            }
         }
         let shown = Shown {
             banner: Some(!alert.is_empty()),
             snooze: Some(self.alarm_alert.is_ringing()),
             timer_active: Some(self.timer.is_active()),
             laps: Some(!self.watch.laps().is_empty()),
-            republican_date: Some(!self.rendered[Text::RepublicanDate as usize].is_empty()),
+            republican: Some(republican),
         };
         self.set_text(Text::Alert, alert.join("\n"))?;
         unsafe {
@@ -1087,9 +1179,19 @@ impl Interface {
                 Self::set_hidden(self.timer_ring, !running)?;
                 Self::set_hidden(self.timer_active_actions, !running)?;
             }
-            if shown.republican_date != self.shown.republican_date {
-                let label = self.texts[Text::RepublicanDate as usize];
-                Self::set_hidden(label, shown.republican_date != Some(true))?;
+            if cfg!(feature = "republican_calendar") && shown.republican != self.shown.republican {
+                let label = self.texts[Text::GregorianDate as usize];
+                Self::set_hidden(label, !republican)?;
+                if self.compact {
+                    // A long Republican date needs this font to stay on one line.
+                    let font = if republican { FONT_MEDIUM } else { FONT_LARGE };
+                    object_set_font(self.texts[Text::Date as usize], font, 0)?;
+                } else {
+                    // The ring has more room for one date than for two.
+                    let (date, gregorian) = if republican { (28, 66) } else { (20, 52) };
+                    object_align(self.texts[Text::Date as usize], Align::Center, 0, date)?;
+                    object_align(label, Align::Center, 0, gregorian)?;
+                }
             }
         }
         self.shown = shown;
@@ -1119,7 +1221,12 @@ impl Interface {
                 },
             );
             self.set_text(Text::Time, time)?;
-            self.set_text(Text::Date, date)?;
+            if republican_day.is_some() {
+                self.set_text(Text::GregorianDate, date)?;
+            } else {
+                self.set_text(Text::Date, date)?;
+                self.set_text(Text::GregorianDate, String::new())?;
+            }
             unsafe { self.render_picker(self.today(wall))? };
             if let (false, Some(wall)) = (self.clock_ring == 0, wall) {
                 unsafe { range_set_value(self.clock_ring, (wall % 60) as i32, false)? };
@@ -1133,11 +1240,22 @@ impl Interface {
                     status.push_str(&format!("{:02}:{:02}", saved.hour, saved.minute));
                     if let Some(next) = saved.next().and_then(|value| i64::try_from(value).ok()) {
                         status.push('\n');
-                        let _ = local_formatter(&self.zone, next).write(
-                            &mut status,
-                            next,
-                            "%a %d %b %H:%M",
-                        );
+                        let formatter = local_formatter(&self.zone, next);
+                        let date = republican
+                            .then(|| next + i64::from(self.zone.offset_at(next)))
+                            .and_then(Day::from_local_seconds)
+                            .and_then(|day| day.republican(FRENCH_LETTERS));
+                        match date {
+                            // The weekday stays: the alarm repeats on weekdays.
+                            Some(date) => {
+                                let _ = formatter.write(&mut status, next, "%a ");
+                                status.push_str(date.split(',').next().unwrap_or_default());
+                                let _ = formatter.write(&mut status, next, " %H:%M");
+                            }
+                            None => {
+                                let _ = formatter.write(&mut status, next, "%a %d %b %H:%M");
+                            }
+                        }
                         status.push(' ');
                         status.push_str(self.zone.from_utc(next).abbreviation);
                     }
