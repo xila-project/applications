@@ -419,8 +419,8 @@ async fn fetch_signed(
     .await?;
     Suite::from_signature(&signature).map_err(|_| {
         format!(
-            "{}: {path} has an invalid signature encoding",
-            repository.name
+            concat!("{}: {}", text!(rejected), "invalid signature encoding"),
+            repository.name, path
         )
     })?;
     Ok((bytes, signature))

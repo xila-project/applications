@@ -189,6 +189,7 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
         let problem = run(&device, &archive, &UPGRADE).await.unwrap_err();
         assert!(problem.contains(ALLOWED), "{problem}");
         assert!(problem.contains(shown), "{problem}");
+        assert_eq!(status(&device, &UPGRADE).await.0, 7);
         assert_eq!(installed(&device).await, expected(&[SENSOR, connect]));
     }
     let archive = version("2.0.0", &[SENSOR, more]);

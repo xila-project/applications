@@ -11,6 +11,7 @@ mod text;
 mod cli;
 #[cfg(feature = "code-store")]
 pub mod code_store;
+mod exit_status;
 #[cfg(feature = "fleet")]
 mod fleet;
 #[cfg(all(test, target_os = "linux"))]
@@ -1073,7 +1074,7 @@ pub async fn main(
     if let Err(problem) = result.await {
         write_error_line(&mut standard, &format!("package: {problem}")).await;
         let _ = standard.error().flush().await;
-        return Err(NonZeroUsize::new(1).unwrap());
+        return Err(exit_status::exit_status(&problem));
     }
     Ok(())
 }

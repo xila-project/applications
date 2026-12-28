@@ -72,3 +72,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0068](0068-stop-network-commands-with-one-wait.md) | Stop the network commands with one wait | Superseded by 0105 | 2026-12-24 |
 | [0103](0103-offer-remote-access-with-an-ssh-server.md) | Offer remote access with an SSH server | Proposed | 2026-12-27 |
 | [0104](0104-sign-in-at-the-login-prompt-with-frames.md) | Sign in at the login prompt with frames | Accepted | 2026-12-28 |
+| [0107](0107-give-package-fixed-exit-statuses.md) | Give `package` fixed exit statuses | Proposed | 2026-12-28 |

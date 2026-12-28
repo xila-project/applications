@@ -50,4 +50,7 @@ macro_rules! text {
     (services) => {
         "the package has services that start at each boot without a login"
     };
+    (code_store_full) => {
+        "the code store has too little contiguous space or no free entry"
+    };
 }

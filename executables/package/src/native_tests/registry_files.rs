@@ -322,6 +322,64 @@ async fn local_registry_files_do_not_authorize_another_archive() {
     refuse(&device, &registry, "install", &release, WITHDRAWAL_REASON).await;
 }
 
+/// A program on a computer reads the exit status (decision record 0107).
+#[task::test]
+async fn each_refusal_of_a_local_archive_has_its_exit_status() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    let mut other_target = Fixture::native("1.0.0", &developer);
+    other_target.target = "thumbv7em-none-eabihf";
+    let mut capabilities = Fixture::native("1.0.0", &developer);
+    capabilities.capabilities = &["clipboard"];
+    let mut changed = Fixture::native("1.0.0", &developer);
+    changed.resources = 1;
+    let install = ["install", ARCHIVE, "--registry-files", FILES];
+
+    // The published package, the archive on the device, the end of the index.
+    const LATER: u64 = 4_000_000_000;
+    for (expected, published, archive, expires) in [
+        // The clock of the device is after the end of the index.
+        (4, &release, &release, 1_700_000_000),
+        (5, &release, &changed, LATER),
+        (6, &other_target, &other_target, LATER),
+        (6, &capabilities, &capabilities, LATER),
+        (0, &release, &release, LATER),
+        // The package is installed.
+        (1, &release, &release, LATER),
+    ] {
+        registry.index_expires = expires;
+        registry.publish(&[published]);
+        copy(&device, &registry).await;
+        write(device.vfs, device.task, ARCHIVE, &archive.archive()).await;
+        let (status, _, errors) = status(&device, &install).await;
+        assert_eq!(status, expected, "{errors}");
+    }
+
+    let lock = transaction::lock().unwrap();
+    assert_eq!(status(&device, &["remove", NAME]).await.0, 3);
+    drop(lock);
+
+    let signature = format!("{FILES}/{INDEX_PATH}{SIGNATURE_SUFFIX}");
+    write(device.vfs, device.task, &signature, &[0]).await;
+    assert_eq!(
+        status(&device, &["upgrade", ARCHIVE, install[2], FILES])
+            .await
+            .0,
+        5
+    );
+    device.standard.context.time_manager.invalidate();
+    copy(&device, &registry).await;
+    assert_eq!(
+        status(&device, &["upgrade", ARCHIVE, install[2], FILES])
+            .await
+            .0,
+        4
+    );
+    assert_eq!(status(&device, &["install"]).await.0, 1);
+}
+
 #[task::test]
 async fn local_registry_files_belong_to_one_repository() {
     let device = Device::new().await;

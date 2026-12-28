@@ -145,8 +145,10 @@ impl Programs {
     fn refused(&self, error: Error) -> String {
         match error {
             Error::Store(code_store::Error::Full) => format!(
-                "the code store has too little contiguous space or no free entry: the programs of \
-                 this package need {} bytes",
+                concat!(
+                    text!(code_store_full),
+                    ": the programs of this package need {} bytes"
+                ),
                 self.needed
             ),
             Error::WritableStorage => "the program has writable static data, which the code store \

@@ -23,6 +23,7 @@ use xila_package_verification::Sha256Verifier;
 
 use super::{LIST, MAX_LIST_FILE_BYTES, REJECTED};
 use crate::{
+    exit_status::contains,
     http, install, repository,
     transaction::{self, LAYOUT, VirtualStorage},
 };
@@ -104,16 +105,10 @@ const WITHDRAWN: &str = "withdrawn by the registry";
 const KEY_REFUSED: &str = "package key ";
 const STORAGE_FAILED: &str = "storage failed";
 
-fn contains(text: &str, part: &str) -> bool {
-    text.as_bytes()
-        .windows(part.len())
-        .any(|window| window == part.as_bytes())
-}
-
 fn reason(problem: &str) -> Reason {
     PROBLEMS
         .iter()
-        .find(|(_, parts)| parts.iter().any(|part| contains(problem, part)))
+        .find(|(_, parts)| parts.iter().any(|part| contains(problem, part.as_bytes())))
         .map_or(Reason::Failed, |(reason, _)| *reason)
 }
 
@@ -371,7 +366,7 @@ async fn encode(
         result = FleetReportResult::RestartNeeded;
     }
     if let Some(problem) = problem {
-        result = if contains(problem, REJECTED) {
+        result = if contains(problem, REJECTED.as_bytes()) {
             FleetReportResult::ListRefused
         } else if reason(problem) == Reason::DownloadFailed {
             FleetReportResult::ListUnavailable

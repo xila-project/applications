@@ -239,6 +239,12 @@ pub(crate) async fn run(
 /// Run a command with its standard output and error in files. Return whether
 /// it succeeded and both texts.
 async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
+    let (status, output, errors) = status(device, words).await;
+    (status == 0, output, errors)
+}
+
+/// Like [`output`], with the exit status.
+async fn status(device: &Device, words: &[&str]) -> (usize, String, String) {
     const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
     let mut files = Vec::new();
     for path in PATHS {
@@ -254,14 +260,13 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
     let [input, output, errors] = files.try_into().ok().unwrap();
     let standard = Standard::new(device.standard.context, input, output, errors);
     let arguments = words.iter().map(|word| word.to_string()).collect();
-    let succeeded = crate::main(
+    let result = crate::main(
         standard,
         arguments,
         #[cfg(feature = "code-store")]
         code_store::Index::blank(),
     )
-    .await
-    .is_ok();
+    .await;
     let mut texts = Vec::new();
     for path in &PATHS[1..] {
         let mut bytes = Vec::new();
@@ -271,7 +276,8 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
         texts.push(String::from_utf8(bytes).unwrap());
     }
     let errors = texts.pop().unwrap();
-    (succeeded, texts.pop().unwrap(), errors)
+    let status = result.map_or_else(|status| status.get(), |()| 0);
+    (status, texts.pop().unwrap(), errors)
 }
 
 pub(crate) struct Device {
