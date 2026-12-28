@@ -9,7 +9,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::CommandContext;
+use super::{CommandContext, STOPPED_STATUS};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -73,6 +73,9 @@ pub(super) async fn execute<'a, I: Iterator<Item = &'a str>>(
         context
             .write_out_line(t!("factory_reset.cancelled").as_bytes())
             .await?;
+        if context.stop_request().requested() {
+            return Err(Error::ExitStatus(STOPPED_STATUS));
+        }
         return Ok(());
     }
 

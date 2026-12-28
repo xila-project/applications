@@ -505,8 +505,7 @@ impl Shell {
             if !self.running {
                 break;
             }
-            if self.context.task_manager.termination_requested(self.task) {
-                self.last_status = commands::STOPPED_STATUS.get();
+            if self.must_stop() {
                 break;
             }
             line_number += 1;
