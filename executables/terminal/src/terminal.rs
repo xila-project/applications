@@ -181,7 +181,7 @@ impl Terminal {
             label
         };
 
-        // Command bar: the field, then Stop, Clear and the primary Send action.
+        // Command bar: the field, then Clear, completion or Stop, and the primary Send action.
         #[cfg(feature = "terminal-interrupt")]
         let stop;
         let (input, send, clear, complete) = unsafe {
@@ -222,11 +222,6 @@ impl Terminal {
                 lvgl::LV_STATE_DEFAULT,
             );
 
-            #[cfg(feature = "terminal-interrupt")]
-            {
-                stop = Self::stop_button(bar)?;
-            }
-
             let clear = Self::icon_button(bar, lvgl::LV_SYMBOL_TRASH)?;
             lvgl::lv_theme_shadcn_set_variant(
                 clear,
@@ -237,6 +232,10 @@ impl Terminal {
                 complete,
                 lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_OUTLINE,
             );
+            #[cfg(feature = "terminal-interrupt")]
+            {
+                stop = Self::stop_button(bar)?;
+            }
             let send = Self::icon_button(bar, lvgl::LV_SYMBOL_NEW_LINE)?;
 
             (input, send, clear, complete)
@@ -254,9 +253,8 @@ impl Terminal {
         })
     }
 
-    /// The button that interrupts the command that runs. It is hidden until the
-    /// shell first selects a task: a shell without this control never does, and
-    /// the button could never work.
+    /// The button that interrupts the command that runs. It is hidden while the
+    /// shell selects no task. A shell without this control never selects one.
     ///
     /// # Safety
     /// `parent` must be live and the caller must hold the LVGL lock.
@@ -268,26 +266,29 @@ impl Terminal {
                 button,
                 lvgl::lv_theme_shadcn_variant_t_LV_THEME_SHADCN_VARIANT_OUTLINE,
             );
-            lvgl::lv_obj_add_state(button, lvgl::lv_state_t_LV_STATE_DISABLED);
             lvgl::lv_obj_add_flag(button, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
             Ok(button)
         }
     }
 
-    /// Enable Stop while a task is selected. In raw mode, the program reads the
-    /// keys and no key interrupts it, so Stop is disabled too.
+    /// While a task is selected, Stop is in the place of the completion button,
+    /// which has no use then. In raw mode, the program reads the keys and no key
+    /// interrupts it, so Stop is disabled.
     ///
     /// # Safety
     /// The window must be open and the caller must hold the LVGL lock.
     #[cfg(feature = "terminal-interrupt")]
     unsafe fn update_stop_button(inner: &Inner) {
-        let enabled = inner.foreground.is_some() && inner.command_input.attributes().is_canonical();
+        let running = inner.foreground.is_some();
+        let raw = !inner.command_input.attributes().is_canonical();
         unsafe {
-            if enabled {
-                lvgl::lv_obj_remove_state(inner.stop, lvgl::lv_state_t_LV_STATE_DISABLED);
-            } else {
-                lvgl::lv_obj_add_state(inner.stop, lvgl::lv_state_t_LV_STATE_DISABLED);
-            }
+            lvgl::lv_obj_set_flag(inner.stop, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN, !running);
+            lvgl::lv_obj_set_flag(
+                inner.complete,
+                lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN,
+                running,
+            );
+            lvgl::lv_obj_set_state(inner.stop, lvgl::lv_state_t_LV_STATE_DISABLED, raw);
         }
     }
 
@@ -301,12 +302,7 @@ impl Terminal {
         Self::check_open(&inner)?;
         inner.foreground = foreground;
         // SAFETY: the window is open and `_lock` holds the graphics lock.
-        unsafe {
-            if inner.foreground.is_some() {
-                lvgl::lv_obj_remove_flag(inner.stop, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
-            }
-            Self::update_stop_button(&inner);
-        }
+        unsafe { Self::update_stop_button(&inner) };
         Ok(())
     }
 
