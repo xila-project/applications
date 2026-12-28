@@ -16,7 +16,10 @@ workspace = true
 post-quantum-key-exchange = ["sunset-async/mlkem"]
 
 [dependencies]
-drivers_core = { workspace = true, features = ["terminal", "terminal_interrupt"] }
+drivers_core = { workspace = true, features = [
+  "terminal",
+  "terminal_interrupt",
+] }
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 embedded-i18n = { workspace = true }
