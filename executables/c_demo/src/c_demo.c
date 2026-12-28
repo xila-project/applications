@@ -158,8 +158,17 @@ int32_t c_demo_main(const XilaStartup *startup) {
     cursor = append_str(cursor, limit, " ns)\n");
     PRINT_LINE(line, cursor);
 
+    /* The root of the program is the root directory of the system. `HOME` names the
+       directory of the user. A path below the root has no leading slash. */
+    static const char note_name[] = "/c-demo.txt";
+    size_t home_length = 0;
+    CHECK(system_table->env_get(startup->process, "HOME", 4, line,
+                                sizeof(line) - sizeof(note_name), &home_length));
+    cursor = append_str(line + home_length, limit, note_name);
+    const char *path = line;
+    while (*path == '/') ++path;
     XilaFile *file = NULL;
-    CHECK(system_table->file_open(startup->home, "c-demo.txt", 10,
+    CHECK(system_table->file_open(startup->root, path, (size_t)(cursor - path),
         XILA_OPEN_READ | XILA_OPEN_WRITE | XILA_OPEN_CREATE | XILA_OPEN_TRUNCATE, &file));
     static const char contents[] = "A file written through Xila's C ABI.\n";
     status = write_all(system_table, file, contents, sizeof(contents) - 1);

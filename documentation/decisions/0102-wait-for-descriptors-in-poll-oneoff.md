@@ -40,8 +40,8 @@ Core has a readiness probe for each open file (`SynchronousFile::readiness`) and
 
 ## Consequences
 
-- The TCP client, the MQTT client and the terminal have no probe. A blocking read of these devices waits correctly after the event. A guest that sets `NONBLOCK` must still sleep between its attempts, so the guest modules `wasm::tcp` and `wasm::mqtt` keep their intervals of 10 and 50 milliseconds.
-- `CharacterDevice::readiness` in Core receives no context of the opening. The TCP client and the MQTT client have one connection for each opening, so they cannot give a probe before that interface changes ([Core #1644](https://github.com/xila-project/core/issues/1644)).
+- The terminal has no probe. A blocking read of this device waits correctly after the event. A guest that sets `NONBLOCK` must still sleep between its attempts.
+- The TCP client and the MQTT client have a probe for each opening ([Core #1664](https://github.com/xila-project/core/pull/1664)), so a wait for these devices ends when data arrives or the connection ends. The guest modules `wasm::tcp` and `wasm::mqtt` do not wait in this way. They keep their intervals of 10 and 50 milliseconds.
 - On WAMR, `poll_oneoff` in the start function still traps, as for a clock.
 
 ## References

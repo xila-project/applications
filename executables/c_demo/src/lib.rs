@@ -40,7 +40,7 @@ mod linked {
 
     use alloc::{boxed::Box, string::String, vec::Vec};
     use core::num::NonZeroUsize;
-    use executable::{ExecutableTrait, LinkedHome, LinkedOptions, Standard};
+    use executable::{ExecutableTrait, LinkedOptions, Standard};
 
     // Debug host builds need extra headroom for the ABI call chain; embedded
     // firmware runs optimized builds with tighter RAM budgets.
@@ -64,8 +64,9 @@ mod linked {
 
     /// Run the linked C program as a native process on the calling task.
     ///
-    /// The program gets the user's home with read and write rights and runs on
-    /// its own stackful coroutine, so dropping the returned future cancels it
+    /// The program gets the root directory of the system with read and write
+    /// rights, and writes its note in the home of the user. It runs on its own
+    /// stackful coroutine, so dropping the returned future cancels it
     /// safely even while it is suspended in a blocking call.
     pub async fn main(
         standard: Standard<'static>,
@@ -78,9 +79,7 @@ mod linked {
         unsafe {
             executable::run_linked(
                 c_demo_main,
-                LinkedOptions::new()
-                    .stack_size(STACK_SIZE)
-                    .home(LinkedHome::User),
+                LinkedOptions::new().stack_size(STACK_SIZE),
                 standard,
                 arguments,
             )

@@ -11,6 +11,10 @@ keyboard, media remote and mouse toward the connected computer. The
 connection state comes from the `GET_STATUS` control command of the same
 node.
 
+Only root and the members of the group `sudo` can open this node. For another
+user, the message "The emulation device failed" shows and every control stays
+disabled.
+
 ## Screen
 
 - **Header:** the application title and the connection state of the device:

@@ -4,6 +4,10 @@ use xila::graphics::{FileBrowser, FileBrowserStatus, Manager, get_file_browser_c
 
 pub enum Selection<'a> {
     Confirm(&'a str),
+    /// Confirm the path of an existing file in the save mode, then click "Replace".
+    // Only the tests that save over a file use it.
+    #[allow(dead_code)]
+    Replace(&'a str),
     Reject(&'a str),
     Cancel(&'a str),
 }
@@ -26,6 +30,37 @@ unsafe fn find(
     }
 }
 
+/// Click "Replace" in the question of the browser. Core creates the question after the
+/// event that confirms the path, so wait for it.
+///
+/// # Safety
+/// `picker` is a live file browser until its question has an answer.
+async unsafe fn answer_replace(manager: &Manager, picker: *mut lvgl::lv_obj_t) {
+    for _ in 0..400 {
+        {
+            let _lock = manager.synchronous_lock();
+            unsafe {
+                let last = lvgl::lv_obj_get_child(picker, -1);
+                if core::ptr::eq(
+                    lvgl::lv_obj_get_class(last),
+                    &lvgl::lv_msgbox_backdrop_class,
+                ) {
+                    // The buttons are "Cancel" and "Replace".
+                    let footer = lvgl::lv_msgbox_get_footer(lvgl::lv_obj_get_child(last, 0));
+                    lvgl::lv_obj_send_event(
+                        lvgl::lv_obj_get_child(footer, 1),
+                        lvgl::lv_event_code_t_LV_EVENT_CLICKED,
+                        core::ptr::null_mut(),
+                    );
+                    return;
+                }
+            }
+        }
+        xila::task::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("The file browser did not ask to replace the file");
+}
+
 /// Edit the browser's path and use the same event as Enter, or click Cancel.
 /// Check the result while the graphics lock still excludes the guest.
 pub async fn select(manager: &Manager, initial: &str, selection: Selection<'_>) {
@@ -34,6 +69,7 @@ pub async fn select(manager: &Manager, initial: &str, selection: Selection<'_>) 
             .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
             .await
             .unwrap() as *mut lvgl::lv_obj_t;
+        let mut question = None;
         {
             let _lock = manager.synchronous_lock();
             unsafe {
@@ -50,6 +86,7 @@ pub async fn select(manager: &Manager, initial: &str, selection: Selection<'_>) 
                     assert!(!path.is_null(), "Expected the picker to start at {initial}");
                     let input = match selection {
                         Selection::Confirm(input)
+                        | Selection::Replace(input)
                         | Selection::Reject(input)
                         | Selection::Cancel(input) => CString::new(input).unwrap(),
                     };
@@ -90,9 +127,16 @@ pub async fn select(manager: &Manager, initial: &str, selection: Selection<'_>) 
                     // SAFETY: the class check identifies a live FileBrowser, and
                     // the lock protects access until the end of this block.
                     assert_eq!((*picker.cast::<FileBrowser>()).status(), expected);
-                    return;
+                    if !matches!(selection, Selection::Replace(_)) {
+                        return;
+                    }
+                    question = Some(picker);
                 }
             }
+        }
+        if let Some(picker) = question {
+            // SAFETY: the browser stays until its question has an answer.
+            return unsafe { answer_replace(manager, picker).await };
         }
         xila::task::sleep(Duration::from_millis(5)).await;
     }

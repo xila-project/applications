@@ -272,6 +272,30 @@ fn only_the_console_forgives_an_account_without_a_password() {
 }
 
 #[test]
+fn the_derivation_without_a_record_yields_as_often_as_core() {
+    let password = alloc::format!("{:?}", std::time::Instant::now());
+    let mut derivation = core::pin::pin!(derive_for_nothing(&password, Duration::ZERO));
+    let mut context = core::task::Context::from_waker(core::task::Waker::noop());
+    let mut yields = 0;
+    while derivation.as_mut().poll(&mut context).is_pending() {
+        yields += 1;
+    }
+    // Core yields before iteration 64 and each 64th one after it, up to 1984.
+    assert_eq!(yields, 31);
+}
+
+#[test]
+fn the_derivation_without_a_record_computes_pbkdf2() {
+    // Longer than a block of SHA-256, so that HMAC hashes the password first.
+    let password = alloc::format!("{:?}", std::time::Instant::now()).repeat(3);
+    assert!(password.len() > 64);
+    let salt: [u8; 32] = core::array::from_fn(|index| password.as_bytes()[index]);
+    let mut expected = [0; 32];
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &salt, ITERATIONS, &mut expected);
+    assert_eq!(*task::block_on(derive(&password, &salt)), expected);
+}
+
+#[test]
 fn the_derivation_has_the_iterations_of_the_records() {
     let records =
         authentication::offline::create_account_records("alice", "password", [0; 16], false)

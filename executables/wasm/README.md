@@ -603,8 +603,10 @@ Unsupported clocks return errors. A closed descriptor, or one without the
 necessary right or access mode, gives an event with its error, not an error of
 the call. A pipe reports the number of bytes that wait in it. For all other
 descriptors this number is zero, which means that the host does not know it.
-A device without a readiness probe, such as the TCP client, is always ready, so
-a guest that sets `NONBLOCK` on it must still sleep between its attempts
+The TCP client and the MQTT client have a readiness probe: a wait for them ends
+when data arrives or the connection ends. A device without a probe, such as the
+terminal, is always ready, so a guest that sets `NONBLOCK` on it must still
+sleep between its attempts
 ([record 0102](../../documentation/decisions/0102-wait-for-descriptors-in-poll-oneoff.md)).
 The startup-clock implementation follows the existing Xila time manager; it is
 not an independent hardware monotonic-clock source.

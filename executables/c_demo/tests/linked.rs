@@ -151,7 +151,7 @@ async fn linked_c_demo_prints_and_writes_its_home_file() {
     assert!(out.contains("realtime: "), "{out}");
     assert!(out.contains(NOTE), "{out}");
     assert_eq!(read_all(virtual_file_system, task, "/single.err").await, "");
-    // The program wrote its note in the home it was granted.
+    // The program wrote its note in the home of its user.
     let note = read_all(virtual_file_system, task, "/users/administrator/c-demo.txt").await;
     assert_eq!(note, NOTE);
 }

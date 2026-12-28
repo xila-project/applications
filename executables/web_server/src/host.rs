@@ -94,11 +94,12 @@ impl<'a> Host<'a> {
         unsafe { (self.table.file_write)(stream, bytes, length, &mut written) };
     }
 
-    /// The home of the user of the service. The handle belongs to the host.
+    /// The directory where the paths of the program start. The service supervisor
+    /// makes it the home of the user of the service. The handle belongs to the host.
     pub(crate) fn home(self) -> Option<Directory<'a>> {
-        (!self.startup.home.is_null()).then_some(Directory {
+        (!self.startup.root.is_null()).then_some(Directory {
             host: self,
-            pointer: self.startup.home,
+            pointer: self.startup.root,
             is_owned: false,
         })
     }

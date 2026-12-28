@@ -12,12 +12,14 @@ The Rust entry is the `native-linked` runner of `xila-executable`:
 `executable::run_linked` starts the unique `c_demo_main` C entry as a full
 native process on a dedicated stackful coroutine of the calling task (64 KiB on
 desktop hosts, 16 KiB on bare metal), with the process capability, the standard
-streams of the caller and READ | WRITE on the user's home. Dropping the future
+streams of the caller and READ | WRITE on the root directory of the system. The
+file permissions of the user are the limit. Dropping the future
 cancels the program safely, even while it is suspended in a blocking call: the
 coroutine stack is freed and the host state closes every handle the program
 still held. The entry checks the startup and system table headers, calls through
 `startup->system_table`, and closes the file it opens. It leaves borrowed
-capabilities with the host. `c-demo.txt` in the user's home is overwritten on each run.
+capabilities with the host. It reads `HOME` and overwrites `c-demo.txt` in that
+directory on each run.
 
 `build.rs` uses `cc` and the generated ABI header supplied through
 `DEP_XILA_ABI_APPLICATION_INCLUDE`. C11 warnings are errors. A target C
