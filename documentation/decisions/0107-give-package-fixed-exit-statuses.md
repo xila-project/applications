@@ -15,14 +15,17 @@ A program on a computer installs a package over the console of a device ([Core r
 - **Statuses.** `package` has seven statuses for errors. The README of the crate has the table. A number exists only if the person does something else because of it.
 - **Contract.** The numbers do not change after release 0.1. A later version can add a number, so a program treats a number that it does not know as 1.
 - **Consent.** The status 7 is only for services that the administrator can accept with `--allow-services`. A capability or a service that the firmware does not support has the status 6, because no option helps.
+- **Later versions.** A device of release 0.1 keeps its installer until an update of its firmware. A root, an index, an entry or a manifest of a later format, and a signature of a later suite, thus have the status 6. The signature of a later suite can be longer than each known signature, so a signature above the limit has the status 6 too.
 - **Source of the status.** The installer gives its problems as texts, as in record 0100. One table maps a short part of a text to a status, and the first part that agrees counts. The text of a full storage is translated, so the code gets it from the error kind of Core.
-- **Protection of the table.** Each part has a space, so the name of a package cannot select a status. The tests compare the parts with the constants of the installer, with the errors of the package manager library and with commands that fail.
-- **Trust.** The status is a hint for the person and does not permit anything. A wrong status cannot install a package, because the installation already failed.
+- **Form of the messages.** A message about a file that must not be installed contains ` rejected: `. A message about a file that needs another device or firmware contains `not supported: `. A new message with one of these forms needs no line in the table.
+- **Protection of the table.** Only the first line of a text counts. The registry writes the reason of a withdrawal, so this reason has its own line. Each part has a space or a capital letter, so the name of a package cannot select a status. The path of a file and an option can, because they can have each character. The tests fail if a line of the table is missing. They compare the parts with the messages of the installer, with the errors of the package manager library and with commands that fail.
+- **Trust.** The status is a hint for the person and does not permit anything. A wrong status cannot install a package. An error does not prove that nothing changed: the installer can put the package in place and then fail to give it its services. A program reads the origin record of the package to know the installed version.
+- **Recovery.** `package recover` ends with an error if it did not recover the services of a package. The other commands only report this problem, so that a removal can free space.
 
 ## Impact on the design priorities
 
 - RAM: no static RAM.
-- Flash memory: 480 bytes for `thumbv7em-none-eabihf`, measured with the size probe (`installer`: 301,972 bytes before, 302,452 after). With `package-services` it is 480 bytes (317,916 to 318,396), and with `fleet-report` 424 bytes (332,892 to 333,316).
+- Flash memory: 88 bytes for `thumbv7em-none-eabihf`, measured with the size probe (`installer`: 301,972 bytes before, 302,060 after). With `package-services` it is 336 bytes (317,916 to 318,252). With `fleet-report` the firmware is 64 bytes smaller (332,892 to 332,828). The table needs more flash memory, and the messages about a damaged archive share one text.
 - CPU time: one search in the text of a problem, only after an error.
 - Security: no check changes.
 
@@ -36,4 +39,6 @@ A program on a computer installs a package over the console of a device ([Core r
 ## Consequences
 
 - A person who changes a message of the installer must keep its part, or change the table. The tests fail otherwise.
+- A damaged archive has one text for each kind of damage. The text does not name the wrong block.
+- A key of a later suite in a registry entry or in the root has the status 5. The package manager library gives the same error for this key and for a damaged one.
 - `upgrade --all` ends with 1 if one package fails, because the packages can have different problems.

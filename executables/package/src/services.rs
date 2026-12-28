@@ -440,6 +440,15 @@ pub async fn pending(storage: &mut VirtualStorage) -> Result<Vec<String>, String
     Ok(packages.map(String::from).collect())
 }
 
+const RECOVERED: &str = "Recovered the services of ";
+
+/// Take the first problem of [`recover`] out of its report.
+pub fn take_problem(session: &mut Session) -> Option<String> {
+    let mut lines = session.report.iter();
+    let index = lines.position(|line| !line.starts_with(RECOVERED))?;
+    Some(session.report.remove(index))
+}
+
 /// Finish each interrupted change, after the recovery of the bundles. A failure
 /// is only reported, so that `package remove` can still free space.
 pub async fn recover(session: &mut Session) {
@@ -460,8 +469,8 @@ pub async fn recover(session: &mut Session) {
             crate::fleet::RESTART_NEEDED.store(true, portable_atomic::Ordering::Relaxed);
         }
         session.report.push(match finished {
-            Ok(()) => format!("Recovered the services of {package}."),
-            Err(problem) => format!("Cannot recover the services of {package}: {problem}"),
+            Ok(()) => format!("{RECOVERED}{package}."),
+            Err(problem) => format!("cannot recover the services of {package}: {problem}"),
         });
     }
 }

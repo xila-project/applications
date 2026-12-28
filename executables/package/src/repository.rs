@@ -21,15 +21,16 @@ use xila::{
 use xila_package_manager::installation::{self, Mode, Storage};
 use xila_package_manager::trust::{self, PolicyFloor, SignedRotation, TrustedRoot};
 use xila_package_manifest::{
-    INDEX_PATH, Index, MAX_DEVICE_INDEX_BYTES, MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, NamedKey,
-    ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, ROOT_PATH, RegistryEntry, Repository,
-    SIGNATURE_SUFFIX, Suite, SuitePolicy, TRUST_FORMAT_VERSION, decode_public_key,
-    decode_repository, decode_rotation, decode_sha256, encode_public_key, index_packages,
-    index_versions, root_version_path,
+    INDEX_FORMAT_VERSION, INDEX_PATH, Index, MAX_DEVICE_INDEX_BYTES, MAX_MANIFEST_BYTES,
+    MAX_ROTATION_BYTES, NamedKey, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin, ROOT_PATH,
+    RegistryEntry, Repository, SIGNATURE_SUFFIX, Suite, SuitePolicy, TRUST_FORMAT_VERSION,
+    decode_public_key, decode_repository, decode_rotation, decode_sha256, encode_public_key,
+    index_packages, index_versions, root_version_path,
 };
 use xila_package_verification::{ContentVerifier, MAX_SIGNATURE_BYTES, SuitePublicKey};
 
 use crate::{
+    exit_status::contains,
     http::{self, Sink},
     install,
     transaction::{LAYOUT, Session, VirtualStorage},
@@ -388,9 +389,12 @@ async fn read_registry_file(
         return http::get_bytes(vfs, task, &repository.file_url(path), limit).await;
     };
     let path = format!("{files}/{path}");
-    read_file(vfs, task, &path, limit)
-        .await?
-        .ok_or_else(|| format!("{}: {path} is missing", repository.name))
+    read_file(vfs, task, &path, limit).await?.ok_or_else(|| {
+        format!(
+            concat!("{}: ", text!(registry_file), "{}"),
+            repository.name, path
+        )
+    })
 }
 
 async fn fetch_signed(
@@ -416,47 +420,67 @@ async fn fetch_signed(
         &format!("{path}{SIGNATURE_SUFFIX}"),
         signature_limit,
     )
-    .await?;
-    Suite::from_signature(&signature).map_err(|_| {
-        format!(
-            concat!("{}: {}", text!(rejected), "invalid signature encoding"),
-            repository.name, path
-        )
+    .await
+    .map_err(|problem| {
+        // The signature of a later suite can be longer than each known one.
+        if contains(&problem, LARGER) {
+            not_supported(&repository.name, path, problem)
+        } else {
+            problem
+        }
     })?;
+    Suite::from_signature(&signature)
+        .map_err(|problem| rejected(&repository.name, path, problem))?;
     Ok((bytes, signature))
 }
 
-pub(crate) fn rejected(repository: &str, path: &str, problem: trust::Error) -> String {
+/// The part of the message about a file or a response above its limit.
+const LARGER: &[u8] = b" larger than ";
+
+/// Why this version of the installer cannot read `path`.
+fn not_supported(repository: &str, path: &str, problem: impl core::fmt::Display) -> String {
+    format!("{repository}: {path} not supported: {problem}")
+}
+
+pub(crate) fn rejected(repository: &str, path: &str, problem: impl core::fmt::Display) -> String {
     format!(
         concat!("{}: {}", text!(rejected), "{}"),
         repository, path, problem
     )
 }
 
-/// The versions in a `root.json` that is not authenticated.
+/// The versions in a root or an index that is not authenticated.
 #[derive(Deserialize)]
-struct RootHeader {
+struct Header {
     format_version: u32,
     version: Option<u64>,
 }
 
-impl RootHeader {
+impl Header {
     fn read(root: &[u8]) -> Option<Self> {
         miniserde::json::from_str(core::str::from_utf8(root).ok()?).ok()
     }
 }
 
-/// Why `root.json` was refused. A root of another format fails the signature
-/// check or the parser first, so name the two formats instead. The document
+/// Why the root or the index was refused. A document of another format fails the
+/// signature check or the parser first, so name the two formats instead. The document
 /// is not authenticated here: its format version only selects the message.
-fn root_rejected(repository: &str, root: &[u8], problem: trust::Error) -> String {
-    match RootHeader::read(root) {
-        Some(RootHeader { format_version, .. }) if format_version != TRUST_FORMAT_VERSION => {
-            format!(
-                "{repository}: {ROOT_PATH} has format {format_version}, but this system reads only format {TRUST_FORMAT_VERSION}; the repository or the system needs an update"
-            )
-        }
-        _ => rejected(repository, ROOT_PATH, problem),
+fn document_rejected(
+    repository: &str,
+    path: &str,
+    format: u32,
+    document: &[u8],
+    problem: trust::Error,
+) -> String {
+    match Header::read(document) {
+        Some(Header { format_version, .. }) if format_version != format => not_supported(
+            repository,
+            path,
+            format_args!(
+                "it has format {format_version}, but this system reads only format {format}; the repository or the system needs an update"
+            ),
+        ),
+        _ => rejected(repository, path, problem),
     }
 }
 
@@ -468,9 +492,10 @@ fn pinned_key(repository: &Repository) -> Result<SuitePublicKey, String> {
         .root_key_bytes()
         .map_err(|_| format!("{}: invalid root key", repository.name))?;
     if !cfg!(feature = "slh-dsa-sha2-128s") && key.suite() != Suite::Ed25519 {
-        return Err(format!(
-            "{}: this system cannot verify the signature suite of the root key",
-            repository.name
+        return Err(not_supported(
+            &repository.name,
+            "root key",
+            "this system cannot verify its signature suite",
         ));
     }
     Ok(key)
@@ -532,10 +557,19 @@ pub async fn prepare(
         Some(key) => (state.verify_root(&bytes, &signature), key),
         None => match TrustedRoot::first_use(&bytes, &signature) {
             Ok((trusted, key)) => (Ok(trusted), key),
-            Err(problem) => return Err(root_rejected(name, &bytes, problem)),
+            Err(problem) => {
+                return Err(document_rejected(
+                    name,
+                    ROOT_PATH,
+                    TRUST_FORMAT_VERSION,
+                    &bytes,
+                    problem,
+                ));
+            }
         },
     };
-    let trusted = trusted.map_err(|e| root_rejected(name, &bytes, e))?;
+    let trusted =
+        trusted.map_err(|e| document_rejected(name, ROOT_PATH, TRUST_FORMAT_VERSION, &bytes, e))?;
     state.repository.root_key = encode_public_key(&key);
     state.accept(&trusted);
     Ok(Pending {
@@ -600,10 +634,10 @@ async fn synchronize_root(
     let accepted = state.repository.root_version;
     if result.as_ref().err() == Some(&trust::Error::InvalidSignature)
         && accepted != 0
-        && let Some(RootHeader {
+        && let Some(Header {
             format_version: TRUST_FORMAT_VERSION,
             version: Some(current),
-        }) = RootHeader::read(&root)
+        }) = Header::read(&root)
     {
         // The server chooses `current`, but each step needs a new signature,
         // so it cannot make this loop longer than the chain of signed roots.
@@ -632,7 +666,8 @@ async fn synchronize_root(
         }
         result = state.verify_root(&root, &signature);
     }
-    let trusted = result.map_err(|e| root_rejected(&name, &root, e))?;
+    let trusted =
+        result.map_err(|e| document_rejected(&name, ROOT_PATH, TRUST_FORMAT_VERSION, &root, e))?;
     state.accept(&trusted);
     Ok(trusted)
 }
@@ -692,7 +727,7 @@ async fn synchronize(
                 trust::Error::Expired => "; compare the clock of this device with `date`",
                 _ => "",
             };
-            rejected(name, INDEX_PATH, e) + hint
+            document_rejected(name, INDEX_PATH, INDEX_FORMAT_VERSION, &index, e) + hint
         })?;
     let index_changed = repository.index_version != index.version;
     repository.index_version = index.version;
@@ -806,7 +841,9 @@ async fn find(
             let problem = rejected(&repository.name, name, e);
             let reason = version.and_then(|version| trust::withdrawal(&index, name, version));
             return Err(match reason {
-                Some(reason) => format!("{problem}: {reason}"),
+                // The registry selects this text, so it has its own line: a program
+                // reads only the first one.
+                Some(reason) => format!("{problem}\n{reason}"),
                 None => problem,
             });
         }

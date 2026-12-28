@@ -788,16 +788,21 @@ change.
 | 0 | Success | |
 | 1 | A problem that has no number of its own | The text on standard error |
 | 2 | The storage or the code store is full | Remove an application |
-| 3 | Another package operation runs, or the recovery of an interrupted one failed | Try again |
-| 4 | The registry files expired or are older than the ones that the device accepted, or the clock has no time | Set the clock, and get the files again |
-| 5 | A signature, a key or a digest is not correct, or the registry withdrew the version | Do not install this file |
-| 6 | The package is not for this device, this firmware or this version of Xila | Select another version, or update the firmware |
+| 3 | Another package operation runs, or the recovery of an interrupted one failed | Try again. If the status stays, run `package recover` and read the text |
+| 4 | A local registry file is missing, the registry files expired or are older than the ones that the device accepted, or the clock has no time | Set the clock, and get the files again |
+| 5 | The archive is damaged or not complete, a signature, a key or a digest is not correct, or the registry withdrew the version | Do not install this file |
+| 6 | The package is not for this device, this firmware or this version of Xila, or a file has a later format or a later signature suite | Select another version, or update the firmware |
 | 7 | The package has services that the administrator must accept | Accept them with `--allow-services`, or stop |
 
 - These numbers do not change. A later version can add a number. A program
   treats a number that it does not know as 1.
 - `upgrade --all` and `list --upgradable` end with 1 if the check of a package
-  fails.
+  fails. A recovery that fails during `upgrade --all` or after an installation
+  has the status of its own problem, often 1, and not 3.
+- An error can come after the installation: "is installed, but not its
+  services". The new version is then in place, and its services do not start.
+  Run `package recover`. This command ends with an error if it cannot recover
+  the services.
 - The status helps to select a message. It is not a proof: read the origin
   record of the package after an installation.
 

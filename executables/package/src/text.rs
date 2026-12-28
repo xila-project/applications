@@ -15,16 +15,22 @@ macro_rules! text {
         "not found: "
     };
     (targets) => {
-        "package targets "
+        "package not supported: it targets "
     };
     (requires) => {
-        "package requires Xila "
+        "package not supported: it requires Xila "
     };
     (archive_rejected) => {
         "package rejected: "
     };
-    (verification) => {
-        "package verification failed: "
+    (not_supported) => {
+        "package not supported: it "
+    };
+    (interrupted) => {
+        "cannot recover the interrupted package operation: "
+    };
+    (registry_file) => {
+        "cannot find the registry file "
     };
     (create) => {
         "cannot create "

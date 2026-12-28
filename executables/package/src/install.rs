@@ -61,11 +61,19 @@ pub(crate) const CREATE_FILE: &str = "cannot create package file";
 pub(crate) const CREATE_STAGING: &str = "cannot create package staging directory";
 pub(crate) const WRITE_FAILED: &str = "package write failed";
 pub(crate) const WRITE_STALLED: &str = "package write stalled";
-pub(crate) const NOT_WASI: &str = "package is not a WASI Preview 1 application";
+pub(crate) const NOT_WASI: &str =
+    concat!(text!(not_supported), "is not a WASI Preview 1 application");
 #[cfg(not(feature = "package-services"))]
-pub(crate) const HAS_SERVICES: &str = "package has services, which this firmware cannot install";
-pub(crate) const PACKAGE_MISMATCH: &str = "package differs from its registry entry";
-pub(crate) const ARCHIVE_MISMATCH: &str = "archive size or SHA-256 differs from its registry entry";
+pub(crate) const HAS_SERVICES: &str = concat!(
+    text!(not_supported),
+    "has services, which this firmware cannot install"
+);
+pub(crate) const PACKAGE_MISMATCH: &str = "package rejected: it differs from its registry entry";
+pub(crate) const ARCHIVE_MISMATCH: &str =
+    "archive rejected: its size or SHA-256 differs from its registry entry";
+/// The archive ends too early, or it has no valid structure.
+pub(crate) const DAMAGED: &str = "package rejected: the archive is damaged or not complete";
+pub(crate) const NO_MANIFEST: &str = "package rejected: it does not start with its manifest";
 
 fn error(context: &str, detail: impl core::fmt::Display) -> String {
     format!("{context}: {detail}")
@@ -157,12 +165,17 @@ async fn next_block(file: &mut File<'_>, output: &mut [u8; BLOCKSIZE]) -> Result
             return if received == 0 {
                 Ok(false)
             } else {
-                Err("truncated TAR block".into())
+                Err(DAMAGED.into())
             };
         }
         received += n;
     }
     Ok(true)
+}
+
+/// Why the library refuses the contents of an archive.
+pub(crate) fn refused(problem: impl core::fmt::Debug) -> String {
+    format!(concat!(text!(archive_rejected), "{:?}"), problem)
 }
 
 async fn close_output(
@@ -201,11 +214,9 @@ async fn read_public_key(
     path: &str,
 ) -> Result<SuitePublicKey, String> {
     let raw = read_bounded(vfs, task, path, MAX_PUBLIC_KEY_BYTES).await?;
-    let key = SuitePublicKey::from_bytes(&raw)
-        .map_err(|_| "invalid suite-tagged public key".to_string())?;
-    key.validate()
-        .map_err(|_| "invalid or unsupported trusted public key".to_string())?;
-    Ok(key)
+    SuitePublicKey::from_bytes(&raw)
+        .and_then(|key| key.validate().map(|()| key))
+        .map_err(|problem| format!("invalid public key: {problem}"))
 }
 
 pub(crate) const fn running_xila_version() -> XilaVersion {
@@ -255,7 +266,7 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     }
     let mut has_program = false;
     for file in manifest.files() {
-        let file = file.map_err(|e| format!("invalid package manifest: {e:?}"))?;
+        let file = file.map_err(refused)?;
         // Without its services, the package installs but does not work.
         #[cfg(not(feature = "package-services"))]
         if file.path.starts_with("services/") && file.path.ends_with(".json") {
@@ -331,13 +342,10 @@ impl Blocks<'_> {
             }
             self.hasher
                 .update(&self.block)
-                .map_err(|_| "archive too large".to_string())?;
+                .map_err(|_| DAMAGED.to_string())?;
             // The verifier returns the bytes of a declared file only after
             // it verified the signature of the manifest.
-            let chunk = self
-                .verifier
-                .extract(&self.block)
-                .map_err(|e| format!(concat!(text!(archive_rejected), "{:?}"), e))?;
+            let chunk = self.verifier.extract(&self.block).map_err(refused)?;
             if let Some(chunk) = chunk {
                 return Ok(Some(Part {
                     first: chunk.first,
@@ -388,7 +396,7 @@ async fn extract(
                     let manifest = blocks
                         .verifier
                         .manifest()
-                        .ok_or_else(|| "package manifest is missing".to_string())?;
+                        .ok_or_else(|| DAMAGED.to_string())?;
                     check_compatibility(manifest, RUNNING_TARGET)?;
                     #[cfg(feature = "stored-native-programs")]
                     if is_native(manifest.target()) {
@@ -408,13 +416,13 @@ async fn extract(
                     && blocks.block[..part.length]
                         .starts_with(&xila::native_loader::StoredRecord::MAGIC)
                 {
-                    return Err("package contains a record of the code store".into());
+                    return Err("package rejected: it contains a record of the code store".into());
                 }
                 if part.first {
                     let file = blocks
                         .verifier
                         .declared_file()
-                        .ok_or_else(|| "package file is not declared".to_string())?;
+                        .ok_or_else(|| DAMAGED.to_string())?;
                     #[cfg(feature = "stored-native-programs")]
                     if let Some(programs) = &mut programs
                         && is_program(&file.path)
@@ -433,18 +441,13 @@ async fn extract(
                     }
                     active = Some(open_target(vfs, task, staging, &file.path).await?);
                 }
-                let output = active
-                    .as_mut()
-                    .ok_or_else(|| "package data without an open file".to_string())?;
+                let output = active.as_mut().ok_or_else(|| DAMAGED.to_string())?;
                 write_all(output, &blocks.block[..part.length]).await?;
                 if part.last {
                     close_output(vfs, &mut active).await?;
                 }
             }
-            let manifest = blocks
-                .verifier
-                .finish()
-                .map_err(|e| format!(concat!(text!(verification), "{:?}"), e))?;
+            let manifest = blocks.verifier.finish().map_err(refused)?;
             if !checked {
                 // A package without files has no executable.
                 check_compatibility(&manifest, RUNNING_TARGET)?;
@@ -678,8 +681,10 @@ async fn developer_key(
     PackageKey::new(generation, key).map_err(|e| format!("unsupported developer key: {e:?}"))
 }
 
-pub(crate) const CAPABILITIES_REFUSED: &str =
-    "package requests capabilities; installation policy is not implemented";
+pub(crate) const CAPABILITIES_REFUSED: &str = concat!(
+    text!(not_supported),
+    "requests capabilities; installation policy is not implemented"
+);
 
 /// Where an archive comes from, and what authenticates it.
 pub enum Source<'a> {
@@ -874,22 +879,20 @@ pub async fn read_name_and_version(
         while next_block(&mut source, &mut block).await? {
             match parser
                 .parse_block(&block)
-                .map_err(|e| format!("TAR parsing failed: {e:?}"))?
+                .map_err(|_| DAMAGED.to_string())?
             {
                 Some(StreamEvent::Entry { filename, size, .. }) => {
-                    let path = filename.as_str().map_err(|_| "invalid TAR filename")?;
+                    let path = filename.as_str().map_err(|_| DAMAGED)?;
                     if path != MANIFEST_PATH || manifest.is_some() {
                         break;
                     }
                     if size > MAX_MANIFEST_BYTES {
-                        return Err("package manifest is too large".to_string());
+                        return Err("package rejected: its manifest is too large".to_string());
                     }
                     manifest = Some(Vec::with_capacity(size));
                 }
                 Some(StreamEvent::Data { data, remaining }) => {
-                    let bytes = manifest
-                        .as_mut()
-                        .ok_or_else(|| "package does not start with its manifest".to_string())?;
+                    let bytes = manifest.as_mut().ok_or_else(|| NO_MANIFEST.to_string())?;
                     bytes.extend_from_slice(data);
                     if remaining == 0 {
                         // The index takes the bytes: no second copy exists.
@@ -899,13 +902,13 @@ pub async fn read_name_and_version(
                             .map(|manifest| {
                                 (manifest.name().to_string(), manifest.version().to_string())
                             })
-                            .map_err(|e| format!("invalid package manifest: {e:?}"));
+                            .map_err(refused);
                     }
                 }
                 Some(StreamEvent::End) | None => {}
             }
         }
-        Err("package does not start with its manifest".to_string())
+        Err(NO_MANIFEST.to_string())
     }
     .await;
     let close = source
@@ -1098,7 +1101,7 @@ mod tests {
             if !accepted {
                 let problem = result.unwrap_err();
                 assert!(
-                    problem.contains(&format!("package targets {target}")),
+                    problem.contains(&format!("it targets {target}")),
                     "{problem}"
                 );
                 assert!(problem.contains(device), "{problem}");
@@ -1285,7 +1288,7 @@ mod tests {
                 "part of a block",
                 archive[..payload + 10].to_vec(),
                 1,
-                Some("truncated TAR block"),
+                Some("damaged or not complete"),
                 alloc::vec![manifest.clone(), hello(0)],
             ),
             (

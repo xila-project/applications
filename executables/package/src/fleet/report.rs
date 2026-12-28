@@ -75,12 +75,8 @@ const PROBLEMS: &[(Reason, &[&str])] = &[
     (
         Reason::VerificationFailed,
         &[
+            // Each refusal has this form, also the ones about an archive.
             text!(rejected),
-            text!(archive_rejected),
-            text!(verification),
-            install::PACKAGE_MISMATCH,
-            install::ARCHIVE_MISMATCH,
-            transaction::OTHER_ARCHIVE,
         ],
     ),
     (
@@ -416,6 +412,43 @@ mod tests {
             }
         }
         assert_eq!(reason(""), Reason::Failed);
+    }
+
+    /// The owner of a fleet compares the words of devices with different versions.
+    #[test]
+    fn each_refusal_keeps_its_word() {
+        use crate::repository::rejected;
+        use xila_package_manager::trust;
+        for (word, problem) in [
+            (Reason::Incompatible, install::NOT_WASI),
+            (Reason::Incompatible, concat!(text!(targets), "a")),
+            (Reason::Incompatible, concat!(text!(requires), "0.2")),
+            #[cfg(not(feature = "package-services"))]
+            (Reason::ServicesRefused, install::HAS_SERVICES),
+            (Reason::Failed, install::CAPABILITIES_REFUSED),
+            (
+                Reason::Failed,
+                "a: root.json not supported: it has format 4",
+            ),
+            (Reason::Failed, concat!("a: ", text!(registry_file), "b")),
+            (Reason::VerificationFailed, install::PACKAGE_MISMATCH),
+            (Reason::VerificationFailed, install::ARCHIVE_MISMATCH),
+            (Reason::VerificationFailed, transaction::OTHER_ARCHIVE),
+            (
+                Reason::VerificationFailed,
+                &install::refused(trust::Error::UnsupportedSuite),
+            ),
+            (
+                Reason::VerificationFailed,
+                &rejected("a", "root.json", trust::Error::UnsupportedSuite),
+            ),
+            (
+                Reason::DownloadFailed,
+                concat!("a: b not supported: ", text!(too_large), "65 bytes"),
+            ),
+        ] {
+            assert_eq!(reason(problem), word, "{problem}");
+        }
     }
 
     #[test]

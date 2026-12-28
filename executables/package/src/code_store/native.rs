@@ -56,7 +56,7 @@ impl Programs {
         let (index, store) = store.ok_or("the code store for native programs did not open")?;
         let mut needed = 0u64;
         for file in manifest.files() {
-            let file = file.map_err(|e| format!("invalid package manifest: {e:?}"))?;
+            let file = file.map_err(crate::install::refused)?;
             if is_program(&file.path) {
                 let extent = file.size.checked_next_multiple_of(BLOCK as u64);
                 needed = needed.saturating_add(extent.unwrap_or(u64::MAX));
@@ -162,7 +162,7 @@ impl Programs {
 
 async fn next(blocks: &mut Blocks<'_>) -> Result<Part, String> {
     let part = blocks.next().await?;
-    part.ok_or_else(|| "the package ends in a program".into())
+    part.ok_or_else(|| crate::install::DAMAGED.into())
 }
 
 impl Images {
