@@ -78,12 +78,19 @@ impl Terminal {
 /// after that gets the end of the input, and its writes fail.
 pub(crate) struct TerminalDevice {
     terminal: Mutex<CriticalSectionRawMutex, RefCell<Option<Arc<Terminal>>>>,
+    #[cfg(feature = "terminal-interrupt")]
+    task_manager: &'static xila::task::Manager,
 }
 
 impl TerminalDevice {
-    pub fn new(terminal: Arc<Terminal>) -> Self {
+    pub fn new(
+        terminal: Arc<Terminal>,
+        #[cfg(feature = "terminal-interrupt")] task_manager: &'static xila::task::Manager,
+    ) -> Self {
         Self {
             terminal: Mutex::new(RefCell::new(Some(terminal))),
+            #[cfg(feature = "terminal-interrupt")]
+            task_manager,
         }
     }
 
@@ -177,7 +184,9 @@ impl BaseOperations for TerminalDevice {
             REQUIRES_FULL_LINE_REDRAW::IDENTIFIER => Poll::Ready(Ok(())),
             #[cfg(feature = "terminal-interrupt")]
             SET_FOREGROUND_TASK::IDENTIFIER => match self.terminal() {
-                Some(terminal) => terminal.poll_foreground_task(context, task, input),
+                Some(terminal) => {
+                    terminal.poll_foreground_task(self.task_manager, context, task, input)
+                }
                 None => Poll::Ready(Err(Kind::BrokenPipe)),
             },
             GET_TERMINAL_ATTRIBUTES::IDENTIFIER | SET_TERMINAL_ATTRIBUTES::IDENTIFIER => {
@@ -202,6 +211,7 @@ impl Terminal {
     #[cfg(feature = "terminal-interrupt")]
     fn poll_foreground_task(
         &self,
+        task_manager: &'static xila::task::Manager,
         context: &mut Context,
         task: &TaskContext<'_>,
         input: &AnyByLayout,
@@ -213,7 +223,7 @@ impl Terminal {
         // The task manager checks that the caller can signal this task.
         let foreground = match generation {
             0 => None,
-            _ => match xila::task::get_instance().foreground_task(task, generation) {
+            _ => match task_manager.foreground_task(task, generation) {
                 Ok(foreground) => Some(foreground),
                 Err(error) => return Poll::Ready(Err(error.into())),
             },

@@ -865,7 +865,11 @@ mod setup_failure_tests {
         let windows = || manager.with_lvgl(|lvgl| manager.get_window_count(lvgl));
         let baseline_windows = windows().await.unwrap();
         let terminal = Arc::new(Terminal::new(manager).await.unwrap());
-        let node = TerminalDevice::new(terminal.clone());
+        let node = TerminalDevice::new(
+            terminal.clone(),
+            #[cfg(feature = "terminal-interrupt")]
+            xila::task::get_instance(),
+        );
         let mut device = DeviceContext::new_empty();
         node.open(&mut device).unwrap();
         let mut task = Context::from_waker(Waker::noop());
