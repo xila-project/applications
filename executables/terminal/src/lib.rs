@@ -100,8 +100,11 @@ async fn inner_main(
 ) -> Result<()> {
     let terminal = Arc::new(Terminal::new(graphics::ffi_manager()).await?);
     // The node needs a `'static` value. It is small, and it frees the terminal.
-    let device: &'static TerminalDevice =
-        Box::leak(Box::new(TerminalDevice::new(terminal.clone())));
+    let device: &'static TerminalDevice = Box::leak(Box::new(TerminalDevice::new(
+        terminal.clone(),
+        #[cfg(feature = "terminal-interrupt")]
+        context.task_manager,
+    )));
 
     let mut index = 0;
     let result = run_shell(task, &terminal, device, context, arguments, &mut index).await;
