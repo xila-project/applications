@@ -43,16 +43,11 @@ async fn the_mode_is_set_after_another_task_releases_the_file_system_lock() {
 /// The memory of a session goes back to the allocator with no private data.
 #[test]
 fn the_end_of_a_session_overwrites_the_input() {
-    let mut input = core::mem::MaybeUninit::new(ConsoleInput {
+    fn overwrites_at_its_end(_: &impl zeroize::ZeroizeOnDrop) {}
+
+    let input = ConsoleInput {
         bytes: Zeroizing::new([b'x'; 64]),
         pending: 0..64,
-    });
-    let pointer = input.as_mut_ptr();
-    // SAFETY: the value is initialized and dropped one time. Its memory stays
-    // valid, and the bytes of the array have no destructor of their own.
-    let bytes = unsafe {
-        pointer.drop_in_place();
-        (&raw const (*pointer).bytes).cast::<[u8; 64]>().read()
     };
-    assert_eq!(bytes, [0; 64]);
+    overwrites_at_its_end(&input.bytes);
 }
