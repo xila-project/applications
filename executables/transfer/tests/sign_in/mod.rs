@@ -30,6 +30,20 @@ impl Host {
     /// Start the responder as the login shell does: `task` is root, and it gives
     /// the frame of the `Hello` with the number 9.
     async fn connect(context: &'static ExecutableContext, task: TaskIdentifier) -> Self {
+        let mut line = [0; MAXIMUM_LINE];
+        let length = encode_frame(9, &HELLO, &mut line).unwrap();
+        let hello = std::str::from_utf8(&line[..length - 1]).unwrap();
+        Self::start(context, task, vec!["sign-in".into(), hello.into()], 9).await
+    }
+
+    /// Start `transfer` as root on a new console. `number` is the number of its
+    /// first answer.
+    async fn start(
+        context: &'static ExecutableContext,
+        task: TaskIdentifier,
+        arguments: Vec<String>,
+        number: u8,
+    ) -> Self {
         let file_system = context.virtual_file_system;
         let console = OpenConsole(Box::leak(Box::default()));
         // Each console has its own address, and thus its own path.
@@ -46,13 +60,10 @@ impl Host {
             open(AccessFlags::Write).await.unwrap(),
             open(AccessFlags::Write).await.unwrap(),
         );
-        let mut line = [0; MAXIMUM_LINE];
-        let length = encode_frame(9, &HELLO, &mut line).unwrap();
-        let hello = std::str::from_utf8(&line[..length - 1]).unwrap();
         let handle = execute_with(
             context,
             "/applications/executables/transfer",
-            vec!["sign-in".into(), hello.into()],
+            arguments,
             standard,
             None,
             Launch::default().with_identity(UserIdentifier::ROOT, GroupIdentifier::ROOT),
@@ -62,7 +73,7 @@ impl Host {
         Self {
             console,
             handle,
-            number: 9,
+            number,
             seen: 0,
         }
     }
@@ -587,6 +598,37 @@ async fn a_stop_request_ends_the_session_of_a_silent_host() {
         }
         assert!(host.silence().await < Duration::from_secs(5));
     }
+}
+
+/// The time limit of this session is 60 seconds. The end removes the temporary
+/// file of an upload.
+#[task::test]
+async fn a_stop_request_ends_the_session_of_transfer_serve() {
+    let (context, task) = initialize_accounts().await;
+    let (arguments, number) = (vec!["serve".into()], console_protocol::NO_REQUEST);
+    let mut host = Host::start(context, task, arguments, number).await;
+    assert_eq!(host.answer().await, [PRIVILEGED]);
+    host.request(Message::WriteBegin {
+        path: "/transfer-test/upload",
+        size: 2,
+        mode: None,
+    })
+    .await;
+    let temporary = async || {
+        let path = "/transfer-test/upload.transfer";
+        let file_system = context.virtual_file_system;
+        file_system
+            .get_statistics_for_task(task, &path)
+            .await
+            .is_ok()
+    };
+    assert!(temporary().await);
+    let children = context.task_manager.get_children(task).unwrap();
+    let session = *children.last().unwrap();
+    let signal = task::signal::Signal::Termination;
+    context.task_manager.send_signal(session, signal).unwrap();
+    assert!(host.silence().await < Duration::from_secs(5));
+    assert!(!temporary().await);
 }
 
 /// The locked state stays open longer than a signed-in session. In this one, an
