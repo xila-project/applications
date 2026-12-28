@@ -50,6 +50,30 @@ A screen without brightness control never turns off, so it never locks. The
 serial console is a separate session, and the lock does not cover it. Log out of
 the console, or prevent physical access to the port.
 
+## Notifications
+
+The `notifications` Cargo feature adds the queue `/devices/notifications`. The
+feature is off by default. A board that enables it must also call
+`graphical_shell::mount_notifications` one time as root, before it starts the
+services and the sessions. Each program and each service can then post a message for
+the user:
+
+```sh
+echo "2Rain in one hour" > /devices/notifications
+```
+
+The first digit is the level: 1 for an error, 2 for a warning and 3 for an
+information. The title follows, with at most 48 bytes. An optional text of at most
+128 bytes can follow after a line break.
+Only root can read the queue. It has six messages, with at most two for each
+program. The kernel adds the user and the program, so a program cannot use the name
+of a verified package. When the queue is full, a message of root, of a service or of
+a verified package replaces the oldest message that has none of these origins.
+
+The messages wait in the queue until the Shell reads them, also when the Shell starts
+again. A board without the feature has no node: a program that posts gets the error
+`NotFound`.
+
 ## Design decisions
 
 - [0034. Release the graphics lock before an await that can suspend](../../../documentation/decisions/0034-release-the-graphics-lock-before-a-suspension.md)
@@ -58,3 +82,4 @@ the console, or prevent physical access to the port.
 - [0056. Show the desk on a tap on the home indicator](../../../documentation/decisions/0056-show-the-desk-on-a-tap-on-the-home-indicator.md)
 - [0076. Keep rare graphical shell steps in blocks of their own](../../../documentation/decisions/0076-keep-rare-graphical-shell-steps-in-blocks-of-their-own.md)
 - [0094. Lock the session after the screen turned off](../../../documentation/decisions/0094-lock-the-session-after-the-screen-turned-off.md)
+- [0096. Queue and show notifications in the graphical shell](../../../documentation/decisions/0096-queue-and-show-notifications-in-the-graphical-shell.md)
