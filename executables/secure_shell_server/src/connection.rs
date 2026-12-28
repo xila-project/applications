@@ -45,7 +45,7 @@ use crate::{
         Allowance, Exhausted, KEY_EXCHANGE_LIMIT, MAXIMUM_CONNECTIONS, Places, REQUEST_LIMIT,
         SIGN_IN_LIMIT,
     },
-    session::{Session, SessionDevice},
+    session::{INPUT_CAPACITY, Session, SessionDevice},
     settings::{PASSWORDS_MARKER_PATH, is_marked, wait_for_stop},
 };
 
@@ -512,6 +512,7 @@ async fn serve_request(
         // The password of `sudo` can be in it.
         let mut buffer = Zeroizing::new([0; 64]);
         let mut program_reads = true;
+        let mut sent = 0usize;
         while let Ok(count @ 1..) = reader.read(&mut *buffer).await {
             active.set(true);
             let bytes = &buffer[..count];
@@ -554,7 +555,14 @@ async fn serve_request(
                 }
             };
             match select(session.send_input(bytes), limit).await {
-                Either::First(Ok(())) => program_reads = true,
+                Either::First(Ok(())) => {
+                    program_reads = true;
+                    sent = sent.saturating_add(bytes.len());
+                    // The queue is smaller, so a command without output runs.
+                    if sent > INPUT_CAPACITY {
+                        server.connections.places.borrow_mut().open(index);
+                    }
+                }
                 Either::First(Err(_)) => break,
                 // As a full terminal does, discard the bytes that remain.
                 Either::Second(()) if session.is_terminal() => program_reads = false,

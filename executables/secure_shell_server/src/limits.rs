@@ -259,7 +259,7 @@ impl Places {
         }
     }
 
-    /// The shell or the command wrote its first output.
+    /// The shell or the command wrote output, or it read input.
     pub(crate) fn open(&mut self, index: usize) {
         if let Some(place) = &mut self.places[index] {
             place.state = State::Open;
