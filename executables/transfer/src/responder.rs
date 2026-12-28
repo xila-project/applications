@@ -60,9 +60,31 @@ const LOCK_RETRIES: usize = 100;
 /// Suffix of the temporary file that a write fills before the rename.
 const TEMPORARY_SUFFIX: &str = ".transfer";
 
+/// The storage format number as text. The compiler makes it.
+const STORAGE_FORMAT: &str = {
+    const DIGITS: usize = xila_version::STORAGE_FORMAT.ilog10() as usize + 1;
+    const TEXT: [u8; DIGITS] = {
+        let mut text = [0; DIGITS];
+        let mut rest = xila_version::STORAGE_FORMAT;
+        let mut index = DIGITS;
+        while index > 0 {
+            index -= 1;
+            text[index] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+        }
+        text
+    };
+    match core::str::from_utf8(&TEXT) {
+        Ok(text) => text,
+        Err(_) => unreachable!(),
+    }
+};
+
 /// Identity of the firmware, from its build. The board build sets the
 /// environment variables. The host does not get a value that is not set.
-const IDENTITY: [(u8, Option<&str>); 7] = [
+const IDENTITY: [(u8, Option<&str>); 8] = [
+    // A number of the firmware and not of the volume, so it needs no sign-in.
+    (property::STORAGE_FORMAT, Some(STORAGE_FORMAT)),
     (property::BOARD, option_env!("XILA_BOARD")),
     (property::VERSION, Some(xila::about::get_version_string())),
     (property::COMMIT, xila::about::get_commit()),
@@ -624,6 +646,14 @@ impl Session<'_> {
             if let Some(value) = value {
                 self.send(&Message::Property { identifier, value }).await?;
             }
+        }
+        let context = self.standard.context;
+        if self.has_rights()
+            && let Ok(user) = context.task_manager.get_user(self.task)
+            && let Ok(value) = &context.users_manager.get_user_name(user)
+        {
+            let identifier = property::USER_NAME;
+            self.send(&Message::Property { identifier, value }).await?;
         }
         #[cfg(feature = "volume_statistics")]
         if self.has_rights()

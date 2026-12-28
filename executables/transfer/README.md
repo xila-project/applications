@@ -44,6 +44,8 @@ out.
 | Target | The Rust target of the build |
 | Flash layout | The `XILA_FLASH_LAYOUT` environment variable of the build |
 | Language | The `EMBEDDED_I18N_LOCALE` environment variable of the build, or `en` |
+| Number of the storage formats | `xila_version::STORAGE_FORMAT`. It belongs to the firmware and not to the volume |
+| Name of the user of the session, after the sign-in | The user of the task. A member of the group `sudo` who signed in with frames has a session of `root` |
 | Size and free space of the system volume | The file system, with the `volume_statistics` Cargo feature |
 
 The `volume_statistics` Cargo feature is off by default. It enables the feature
@@ -54,13 +56,13 @@ flash memory (calculated in decision record 0418 of Core).
 ## Sign-in
 
 Before the sign-in, a session has no right. It gives an answer to `Hello`,
-`Describe` without the storage values, `Authenticate`, `CreateFirstAccount` and
-`End`, and refuses each other request.
+`Describe` without the user and the volume, `Authenticate`,
+`CreateFirstAccount` and `End`, and refuses each other request.
 
 | State | Permitted requests |
 |---|---|
 | `AccountRequired`, `SignInRequired` | `Hello`, `Describe`, `Authenticate`, `CreateFirstAccount`, `End` |
-| `Disabled` (no marker file) | `Hello`, `Describe` without the storage values, `Enable`, `End` |
+| `Disabled` (no marker file) | `Hello`, `Describe` without the user and the volume, `Enable`, `End` |
 | `Unprivileged` | All except the sign-in requests. Write, remove and run are refused. |
 | `Privileged` | All except the sign-in requests |
 
@@ -71,7 +73,8 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
   number of the user and the new state, or only that the sign-in is refused.
 - `CreateFirstAccount` works only when the board has no account. The new account
   is a member of the group `sudo`, and the session is signed in with it. Only a
-  success writes a line to the system log.
+  success writes a line to the system log. An invalid name, or a password that
+  the login prompt cannot read, gets `InvalidRequest`.
 - A member of the group `sudo` has a session of root, as with
   `sudo transfer serve`. Another user has a session with their own identity.
 - `Enable` creates the marker file. Only a member of the group `sudo` can do

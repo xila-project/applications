@@ -284,26 +284,38 @@ async fn a_host_has_no_right_before_the_sign_in() {
 }
 
 #[task::test]
-async fn describe_gives_the_storage_only_after_the_sign_in() {
+async fn describe_gives_the_storage_and_the_user_only_after_the_sign_in() {
     let (context, task) = initialize_accounts().await;
-    let mut host = Host::connect(context, task).await;
-    host.answer().await;
-    let mut storage = Vec::new();
-    for _ in 0..2 {
-        let answers = host.describe().await;
-        let has = |wanted| {
-            answers
-                .iter()
-                .any(|answer| matches!(answer, Response::Property(identifier, _) if *identifier == wanted))
-        };
-        assert!(has(property::VERSION));
-        assert!(!format!("{answers:?}").contains("administrator"));
-        storage.push(has(property::STORAGE_SIZE) || has(property::STORAGE_FREE));
-        host.sign_in("administrator", testing::administrator_password())
-            .await;
+    let storage = cfg!(feature = "volume_statistics");
+    // A member of `sudo` has a session of root.
+    for (account, user) in [("administrator", "root"), ("guest", "guest")] {
+        let mut host = Host::connect(context, task).await;
+        host.answer().await;
+        for (user, storage) in [(None, false), (Some(user), storage)] {
+            let answers = host.describe().await;
+            let value = |wanted| {
+                answers.iter().find_map(|answer| match answer {
+                    Response::Property(identifier, value) if *identifier == wanted => {
+                        Some(value.as_str())
+                    }
+                    _ => None,
+                })
+            };
+            assert!(value(property::VERSION).is_some());
+            let format = xila_version::STORAGE_FORMAT.to_string();
+            assert_eq!(value(property::STORAGE_FORMAT), Some(format.as_str()));
+            assert_eq!(value(property::USER_NAME), user);
+            for identifier in [property::STORAGE_SIZE, property::STORAGE_FREE] {
+                assert_eq!(value(identifier).is_some(), storage);
+            }
+            if user.is_none() {
+                assert!(!format!("{answers:?}").contains(account));
+                host.sign_in(account, testing::administrator_password())
+                    .await;
+            }
+        }
+        host.end().await;
     }
-    assert_eq!(storage, [false, cfg!(feature = "volume_statistics")]);
-    host.end().await;
 }
 
 #[task::test]
@@ -547,12 +559,12 @@ async fn the_first_account_signs_in_and_no_second_one_follows() {
     let required = Response::Locked(SessionState::AccountRequired);
     assert_eq!(host.answer().await, std::slice::from_ref(&required));
     // The prompt cannot read a control character or the start of a frame.
-    for refused in &unreadable {
+    for refused in unreadable.iter().map(String::as_str).chain([""]) {
         let answer = host.request(create("alice", refused)).await;
         assert_eq!(code(&answer), FailureCode::InvalidRequest);
     }
     let answer = host.request(create("not a name", password)).await;
-    assert_eq!(code(&answer), FailureCode::Failed);
+    assert_eq!(code(&answer), FailureCode::InvalidRequest);
     assert_eq!(host.request(HELLO).await, required);
 
     // Two hosts at the same time: one account, and one refusal.
