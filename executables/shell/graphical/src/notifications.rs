@@ -40,8 +40,10 @@ const DURATION: u32 = 5_000;
 /// The same time for an error of a verified message. The limit lets the next
 /// messages appear.
 const ERROR_DURATION: u32 = 60_000;
+/// Lines of the title of a message.
+const MAXIMUM_TITLE_LINES: i32 = 2;
 /// Lines of the text of a message.
-const MAXIMUM_TEXT_LINES: i32 = 2;
+const MAXIMUM_TEXT_LINES: i32 = 3;
 
 pub(crate) struct Notifications {
     file: File<'static>,
@@ -238,7 +240,12 @@ unsafe fn fill(banner: Object, message: &Notification<'_>, body: Object) -> Resu
                 lvgl::LV_STATE_DEFAULT,
             );
         }
-        add_label(banner, message.title.into(), fonts::get_font_medium(), 1)?;
+        add_label(
+            banner,
+            message.title.into(),
+            fonts::get_font_medium(),
+            MAXIMUM_TITLE_LINES,
+        )?;
         if !message.text.is_empty() {
             add_label(
                 banner,
