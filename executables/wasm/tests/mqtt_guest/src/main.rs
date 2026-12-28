@@ -122,7 +122,7 @@ mod guest {
                 std::thread::sleep(Duration::from_millis(50));
             }
         };
-        service::run("guest", &broker, &|_| {}, serve, || {})
+        service::run("guest", &broker, 8, &|_| {}, serve, || {})
     }
 
     /// Reports the end of a session that no broker accepts.

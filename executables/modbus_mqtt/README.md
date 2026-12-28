@@ -188,10 +188,9 @@ A device can refuse a request with an exception:
 | `the device refused the request (exception 3)` | The device does not accept this group of addresses. |
 | `the device refused the request (exception 4)` or `6` | The device has a fault, or is busy. |
 
-The message `the broker refused the session` is about the user name, the password
-and the client identifier. Other messages about the broker end with an error
-number of Xila, for example `0x0402` when nothing listens on the port, and
-`0x010a` when no answer arrives in time.
+The messages about the broker name the reason, for example `the broker refused
+the session`, `no broker listens on this port` or `no answer`. The service writes
+the same reason only one time, until it connects.
 
 ## Limits
 

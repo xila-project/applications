@@ -168,6 +168,9 @@ pub enum Error<'a> {
     #[cfg(feature = "process-control")]
     FailedToStopTask(task::Error),
     AuthenticationWait,
+    /// A host sent this `Hello` frame at a login prompt.
+    #[cfg(feature = "console-management")]
+    ConsoleManagement(alloc::string::String),
     /// An account command failed in Core.
     #[cfg(feature = "account-commands")]
     AccountChangeFailed(authentication::Error),
@@ -284,6 +287,9 @@ impl Display for Error<'_> {
                     t!("errors.failed_to_restore_terminal_echo", arg0 = error)
                 )
             }
+            // The login loop handles it.
+            #[cfg(feature = "console-management")]
+            Error::ConsoleManagement(_) => Ok(()),
             Error::AuthenticationWait => {
                 write!(formatter, "{}", t!("errors.authentication_wait"))
             }

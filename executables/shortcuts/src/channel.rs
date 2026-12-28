@@ -8,11 +8,11 @@
 //! computer.
 
 use crate::error::{Error, Result};
-use crate::hid::{
-    self, ABI_VERSION, GET_STATUS, KEY_COUNT, Message, Modifiers, MouseButtons, StatusAbi,
-    VersionAbi, decode_status_abi, encode_version_abi,
-};
 use alloc::vec::Vec;
+use device::human_interface::{
+    ABI_VERSION, INDICATOR_CAPS_LOCK, KEY_COUNT, MESSAGE_SIZE, Message, Modifiers, MouseButtons,
+    StatusAbi,
+};
 
 /// How many times a busy write or control command is retried before the
 /// error is returned to the user.
@@ -23,9 +23,8 @@ pub trait Channel {
     /// Attempts one write of `bytes` and returns the accepted byte count.
     fn write(&mut self, bytes: &[u8]) -> Result<usize>;
 
-    /// Runs one control command: `input` is sent, `output` receives the
-    /// answer.
-    fn control(&mut self, command: u32, input: &[u8], output: &mut [u8]) -> Result<()>;
+    /// Attempts the control command `GET_STATUS` once.
+    fn status(&mut self) -> Result<StatusAbi>;
 
     /// Waits a short moment before a busy attempt is retried. The default
     /// does nothing, which is what a scripted test wants.
@@ -50,7 +49,7 @@ pub fn write_all(channel: &mut impl Channel, mut bytes: &[u8]) -> Result<()> {
                 Ok(count) => {
                     // A returned count larger than the slice or not a
                     // multiple of the message size is a broken device.
-                    if count > bytes.len() || count % hid::MESSAGE_SIZE != 0 {
+                    if count > bytes.len() || count % MESSAGE_SIZE != 0 {
                         return Err(Error::Io);
                     }
                     bytes = &bytes[count..];
@@ -66,7 +65,7 @@ pub fn write_all(channel: &mut impl Channel, mut bytes: &[u8]) -> Result<()> {
 /// Encodes `messages` and sends them as one write, with retries and short
 /// write handling.
 pub fn send(channel: &mut impl Channel, messages: &[Message]) -> Result<()> {
-    let mut bytes = Vec::with_capacity(messages.len() * hid::MESSAGE_SIZE);
+    let mut bytes = Vec::with_capacity(messages.len() * MESSAGE_SIZE);
     for message in messages {
         bytes.extend_from_slice(&message.encode());
     }
@@ -86,21 +85,18 @@ pub struct Status {
 impl Status {
     /// `true` when the caps lock indicator is on.
     pub fn caps_lock(&self) -> bool {
-        self.indicators & hid::INDICATOR_CAPS_LOCK != 0
+        self.indicators & INDICATOR_CAPS_LOCK != 0
     }
 }
 
-/// Asks the device for the connection state, retrying busy answers.
+/// Asks the device for the connection state, retrying busy answers. An answer
+/// with a wrong version or a reserved byte that is not zero is
+/// [`Error::InvalidStatus`].
 pub fn query_status(channel: &mut impl Channel) -> Result<Status> {
-    let input = encode_version_abi(&VersionAbi {
-        version: ABI_VERSION,
-        reserved: 0,
-    });
-    let mut output = [0u8; 8];
     let mut attempts = 0;
-    loop {
-        match channel.control(GET_STATUS, &input, &mut output) {
-            Ok(()) => break,
+    let status = loop {
+        match channel.status() {
+            Ok(status) => break status,
             Err(Error::Busy) => {
                 attempts += 1;
                 if attempts >= MAX_BUSY_ATTEMPTS {
@@ -110,11 +106,13 @@ pub fn query_status(channel: &mut impl Channel) -> Result<Status> {
             }
             Err(error) => return Err(error),
         }
+    };
+    if status.version != ABI_VERSION || status.reserved != [0; 4] {
+        return Err(Error::InvalidStatus);
     }
-    let abi: StatusAbi = decode_status_abi(&output)?;
     Ok(Status {
-        connected: abi.connected != 0,
-        indicators: abi.indicators,
+        connected: status.connected != 0,
+        indicators: status.indicators,
     })
 }
 
@@ -238,9 +236,9 @@ pub fn release_all(channel: &mut impl Channel) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hid::{consumer, keyboard, system};
     use alloc::vec;
     use alloc::vec::Vec;
+    use device::human_interface::{consumer, keyboard, system};
 
     /// Scripted channel: records every accepted write, can answer busy a
     /// chosen number of times, can accept only part of a write, and answers
@@ -251,7 +249,7 @@ mod tests {
         busy_controls: usize,
         maximum_write: usize,
         pauses: usize,
-        status: [u8; 8],
+        status: StatusAbi,
     }
 
     impl Scripted {
@@ -262,12 +260,11 @@ mod tests {
                 busy_controls: 0,
                 maximum_write: usize::MAX,
                 pauses: 0,
-                status: {
-                    let mut bytes = [0u8; 8];
-                    bytes[..2].copy_from_slice(&ABI_VERSION.to_le_bytes());
-                    bytes[2] = 1;
-                    bytes[3] = hid::INDICATOR_CAPS_LOCK;
-                    bytes
+                status: StatusAbi {
+                    version: ABI_VERSION,
+                    connected: 1,
+                    indicators: INDICATOR_CAPS_LOCK,
+                    reserved: [0; 4],
                 },
             }
         }
@@ -288,20 +285,12 @@ mod tests {
             Ok(count)
         }
 
-        fn control(&mut self, _command: u32, input: &[u8], output: &mut [u8]) -> Result<()> {
-            assert_eq!(
-                input,
-                encode_version_abi(&VersionAbi {
-                    version: ABI_VERSION,
-                    reserved: 0
-                })
-            );
+        fn status(&mut self) -> Result<StatusAbi> {
             if self.busy_controls > 0 {
                 self.busy_controls -= 1;
                 return Err(Error::Busy);
             }
-            output.copy_from_slice(&self.status);
-            Ok(())
+            Ok(self.status)
         }
 
         fn pause(&mut self) {
@@ -425,7 +414,7 @@ mod tests {
         impl Channel for FailingOnPress {
             fn write(&mut self, bytes: &[u8]) -> Result<usize> {
                 self.writes.push(bytes.to_vec());
-                let first = &bytes[..hid::MESSAGE_SIZE];
+                let first = &bytes[..MESSAGE_SIZE];
                 let is_release = first[1..].iter().all(|&byte| byte == 0);
                 if is_release {
                     Ok(bytes.len())
@@ -433,8 +422,8 @@ mod tests {
                     Err(Error::NotConnected)
                 }
             }
-            fn control(&mut self, _command: u32, _input: &[u8], _output: &mut [u8]) -> Result<()> {
-                Ok(())
+            fn status(&mut self) -> Result<StatusAbi> {
+                unreachable!()
             }
         }
         let mut channel = FailingOnPress { writes: Vec::new() };
@@ -461,15 +450,15 @@ mod tests {
             status,
             Status {
                 connected: true,
-                indicators: hid::INDICATOR_CAPS_LOCK,
+                indicators: INDICATOR_CAPS_LOCK,
             }
         );
         assert!(status.caps_lock());
         assert_eq!(channel.pauses, 2);
 
         let mut channel = Scripted::connected();
-        channel.status[2] = 0;
-        channel.status[3] = 0;
+        channel.status.connected = 0;
+        channel.status.indicators = 0;
         let status = query_status(&mut channel).unwrap();
         assert_eq!(
             status,
@@ -481,7 +470,11 @@ mod tests {
         assert!(!status.caps_lock());
 
         let mut channel = Scripted::connected();
-        channel.status[0] = 9; // wrong version
+        channel.status.version = 9;
+        assert_eq!(query_status(&mut channel), Err(Error::InvalidStatus));
+
+        let mut channel = Scripted::connected();
+        channel.status.reserved[3] = 0xFF;
         assert_eq!(query_status(&mut channel), Err(Error::InvalidStatus));
     }
 
@@ -496,8 +489,8 @@ mod tests {
                 let _ = bytes;
                 Ok(self.count)
             }
-            fn control(&mut self, _command: u32, _input: &[u8], _output: &mut [u8]) -> Result<()> {
-                Ok(())
+            fn status(&mut self) -> Result<StatusAbi> {
+                unreachable!()
             }
         }
         let mut channel = BrokenCount { count: 100 };

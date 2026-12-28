@@ -4,7 +4,8 @@
 //!
 //! - **Guest API (`guest` / `default_guest` features, target `wasm32-wasip1`)**:
 //!   The `#![no_std]` guest interface linked by Xila WebAssembly applications.
-//!   It provides `fd_control` for VFS descriptor control commands and, when the `graphics` feature is enabled,
+//!   It provides `fd_control` for VFS descriptor control commands and `control`,
+//!   its typed form. When the `graphics` feature is enabled, it also provides
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
 //!   functions backed by the graphics import, along with
 //!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `mqtt` and `tcp`

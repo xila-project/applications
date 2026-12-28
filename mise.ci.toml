@@ -115,6 +115,7 @@ cargo clippy --locked --all-targets \
   -p xila-web-server \
   --features \
   xila-activity/heap_statistics,\
+  xila-command-line-shell/console-management,\
   xila-command-line-shell/factory-reset,\
   xila-command-line-shell/gpio-command,\
   xila-command-line-shell/log-command,\
@@ -137,7 +138,7 @@ cargo clippy --locked --all-targets \
   -- -D warnings
 # The test targets of the workspace command enable the test harness of the task manager. This
 # command builds only the libraries, as a firmware does, without the development dependencies.
-cargo clippy --locked -p xila-command-line-shell -p xila-terminal --features xila-command-line-shell/terminal-interrupt,xila-terminal/terminal-interrupt,xila/graphics_rendering_xrgb8888 -- -D warnings
+cargo clippy --locked -p xila-command-line-shell -p xila-terminal --features xila-command-line-shell/console-management,xila-command-line-shell/terminal-interrupt,xila-terminal/terminal-interrupt,xila/graphics_rendering_xrgb8888 -- -D warnings
 # The workspace command has one keyboard layout. This one adds the choice of the layout
 # and the number of upgrades.
 cargo clippy --locked -p xila-settings --all-targets --features xila/graphics_rendering_xrgb8888,keyboard-azerty,keyboard-qwertz,package-upgrade-count,static-address,xila/network_persistent_configuration -- -D warnings

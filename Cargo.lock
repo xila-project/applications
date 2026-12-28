@@ -2643,7 +2643,6 @@ dependencies = [
  "calendrier",
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-time-zone",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -2672,6 +2671,7 @@ dependencies = [
  "miniserde",
  "xila",
  "xila-authentication",
+ "xila-console-protocol",
  "xila-device",
  "xila-drivers-core",
  "xila-drivers-peripherals",
@@ -2686,6 +2686,7 @@ dependencies = [
  "xila-testing-support",
  "xila-time",
  "xila-time-zone",
+ "xila-transfer-application",
  "xila_http",
 ]
 
@@ -2760,7 +2761,6 @@ version = "0.6.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-pixel-painter",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -2963,7 +2963,6 @@ version = "0.2.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3089,6 +3088,7 @@ name = "xila-modbus-mqtt"
 version = "0.1.0"
 dependencies = [
  "rmodbus",
+ "xila-mqtt-service",
  "xila-wasm",
  "xila-wasm-guest-build",
  "xila-wasm-response",
@@ -3298,7 +3298,6 @@ version = "0.1.0"
 dependencies = [
  "one-wire-bus",
  "xila-device",
- "xila-file-system",
  "xila-mqtt-service",
  "xila-wasm",
  "xila-wasm-guest-build",
@@ -3310,6 +3309,7 @@ name = "xila-serpent"
 version = "0.2.1"
 dependencies = [
  "embedded-i18n",
+ "xila-device",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3408,7 +3408,6 @@ dependencies = [
  "embedded-i18n",
  "miniserde",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3429,7 +3428,6 @@ version = "0.2.1"
 dependencies = [
  "embedded-i18n",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3442,7 +3440,6 @@ dependencies = [
  "nanoaudio",
  "nanoaudio-synth",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]
@@ -3596,6 +3593,7 @@ dependencies = [
  "embedded-i18n",
  "sha2",
  "xila",
+ "xila-authentication",
  "xila-console-protocol",
  "xila-device",
  "xila-drivers-shared",
@@ -3604,7 +3602,9 @@ dependencies = [
  "xila-graphics",
  "xila-io-error",
  "xila-key-names",
+ "xila-log",
  "xila-memory-file-system",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",

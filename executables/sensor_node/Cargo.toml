@@ -20,7 +20,6 @@ wasm_response = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 device = { workspace = true }
-file_system = { workspace = true }
 wasm = { workspace = true, features = ["guest", "memory_32"] }
 
 [[bin]]

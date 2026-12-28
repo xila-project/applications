@@ -26,6 +26,9 @@ const PREFIX: &str = "xila";
 const LINE_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two turns without a line. The session needs a reader.
 const SENSOR_INTERVAL: Duration = Duration::from_secs(1);
+/// The keep-alive time of the session, in seconds. The outputs change to their
+/// state without a broker 12 seconds after the network is lost.
+const KEEP_ALIVE: u16 = 8;
 
 /// Home Assistant shows a value as unavailable this time after the next one was
 /// expected. It is the second protection against an old value, for a service
@@ -72,6 +75,7 @@ pub fn run() -> ExitCode {
     service::run(
         NAME,
         &configuration.broker,
+        KEEP_ALIVE,
         &on_message,
         |session| {
             serve(

@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Usare un percorso assoluto del dispositivo senza componenti vuoti, . o ..",
+    "authentication": "Accesso non riuscito: nome o password errati, account senza accesso o troppi tentativi. Attendere, poi riprovare",
     "close_file": "Impossibile chiudere il file",
     "commit_write": "Impossibile sostituire il file di destinazione",
     "console_read": "Impossibile leggere la console ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "Impossibile aprire la cartella",
     "open_file": "Impossibile aprire il file",
     "ownership_path": "Impossibile conservare il proprietario del file: il percorso contiene un collegamento o una directory non controllata da root",
+    "password_characters": "La richiesta di accesso non può leggere questa password. Usare altri caratteri",
     "privilege": "Questa operazione richiede root o l’appartenenza al gruppo sudo",
     "read_directory": "Impossibile leggere la cartella",
     "read_file": "Impossibile leggere il file",
@@ -27,6 +29,7 @@
     "reserved_suffix": "Il suffisso .transfer è riservato ai file temporanei",
     "root_required": "Eseguire il comando come root",
     "run_path": "Specificare un percorso assoluto del dispositivo o il nome di un eseguibile",
+    "session_state": "La sessione non consente questa richiesta nel suo stato attuale",
     "size_mismatch": "Ricevuti {written} byte su {expected}",
     "start": "Impossibile avviare {path} ({error})",
     "statistics": "Impossibile leggere le statistiche del file",

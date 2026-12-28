@@ -1,76 +1,11 @@
-use core::mem::size_of;
+use device::audio::{GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_VOLUME, START, STOP};
 use std::{
     fs::{File, OpenOptions},
     io,
-    os::fd::AsRawFd,
-    thread::sleep,
-    time::Duration,
 };
 
-use synth::{
-    AudioConfiguration, GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, Instrument, PcmWriter,
-    SET_VOLUME, START, STOP,
-};
-
-#[repr(align(16))]
-struct Aligned<T>(T);
-
-fn call_control(
-    file: &File,
-    command: u32,
-    input: *const u8,
-    input_length: usize,
-    output: *mut u8,
-    output_length: usize,
-) -> io::Result<()> {
-    const RETRIES: usize = 8;
-    for attempt in 0..=RETRIES {
-        let result = unsafe {
-            wasm::fd_control(
-                file.as_raw_fd(),
-                command,
-                input,
-                input_length as u32,
-                output,
-                output_length as u32,
-            )
-        };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = io::Error::from_raw_os_error(result);
-        if error.kind() != io::ErrorKind::WouldBlock || attempt == RETRIES {
-            return Err(error);
-        }
-        sleep(Duration::from_millis(1));
-    }
-    unreachable!()
-}
-
-fn read_control<T>(file: &File, command: u32, output: &mut Aligned<T>) -> io::Result<()> {
-    let input = Aligned(());
-    call_control(
-        file,
-        command,
-        core::ptr::from_ref(&input).cast(),
-        0,
-        core::ptr::from_mut(output).cast(),
-        size_of::<T>(),
-    )
-}
-
-fn write_control<T>(file: &File, command: u32, input_value: T) -> io::Result<()> {
-    let input = Aligned(input_value);
-    let mut output = Aligned(());
-    call_control(
-        file,
-        command,
-        core::ptr::from_ref(&input).cast(),
-        size_of::<T>(),
-        core::ptr::from_mut(&mut output).cast(),
-        0,
-    )
-}
+use synth::{Instrument, PcmWriter};
+use wasm::control_with_retries;
 
 pub struct AudioOutput {
     file: WasiPcmFile,
@@ -85,22 +20,12 @@ impl AudioOutput {
             .write(true)
             .open("/devices/audio/playback")?;
 
-        let mut configuration = Aligned(AudioConfiguration::new(1, 2, 4));
-        read_control(&file, GET_CONFIGURATION, &mut configuration)?;
-        let instrument = Instrument::new(configuration.0).map_err(|error| match error {
-            synth::ConfigurationError::Invalid => {
-                io::Error::new(io::ErrorKind::InvalidData, "invalid audio configuration")
-            }
-            synth::ConfigurationError::Unsupported => io::Error::new(
-                io::ErrorKind::Unsupported,
-                "unsupported audio configuration",
-            ),
-        })?;
+        let configuration = control_with_retries(&file, GET_CONFIGURATION, ())?;
+        let instrument = Instrument::new(configuration).ok_or(io::ErrorKind::Unsupported)?;
 
-        let mut _current_volume = Aligned(0u8);
-        read_control(&file, GET_VOLUME, &mut _current_volume)?;
-        write_control(&file, SET_VOLUME, 70u8)?;
-        write_control(&file, START, ())?;
+        control_with_retries(&file, GET_VOLUME, ())?;
+        control_with_retries(&file, SET_VOLUME, 70)?;
+        control_with_retries(&file, START, ())?;
 
         Ok(Self {
             file: WasiPcmFile(file),
@@ -122,7 +47,7 @@ impl AudioOutput {
     }
 
     pub fn set_volume(&mut self, volume: u8) -> io::Result<()> {
-        write_control(&self.file.0, SET_VOLUME, volume)
+        control_with_retries(&self.file.0, SET_VOLUME, volume)
     }
 
     pub fn stop_all(&mut self) {
@@ -138,9 +63,8 @@ impl AudioOutput {
     /// Fills the device queue for this turn; returns the blocks submitted.
     pub fn pump(&mut self) -> io::Result<usize> {
         self.instrument.fill(&mut self.file, |file| {
-            let mut writable = Aligned(0u32);
-            match read_control(&file.0, GET_WRITABLE, &mut writable) {
-                Ok(()) => Ok(writable.0 as usize),
+            match control_with_retries(&file.0, GET_WRITABLE, ()) {
+                Ok(writable) => Ok(writable as usize),
                 // A busy device is full for this turn.
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(0),
                 Err(error) => Err(error),
@@ -170,7 +94,7 @@ impl Drop for AudioOutput {
     fn drop(&mut self) {
         self.instrument.stop_all();
         if self.started {
-            let _ = write_control(&self.file.0, STOP, ());
+            let _ = control_with_retries(&self.file.0, STOP, ());
             self.started = false;
         }
     }

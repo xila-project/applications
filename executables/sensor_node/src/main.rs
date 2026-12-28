@@ -5,9 +5,9 @@
 #[cfg(target_arch = "wasm32")]
 mod bus;
 #[cfg(target_arch = "wasm32")]
-mod control;
-#[cfg(target_arch = "wasm32")]
 mod line;
+#[cfg(target_arch = "wasm32")]
+mod node;
 #[cfg(target_arch = "wasm32")]
 mod service;
 

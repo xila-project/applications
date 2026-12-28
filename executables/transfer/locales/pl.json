@@ -1,6 +1,7 @@
 {
   "errors": {
     "absolute_path": "Użyj ścieżki bezwzględnej urządzenia bez pustych składników, kropki ani dwóch kropek",
+    "authentication": "Logowanie nie powiodło się: zła nazwa lub hasło, konto bez dostępu albo zbyt wiele prób. Odczekaj i spróbuj ponownie",
     "close_file": "Nie można zamknąć pliku",
     "commit_write": "Nie można zastąpić pliku docelowego",
     "console_read": "Nie można odczytać danych z konsoli ({error})",
@@ -19,6 +20,7 @@
     "open_directory": "Nie można otworzyć katalogu",
     "open_file": "Nie można otworzyć pliku",
     "ownership_path": "Nie można zachować właściciela pliku: ścieżka zawiera dowiązanie lub katalog, którego nie kontroluje root",
+    "password_characters": "Ekran logowania nie może odczytać tego hasła. Użyj innych znaków",
     "privilege": "Ta operacja wymaga konta root lub członkostwa w grupie sudo",
     "read_directory": "Nie można odczytać katalogu",
     "read_file": "Nie można odczytać pliku",
@@ -27,6 +29,7 @@
     "reserved_suffix": "Przyrostek .transfer jest zarezerwowany dla plików tymczasowych",
     "root_required": "Uruchom to polecenie jako root",
     "run_path": "Podaj ścieżkę bezwzględną urządzenia lub nazwę pliku wykonywalnego",
+    "session_state": "Sesja nie zezwala na to żądanie w obecnym stanie",
     "size_mismatch": "Odebrano {written} z {expected} bajtów",
     "start": "Nie można uruchomić {path} ({error})",
     "statistics": "Nie można odczytać statystyk pliku",

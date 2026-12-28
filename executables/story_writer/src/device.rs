@@ -1,40 +1,12 @@
 //! The language model, through the neural network loader node and WASI `fd_control`.
 use device::neural_network::*;
-use file_system::ControlCommand;
 use std::{
     fmt,
     fs::{File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::fd::AsRawFd,
 };
 use story_writer::{Layout, Tensor, fill_mask};
-
-#[repr(align(16))]
-struct Aligned<T>(T);
-
-fn control<C: ControlCommand>(file: &File, _: C, value: C::Input) -> io::Result<C::Output>
-where
-    C::Output: Default,
-{
-    let input = Aligned(value);
-    let mut output = Aligned(C::Output::default());
-    // SAFETY: disjoint live input/output, both aligned to 16 bytes. Each command
-    // uses its Core-defined payload layout and identifier, never guest pointers.
-    let result = unsafe {
-        wasm::fd_control(
-            file.as_raw_fd(),
-            C::IDENTIFIER.raw(),
-            core::ptr::from_ref(&input.0).cast(),
-            size_of::<C::Input>() as u32,
-            core::ptr::from_mut(&mut output.0).cast(),
-            size_of::<C::Output>() as u32,
-        )
-    };
-    if result != 0 {
-        return Err(io::Error::from_raw_os_error(result));
-    }
-    Ok(output.0)
-}
+use wasm::control;
 
 #[derive(Debug)]
 pub enum OpenError {
