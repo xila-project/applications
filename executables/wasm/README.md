@@ -388,9 +388,9 @@ selection, and the connection of a TCP client. It refuses all other commands
 with `ENOTSUP`, before the device gets them. A guest that needs one more
 command needs a change of the list and of record 0091.
 
-The feature `device_control` of the guest API adds `wasm::control`. It sends a
-command of the Core `device` crate with its types, so a guest needs no `unsafe`
-code. `wasm::control_with_retries` tries again while the device is busy.
+The guest API has the function `wasm::control`. It sends a command of the Core
+`device` crate with its types, so a guest needs no `unsafe` code.
+`wasm::control_with_retries` tries again while the device is busy.
 
 `--instruction-limit` supplies the fuel budget for each cooperative execution
 slice. Wasmi 2 meters input Wasm operators instead of its internal bytecode, so
