@@ -20,10 +20,12 @@ sha2 = { version = "0.11", default-features = false }
 task = { workspace = true }
 time = { workspace = true }
 users = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 authentication = { workspace = true, features = ["offline_records"] }
 critical-section = { workspace = true, features = ["std"] }
+embassy-futures = { workspace = true }
 file_system = { workspace = true }
 io_error = { workspace = true }
 little_fs = { workspace = true }
