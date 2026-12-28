@@ -14,20 +14,21 @@ A built-in command runs in the task of the shell. A stop request (Control+C, the
 ## Decision
 
 - `dispatch_user_command` runs each built-in command. It waits for the command or for the stop request, in all builds. After a stop request, it drops the command and returns the status 130.
-- The shell also looks at the stop request before each command of a line, in all builds.
+- The shell also looks at the stop request before each command of a line, in all builds. If it skips a command, the status is 130.
 - A command that must not be dropped at each await point sees the stop request itself:
   - `wifi` turns the terminal echo on again after the password input. It looks at the request after each pause between two readings of the radio.
   - `mqtt` erases the password from the memory.
   - `reset --factory` completes an erase that started.
 - `sudo`, `passwd`, `id` and `groups` do not use this dispatch. `sudo` and `passwd` restore the echo, and an account change that started runs to its end.
-- The shell waits for a program that it started. The program gets its own signal.
+- The shell waits for the programs, the pipeline stages and the background jobs that it started. Control+C signals the foreground command or pipeline, and the shutdown signals each task.
 
 ## What a dropped command leaves
 
 - Files, directories, sockets and device nodes close at the drop, without a wait. A closed device node cancels its HTTP request, and a closed GPIO node releases its line.
 - A file keeps the content that the command wrote before. A stopped `cp` leaves an incomplete copy, as on Unix.
 - One change of the file system (`mv`, `rm`, `mkdir`, `chmod`, `ln`) has no wait in the middle.
-- `time_zone` and `ip address` write a temporary file and rename it. A stop leaves the old or the new setting. The next change uses the temporary file again. A stopped `ip address` can leave an address that is active but not saved.
+- `time_zone` and `ip address` write a temporary file and rename it. A stop leaves the old or the new setting. The next change uses the temporary file again. A stopped `ip address` can leave an address that is active but not saved. If the network stack is busy, the command tries again after it removed the old configuration. A stop at this point can leave the interface without an address and with DHCP off, until the next change or restart.
+- `stop IDENTIFIER` sends Termination, waits one second and sends Kill. A stop during this second leaves the other task without the Kill signal.
 - The shell owns the redirected output and the ends of a pipe. It closes them after the command, as for each command that ends.
 
 ## Impact on the design priorities
@@ -51,8 +52,9 @@ Size probe for `thumbv7em-none-eabihf` on 2026-12-28 at base 8fd0dd71, in bytes.
 ## Consequences
 
 - A new built-in command stops without code of its own. Its author must check that the command is safe to drop at each await point.
+- The command `stop` with the identifier of a shell signals only the task of this shell. The shell then waits until its program, pipeline stages and background jobs end.
 - A command that never waits cannot be stopped, because no other task runs.
-- A stopped built-in returns 130 also in `-c`, in a script and in a pipeline. Before, `sleep` and the network commands returned 0 there.
+- A stopped built-in returns 130 also in `-c`, in a script and in a pipeline. Before, `sleep` and the network commands returned 0 there. `mqtt`, `passwd` and the password input of `sudo` keep their own status.
 
 ## References
 
