@@ -18,8 +18,12 @@ use xila::io_error::Kind;
 /// for a file that must not be installed, and `not supported: ` for a file that
 /// needs another device or firmware.
 ///
-/// Each part has a space or a capital letter, so that the name of a package cannot
-/// agree. The path of a file can agree, because it can have each character.
+/// Each part has a space, so that the name of a package and an address, which have none,
+/// cannot agree. A path can have each character, so a path of the package is not in the
+/// first line.
+///
+/// `Unsupported` with the next letter is an error of the package manager library. Core
+/// has the text "Unsupported operation" for an input or output error.
 const PROBLEMS: &[u8] = b"\
 7 at each boot
 2contiguous space
@@ -30,7 +34,9 @@ const PROBLEMS: &[u8] = b"\
 4 registry file 
 1enough memory
 6not supported: 
-6Unsupported
+6 UnsupportedM
+6 UnsupportedS
+6 UnsupportedV
 6unsupported signature
 6 not found for 
 5 rejected: 
@@ -123,10 +129,9 @@ mod tests {
         check(2, &format!("a.b: root.json rejected: {full}"));
         let library: Error<String> = Error::Storage(full);
         check(2, &refused("cannot install a.b", library, Mode::Install));
-        check(
-            1,
-            &format!("{}: {}", install::WRITE_FAILED, Kind::InputOutput),
-        );
+        for kind in [Kind::InputOutput, Kind::Unsupported] {
+            check(1, &format!("{}: {kind}", install::WRITE_FAILED));
+        }
     }
 
     #[test]
@@ -181,14 +186,13 @@ mod tests {
         check(1, "a\nb rejected: c");
     }
 
-    /// The name of a package cannot select a status.
+    /// The name of a package and an address cannot select a status.
     #[test]
     fn no_part_agrees_with_a_package_name() {
         let parts: Vec<_> = PROBLEMS.split(|byte| *byte == b'\n').collect();
         for part in parts {
             assert!((b'1'..=b'7').contains(&part[0]));
-            let is_safe = |byte: &u8| *byte == b' ' || byte.is_ascii_uppercase();
-            assert!(part[1..].iter().any(is_safe), "{}", part.escape_ascii());
+            assert!(part[1..].contains(&b' '), "{}", part.escape_ascii());
         }
     }
 }

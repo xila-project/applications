@@ -600,9 +600,8 @@ struct Pages {
     /// The URL of each request with an `Authorization` header, and its value.
     #[cfg(feature = "fleet")]
     authorized: Vec<(String, String)>,
-    /// The path that answers with a redirect to another server.
-    #[cfg(feature = "fleet")]
-    redirected: Option<&'static str>,
+    /// The path that answers with a redirect, and the head of its response.
+    redirected: Option<(&'static str, &'static [u8])>,
     /// The URL and the document of each `POST`.
     #[cfg(feature = "fleet-report")]
     documents: Vec<(String, String)>,
@@ -719,10 +718,11 @@ impl DirectBaseOperations for Client {
             }
             None => b"HTTP/1.1 404 Not Found\r\n\r\n",
         });
-        #[cfg(feature = "fleet")]
-        if pages.redirected == Some(path) {
+        if let Some((redirected, head)) = pages.redirected
+            && redirected == path
+        {
             pages.body.clear();
-            pages.head = Some(b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\n\r\n");
+            pages.head = Some(head);
         }
         pages.offset = 0;
         Poll::Ready(Ok(buffer.len()))

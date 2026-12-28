@@ -430,6 +430,10 @@ mod tests {
                 Reason::Failed,
                 "a: root.json not supported: it has format 4",
             ),
+            (
+                Reason::Failed,
+                "a: index.json not supported: it has format 4",
+            ),
             (Reason::Failed, concat!("a: ", text!(registry_file), "b")),
             (Reason::VerificationFailed, install::PACKAGE_MISMATCH),
             (Reason::VerificationFailed, install::ARCHIVE_MISMATCH),

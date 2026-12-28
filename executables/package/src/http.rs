@@ -138,9 +138,12 @@ fn request(url: &Url<'_>) -> String {
     )
 }
 
-/// Resolve a `Location` header against the current URL.
+/// Resolve a `Location` header against the current URL. A URL has no space. A text
+/// with a space could select the exit status of the command (see `exit_status`).
 fn redirect(current: &Url<'_>, location: &str) -> Result<String, String> {
-    if location.starts_with("https://") {
+    if location.contains(' ') {
+        Err(concat!(text!(redirect), "to an address with a space").into())
+    } else if location.starts_with("https://") {
         Ok(location.to_string())
     } else if location.starts_with('/') && !location.starts_with("//") {
         Ok(format!("https://{}{location}", current.host))
@@ -406,5 +409,9 @@ mod tests {
         assert!(redirect(&url, "http://objects.example/x").is_err());
         assert!(redirect(&url, "//objects.example/x").is_err());
         assert!(redirect(&url, "relative").is_err());
+        for location in ["ftp://a b", "https://a/b c", "/b c"] {
+            let problem = redirect(&url, location).unwrap_err();
+            assert!(!problem.contains(location), "{problem}");
+        }
     }
 }

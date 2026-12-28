@@ -98,6 +98,28 @@ async fn the_reason_of_a_withdrawal_does_not_select_the_status() {
     }
 }
 
+/// The server of the registry writes the address of a redirect.
+#[task::test]
+async fn an_address_cannot_select_a_status() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    for location in [
+        "ftp://a at each boot",
+        "ftp://a rejected: b",
+        "ftp://a No space left on device",
+        "https://other.example/a is running",
+        "/a is running",
+        "ftp://a/UnsupportedSuite",
+        "https://other.example/UnsupportedSuite",
+    ] {
+        let head = format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\n\r\n");
+        registry.pages.lock().unwrap().redirected = Some(("/index.json", head.leak().as_bytes()));
+        check(&device, 1, &["install", NAME]).await;
+    }
+}
+
 /// The firmware is older than the file, so an update of the firmware helps.
 #[task::test]
 async fn a_file_of_a_later_version_has_the_status_of_an_update() {

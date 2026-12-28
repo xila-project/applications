@@ -132,6 +132,24 @@ async fn an_installed_program_is_a_record() {
     check(index, &device, PROGRAM, 2).await;
 }
 
+/// The package selects the path of its program.
+#[task::test]
+async fn a_path_cannot_select_the_exit_status() {
+    let mut device = Device::new().await;
+    let index = Index::open(None, &erased(1));
+    let key = signer(1);
+    let program = elf(1);
+    for path in ["executables/x at each boot", "executables/x rejected: y"] {
+        let mut fixture = Fixture::native("1.0.0", &key);
+        fixture.program = path;
+        fixture.program_bytes = &program;
+        write(device.vfs, device.task, ARCHIVE, &fixture.archive()).await;
+        let error = refuse(index, &mut device, INSTALL).await;
+        assert!(error.ends_with(path), "{error}");
+        assert_eq!(crate::exit_status::exit_status(&error).get(), 2, "{error}");
+    }
+}
+
 #[task::test]
 async fn a_refused_program_keeps_the_previous_version() {
     let mut device = Device::new().await;

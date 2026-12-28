@@ -431,7 +431,7 @@ async fn extract(
                         let record = programs
                             .install(&mut blocks, &file)
                             .await
-                            .map_err(|problem| format!("{}: {problem}", file.path))?;
+                            .map_err(|problem| format!("{problem}\n{}", file.path))?;
                         let output =
                             active.insert(open_target(vfs, task, staging, &file.path).await?);
                         write_all(output, &record).await?;

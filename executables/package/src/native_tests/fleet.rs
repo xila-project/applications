@@ -183,7 +183,10 @@ async fn the_credential_stays_with_the_fleet_source() {
 
     // A redirect could send the credential to another server.
     publish(&registry, &list(3, &[]));
-    registry.pages.lock().unwrap().redirected = Some(LIST_PATH);
+    registry.pages.lock().unwrap().redirected = Some((
+        LIST_PATH,
+        b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\n\r\n",
+    ));
     let problem = package(&mut device.standard, APPLY).await.unwrap_err();
     assert!(problem.contains("refusing the redirect"), "{problem}");
     assert!(!problem.contains("secret"));

@@ -803,6 +803,8 @@ change.
   services". The new version is then in place, and its services do not start.
   Run `package recover`. This command ends with an error if it cannot recover
   the services.
+- With the feature `stored-native-programs`, a program with a damaged header can
+  give 1 and not 5.
 - The status helps to select a message. It is not a proof: read the origin
   record of the package after an installation.
 
