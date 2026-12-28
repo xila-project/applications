@@ -48,7 +48,7 @@ use xila::io_error::Kind;
 use xila::task;
 use xila::{
     executable::Standard,
-    file_system::{Path, Permissions},
+    file_system::{PACKAGE_NAME_PREFIX, Path, Permissions},
     task::TaskIdentifier,
     virtual_file_system::{Directory, File, VirtualFileSystem},
 };
@@ -474,4 +474,42 @@ async fn unmanaged_executables_require_developer_mode() {
             "{refused}"
         );
     }
+}
+
+/// Core gives the name of the task to the user as the source of a message.
+#[task::test]
+async fn only_a_verified_package_gives_its_name_to_the_task() {
+    let standard = testing::initialize(false, false).await;
+    let file_system = standard.context.virtual_file_system;
+    let task_manager = standard.context.task_manager;
+    let task = task_manager.get_current_task_identifier().await;
+    let runtime = task_manager.get_name(task).unwrap();
+    let binary = guest();
+
+    // The file name of an unmanaged executable is not verified.
+    let unmanaged = "/temporary/example.xila.integrity.wasm";
+    File::write_to_path(file_system, task, unmanaged, &binary)
+        .await
+        .unwrap();
+    assert_eq!(
+        run(&standard, &["--developer-mode", unmanaged]).await,
+        Ok(())
+    );
+    assert_eq!(task_manager.get_name(task).unwrap(), runtime);
+
+    install(file_system, task, None, &binary).await;
+    assert_eq!(run(&standard, &[PATH]).await, Err(1));
+    assert_eq!(task_manager.get_name(task).unwrap(), runtime);
+
+    let manifest = manifest_for(IDENTIFIER, EXECUTABLE, &binary);
+    let manifest_path = format!("{BUNDLE}/{MANIFEST_PATH}");
+    File::write_to_path(file_system, task, manifest_path.as_str(), &manifest)
+        .await
+        .unwrap();
+    seal(file_system, task, &manifest_path, 0o444).await;
+    assert_eq!(run(&standard, &[PATH]).await, Ok(()));
+    assert_eq!(
+        task_manager.get_name(task).unwrap(),
+        [PACKAGE_NAME_PREFIX, IDENTIFIER].concat()
+    );
 }

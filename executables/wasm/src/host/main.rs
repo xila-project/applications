@@ -10,7 +10,7 @@ use getargs_derive::GetArgs;
 use portable_atomic_util::Arc;
 use xila::{
     executable::{ExecutableContext, Standard},
-    file_system::{AccessFlags, Kind, Path},
+    file_system::{AccessFlags, Kind, PACKAGE_NAME_PREFIX, Path},
     log,
     virtual_file_system::File,
 };
@@ -445,7 +445,7 @@ async fn read_executable(
             executable,
         } => {
             let task = context.task_manager.get_current_task_identifier().await;
-            Ok(integrity::read_package_source(
+            let source = integrity::read_package_source(
                 context.virtual_file_system,
                 task,
                 identifier,
@@ -455,7 +455,14 @@ async fn read_executable(
                 #[cfg(feature = "code_store")]
                 lookup,
             )
-            .await?)
+            .await?;
+            // The user sees this name as the source of a message, so only a
+            // verified package gets it. Other executables keep the name of the
+            // runtime.
+            context
+                .task_manager
+                .set_name(task, [PACKAGE_NAME_PREFIX, identifier].concat())?;
+            Ok(source)
         }
         integrity::Origin::Unmanaged if developer_mode => {
             log::warning!("Running unverified WebAssembly executable {path} in developer mode");
