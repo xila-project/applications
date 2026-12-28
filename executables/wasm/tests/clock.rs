@@ -9,6 +9,8 @@ mod applications;
 testing_support::instantiate_global_allocator!();
 #[path = "support/localization.rs"]
 mod localization;
+#[path = "support/playback.rs"]
+mod playback;
 #[path = "support/graphics.rs"]
 mod support;
 
@@ -330,6 +332,8 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
         .mount(context, task, "/applications/executables/wasm")
         .await
         .unwrap();
+    let audio = playback::mount(context, task).await;
+    let streams = playback::reserve_streams(audio);
     // Launch as a login user; the launcher provisions their private app settings.
     let administrator = context
         .users_manager
@@ -410,6 +414,12 @@ async fn real_clock_guest_runs_stopwatch_timer_saves_alarm_and_closes() {
     click(manager, Some(4), &text("timer.controls.start")).await;
     // The alert banner shows catalog messages without their trailing space.
     wait_label(manager, text("alerts.timer_finished").trim(), true).await;
+    click(manager, None, &text("alerts.dismiss")).await;
+    // The first alert was silent, because it found no free stream. The next
+    // alert opens the device and plays the tone.
+    drop(streams);
+    click(manager, Some(4), &text("timer.controls.start")).await;
+    playback::hear(audio).await;
     click(manager, None, &text("alerts.dismiss")).await;
 
     // The switch saved the first record, so the alarm goes to the other slot.

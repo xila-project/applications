@@ -74,15 +74,13 @@ pub struct Instrument {
 }
 
 impl Instrument {
-    pub fn new(configuration: Configuration) -> Result<Self, ConfigurationError> {
-        if configuration.validate().is_err() {
-            return Err(ConfigurationError::Invalid);
-        }
+    /// Returns `None` if the instrument cannot play with `configuration`.
+    pub fn new(configuration: Configuration) -> Option<Self> {
         if configuration != Configuration::new(SAMPLE_RATE, CHANNELS, SampleFormat::F32) {
-            return Err(ConfigurationError::Unsupported);
+            return None;
         }
 
-        Ok(Self {
+        Some(Self {
             synth: Synth::new(SAMPLE_RATE),
             patch: Patch::new(
                 Waveform::Sine,
@@ -185,12 +183,6 @@ impl Instrument {
         }
         Ok(submitted)
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfigurationError {
-    Invalid,
-    Unsupported,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -418,14 +410,12 @@ mod tests {
 
     #[test]
     fn rejects_formats_the_synth_cannot_render() {
-        assert!(matches!(
-            Instrument::new(Configuration::new(44_100, 2, SampleFormat::F32)),
-            Err(ConfigurationError::Unsupported)
-        ));
-        assert!(matches!(
-            Instrument::new(Configuration::new(48_000, 2, SampleFormat::I16)),
-            Err(ConfigurationError::Unsupported)
-        ));
+        for configuration in [
+            Configuration::new(44_100, 2, SampleFormat::F32),
+            Configuration::new(48_000, 2, SampleFormat::I16),
+        ] {
+            assert!(Instrument::new(configuration).is_none());
+        }
     }
 
     #[test]

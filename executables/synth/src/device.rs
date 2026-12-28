@@ -5,7 +5,7 @@ use std::{
 };
 
 use synth::{Instrument, PcmWriter};
-use wasm::control_with_retries as control;
+use wasm::control_with_retries;
 
 pub struct AudioOutput {
     file: WasiPcmFile,
@@ -20,20 +20,12 @@ impl AudioOutput {
             .write(true)
             .open("/devices/audio/playback")?;
 
-        let configuration = control(&file, GET_CONFIGURATION, ())?;
-        let instrument = Instrument::new(configuration).map_err(|error| match error {
-            synth::ConfigurationError::Invalid => {
-                io::Error::new(io::ErrorKind::InvalidData, "invalid audio configuration")
-            }
-            synth::ConfigurationError::Unsupported => io::Error::new(
-                io::ErrorKind::Unsupported,
-                "unsupported audio configuration",
-            ),
-        })?;
+        let configuration = control_with_retries(&file, GET_CONFIGURATION, ())?;
+        let instrument = Instrument::new(configuration).ok_or(io::ErrorKind::Unsupported)?;
 
-        control(&file, GET_VOLUME, ())?;
-        control(&file, SET_VOLUME, 70)?;
-        control(&file, START, ())?;
+        control_with_retries(&file, GET_VOLUME, ())?;
+        control_with_retries(&file, SET_VOLUME, 70)?;
+        control_with_retries(&file, START, ())?;
 
         Ok(Self {
             file: WasiPcmFile(file),
@@ -55,7 +47,7 @@ impl AudioOutput {
     }
 
     pub fn set_volume(&mut self, volume: u8) -> io::Result<()> {
-        control(&self.file.0, SET_VOLUME, volume)
+        control_with_retries(&self.file.0, SET_VOLUME, volume)
     }
 
     pub fn stop_all(&mut self) {
@@ -71,7 +63,7 @@ impl AudioOutput {
     /// Fills the device queue for this turn; returns the blocks submitted.
     pub fn pump(&mut self) -> io::Result<usize> {
         self.instrument.fill(&mut self.file, |file| {
-            match control(&file.0, GET_WRITABLE, ()) {
+            match control_with_retries(&file.0, GET_WRITABLE, ()) {
                 Ok(writable) => Ok(writable as usize),
                 // A busy device is full for this turn.
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(0),
@@ -102,7 +94,7 @@ impl Drop for AudioOutput {
     fn drop(&mut self) {
         self.instrument.stop_all();
         if self.started {
-            let _ = control(&self.file.0, STOP, ());
+            let _ = control_with_retries(&self.file.0, STOP, ());
             self.started = false;
         }
     }

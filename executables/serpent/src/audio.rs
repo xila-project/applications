@@ -10,7 +10,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
 };
-use wasm::control_with_retries as control;
+use wasm::control_with_retries;
 
 const VOLUME: u8 = 60;
 /// Frames in one write. The block buffers are on the stack of `pump`.
@@ -31,7 +31,7 @@ impl Audio {
             .read(true)
             .write(true)
             .open("/devices/audio/playback")?;
-        let configuration = control(&file, GET_CONFIGURATION, ())?;
+        let configuration = control_with_retries(&file, GET_CONFIGURATION, ())?;
         let sample_rate = configuration.sample_rate;
         let channels = usize::from(configuration.channels);
         if sample_rate == 0
@@ -43,8 +43,8 @@ impl Audio {
                 "unsupported audio configuration",
             ));
         }
-        control(&file, SET_VOLUME, VOLUME)?;
-        control(&file, START, ())?;
+        control_with_retries(&file, SET_VOLUME, VOLUME)?;
+        control_with_retries(&file, START, ())?;
         Ok(Self {
             file,
             tone: Tone::new(sample_rate),
@@ -78,7 +78,7 @@ impl Audio {
             if !self.tone.is_playing() {
                 break;
             }
-            let writable = match control(&self.file, GET_WRITABLE, ()) {
+            let writable = match control_with_retries(&self.file, GET_WRITABLE, ()) {
                 Ok(writable) => writable as usize,
                 // A busy device is full for this turn.
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -108,6 +108,6 @@ impl Audio {
 
 impl Drop for Audio {
     fn drop(&mut self) {
-        let _ = control(&self.file, STOP, ());
+        let _ = control_with_retries(&self.file, STOP, ());
     }
 }

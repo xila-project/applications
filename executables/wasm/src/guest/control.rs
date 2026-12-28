@@ -35,9 +35,10 @@ pub fn control_with_retries<C: ControlCommand>(
 fn send<C: ControlCommand>(file: &File, input: C::Input, retries: usize) -> io::Result<C::Output> {
     let input = Aligned(input);
     let mut output = Aligned(MaybeUninit::<C::Output>::zeroed());
-    // SAFETY: the input and the output are live, separate and aligned to 16
-    // bytes, and the command defines the type of both. The output is plain
-    // data, so it is valid with each byte pattern, also with zeros.
+    // SAFETY: the pointers and the lengths come from one value of `C::Input` and
+    // one of `C::Output`, the types that the command defines. The two values are
+    // live, separate and aligned to 16 bytes. `C::Output: PlainData`, so each
+    // byte pattern is a valid answer, also zeros.
     unsafe {
         send_bytes(
             file,

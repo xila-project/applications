@@ -1,7 +1,7 @@
 //! The real Serpent guest runs in the native host: it starts on a direction,
 //! moves, pauses, eats food that the test steers to, grows, restarts and saves
-//! the best score. The playback device does not exist in the harness, so the
-//! run also covers the silent fallback.
+//! the best score. The first game plays its tones on a playback device. The
+//! second launch finds no free stream, so it covers the silent fallback.
 #![cfg(all(
     feature = "engine_wasmi",
     feature = "graphics",
@@ -13,6 +13,8 @@ mod applications;
 testing_support::instantiate_global_allocator!();
 #[path = "support/localization.rs"]
 mod localization;
+#[path = "support/playback.rs"]
+mod playback;
 #[path = "support/graphics.rs"]
 mod support;
 
@@ -344,6 +346,7 @@ async fn real_serpent_guest_moves_pauses_eats_restarts_and_saves_the_best_score(
         .mount(context, task, "/applications/executables/wasm")
         .await
         .unwrap();
+    let audio = playback::mount(context, task).await;
     let second_standard = standard.duplicate().await.unwrap();
     let handle = xila::executable::execute(
         context,
@@ -408,6 +411,7 @@ async fn real_serpent_guest_moves_pauses_eats_restarts_and_saves_the_best_score(
         }
     };
     assert_eq!(grown.segments.len(), 4, "the line grows when it eats");
+    playback::hear(audio).await;
     wait_for_text(manager, &score_text(1, 1)).await;
 
     // Let the line run into a wall: the game ends and shows its message. The
@@ -457,6 +461,8 @@ async fn real_serpent_guest_moves_pauses_eats_restarts_and_saves_the_best_score(
         if let Poll::Ready(exit) = poll_fn(|cx| Poll::Ready(join.as_mut().poll(cx))).await {
             assert_eq!(exit, 0);
             assert_eq!(window_count(manager).await, 0);
+            // The guest released its stream, so the test can reserve each one.
+            let _streams = playback::reserve_streams(audio);
             // A later launch loads the stored best score.
             let handle = xila::executable::execute(
                 context,
