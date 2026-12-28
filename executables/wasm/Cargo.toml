@@ -41,8 +41,10 @@ wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "
 guest = []
 # The MQTT client of the guest API (`wasm::mqtt`).
 mqtt = ["guest", "dep:mqtt_frames"]
+# The typed control commands of the guest API (`wasm::control`).
+device_control = ["guest", "dep:file_system"]
 # The TCP client of the guest API (`wasm::tcp`).
-tcp = ["guest", "dep:device", "dep:file_system"]
+tcp = ["device_control", "dep:device"]
 c_bindings = [
   "guest",
   "graphics",

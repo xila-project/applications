@@ -7,7 +7,8 @@
 //!   It provides `fd_control` for VFS descriptor control commands and, when the `graphics` feature is enabled,
 //!   the generated LVGL widget, window, style, layout, file-picker, and event
 //!   functions backed by the graphics import, along with
-//!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `mqtt` and `tcp`
+//!   `EventCode` and `EVENT_CLOSE_REQUESTED`. The `device_control` feature adds
+//!   `control`, the typed form of `fd_control`. The `mqtt` and `tcp`
 //!   features add clients of the MQTT and TCP devices. All Xila imports are in
 //!   the module `xila_v1`.
 //! - **Host runtime (`engine_wasmi` and `engine_wamr` features)**:

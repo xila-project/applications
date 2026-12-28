@@ -1,7 +1,7 @@
 //! The one-wire buses `/devices/one_wire/<name>`. Each operation opens the bus
 //! and closes it again, so that several sensors and programs can share it.
 
-use crate::control::{control, open};
+use crate::node::open;
 use device::one_wire::{
     ABI_VERSION, MAX_SEARCH_RESULTS, SEARCH, SELECT_ROM, SearchInputAbi, SelectRomAbi,
 };
@@ -10,6 +10,7 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
 };
+use wasm::control;
 
 fn explain(error: &io::Error) -> String {
     match error.kind() {

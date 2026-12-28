@@ -14,6 +14,7 @@ wasm_guest_build = { workspace = true }
 
 [dependencies]
 calendrier = { workspace = true, optional = true }
+device = { workspace = true }
 embedded-i18n = { workspace = true }
 time_zone = { workspace = true }
 
@@ -23,13 +24,9 @@ default = ["republican_calendar"]
 # dates there, in the next alarm and in the Date tab.
 republican_calendar = ["dep:calendrier"]
 
-[dev-dependencies]
-device = { workspace = true }
-file_system = { workspace = true }
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm = { workspace = true, default-features = false, features = [
-  "guest",
+  "device_control",
   "graphics",
   "memory_32",
 ] }

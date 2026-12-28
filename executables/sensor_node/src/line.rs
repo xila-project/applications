@@ -1,7 +1,7 @@
 //! The GPIO lines `/devices/gpio/<name>`. The system releases a line when its
 //! file closes, also after a crash of this program.
 
-use crate::control::{control, open};
+use crate::node::open;
 use device::gpio::{
     ABI_VERSION, CONFIGURE, CapabilitiesAbi, ConfigureAbi, GET_CAPABILITIES, VersionAbi,
 };
@@ -10,6 +10,7 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
 };
+use wasm::control;
 
 /// Opens a line and checks that it can do what `is_possible` asks. This does
 /// not change the line.
