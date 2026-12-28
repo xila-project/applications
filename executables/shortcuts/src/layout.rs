@@ -7,7 +7,7 @@
 //! to the usage of that physical key. The layout also gives the labels shown
 //! on the buttons.
 
-use crate::hid::keyboard;
+use device::human_interface::keyboard;
 
 /// HID usage of the semicolon key: the M position on AZERTY.
 const SEMICOLON: u8 = 0x33;

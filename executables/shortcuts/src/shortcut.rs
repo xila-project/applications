@@ -12,11 +12,11 @@
 
 use crate::channel::{self, Channel};
 use crate::error::Result;
-use crate::hid::{KEY_COUNT, Modifiers, keyboard};
 use crate::layout::Layout;
 use crate::profile::Profile;
 use alloc::string::String;
 use alloc::vec::Vec;
+use device::human_interface::{KEY_COUNT, Modifiers, keyboard};
 
 /// Longest shortcut text accepted, such as `Ctrl+Alt+Shift+Page Down`.
 pub const MAXIMUM_TEXT_LENGTH: usize = 64;
@@ -326,6 +326,7 @@ fn key_name(usage: u8) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use device::human_interface::StatusAbi;
 
     fn parse(text: &str) -> core::result::Result<Shortcut, ParseError> {
         Shortcut::parse(text, Layout::Qwerty)
@@ -503,8 +504,8 @@ mod tests {
                 self.bytes.extend_from_slice(bytes);
                 Ok(bytes.len())
             }
-            fn control(&mut self, _command: u32, _input: &[u8], _output: &mut [u8]) -> Result<()> {
-                Ok(())
+            fn status(&mut self) -> Result<StatusAbi> {
+                unreachable!()
             }
         }
         let mut recorder = Recorder { bytes: Vec::new() };
