@@ -62,7 +62,25 @@ const STOP_LIMIT: Duration = Duration::from_secs(2);
 
 /// The largest packet of the key exchange is the key proposal of the client.
 const RECEIVE_CAPACITY: usize = 2000;
-const TRANSMIT_CAPACITY: usize = 1024;
+const TRANSMIT_CAPACITY: usize = {
+    // The library sends these packets together at the end of the key exchange:
+    // the host key, the public value and the signature, then the change of keys.
+    let public_value = if cfg!(feature = "post-quantum-key-exchange") {
+        MLKEM768_CIPHERTEXT + 32
+    } else {
+        32
+    };
+    let answer = packet(1 + (4 + 51) + (4 + public_value) + (4 + 83)) + packet(1);
+    if answer > 1024 { answer } else { 1024 }
+};
+const MLKEM768_CIPHERTEXT: usize = 1088;
+
+/// The size of an encrypted packet: a length of 4 bytes, the payload with at least
+/// 4 bytes of padding, and a tag of 16 bytes. The second key exchange of a
+/// connection is encrypted. The packets of the first one are smaller.
+const fn packet(payload: usize) -> usize {
+    4 + (1 + payload + 4).next_multiple_of(8) + 16
+}
 
 const SHELL: &str = "/applications/executables/command_line_shell";
 
@@ -688,6 +706,60 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use sunset::{CliEvent, CliServ, Event, KeyType, Runner};
+
+    fn transfer(from: &mut Runner<impl CliServ>, to: &mut Runner<impl CliServ>) {
+        while from.is_output_pending() && to.is_input_ready() {
+            let count = to.input(from.output_buf()).unwrap();
+            from.consume_output(count);
+        }
+    }
+
+    /// The client and the server prefer the largest key exchange that they have.
+    #[test]
+    fn the_buffers_have_room_for_the_key_exchange() {
+        // The answer of ML-KEM and the change of keys have 1292 and 28 bytes.
+        let expected = if cfg!(feature = "post-quantum-key-exchange") {
+            1320
+        } else {
+            1024
+        };
+        assert_eq!(TRANSMIT_CAPACITY, expected);
+
+        let mut client_buffers = [[0; 4000]; 2];
+        let [receive, transmit] = &mut client_buffers;
+        let mut client = Runner::new_client(receive, transmit);
+        let (mut receive, mut transmit) = ([0; RECEIVE_CAPACITY], [0; TRANSMIT_CAPACITY]);
+        let mut server = Runner::new_server(&mut receive, &mut transmit);
+        let key = SignKey::generate(KeyType::Ed25519, None).unwrap();
+        for _ in 0..20 {
+            if let Event::Cli(CliEvent::Hostkey(_)) = client.progress().unwrap() {
+                return;
+            }
+            transfer(&mut client, &mut server);
+            let answers = match server.progress().unwrap() {
+                Event::Serv(ServEvent::Hostkeys(event)) => {
+                    event.hostkeys(&[&key]).unwrap();
+                    true
+                }
+                _ => false,
+            };
+            if answers {
+                // A later key exchange sends the same packets, but encrypted.
+                let (mut answer, mut encrypted, mut count) = (server.output_buf(), 0, 0);
+                while let [a, b, c, d, padding, ..] = *answer {
+                    let length = u32::from_be_bytes([a, b, c, d]) as usize;
+                    encrypted += packet(length - 1 - usize::from(padding));
+                    answer = &answer[4 + length..];
+                    count += 1;
+                }
+                assert_eq!(count, 2);
+                assert!(encrypted <= TRANSMIT_CAPACITY, "{encrypted} bytes");
+            }
+            transfer(&mut server, &mut client);
+        }
+        panic!("no key exchange");
+    }
 
     #[task::test]
     async fn a_stall_of_the_device_does_not_end_a_sign_in() {

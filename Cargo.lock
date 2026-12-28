@@ -1851,7 +1851,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sunset"
 version = "0.6.0"
-source = "git+https://github.com/AlixANNERAUD/sunset?rev=0e2cb49304603f918be07988cbd48379ca7335e6#0e2cb49304603f918be07988cbd48379ca7335e6"
+source = "git+https://github.com/AlixANNERAUD/sunset?rev=b8a4f384d582020aff58245842758648b638bfe7#b8a4f384d582020aff58245842758648b638bfe7"
 dependencies = [
  "ascii",
  "chacha20",
@@ -1876,7 +1876,7 @@ dependencies = [
 [[package]]
 name = "sunset-async"
 version = "0.6.0"
-source = "git+https://github.com/AlixANNERAUD/sunset?rev=0e2cb49304603f918be07988cbd48379ca7335e6#0e2cb49304603f918be07988cbd48379ca7335e6"
+source = "git+https://github.com/AlixANNERAUD/sunset?rev=b8a4f384d582020aff58245842758648b638bfe7#b8a4f384d582020aff58245842758648b638bfe7"
 dependencies = [
  "embassy-futures",
  "embassy-sync",
@@ -1889,7 +1889,7 @@ dependencies = [
 [[package]]
 name = "sunset-sshwire-derive"
 version = "0.3.0"
-source = "git+https://github.com/AlixANNERAUD/sunset?rev=0e2cb49304603f918be07988cbd48379ca7335e6#0e2cb49304603f918be07988cbd48379ca7335e6"
+source = "git+https://github.com/AlixANNERAUD/sunset?rev=b8a4f384d582020aff58245842758648b638bfe7#b8a4f384d582020aff58245842758648b638bfe7"
 dependencies = [
  "virtue",
 ]

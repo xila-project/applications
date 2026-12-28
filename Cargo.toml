@@ -107,9 +107,9 @@ embedded-io-async = { version = "0.7" }
 # requests #96 (merged), #99, #100, #102, #104, #105, #106 and #107. Without #96 a
 # session ends after about 500 bytes of input. Without #104 a client that sends
 # environment variables gets no session. The fork also has four changes for the
-# size. The features that are off here, `aes` and `debug-logs`, are two of them.
-# Use the original when it has them all.
-sunset-async = { git = "https://github.com/AlixANNERAUD/sunset", rev = "0e2cb49304603f918be07988cbd48379ca7335e6", default-features = false }
+# size, two of them the features `aes` and `debug-logs` that are off here, and two
+# corrections of the error handling. Use the original when it has them all.
+sunset-async = { git = "https://github.com/AlixANNERAUD/sunset", rev = "b8a4f384d582020aff58245842758648b638bfe7", default-features = false }
 getargs-derive = "=0.2.0"
 zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 
