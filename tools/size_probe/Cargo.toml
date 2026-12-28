@@ -43,7 +43,7 @@ settings = ["dep:settings", "graphics"]
 shell = ["dep:shell"]
 shell_full = ["shell", "shell/default"]
 # `graphics` links graphics without an entry point, as a board with a screen does.
-transfer = ["dep:transfer", "transfer/development_transfer"]
+transfer = ["dep:transfer", "transfer/console_management"]
 transfer_debugging = ["transfer", "transfer/development_debugging", "graphics"]
 graphics = ["xila/graphics", "xila/graphics_rendering_rgb565", "wasm?/graphics"]
 # The WebAssembly runner with WAMR.

@@ -41,7 +41,7 @@ user gives `--mode`.
 ## Impact on the design priorities
 
 - RAM and flash memory: a few instructions and two bytes in the state of
-  `WriteBegin`, only with the `development_transfer` Cargo feature. Not
+  `WriteBegin`, only with the `console_management` Cargo feature. Not
   measured.
 
 ## Rejected alternatives

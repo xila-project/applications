@@ -2,7 +2,7 @@
 //! the requests of a host, the output receives the responses.
 
 #![cfg(all(
-    feature = "development_transfer",
+    feature = "console_management",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 
@@ -16,8 +16,8 @@ use std::{
 
 use console_protocol::{
     EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, VERSION, debugging::Request,
-    encode_frame,
+    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, SessionState, VERSION,
+    debugging::Request, encode_frame, property,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -47,6 +47,7 @@ enum Response {
         debugging: bool,
     },
     Done,
+    Property(u8, String),
     Failure(FailureCode, String),
     FileStatistics(EntryKind, u64),
     Entry(String),
@@ -60,28 +61,41 @@ enum Response {
     DebugData(Vec<u8>),
 }
 
+/// The requests of a host, with the numbers from 1.
 fn frames(messages: &[Message<'_>]) -> Vec<u8> {
+    let numbered: Vec<_> = (1..).zip(messages.iter().copied()).collect();
+    numbered_frames(&numbered)
+}
+
+fn numbered_frames(messages: &[(u8, Message<'_>)]) -> Vec<u8> {
     let mut bytes = b"log line that is not a frame\r\n".to_vec();
-    for message in messages {
+    for (number, message) in messages {
         let mut line = [0; MAXIMUM_LINE];
-        let length = encode_frame(message, &mut line).unwrap();
+        let length = encode_frame(*number, message, &mut line).unwrap();
         bytes.extend_from_slice(&line[..length]);
     }
     bytes
 }
 
 fn responses(output: &[u8]) -> Vec<Response> {
+    numbered_responses(output)
+        .into_iter()
+        .map(|(_, response)| response)
+        .collect()
+}
+
+fn numbered_responses(output: &[u8]) -> Vec<(u8, Response)> {
     let mut decoder = LineDecoder::new();
     let mut responses = Vec::new();
     for &byte in output {
         if let Some(Event::Line {
-            frame: Some(Ok(message)),
+            frame: Some(Ok(frame)),
             ..
         }) = decoder.push(byte)
         {
-            responses.push(match message {
+            let response = match frame.message.unwrap() {
                 Message::Welcome {
-                    privileged,
+                    state,
                     version,
                     services,
                     ..
@@ -93,11 +107,18 @@ fn responses(output: &[u8]) -> Vec<Response> {
                     } = services;
                     assert!(file_transfer);
                     Response::Welcome {
-                        privileged,
+                        privileged: match state {
+                            SessionState::Privileged => true,
+                            SessionState::Unprivileged => false,
+                            other => panic!("unexpected session state: {other:?}"),
+                        },
                         debugging,
                     }
                 }
                 Message::Done => Response::Done,
+                Message::Property { identifier, value } => {
+                    Response::Property(identifier, value.into())
+                }
                 Message::Failure { code, text } => Response::Failure(code, text.into()),
                 Message::FileStatistics { kind, size } => Response::FileStatistics(kind, size),
                 Message::Entry { name, .. } => Response::Entry(name.into()),
@@ -120,7 +141,8 @@ fn responses(output: &[u8]) -> Vec<Response> {
                     Response::DebugData(data.to_vec())
                 }
                 other => panic!("unexpected request in the output: {other:?}"),
-            });
+            };
+            responses.push((frame.number, response));
         }
     }
     responses
@@ -576,6 +598,204 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
 }
 
 #[task::test]
+async fn describe_names_the_firmware_and_leaves_out_values_that_it_does_not_have() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let input = frames(&[Message::Describe, Message::End]);
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    let [
+        Response::Welcome { .. },
+        properties @ ..,
+        Response::Done,
+        Response::Done,
+    ] = answers.as_slice()
+    else {
+        panic!("unexpected answers: {answers:?}");
+    };
+    let value = |wanted| {
+        properties.iter().find_map(|property| match property {
+            Response::Property(identifier, value) if *identifier == wanted => Some(value.as_str()),
+            _ => None,
+        })
+    };
+    assert_eq!(value(property::VERSION), Some(env!("CARGO_PKG_VERSION")));
+    assert!(
+        value(property::TARGET)
+            .unwrap()
+            .contains(std::env::consts::ARCH)
+    );
+    assert_eq!(
+        value(property::LOCALE),
+        Some(option_env!("EMBEDDED_I18N_LOCALE").unwrap_or("en"))
+    );
+    assert_eq!(value(property::BOARD), option_env!("XILA_BOARD"));
+    assert_eq!(value(property::COMMIT), option_env!("XILA_BUILD_COMMIT"));
+    assert_eq!(
+        value(property::FLASH_LAYOUT),
+        option_env!("XILA_FLASH_LAYOUT")
+    );
+    let size = |identifier| value(identifier).map(|value| value.parse::<u64>().unwrap());
+    let (total, free) = (size(property::STORAGE_SIZE), size(property::STORAGE_FREE));
+    assert_eq!(total.is_some(), cfg!(feature = "volume_statistics"));
+    assert_eq!(free.is_some(), total.is_some());
+    assert!(free <= total);
+}
+
+/// The host sends each request two times, as after a lost answer.
+#[task::test]
+async fn a_repeated_request_has_one_effect_and_the_same_answer() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/repeated";
+    let requests = [
+        Message::WriteBegin {
+            path,
+            size: 5,
+            mode: None,
+        },
+        Message::WriteData { data: b"abc" },
+        Message::WriteData { data: b"de" },
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: Sha256::digest(b"abcde").into(),
+        },
+        Message::Remove { path },
+        Message::Remove { path },
+        Message::Run {
+            path: "transfer",
+            arguments: "disable",
+        },
+    ];
+    let input: Vec<_> = (7..)
+        .zip(requests)
+        .flat_map(|request| [request; 2])
+        .collect();
+    let (_, output) = transfer(context, task, &["serve"], &numbered_frames(&input)).await;
+    let answers = numbered_responses(&output);
+    assert!(matches!(
+        answers[0],
+        (console_protocol::NO_REQUEST, Response::Welcome { .. })
+    ));
+    assert_eq!(
+        answers[1..11],
+        [7, 7, 8, 8, 9, 9, 10, 10, 11, 11].map(|number| (number, Response::Done))
+    );
+    assert!(matches!(
+        answers[11],
+        (12, Response::Failure(FailureCode::NotFound, _))
+    ));
+    assert_eq!(answers[12], answers[11]);
+    // The repeat of `Run` gets the last frame of the answer. The program did not
+    // run again.
+    assert_eq!(
+        answers[13..],
+        [
+            (13, Response::Done),
+            (13, Response::Exited(0)),
+            (13, Response::Exited(0)),
+        ]
+    );
+}
+
+/// A host that waits for the next part of a file sends `Hello` to keep the session.
+#[task::test]
+async fn hello_does_not_close_an_open_write() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let path = "/transfer-test/paused";
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let input = frames(&[
+        Message::WriteBegin {
+            path,
+            size: 5,
+            mode: None,
+        },
+        hello,
+        Message::WriteData { data: b"abc" },
+        hello,
+        Message::WriteData { data: b"de" },
+        hello,
+        Message::WriteEnd {
+            algorithm: HashAlgorithm::Sha256,
+            digest: Sha256::digest(b"abcde").into(),
+        },
+        Message::Read { path },
+    ]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(responses(&output).contains(&Response::Data(b"abcde".to_vec())));
+}
+
+#[task::test]
+async fn hello_is_never_a_repeat() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let hello = Message::Hello {
+        minimum_version: VERSION,
+        maximum_version: VERSION,
+    };
+    let path = "/transfer-test";
+    // A new host starts with the number of the last request.
+    let input = numbered_frames(&[(1, Message::Statistics { path }), (1, hello), (1, hello)]);
+    let (_, output) = transfer(context, task, &["serve"], &input).await;
+    assert!(matches!(
+        numbered_responses(&output)[1..],
+        [
+            (1, Response::FileStatistics(EntryKind::Directory, _)),
+            (1, Response::Welcome { .. }),
+            (1, Response::Welcome { .. }),
+        ]
+    ));
+}
+
+#[task::test]
+async fn an_unknown_request_has_an_answer_and_a_damaged_frame_has_none() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    // The number 9 and the kind 0x7F, with a correct checksum. No Rust type can
+    // encode it.
+    let mut input = b"~XCCX8bxaFQ\n".to_vec();
+    // The same frame with another checksum.
+    input.extend(b"~XCCX8bxaFA\n");
+    input.extend(numbered_frames(&[
+        // The console sends an answer back.
+        (9, Message::Done),
+        (
+            10,
+            Message::Authenticate {
+                user_name: "root",
+                password: console_protocol::Password(""),
+            },
+        ),
+        // A request without a number has no effect.
+        (console_protocol::NO_REQUEST, Message::End),
+        (11, Message::End),
+    ]));
+    let (status, output) = transfer(context, task, &["serve"], &input).await;
+
+    assert_eq!(status, 0);
+    let answers = numbered_responses(&output);
+    assert!(
+        matches!(
+            answers[..],
+            [
+                (0, Response::Welcome { .. }),
+                (9, Response::Failure(FailureCode::InvalidRequest, _)),
+                (10, Response::Failure(FailureCode::InvalidRequest, _)),
+                (0, Response::Failure(FailureCode::InvalidRequest, _)),
+                (11, Response::Done),
+            ]
+        ),
+        "{answers:?}"
+    );
+}
+
+#[task::test]
 async fn the_switch_rejects_an_untrusted_owner_or_mode() {
     let (context, task) = initialize().await;
     let file_system = context.virtual_file_system;
@@ -885,7 +1105,7 @@ async fn staged_mode(mode: Option<u16>) -> u16 {
         .lock()
         .unwrap()
         .input
-        .extend(frames(&[Message::End]));
+        .extend(numbered_frames(&[(2, Message::End)]));
     assert_eq!(handle.join().await, 0);
     staged.permissions.as_u16()
 }

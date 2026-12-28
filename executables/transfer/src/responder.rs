@@ -10,8 +10,9 @@ use alloc::{
     vec::Vec,
 };
 use console_protocol::{
-    EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_TEXT, Message, Services, VERSION, encode_frame, select_version,
+    EntryKind, Event, FailureCode, Frame, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
+    MAXIMUM_LINE, MAXIMUM_TEXT, Message, NO_REQUEST, Services, SessionState, VERSION, encode_frame,
+    erase, property, select_version,
 };
 use core::{
     future::Future,
@@ -48,6 +49,25 @@ const LOCK_RETRIES: usize = 100;
 
 /// Suffix of the temporary file that a write fills before the rename.
 const TEMPORARY_SUFFIX: &str = ".transfer";
+
+/// Identity of the firmware, from its build. The board build sets the
+/// environment variables. The host does not get a value that is not set.
+const IDENTITY: [(u8, Option<&str>); 7] = [
+    (property::BOARD, option_env!("XILA_BOARD")),
+    (property::VERSION, Some(xila::about::get_version_string())),
+    (property::COMMIT, xila::about::get_commit()),
+    (property::BUILD_DATE, xila::about::get_build_date()),
+    (property::TARGET, Some(env!("XILA_TARGET"))),
+    (property::FLASH_LAYOUT, option_env!("XILA_FLASH_LAYOUT")),
+    (
+        property::LOCALE,
+        match option_env!("EMBEDDED_I18N_LOCALE") {
+            // The texts use this locale without a selection.
+            None => Some("en"),
+            locale => locale,
+        },
+    ),
+];
 
 #[cfg(feature = "development_debugging")]
 mod debugging;
@@ -117,7 +137,11 @@ struct Session<'s> {
     write: Option<Write>,
     terminal: Option<TerminalAttributes>,
     input: ConsoleInput,
+    /// Number of the last request.
+    number: u8,
+    /// The last frame of the answer. The host can ask for it again.
     line: [u8; MAXIMUM_LINE],
+    length: usize,
 }
 
 pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Result<(), String> {
@@ -137,7 +161,9 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
             bytes: [0; 64],
             pending: 0..0,
         },
+        number: NO_REQUEST,
         line: [0; MAXIMUM_LINE],
+        length: 0,
     };
     let result = match session.set_terminal(TerminalAttributes::RAW).await {
         Ok(()) => serve_requests(&mut session).await,
@@ -145,6 +171,8 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
     };
     session.abort_write().await;
     let restored = session.restore_terminal().await;
+    // The last answer can have data of a private file.
+    erase(&mut session.line);
     result.and(restored)
 }
 
@@ -185,15 +213,17 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
         session.input.pending = 0..count;
         while let Some(index) = session.input.pending.next() {
             let byte = session.input.bytes[index];
-            let message = match decoder.push(byte) {
+            let frame = match decoder.push(byte) {
                 Some(Event::Interrupt) => break 'session Ok(()),
+                // A damaged frame gets no answer, and an answer that the console
+                // sends back is not a request.
                 Some(Event::Line {
-                    frame: Some(Ok(message)),
+                    frame: Some(Ok(frame)),
                     ..
-                }) if message.is_request() => message,
+                }) if frame.message.map_or(true, |message| message.is_request()) => frame,
                 _ => continue,
             };
-            match session.handle(message).await {
+            match session.handle(frame).await {
                 Ok(Flow::Continue) => {
                     deadline = task::deadline_after_nanoseconds(IDLE_TIMEOUT_NANOSECONDS);
                 }
@@ -264,6 +294,13 @@ fn failure(context: &str, error: io_error::Kind) -> Failure {
     (
         code,
         t!("errors.detail", operation = context, error = error).to_string(),
+    )
+}
+
+fn unexpected_message() -> Failure {
+    (
+        FailureCode::InvalidRequest,
+        String::from(t!("errors.unexpected_message")),
     )
 }
 
@@ -342,7 +379,11 @@ impl Session<'_> {
     fn welcome(&self, version: u8) -> Message<'static> {
         Message::Welcome {
             version,
-            privileged: self.privileged,
+            state: if self.privileged {
+                SessionState::Privileged
+            } else {
+                SessionState::Unprivileged
+            },
             maximum_data: MAXIMUM_DATA as u16,
             services: Services {
                 file_transfer: true,
@@ -374,9 +415,13 @@ impl Session<'_> {
     }
 
     async fn send(&mut self, message: &Message<'_>) -> Result<(), String> {
-        let length = encode_frame(message, &mut self.line)
+        self.length = encode_frame(self.number, message, &mut self.line)
             .map_err(|error| t!("errors.encode", error = error).to_string())?;
-        write_console(self.standard.out(), &self.line[..length]).await
+        self.send_line().await
+    }
+
+    async fn send_line(&mut self) -> Result<(), String> {
+        write_console(self.standard.out(), &self.line[..self.length]).await
     }
 
     async fn send_failure(&mut self, (code, text): Failure) -> Result<(), String> {
@@ -408,13 +453,28 @@ impl Session<'_> {
 
     /// Answer one request. A failure of the request is sent to the host; an
     /// error of the console ends the session.
-    async fn handle(&mut self, message: Message<'_>) -> Result<Flow, String> {
+    async fn handle(&mut self, Frame { number, message }: Frame<'_>) -> Result<Flow, String> {
+        // The number of the last request again means that the host did not get
+        // the answer: send its last frame, and do nothing else. `Hello` can come
+        // from a new host, which starts to count again.
+        let repeated = number != NO_REQUEST && number == self.number;
+        if repeated && !matches!(message, Ok(Message::Hello { .. })) {
+            return self.send_line().await.map(|()| Flow::Continue);
+        }
+        self.number = number;
+        // Only an answer has the number zero.
+        let message = message.ok().filter(|_| number != NO_REQUEST);
         if !matches!(
             message,
-            Message::WriteData { .. } | Message::WriteEnd { .. }
+            Some(Message::WriteData { .. } | Message::WriteEnd { .. } | Message::Hello { .. })
         ) {
             self.abort_write().await;
         }
+        let Some(message) = message else {
+            // This version does not have the request.
+            self.send_failure(unexpected_message()).await?;
+            return Ok(Flow::Continue);
+        };
         let result = match message {
             Message::Hello {
                 minimum_version,
@@ -439,6 +499,7 @@ impl Session<'_> {
                 self.send(&Message::Done).await?;
                 return Ok(Flow::End);
             }
+            Message::Describe => Ok(self.describe().await),
             Message::Statistics { path } => self.statistics(path).await,
             Message::List { path } => match self.list(path).await {
                 Ok(result) => return result,
@@ -455,10 +516,7 @@ impl Session<'_> {
             Message::Run { path, arguments } => self.run(path, arguments).await,
             #[cfg(feature = "development_debugging")]
             Message::DebugRequest(request) => self.debug(request).await,
-            _ => Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.unexpected_message")),
-            )),
+            _ => Err(unexpected_message()),
         };
         match result {
             Ok(Ok(())) => {}
@@ -477,6 +535,30 @@ impl Session<'_> {
             return Ok(Flow::End);
         }
         Ok(Flow::Continue)
+    }
+
+    /// Send the values that name the board and its firmware, then `Done`.
+    async fn describe(&mut self) -> Result<(), String> {
+        for (identifier, value) in IDENTITY {
+            if let Some(value) = value {
+                self.send(&Message::Property { identifier, value }).await?;
+            }
+        }
+        #[cfg(feature = "volume_statistics")]
+        if let Ok(volume) = self
+            .virtual_file_system()
+            .get_volume_statistics(self.task, &"/")
+            .await
+        {
+            for (identifier, size) in [
+                (property::STORAGE_SIZE, volume.size()),
+                (property::STORAGE_FREE, volume.free_size()),
+            ] {
+                let value = &size.to_string();
+                self.send(&Message::Property { identifier, value }).await?;
+            }
+        }
+        self.send(&Message::Done).await
     }
 
     async fn statistics(&mut self, path: &str) -> Result<Result<(), String>, Failure> {

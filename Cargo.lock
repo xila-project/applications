@@ -3338,6 +3338,7 @@ dependencies = [
  "embassy-time",
  "embedded-i18n",
  "sha2",
+ "xila",
  "xila-console-protocol",
  "xila-device",
  "xila-drivers-shared",

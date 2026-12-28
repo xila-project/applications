@@ -259,8 +259,11 @@ impl MountOperations for LineDevice {}
 impl DirectCharacterDevice for LineDevice {}
 
 fn send(message: Message<'_>) {
+    static NUMBER: Mutex<u8> = Mutex::new(0);
+    let mut number = NUMBER.lock().unwrap();
+    *number += 1;
     let mut line = [0; MAXIMUM_LINE];
-    let length = encode_frame(&message, &mut line).unwrap();
+    let length = encode_frame(*number, &message, &mut line).unwrap();
     LINE.input.lock().unwrap().extend(&line[..length]);
 }
 
