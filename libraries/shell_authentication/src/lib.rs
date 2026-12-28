@@ -8,6 +8,8 @@ extern crate alloc;
 use alloc::vec::Vec;
 use core::{cell::RefCell, future::Future, hash::Hasher, time::Duration};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use pbkdf2::hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use task::TaskIdentifier;
 use users::{GroupIdentifier, UserIdentifier};
 use zeroize::Zeroizing;
@@ -17,8 +19,10 @@ const FAILURES_BEFORE_DELAY: u8 = 3;
 const FIRST_DELAY: Duration = Duration::from_secs(30);
 const MAXIMUM_DELAY: Duration = Duration::from_secs(5 * 60);
 const INACTIVE_LIMIT: Duration = Duration::from_secs(10 * 60);
-/// Time of each refused login over the network. The key derivation and the reads
-/// of the account record must fit in it on the slowest board.
+/// Time of each refused login over the network. It hides the difference between
+/// the accounts only when the check takes less than this time. The check has one
+/// key derivation and the reads of the account record. Two checks at the same
+/// time share the processor, and at 64 MHz they need about 1.02 s.
 const NETWORK_REFUSAL_TIME: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,13 +277,13 @@ async fn authenticate(
     let Ok(attempt) = Attempt::admit(account, now) else {
         // The limit can forget an invented name before an account. A fast
         // refusal would then show that the account exists.
-        derive_for_nothing(password);
+        derive_for_nothing(password, now).await;
         return Err(LoginError::Wait);
     };
     attempt.record_failure(now);
     let result = authentication::user::authenticate_user(context, name, password).await;
     if skipped_derivation(&result) {
-        derive_for_nothing(password);
+        derive_for_nothing(password, now).await;
     }
     if clears_failures(account, &result) {
         attempt.record_success();
@@ -301,6 +305,9 @@ fn clears_failures(account: Account, result: &authentication::Result<UserIdentif
 /// Iterations of the password records that Core writes.
 const ITERATIONS: u32 = 2_000;
 
+/// Iterations between two yields of a derivation, as in Core.
+const ITERATIONS_PER_POLL: u32 = 64;
+
 /// Whether the check ended before it derived a key.
 fn skipped_derivation(result: &authentication::Result<UserIdentifier>) -> bool {
     !matches!(result, Ok(_) | Err(authentication::Error::InvalidPassword))
@@ -308,18 +315,54 @@ fn skipped_derivation(result: &authentication::Result<UserIdentifier>) -> bool {
 
 /// Do the work of a password check without a record.
 ///
-/// Core refuses an empty password of each account without a derivation.
-fn derive_for_nothing(password: &str) {
+/// Core refuses an empty password of each account without a derivation. Core
+/// also yields during a derivation, so this function yields as often. If not,
+/// the two refusals take different times while other tasks run.
+async fn derive_for_nothing(password: &str, now: Duration) {
     if password.is_empty() {
         return;
     }
     #[cfg(test)]
     tests::DERIVATIONS.with(|count| count.set(count.get() + 1));
-    // It comes from a password that can be correct, so do not leave it in memory.
-    let mut derived = Zeroizing::new([0; 32]);
-    // Core uses a salt of the same length.
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &[0; 32], ITERATIONS, &mut *derived);
-    core::hint::black_box(&derived);
+    // Nobody keeps the result, so the salt needs no random bytes. This salt and
+    // the longer one of Core both fit in one block of SHA-256: the work is equal.
+    let salt = now.as_nanos().to_be_bytes();
+    core::hint::black_box(&*derive(password, &salt).await);
+}
+
+/// Derive a key as Core does for a password record: PBKDF2 with HMAC-SHA-256 and
+/// one block of output.
+///
+/// This function makes the HMAC key one time, as Core does.
+/// `pbkdf2::pbkdf2_hmac` makes it at each call. Then a derivation in parts takes
+/// more time than the derivation of Core for a long password, and the time shows
+/// which accounts exist.
+async fn derive(password: &str, salt: &[u8]) -> Zeroizing<[u8; 32]> {
+    // The password can be correct, so do not leave in memory what comes from it.
+    // The `zeroize` feature of `sha2` erases the key state when it is dropped.
+    let key = Hmac::<Sha256>::new_from_slice(password.as_bytes())
+        .expect("HMAC accepts a key of any length");
+    let mut round = Zeroizing::new(hmac_sha256(&key, &[salt, &1_u32.to_be_bytes()]));
+    let mut derived = Zeroizing::new(*round);
+    for iteration in 1..ITERATIONS {
+        if iteration % ITERATIONS_PER_POLL == 0 {
+            task::yield_now().await;
+        }
+        *round = hmac_sha256(&key, &[&*round]);
+        for (derived, round) in derived.iter_mut().zip(&*round) {
+            *derived ^= round;
+        }
+    }
+    derived
+}
+
+/// Return the HMAC of `parts`, one after the other.
+fn hmac_sha256(key: &Hmac<Sha256>, parts: &[&[u8]]) -> [u8; 32] {
+    let mut state = key.clone();
+    for part in parts {
+        state.update(part);
+    }
+    state.finalize().into_bytes().into()
 }
 
 /// Run `operation` in a short-lived task with the root identity and wait for
