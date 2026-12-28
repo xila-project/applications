@@ -1,4 +1,4 @@
-use device::audio::{GET_CONFIGURATION, GET_VOLUME, GET_WRITABLE, SET_VOLUME, START, STOP};
+use device::audio::{GET_CONFIGURATION, GET_WRITABLE, SET_VOLUME, START, STOP};
 use std::{
     fs::{File, OpenOptions},
     io,
@@ -23,7 +23,6 @@ impl AudioOutput {
         let configuration = control_with_retries(&file, GET_CONFIGURATION, ())?;
         let instrument = Instrument::new(configuration).ok_or(io::ErrorKind::Unsupported)?;
 
-        control_with_retries(&file, GET_VOLUME, ())?;
         control_with_retries(&file, SET_VOLUME, 70)?;
         control_with_retries(&file, START, ())?;
 
