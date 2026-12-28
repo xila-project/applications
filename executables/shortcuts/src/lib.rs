@@ -2,8 +2,8 @@
 //! connected to.
 //!
 //! The library holds everything but the user interface and the device
-//! transport, so that it is tested on the host: the mirrored human interface
-//! message contract, the write protocol with its retries, the keyboard
+//! transport, so that it is tested on the host: the write protocol of the
+//! human interface device with its retries, the keyboard
 //! layouts, the shortcut parser, the profiles of the supported computers,
 //! the settings and the storage, and the mouse pad arithmetic.
 
@@ -14,7 +14,6 @@ embedded_i18n::i18n!("locales");
 pub mod channel;
 pub mod configuration;
 pub mod error;
-pub mod hid;
 pub mod layout;
 pub mod pointer;
 pub mod profile;

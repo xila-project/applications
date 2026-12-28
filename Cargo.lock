@@ -3149,7 +3149,6 @@ dependencies = [
  "embedded-i18n",
  "miniserde",
  "xila-device",
- "xila-file-system",
  "xila-wasm",
  "xila-wasm-guest-build",
 ]

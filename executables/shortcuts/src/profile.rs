@@ -335,7 +335,7 @@ pub fn parse_error_text(error: &crate::shortcut::ParseError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hid::keyboard;
+    use device::human_interface::keyboard;
 
     #[test]
     fn profile_identifiers_round_trip() {

@@ -11,11 +11,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use device::human_interface::{MouseButtons, consumer};
 use embedded_i18n::t;
 use shortcuts::{
     channel,
     configuration::Settings,
-    hid::{MouseButtons, consumer},
     layout::Layout,
     pointer::{Pad, Scroll},
     profile::{self, Profile, Profiles},

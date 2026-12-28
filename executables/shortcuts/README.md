@@ -174,9 +174,10 @@ cargo clippy --target wasm32-wasip1 -p xila-shortcuts -- -D warnings
 mise run build:applications
 ```
 
-The library (`src/lib.rs`) holds the mirrored device contract, the write
-protocol with its retries, the layouts, the shortcut parser, the profiles,
-the settings and the storage, and is tested on the host. The user interface
+The library (`src/lib.rs`) holds the write protocol with its
+retries, the layouts, the shortcut parser, the profiles, the settings and the
+storage, and is tested on the host. The messages and the control command are in
+the Core crate `device`. The user interface
 (`src/interface.rs`) and the device transport (`src/device.rs`) only build
 for the guest.
 
