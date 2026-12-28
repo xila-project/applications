@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "设备没有主机密钥。请运行 sudo secure_shell enable。",
+    "root_required": "请以 root 身份运行此命令"
+  },
+  "help": {
+    "usage": "用法：secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             接受连接（仅限 root）。\nenable passwords   同时接受密码（仅限 root）。\ndisable            拒绝新连接（仅限 root）。\ndisable --now      同时结束打开的会话（仅限 root）。\ndisable passwords  仅接受密钥（仅限 root）。\nstatus             显示设置。\nfingerprint        显示主机密钥的指纹（仅限 root）。\nrenew-host-key     更换主机密钥（仅限 root）。"
+  },
+  "status": {
+    "disabled": "已禁用",
+    "enabled": "已启用",
+    "not_running": "已启用，但未在此设备上运行",
+    "passwords": "密码：{state}",
+    "server": "服务器：{state}"
+  }
+}

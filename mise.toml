@@ -59,6 +59,8 @@ cargo nextest run --locked -p xila-command-line-shell --features crash-command c
 cargo nextest run --locked -p xila-network-control --features static-address
 cargo nextest run --locked -p xila-command-line-shell --features static-address,xila/network_persistent_configuration static_address
 cargo nextest run --locked -p xila-command-line-shell --features mqtt-command mqtt
+# The workspace run has the key exchange without ML-KEM. Its messages are smaller.
+cargo nextest run --locked -p xila-secure-shell-server --features post-quantum-key-exchange
 cargo nextest run --locked -p xila-command-line-shell --features console-management,terminal-interrupt console_management
 """
 

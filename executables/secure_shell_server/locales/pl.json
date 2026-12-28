@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "no_host_key": "Urządzenie nie ma klucza hosta. Uruchom sudo secure_shell enable.",
+    "root_required": "Uruchom to polecenie jako root"
+  },
+  "help": {
+    "usage": "Użycie: secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Przyjmuje połączenia (tylko root).\nenable passwords   Przyjmuje także hasła (tylko root).\ndisable            Odrzuca nowe połączenia (tylko root).\ndisable --now      Kończy także otwarte sesje (tylko root).\ndisable passwords  Przyjmuje tylko klucze (tylko root).\nstatus             Pokazuje ustawienia.\nfingerprint        Pokazuje odcisk klucza hosta (tylko root).\nrenew-host-key     Zastępuje klucz hosta (tylko root)."
+  },
+  "status": {
+    "disabled": "wyłączone",
+    "enabled": "włączone",
+    "not_running": "włączone, ale serwer nie działa na tym urządzeniu",
+    "passwords": "Hasła: {state}",
+    "server": "Serwer: {state}"
+  }
+}
