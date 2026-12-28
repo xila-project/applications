@@ -8,15 +8,11 @@
 use core::time::Duration;
 
 use device::gpio::{ABI_VERSION, CONFIGURE, ConfigureAbi};
-#[cfg(not(feature = "terminal-interrupt"))]
-use embassy_futures::select::{Either, select};
 use getargs_derive::GetArgs;
 use xila::file_system::{AccessFlags, Path, PathOwned};
 use xila::io_error::Kind;
 use xila::virtual_file_system::File;
 
-#[cfg(feature = "terminal-interrupt")]
-use super::interrupt::unless_stopped;
 use super::{CommandContext, UserCommand};
 use crate::{Error, Result};
 
@@ -166,48 +162,37 @@ async fn run<C: CommandContext>(
             };
             context.write_out(output).await
         }
-        Action::Write { .. } => wait_for_stop(context).await,
+        // A stop request drops the command, and this closes the node.
+        #[cfg(feature = "terminal-interrupt")]
+        Action::Write { .. } => core::future::pending().await,
+        #[cfg(not(feature = "terminal-interrupt"))]
+        Action::Write { .. } => wait_for_line(context).await,
     }
-}
-
-#[cfg(feature = "terminal-interrupt")]
-async fn wait_for_stop<C: CommandContext>(context: &mut C) -> Result<()> {
-    unless_stopped!(context.stop_request(), core::future::pending::<()>(), ());
-    Ok(())
 }
 
 /// Without `terminal-interrupt`, Control+C sends no signal, so the command also
-/// watches standard input. At its end, only the termination signal remains.
+/// ends at a line of standard input. After the end of the input, only a stop
+/// request ends it.
 #[cfg(not(feature = "terminal-interrupt"))]
-async fn wait_for_stop<C: CommandContext>(context: &mut C) -> Result<()> {
-    // `Manager::send_signal` wakes the task, so no periodic timer is needed.
-    let manager = context.executable_context().task_manager;
-    let task = context.task_id();
-    let mut terminated = core::future::poll_fn(|_| {
-        if manager.termination_requested(task) {
-            core::task::Poll::Ready(())
-        } else {
-            core::task::Poll::Pending
-        }
-    });
+async fn wait_for_line<C: CommandContext>(context: &mut C) -> Result<()> {
     // One byte at a time leaves the lines after the first one in the input.
     let mut byte = [0; 1];
     loop {
-        match select(&mut terminated, context.standard().input().read(&mut byte)).await {
-            Either::First(()) => return Ok(()),
-            Either::Second(Ok(0)) => break,
-            Either::Second(result) => {
-                result.map_err(Error::FailedToReadFile)?;
-                // The terminal turns Control+C into an empty line. An input
-                // without line editing gives the Control+C byte (3).
-                if matches!(byte, [b'\n' | b'\r' | 3]) {
-                    return Ok(());
-                }
-            }
+        let count = context
+            .standard()
+            .input()
+            .read(&mut byte)
+            .await
+            .map_err(Error::FailedToReadFile)?;
+        if count == 0 {
+            return core::future::pending().await;
+        }
+        // The terminal turns Control+C into an empty line. An input
+        // without line editing gives the Control+C byte (3).
+        if matches!(byte, [b'\n' | b'\r' | 3]) {
+            return Ok(());
         }
     }
-    terminated.await;
-    Ok(())
 }
 
 #[cfg(test)]

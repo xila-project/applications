@@ -505,9 +505,7 @@ impl Shell {
             if !self.running {
                 break;
             }
-            #[cfg(feature = "terminal-interrupt")]
-            if self.context.task_manager.termination_requested(self.task) {
-                self.last_status = 130;
+            if self.must_stop() {
                 break;
             }
             line_number += 1;

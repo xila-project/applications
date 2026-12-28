@@ -144,10 +144,6 @@ async fn print_lines<C: CommandContext>(
     // One read gives whole lines, and a line is shorter than this buffer.
     let mut buffer = [0; 256];
     loop {
-        // Printing can itself add lines, so this loop must be able to stop.
-        if termination_requested(context).await {
-            return Ok(());
-        }
         let count = file
             .read(&mut buffer)
             .await
@@ -177,13 +173,8 @@ fn is_shown(line: &[u8], maximum: Option<Level>) -> bool {
     }
 }
 
-async fn termination_requested<C: CommandContext>(context: &C) -> bool {
-    let manager = context.executable_context().task_manager;
-    xila::lifecycle::tasks::termination_requested(manager, context.task_id()).await
-}
-
-/// Prints new lines until a line of standard input arrives or the task must
-/// stop. At the end of standard input, only the second condition remains.
+/// Prints new lines until a line of standard input arrives. After the end of
+/// standard input, only a stop request ends the command.
 async fn follow<C: CommandContext>(
     context: &mut C,
     file: &mut File<'static>,
@@ -193,7 +184,7 @@ async fn follow<C: CommandContext>(
     // byte at a time leaves the lines after it in the input.
     let mut input = [0; 1];
     let mut watch_input = true;
-    while !termination_requested(context).await {
+    loop {
         if watch_input {
             match select(
                 context.standard().input().read(&mut input),
@@ -215,7 +206,6 @@ async fn follow<C: CommandContext>(
         }
         print_lines(context, file, maximum).await?;
     }
-    Ok(())
 }
 
 #[cfg(test)]

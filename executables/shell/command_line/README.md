@@ -33,7 +33,7 @@ one-byte reads and writes.
 | `gpio write LINE 0\|1` | Configures the line as output and holds the level until the command stops. |
 
 A line returns to high impedance when its last descriptor closes, so
-`gpio write` keeps the node open until Control+C or a termination signal stops
+`gpio write` keeps the node open until Control+C or another stop request ends
 the command. Without the `terminal-interrupt` feature, a line of standard input
 (Enter or Control+C) stops it too. Each node accepts one opening; a second open
 fails while the line is held.
@@ -227,7 +227,7 @@ long-running-command > /temporary/result & echo foreground
 - `2> path` and `2>> path` redirect standard error.
 - `cat` and `wc` consume standard input when no file is given, or when a file argument is `-`. Other built-ins retain their existing input interfaces.
 
-A zero exit status means success. Lookup and launch failures use the statuses under [Executable search](#executable-search). Other built-in failures return 1. Malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
+A zero exit status means success. Lookup and launch failures use the statuses under [Executable search](#executable-search). Other built-in failures return 1. A built-in that a stop request ends returns 130, except `mqtt`, `passwd` and the password input of `sudo`. If a stop request prevents the next command, the status is also 130. Malformed source passed to `shell -c` or a script returns 2. External executable statuses are preserved within 0-255. A pipeline returns its last stage's status and waits for every stage. `true` and `false` provide status 0 and 1. `$?` expands to the preceding foreground status; successfully launching a background list sets it to zero. Script command failures continue by default; the script returns the final executed command's status. Syntax, invalid UTF-8, read and overlong-line errors stop the script with status 2 and identify its path and line. `exit` stops the script and returns the current command status.
 
 Foreground built-ins can change the shell's current directory and environment. A launched shell starts in the caller's inherited `Current_directory`, falling back to `/` when it is absent or invalid. A script keeps directory and environment changes across its lines in the launched shell task; the calling shell keeps its own state. Script source is read from its VFS file, while commands inherit the shell's standard input independently. Pipeline stages and background lists run in child tasks with inherited environments and isolated shell state. Background input is `/devices/standard_io/null`; output and error inherit the shell's streams unless redirected and may interleave with foreground output. Completed background tasks are reaped as new jobs start. Shell exit waits for outstanding jobs; job listing, cancellation and foreground/background switching are separate work.
 
@@ -364,10 +364,11 @@ The default `process-control` Cargo feature adds two built-in commands.
   identifier, user and name. The memory column shows `-` because Core does
   not track live memory use by task.
 - `stop IDENTIFIER` sends Termination. If the task is still registered after
-  one second, it sends Kill and reports that exit is unconfirmed. Only the
-  task owner and root can stop it. A task that does not check for signals
-  stops only when it exits. The native applications Activity, Files, Settings
-  and Terminal check for signals.
+  one second, it sends Kill and reports that exit is unconfirmed. A stop
+  request, for example Control+C, ends the command `stop` during this second,
+  and the task then does not get Kill. Only the task owner and root can stop a
+  task. A task that does not check for signals stops only when it exits. The
+  native applications Activity, Files, Settings and Terminal check for signals.
 
 ## Running a command as root
 
@@ -498,6 +499,9 @@ state. Without `xila/network_persistent_configuration` or on non-Ethernet/Wi-Fi
 interfaces, the command notes that a restart restores the old configuration. A
 save failure keeps the new values active and returns an error. There is no
 automatic return from a wrong address: use the serial console to correct it.
+If a stop request ends the command while the network stack is busy, the
+interface can stay without an address and with DHCP off. Run the command again
+or restart the device.
 
 Do not enable the feature on a board with Espressif Wi-Fi before
 [platforms#764](https://github.com/xila-project/platforms/issues/764) is closed.
@@ -521,15 +525,23 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
 - [0065. Share the MQTT frames between the guest API and the shell](../../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
-- [0068. Stop the network commands with one wait](../../../documentation/decisions/0068-stop-network-commands-with-one-wait.md)
+- [0105. Stop each shell command at one place](../../../documentation/decisions/0105-stop-each-shell-command-at-one-place.md)
 
 ## Interrupting a command
 
 Enable `terminal-interrupt` on the board and in the shell. Press Control+C
 to interrupt a foreground command or pipeline in canonical mode. The shell
 starts a new prompt line and sets `$?` to 130. Background jobs keep running.
-A command must check its signals to stop. In raw mode, the command receives
-the byte `0x03` unchanged.
+In raw mode, the command receives the byte `0x03` unchanged.
+
+A stop request ends a built-in command at its next wait. Control+C, the command
+`stop` and the shutdown of the device send it. Only Control+C needs
+`terminal-interrupt`. The shell drops the command and closes its files. A file
+keeps the content that the command wrote before, so a stopped `cp` leaves an
+incomplete copy. The shell does not start the next command of the line. It
+waits for the programs, the pipeline stages and the background jobs that it
+started. Control+C sends the request to the foreground command or pipeline, and
+the shutdown sends it to each task. Each program must check its own signals.
 
 The graphical Terminal has a Stop button for this. Enable `terminal-interrupt`
 of `xila-terminal` and of the shell. The button appears when the shell first
@@ -542,6 +554,9 @@ Limits:
   it drops the data. A command that pauses longer loses input, for example a
   paste into `cat > file` during a long flash write.
 - A large paste into a command that does not read delays the interrupt.
+- `stop SHELL` sends the request only to the task of the shell. The shell ends
+  after its program, pipeline stages and background jobs end. To end them, stop
+  each of their tasks.
 - A process that a program starts itself, native or WebAssembly, does not
   receive the interrupt.
 - The Wi-Fi controller completes each operation that it accepted. A stopped

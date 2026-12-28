@@ -72,7 +72,7 @@ impl Shell {
                 .take_interrupt(self.task)
                 .unwrap_or(false)
         {
-            self.last_status = 130;
+            self.last_status = crate::commands::STOPPED_STATUS.get();
             write_all(self.standard.out(), b"\n").await?;
             return Ok(self.last_status);
         }
@@ -129,8 +129,7 @@ impl Shell {
             if !self.running {
                 break;
             }
-            #[cfg(feature = "terminal-interrupt")]
-            if self.context.task_manager.termination_requested(self.task) {
+            if self.must_stop() {
                 break;
             }
             let delimiter = job
@@ -210,6 +209,16 @@ impl Shell {
             .map_err(|_| Error::FailedToExecuteCommand)
     }
 
+    /// Whether a stop request prevents the next command. The status then shows
+    /// the stop, also when the command before it succeeded.
+    pub(super) fn must_stop(&mut self) -> bool {
+        let stop = self.context.task_manager.termination_requested(self.task);
+        if stop {
+            self.last_status = crate::commands::STOPPED_STATUS.get();
+        }
+        stop
+    }
+
     async fn run_and_or(&mut self, tokens: &[Token<'_>]) {
         let mut condition = None;
         let mut start = 0;
@@ -217,16 +226,15 @@ impl Shell {
             if end != tokens.len() && !matches!(tokens[end].kind, Kind::And | Kind::Or) {
                 continue;
             }
-            #[cfg(feature = "terminal-interrupt")]
-            if self.context.task_manager.termination_requested(self.task) {
-                break;
-            }
             let should_run = match condition {
                 Some(Kind::And) => self.last_status == 0,
                 Some(Kind::Or) => self.last_status != 0,
                 _ => true,
             };
             if should_run && self.running {
+                if self.must_stop() {
+                    break;
+                }
                 #[cfg(feature = "terminal-interrupt")]
                 let result = self.run_selected_pipeline(&tokens[start..end]).await;
                 #[cfg(not(feature = "terminal-interrupt"))]
@@ -505,4 +513,4 @@ impl Shell {
 
 #[cfg(test)]
 #[path = "execution_tests.rs"]
-mod tests;
+pub(crate) mod tests;

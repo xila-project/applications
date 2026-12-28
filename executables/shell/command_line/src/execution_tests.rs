@@ -1451,7 +1451,7 @@ async fn rename_checks_parent_paths_relative_to_the_mounted_filesystem() {
 /// Getting the attributes fails with `get_error` when it is set, and each
 /// attempt to set them fails with the next entry of `set_errors` (`None`
 /// or no entry left: the attempt succeeds).
-struct LoginTerminalState {
+pub(crate) struct LoginTerminalState {
     #[cfg(feature = "terminal-interrupt")]
     foreground: std::sync::Mutex<Option<task::ForegroundTask>>,
     input: std::sync::Mutex<(Vec<u8>, Vec<bool>)>,
@@ -1472,7 +1472,7 @@ struct LoginTerminalState {
 }
 
 impl LoginTerminalState {
-    fn new(input: &[u8]) -> &'static Self {
+    pub(crate) fn new(input: &[u8]) -> &'static Self {
         Self::with_failures(input, None, &[])
     }
 
@@ -1521,7 +1521,7 @@ impl LoginTerminalState {
         state
     }
 
-    fn set_blocked(&self, blocked: bool) {
+    pub(crate) fn set_blocked(&self, blocked: bool) {
         *self.blocked.lock().unwrap() = blocked;
     }
 
@@ -1573,12 +1573,12 @@ impl LoginTerminalState {
         self.input.lock().unwrap().1.clone()
     }
 
-    fn attributes(&self) -> xila::file_system::character_device::TerminalAttributes {
+    pub(crate) fn attributes(&self) -> xila::file_system::character_device::TerminalAttributes {
         *self.attributes.lock().unwrap()
     }
 }
 
-struct LoginTerminal(&'static LoginTerminalState);
+pub(crate) struct LoginTerminal(pub(crate) &'static LoginTerminalState);
 
 impl xila::file_system::DirectBaseOperations for LoginTerminal {
     fn read(
@@ -4199,6 +4199,32 @@ async fn factory_reset_requires_root_and_complete_confirmation() {
 
 #[cfg(feature = "factory-reset")]
 #[task::test]
+async fn a_stop_request_during_the_confirmation_cancels_the_factory_reset() {
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/reset_terminal", b"").await;
+    terminal.set_blocked(true);
+    let manager = shell.context.task_manager;
+    let task = shell.task;
+    let stop = async {
+        for _ in 0..20 {
+            task::yield_now().await;
+        }
+        manager
+            .send_signal(task, task::signal::Signal::Termination)
+            .unwrap();
+    };
+    let (status, ()) =
+        embassy_futures::join::join(shell.execute_line("reset --factory"), stop).await;
+    assert_eq!(status.unwrap(), 130);
+    // The command itself sees the request: a dropped command has no message.
+    assert!(
+        contents(&shell, "/shell-output")
+            .await
+            .contains(t!("factory_reset.cancelled"))
+    );
+}
+
+#[cfg(feature = "factory-reset")]
+#[task::test]
 async fn factory_reset_keeps_data_if_restart_is_unavailable() {
     let (mut shell, _) = shell_with_login_terminal("/devices/reset_terminal", b"yes\r\n").await;
     let personal_file = "/data/shared/reset-test";
@@ -4378,6 +4404,213 @@ async fn interrupt_wakes_sleep_before_its_deadline() {
     .await;
     assert!(matches!(result, Either::First((Ok(130), ()))));
     assert!(terminal.foreground.lock().unwrap().is_none());
+}
+
+/// The program `last` ends with success after a stop request.
+#[task::test]
+async fn a_stop_request_before_a_command_gives_the_status_of_a_stop() {
+    struct Last;
+    impl xila::executable::ExecutableTrait for Last {
+        fn main(standard: Standard<'static>, _: Vec<String>) -> xila::executable::MainFuture {
+            Box::pin(async move {
+                let manager = standard.context.task_manager;
+                let task = manager.get_current_task_identifier().await;
+                while !manager.termination_requested(task) {
+                    task::Manager::sleep(core::time::Duration::from_millis(1)).await;
+                }
+                Ok(())
+            })
+        }
+    }
+
+    let mut shell = shell().await;
+    let context = shell.context;
+    let manager = context.task_manager;
+    xila::executable::mount_executables!(
+        context,
+        context.virtual_file_system,
+        shell.task,
+        &[(&"/applications/executables/last", Last)]
+    )
+    .await
+    .unwrap();
+    let last = "/applications/executables/last";
+    for (command, pending, expected) in [
+        // The request comes while the program runs, and the shell skips `true`.
+        (format!("{last}; true"), false, 130),
+        (format!("{last} && true"), false, 130),
+        // The shell skips no command.
+        (last.to_string(), false, 0),
+        (format!("{last} || true"), false, 0),
+        // The request comes before the first command.
+        ("true".to_string(), true, 130),
+        ("true &".to_string(), true, 130),
+    ] {
+        let task = shell.task;
+        let stop = async {
+            if !pending {
+                task::Manager::sleep(core::time::Duration::from_millis(20)).await;
+                for program in manager.get_children(task).unwrap() {
+                    manager
+                        .send_signal(program, task::signal::Signal::Termination)
+                        .unwrap();
+                }
+            }
+            manager
+                .send_signal(task, task::signal::Signal::Termination)
+                .unwrap();
+        };
+        let result = if pending {
+            stop.await;
+            shell.main(vec!["-c".into(), command.clone()]).await
+        } else {
+            embassy_futures::join::join(shell.main(vec!["-c".into(), command.clone()]), stop)
+                .await
+                .0
+        };
+        let status = result.map_or_else(core::num::NonZeroUsize::get, |()| 0);
+        assert_eq!(status, expected, "{command}");
+        while manager.pop_signal(task).unwrap().is_some() {}
+    }
+}
+
+/// These commands never wait for an event. They let the other tasks run after
+/// some storage operations, and a stop request ends them there.
+#[task::test]
+async fn a_stop_request_ends_a_command_that_uses_the_storage() {
+    let mut shell = shell().await;
+    let manager = shell.context.task_manager;
+    let long = vec![b'a'; 64 * 1024];
+    write_file(&shell, "/long", &long).await;
+    for directory in 0..20 {
+        let line = format!("mkdir /temporary/{directory}");
+        assert_eq!(shell.execute_line(&line).await.unwrap(), 0);
+    }
+    for (command, output) in [
+        ("cp /long /copy", "/copy"),
+        ("cat /long > /written", "/written"),
+        #[cfg(feature = "file-utilities")]
+        ("find / > /found", "/found"),
+        #[cfg(feature = "file-utilities")]
+        ("tree / > /drawn", "/drawn"),
+    ] {
+        assert_eq!(shell.execute_line(command).await.unwrap(), 0);
+        let complete = contents(&shell, output).await.len();
+        let task = shell.task;
+        let stop = async {
+            for _ in 0..3 {
+                task::yield_now().await;
+            }
+            manager
+                .send_signal(task, task::signal::Signal::Termination)
+                .unwrap();
+        };
+        let (status, ()) = embassy_futures::join::join(shell.execute_line(command), stop).await;
+        assert_eq!(status.unwrap(), 130, "{command}");
+        while manager.pop_signal(task).unwrap().is_some() {}
+        // The shell or the drop of the command closed the file.
+        assert!(contents(&shell, output).await.len() < complete, "{command}");
+    }
+    assert_eq!(contents(&shell, "/shell-errors").await, "");
+}
+
+/// A file without an end. Each second read lets the other tasks run.
+#[cfg(feature = "terminal-interrupt")]
+#[derive(Default)]
+struct EndlessText(std::sync::Mutex<bool>);
+
+#[cfg(feature = "terminal-interrupt")]
+impl xila::file_system::DirectBaseOperations for EndlessText {
+    fn read(
+        &self,
+        context: &mut core::task::Context<'_>,
+        buffer: &mut [u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        let mut pending = self.0.lock().unwrap();
+        *pending = !*pending;
+        if *pending {
+            context.waker().wake_by_ref();
+            return core::task::Poll::Pending;
+        }
+        let text = b"endless text\n";
+        buffer[..text.len()].copy_from_slice(text);
+        core::task::Poll::Ready(Ok(text.len()))
+    }
+
+    fn write(
+        &self,
+        _: &mut core::task::Context<'_>,
+        _: &[u8],
+        _: xila::file_system::Size,
+    ) -> core::task::Poll<xila::io_error::Result<usize>> {
+        core::task::Poll::Ready(Err(xila::io_error::Kind::Unsupported))
+    }
+}
+
+#[cfg(feature = "terminal-interrupt")]
+impl xila::file_system::MountOperations for EndlessText {}
+#[cfg(feature = "terminal-interrupt")]
+impl xila::file_system::DirectCharacterDevice for EndlessText {}
+
+#[cfg(feature = "terminal-interrupt")]
+#[task::test]
+async fn interrupt_ends_each_kind_of_command() {
+    use embassy_futures::{
+        join::join,
+        select::{Either, select},
+    };
+    let (mut shell, terminal) = shell_with_login_terminal("/devices/interrupt_command", b"").await;
+    terminal.set_blocked(true);
+    let context = shell.context;
+    context
+        .virtual_file_system
+        .mount_character_device(shell.task, "/devices/endless_text", EndlessText::default())
+        .await
+        .unwrap();
+    for command in [
+        // Reads the console.
+        "cat",
+        "cat > /typed",
+        // Reads a file without an end.
+        "cat /devices/endless_text",
+        "cat /devices/endless_text > /devices/standard_io/null",
+        #[cfg(feature = "file-utilities")]
+        "grep absent /devices/endless_text",
+        #[cfg(feature = "file-utilities")]
+        "cat /devices/endless_text | grep absent",
+        // Waits for space in the pipe.
+        "cat /devices/endless_text | sleep 60",
+        // Waits for a time.
+        "sleep 60",
+        // The shell does not start the next command.
+        "cat; echo next > /unexpected",
+        "cat || echo next > /unexpected",
+    ] {
+        let interrupt = async {
+            for _ in 0..20 {
+                task::yield_now().await;
+            }
+            let target = terminal.foreground.lock().unwrap().expect("no foreground");
+            target.interrupt().unwrap();
+        };
+        let result = select(
+            join(shell.execute_submitted(command), interrupt),
+            task::Manager::sleep(core::time::Duration::from_secs(3)),
+        )
+        .await;
+        assert!(matches!(result, Either::First((Ok(130), ()))), "{command}");
+        assert!(terminal.foreground.lock().unwrap().is_none(), "{command}");
+        // The shell accepts the next line.
+        assert_eq!(shell.execute_submitted("true").await.unwrap(), 0);
+    }
+    assert!(
+        context
+            .virtual_file_system
+            .get_statistics(&"/unexpected")
+            .await
+            .is_err()
+    );
 }
 
 #[cfg(feature = "terminal-interrupt")]
