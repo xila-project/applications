@@ -37,6 +37,9 @@
     },
     "title": "アカウントの作成"
   },
+  "notification": {
+    "not_verified": "未検証: {source}"
+  },
   "overview": {
     "title": "開いているアプリケーション",
     "application": "アプリケーション"

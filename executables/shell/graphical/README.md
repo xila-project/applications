@@ -53,7 +53,8 @@ the console, or prevent physical access to the port.
 ## Notifications
 
 The `notifications` Cargo feature adds the queue `/devices/notifications`. The
-feature is off by default. A board that enables it must also call
+Shell shows its messages in a banner below the status bar. The feature is off by
+default. A board that enables it must also call
 `graphical_shell::mount_notifications` one time as root, before it starts the
 services and the sessions. Each program and each service can then post a message for
 the user:
@@ -73,6 +74,25 @@ a verified package replaces the oldest message that has none of these origins.
 The messages wait in the queue until the Shell reads them, also when the Shell starts
 again. A board without the feature has no node: a program that posts gets the error
 `NotFound`.
+
+The banner shows the package identifier of the source, the title and at most two
+lines of text. The banner closes after a tap or after 5 seconds. An error of root, of
+a service or of a verified package stays for at most 60 seconds.
+
+**Not verified** before the source means that the kernel does not know the package of
+the program. Only a service and a WebAssembly application have a package identifier.
+Each native program shows these words with the name of its file, also a program of the
+firmware or of an installed package
+([Core issue 1602](https://github.com/xila-project/core/issues/1602)). A user can give
+such a program any name.
+
+- The Shell shows the messages of the system, of the services and of the user of the
+  session. It discards the messages of the other users.
+- The messages wait in the queue before the login, while the session is locked, while
+  a banner is visible and while the screen is off. The queue has a limit, so a program
+  can lose its older message.
+- A message whose banner is visible when the session locks does not appear again.
+- The Shell keeps no history of the messages.
 
 ## Design decisions
 

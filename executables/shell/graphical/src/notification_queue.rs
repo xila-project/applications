@@ -28,7 +28,8 @@
 //! two, or else its own message. If this is not possible, the write fails with
 //! `NoSpace`. A write never waits.
 //!
-//! One `read` removes the oldest message and gives one record:
+//! One `read` removes the oldest message and gives one record, which
+//! [`Notification::parse`] decodes:
 //!
 //! ```text
 //! <level><user>\n<source>\n<title>\n<text>
@@ -37,7 +38,8 @@
 //! The user is a number. The source is the name of the program that opened the
 //! node: a verified package after `PACKAGE_NAME_PREFIX`, or else the name of a
 //! file, which the user can choose. Zero bytes mean that the queue is empty. A
-//! buffer smaller than the record gives `InvalidArgument`, and the message stays.
+//! buffer smaller than the record gives `InvalidArgument`, and the message stays. Use
+//! a buffer of [`MAXIMUM_RECORD_LENGTH`] bytes.
 
 use alloc::{boxed::Box, format, string::String};
 use core::{cell::RefCell, task::Poll};
@@ -60,7 +62,7 @@ use xila::{
 mod tests;
 
 /// Path of the node.
-const PATH: &str = "/devices/notifications";
+pub(crate) const PATH: &str = "/devices/notifications";
 
 /// Number of messages in the queue.
 const MAXIMUM_WAITING: usize = 6;
@@ -72,6 +74,11 @@ const MAXIMUM_TITLE_LENGTH: usize = 48;
 const MAXIMUM_TEXT_LENGTH: usize = 128;
 /// Longest source, in bytes: the prefix and the longest package identifier.
 const MAXIMUM_SOURCE_LENGTH: usize = PACKAGE_NAME_PREFIX.len() + 96;
+
+/// Longest record: the level, the user, the source, the title, the text and the
+/// three line breaks between them.
+pub(crate) const MAXIMUM_RECORD_LENGTH: usize =
+    1 + 5 + MAXIMUM_SOURCE_LENGTH + MAXIMUM_TITLE_LENGTH + MAXIMUM_TEXT_LENGTH + 3;
 
 /// The importance of a message, with the numbers of the log levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +101,49 @@ impl Level {
             b'3' => Some(Self::Information),
             _ => None,
         }
+    }
+}
+
+/// A message, as the reader gets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Notification<'a> {
+    /// The importance of the message.
+    pub(crate) level: Level,
+    /// The user of the program.
+    pub(crate) user: u16,
+    /// The verified package after [`PACKAGE_NAME_PREFIX`], or else the name of a
+    /// file, which the user can choose. See [`Self::get_package`].
+    pub(crate) source: &'a str,
+    /// The title. Do not trust it: show the source too.
+    pub(crate) title: &'a str,
+    /// The text, which can be empty. Do not trust it.
+    pub(crate) text: &'a str,
+}
+
+impl<'a> Notification<'a> {
+    /// Decode the record of one `read`.
+    pub(crate) fn parse(record: &'a [u8]) -> Option<Self> {
+        let level = Level::from_digit(*record.first()?)?;
+        let mut parts = core::str::from_utf8(&record[1..]).ok()?.split('\n');
+        let notification = Self {
+            level,
+            user: parts.next()?.parse().ok()?,
+            source: parts.next()?,
+            title: parts.next()?,
+            text: parts.next()?,
+        };
+        parts.next().is_none().then_some(notification)
+    }
+
+    /// Whether root, a service or a verified package sent the message.
+    pub(crate) fn is_verified(&self) -> bool {
+        has_verified_origin(UserIdentifier::new(self.user), self.source)
+    }
+
+    /// The identifier of the package that sent the message, or `None` for a program
+    /// that no package verifies. Show the difference to the user.
+    pub(crate) fn get_package(&self) -> Option<&'a str> {
+        self.source.strip_prefix(PACKAGE_NAME_PREFIX)
     }
 }
 
@@ -196,15 +246,18 @@ fn origin(record: &str) -> (Option<&str>, Option<&str>) {
     (lines.next(), lines.next())
 }
 
-/// Whether the user of the record is root or a service, or its source a verified
-/// package. A user cannot choose such an origin: the name of a file has no `/`.
+/// Whether the user is root or a service, or the source a verified package. A user
+/// cannot choose such an origin: the name of a file has no `/`.
+fn has_verified_origin(user: UserIdentifier, source: &str) -> bool {
+    user == UserIdentifier::ROOT || user.is_service() || source.starts_with(PACKAGE_NAME_PREFIX)
+}
+
+/// Whether the origin of the record is verified.
 fn is_verified(record: &str) -> bool {
     let (user, source) = origin(record);
-    let user = user
-        .and_then(|user| user.parse().ok())
-        .map(UserIdentifier::new);
-    user.is_some_and(|user| user == UserIdentifier::ROOT || user.is_service())
-        || source.is_some_and(|source| source.starts_with(PACKAGE_NAME_PREFIX))
+    user.and_then(|user| user.parse().ok())
+        .zip(source)
+        .is_some_and(|(user, source)| has_verified_origin(UserIdentifier::new(user), source))
 }
 
 /// The oldest record of a source that also has a newer one.
