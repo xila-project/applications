@@ -1,10 +1,12 @@
 {
   "errors": {
     "absolute_path": "Use um caminho absoluto do dispositivo sem componentes vazios, . ou ..",
+    "authentication": "O nome de usuário ou a senha está incorreto, ou esta conta não pode entrar",
     "close_file": "Não foi possível fechar o arquivo",
     "commit_write": "Não foi possível substituir o arquivo de destino",
     "console_read": "Não foi possível ler o console ({error})",
     "console_write": "Não foi possível escrever no console ({error})",
+    "control_character": "A senha contém um caractere de controle",
     "create_temporary": "Não foi possível criar o arquivo temporário",
     "debugging_unavailable": "A depuração pelo console está desativada ou não permitida. Execute sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
@@ -25,8 +27,10 @@
     "regular_file_required": "Só é possível ler arquivos regulares",
     "remove": "Não foi possível remover a entrada",
     "reserved_suffix": "O sufixo .transfer é reservado para arquivos temporários",
+    "retry_later": "Muitas tentativas. Aguarde e tente novamente",
     "root_required": "Execute este comando como root",
     "run_path": "Indique um caminho absoluto do dispositivo ou o nome de um executável",
+    "session_state": "A sessão não permite esta solicitação em seu estado atual",
     "size_mismatch": "Foram recebidos {written} de {expected} bytes",
     "start": "Não foi possível iniciar {path} ({error})",
     "statistics": "Não foi possível ler as estatísticas do arquivo",

@@ -32,6 +32,8 @@ mise run size:probe activity,activity/process-control
 mise run size:probe transfer    # the `transfer` command
 mise run size:probe transfer,transfer/terminal-interrupt
 mise run size:probe transfer,graphics  # the same, in a firmware with graphics
+# the command and the shell that starts it at a login prompt
+mise run size:probe shell,transfer,shell/console-management
 mise run size:probe transfer_debugging # with console debugging and graphics
 mise run size:probe wasm        # the WebAssembly runner with WAMR
 mise run size:probe wasm,graphics      # the same, with the graphics import

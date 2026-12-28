@@ -1,10 +1,12 @@
 {
   "errors": {
     "absolute_path": "Użyj ścieżki bezwzględnej urządzenia bez pustych składników, kropki ani dwóch kropek",
+    "authentication": "Nazwa użytkownika lub hasło są nieprawidłowe albo to konto nie może się zalogować",
     "close_file": "Nie można zamknąć pliku",
     "commit_write": "Nie można zastąpić pliku docelowego",
     "console_read": "Nie można odczytać danych z konsoli ({error})",
     "console_write": "Nie można zapisać danych w konsoli ({error})",
+    "control_character": "Hasło zawiera znak sterujący",
     "create_temporary": "Nie można utworzyć pliku tymczasowego",
     "debugging_unavailable": "Debugowanie przez konsolę jest wyłączone lub niedozwolone. Uruchom sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
@@ -25,8 +27,10 @@
     "regular_file_required": "Można odczytywać tylko zwykłe pliki",
     "remove": "Nie można usunąć wpisu",
     "reserved_suffix": "Przyrostek .transfer jest zarezerwowany dla plików tymczasowych",
+    "retry_later": "Zbyt wiele prób. Odczekaj i spróbuj ponownie",
     "root_required": "Uruchom to polecenie jako root",
     "run_path": "Podaj ścieżkę bezwzględną urządzenia lub nazwę pliku wykonywalnego",
+    "session_state": "Sesja nie zezwala na to żądanie w obecnym stanie",
     "size_mismatch": "Odebrano {written} z {expected} bajtów",
     "start": "Nie można uruchomić {path} ({error})",
     "statistics": "Nie można odczytać statystyk pliku",

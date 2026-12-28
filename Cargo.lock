@@ -2436,6 +2436,7 @@ dependencies = [
  "miniserde",
  "xila",
  "xila-authentication",
+ "xila-console-protocol",
  "xila-device",
  "xila-drivers-core",
  "xila-drivers-peripherals",
@@ -2450,6 +2451,7 @@ dependencies = [
  "xila-testing-support",
  "xila-time",
  "xila-time-zone",
+ "xila-transfer-application",
  "xila_http",
 ]
 
@@ -3340,6 +3342,7 @@ dependencies = [
  "embedded-i18n",
  "sha2",
  "xila",
+ "xila-authentication",
  "xila-console-protocol",
  "xila-device",
  "xila-drivers-shared",
@@ -3349,6 +3352,7 @@ dependencies = [
  "xila-io-error",
  "xila-key-names",
  "xila-memory-file-system",
+ "xila-shell-authentication",
  "xila-task",
  "xila-testing",
  "xila-testing-support",

@@ -325,6 +325,12 @@ impl Shell {
                         let _ = self.standard.error().flush().await;
                         return Err(error.into());
                     }
+                    #[cfg(feature = "console-management")]
+                    Err(Error::ConsoleManagement(hello)) => {
+                        if let Err(error) = Box::pin(self.manage_console(hello)).await {
+                            self.diagnostic(error).await;
+                        }
+                    }
                     Err(error) => self.diagnostic(error).await,
                 }
             },

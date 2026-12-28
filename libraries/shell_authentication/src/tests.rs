@@ -220,7 +220,7 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
     let (empty, wrong) = wrong.split_at(0);
     let login = async |name: &str, password: &str| {
         DERIVATIONS.set(0);
-        let result = authenticate(&context, time, name, password, Account::Network).await;
+        let result = authenticate(&context, time, name, password, Account::Network, false).await;
         (matches!(result, Err(LoginError::Wait)), DERIVATIONS.get())
     };
 
@@ -250,7 +250,7 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
     // The name is not busy while its first client waits for the answer.
     let second_client = async {
         task::Manager::sleep(NETWORK_REFUSAL_TIME / 2).await;
-        let result = authenticate(&context, time, "absent", wrong, Account::Network).await;
+        let result = authenticate(&context, time, "absent", wrong, Account::Network, false).await;
         assert!(matches!(result, Err(LoginError::Authentication(_))));
     };
     embassy_futures::join::join4(
@@ -263,12 +263,11 @@ async fn refused_network_logins_have_the_same_work_and_duration() {
 }
 
 #[test]
-fn only_the_console_forgives_an_account_without_a_password() {
-    let network = Account::Network(UserIdentifier::new(1));
+fn only_a_login_prompt_forgives_an_account_without_a_password() {
     let result = Err(authentication::Error::PasswordNotSet);
-    assert!(clears_failures(ALICE, &result));
-    assert!(!clears_failures(network, &result));
-    assert!(clears_failures(network, &Ok(UserIdentifier::new(1))));
+    assert!(clears_failures(true, &result));
+    assert!(!clears_failures(false, &result));
+    assert!(clears_failures(false, &Ok(UserIdentifier::new(1))));
 }
 
 #[test]

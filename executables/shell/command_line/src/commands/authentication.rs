@@ -43,6 +43,9 @@ impl Drop for SecretLine {
     }
 }
 
+#[cfg(feature = "console-management")]
+pub(crate) mod console_management;
+
 impl Shell {
     /// Read one line of UTF-8 text. Return `false` at the end of the input.
     ///
@@ -50,6 +53,9 @@ impl Shell {
     /// input and not retry a closed input (for example `docker run` without `-i`).
     /// A refused line is read to its end, so that the next prompt does not take
     /// the rest of a password as a user name, with echo on.
+    ///
+    /// With `console-management`, a `Hello` of the console protocol gives
+    /// [`Error::ConsoleManagement`], and each other frame is discarded.
     async fn read_login_line(&mut self, buffer: &mut String) -> Result<bool> {
         buffer.clear();
         let mut refusal = None;
@@ -65,13 +71,31 @@ impl Shell {
                 if length > 0 {
                     refusal.get_or_insert(Error::InvalidUtf8Input);
                 }
+                #[cfg(feature = "console-management")]
+                {
+                    if refusal.is_none()
+                        && let Some(hello) = console_management::find_hello(buffer)
+                    {
+                        return Err(Error::ConsoleManagement(hello.into()));
+                    }
+                    if console_management::is_frame(buffer) {
+                        // SAFETY: `wipe` leaves the buffer empty, which is valid UTF-8.
+                        crate::sudo::wipe(unsafe { buffer.as_mut_vec() });
+                        (refusal, length) = (None, 0);
+                        continue;
+                    }
+                }
                 return refusal.map_or(Ok(true), Err);
             }
             if refusal.is_some() {
                 continue;
             }
+            #[cfg(feature = "console-management")]
+            let capacity = console_management::line_capacity(buffer);
+            #[cfg(not(feature = "console-management"))]
+            let capacity = LOGIN_LINE_CAPACITY;
             match core::str::from_utf8(&character[..=length]) {
-                Ok(text) if buffer.len() + text.len() > LOGIN_LINE_CAPACITY => {
+                Ok(text) if buffer.len() + text.len() > capacity => {
                     refusal = Some(Error::LineTooLong);
                 }
                 Ok(text) => {

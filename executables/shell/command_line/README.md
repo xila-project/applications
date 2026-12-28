@@ -430,6 +430,21 @@ bytes. A line that is not UTF-8 or is too long is read to its end and refused.
   the outcome, with the fields that the caller chooses escaped.
 - Successful authentications are not remembered.
 
+## Management by a host
+
+The optional `console-management` Cargo feature lets a host tool or a browser
+page sign in without a shell. When a login prompt receives the frame `Hello` of
+the console protocol, the shell starts `/applications/executables/transfer`.
+The host then signs in with frames, see the
+[README of `transfer`](../../transfer/README.md). The prompt comes back at the
+end of the session.
+
+The board must also mount the `transfer` executable with its Cargo feature
+`console_management`.
+
+A login prompt discards each other line that starts with `~XC`, the prefix of a
+frame. Do not use a user name or a password that starts with these characters.
+
 ## Accounts
 
 The default `account-commands` Cargo feature adds commands with the names and the
@@ -525,6 +540,7 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0039. Redraw the changed command line suffix](../../../documentation/decisions/0039-redraw-the-changed-command-line-suffix.md)
 - [0048. Box the command line of the interactive shell](../../../documentation/decisions/0048-box-the-interactive-shell-command-line.md)
 - [0065. Share the MQTT frames between the guest API and the shell](../../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
+- [0104. Sign in at the login prompt with frames](../../../documentation/decisions/0104-sign-in-at-the-login-prompt-with-frames.md)
 - [0105. Stop each shell command at one place](../../../documentation/decisions/0105-stop-each-shell-command-at-one-place.md)
 
 ## Interrupting a command

@@ -1,10 +1,12 @@
 {
   "errors": {
     "absolute_path": "空の要素や . または .. を含まないデバイスの絶対パスを指定してください",
+    "authentication": "ユーザー名またはパスワードが正しくないか、このアカウントはサインインできません",
     "close_file": "ファイルを閉じられません",
     "commit_write": "対象ファイルを置き換えられません",
     "console_read": "コンソールから読み取れません（{error}）",
     "console_write": "コンソールに書き込めません（{error}）",
+    "control_character": "パスワードに制御文字が含まれています",
     "create_temporary": "一時ファイルを作成できません",
     "debugging_unavailable": "コンソールのデバッグは無効か、許可されていません。sudo transfer enable debugging を実行してください。",
     "detail": "{operation}（{error}）",
@@ -25,8 +27,10 @@
     "regular_file_required": "通常ファイルのみ読み取れます",
     "remove": "項目を削除できません",
     "reserved_suffix": "拡張子 .transfer は一時ファイル専用です",
+    "retry_later": "試行回数が多すぎます。しばらく待ってから再試行してください",
     "root_required": "このコマンドを root として実行してください",
     "run_path": "デバイスの絶対パスまたは実行ファイル名を指定してください",
+    "session_state": "現在のセッションの状態では、この要求は許可されません",
     "size_mismatch": "予定の {expected} バイトのうち {written} バイトを受信しました",
     "start": "{path} を起動できません（{error}）",
     "statistics": "ファイルの情報を読み取れません",

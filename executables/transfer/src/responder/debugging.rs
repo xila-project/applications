@@ -9,7 +9,7 @@ use alloc::{
     string::{String, ToString},
 };
 use console_protocol::{
-    FailureCode, MAXIMUM_DATA, Message,
+    FailureCode, MAXIMUM_DATA, Message, SessionState,
     debugging::{InputState, PixelFormat, Request, Response, Screenshot},
 };
 use device::screen::Point;
@@ -33,19 +33,10 @@ impl Session<'_> {
     /// Whether the session user and the parent user are privileged and
     /// root-controlled markers enable transfer and debugging.
     pub(super) async fn debugging_allowed(&self) -> bool {
-        session_is_privileged(self.standard, self.task).await
+        self.state == SessionState::Privileged
+            && session_is_privileged(self.standard, self.task).await
             && crate::is_enabled(self.standard, self.task, crate::Service::Transfer).await
             && crate::is_enabled(self.standard, self.task, crate::Service::Debugging).await
-    }
-
-    pub(super) async fn advertise_debugging(
-        &self,
-        mut welcome: Message<'static>,
-    ) -> Message<'static> {
-        if let Message::Welcome { services, .. } = &mut welcome {
-            services.debugging = self.debugging_allowed().await;
-        }
-        welcome
     }
 
     pub(super) async fn debug(&mut self, request: Request<'_>) -> Answer {

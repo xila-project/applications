@@ -34,6 +34,25 @@ pub(crate) fn start_executable(
     ))
 }
 
+/// Wait for the start and the end of a program, and return its status.
+pub(crate) async fn wait_for_end(
+    start: Pin<Box<impl Future<Output = xila::executable::Result<JoinHandle<isize>>>>>,
+) -> Result<usize> {
+    let status = start
+        .await
+        .map_err(|error| match error {
+            xila::executable::Error::PermissionDenied
+            | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {
+                Error::PermissionDenied
+            }
+            error => Error::CommandFailedToStart(error),
+        })?
+        .join()
+        .await;
+
+    Ok(status.unsigned_abs().min(255))
+}
+
 impl Shell {
     pub async fn execute<'a, I>(&mut self, input: I, paths: &str) -> Result<usize>
     where
@@ -79,18 +98,13 @@ impl Shell {
         let launch = Launch::default();
         #[cfg(feature = "terminal-interrupt")]
         let launch = launch.with_parent_interrupts();
-        let status = start_executable(self.context, path, arguments, standard, launch)
-            .await
-            .map_err(|error| match error {
-                xila::executable::Error::PermissionDenied
-                | xila::executable::Error::FileSystem(xila::io_error::Kind::PermissionDenied) => {
-                    Error::PermissionDenied
-                }
-                error => Error::CommandFailedToStart(error),
-            })?
-            .join()
-            .await;
-
-        Ok(status.unsigned_abs().min(255))
+        wait_for_end(start_executable(
+            self.context,
+            path,
+            arguments,
+            standard,
+            launch,
+        ))
+        .await
     }
 }

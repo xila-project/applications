@@ -238,7 +238,21 @@ pub async fn authenticate_login(
     name: &str,
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
-    authenticate(context, time, name, password, Account::Registered).await
+    authenticate(context, time, name, password, Account::Registered, true).await
+}
+
+/// Verify the credentials that a host sends over the console, with the retry
+/// limit of [`authenticate_login`].
+///
+/// The host cannot set the first password of an account. An account without a
+/// password thus counts as each other refusal, so that the limit does not show it.
+pub async fn authenticate_host(
+    context: &authentication::Context<'_>,
+    time: &time::Manager<'_>,
+    name: &str,
+    password: &str,
+) -> Result<UserIdentifier, LoginError> {
+    authenticate(context, time, name, password, Account::Registered, false).await
 }
 
 /// Verify the credentials of a remote client, as [`authenticate_login`] does.
@@ -253,7 +267,7 @@ pub async fn authenticate_network_login(
     password: &str,
 ) -> Result<UserIdentifier, LoginError> {
     let start = time.monotonic_now();
-    let result = authenticate(context, time, name, password, Account::Network).await;
+    let result = authenticate(context, time, name, password, Account::Network, false).await;
     // The attempt is over: the wait does not make its account busy.
     if result.is_err() {
         let elapsed = time.monotonic_now().saturating_sub(start);
@@ -268,6 +282,7 @@ async fn authenticate(
     name: &str,
     password: &str,
     registered: fn(UserIdentifier) -> Account,
+    sets_password: bool,
 ) -> Result<UserIdentifier, LoginError> {
     let account = match context.users_manager.get_user_identifier(name) {
         Ok(user) => registered(user),
@@ -285,19 +300,19 @@ async fn authenticate(
     if skipped_derivation(&result) {
         derive_for_nothing(password, now).await;
     }
-    if clears_failures(account, &result) {
+    if clears_failures(sets_password, &result) {
         attempt.record_success();
     }
     result.map_err(LoginError::Authentication)
 }
 
-fn clears_failures(account: Account, result: &authentication::Result<UserIdentifier>) -> bool {
+fn clears_failures(sets_password: bool, result: &authentication::Result<UserIdentifier>) -> bool {
     match result {
         Ok(_) => true,
         // A seeded account has no password to verify. Leave it free to set one.
-        // Nobody can do that over the network, and an account without a limit
-        // would be different from the others.
-        Err(authentication::Error::PasswordNotSet) => matches!(account, Account::Registered(_)),
+        // Only a person at a login prompt can do that. For the others, an account
+        // without a limit would be different.
+        Err(authentication::Error::PasswordNotSet) => sets_password,
         Err(_) => false,
     }
 }

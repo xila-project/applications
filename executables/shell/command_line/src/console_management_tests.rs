@@ -1,0 +1,216 @@
+use super::*;
+use console_protocol::{
+    Event, FailureCode, LineDecoder, MAXIMUM_LINE, Message, Password, SessionState, encode_frame,
+};
+
+const HELLO: Message<'static> = Message::Hello {
+    minimum_version: console_protocol::VERSION,
+    maximum_version: console_protocol::VERSION,
+};
+
+/// One frame without its line feed.
+fn frame(number: u8, message: &Message<'_>) -> String {
+    let mut line = [0; MAXIMUM_LINE];
+    let length = encode_frame(number, message, &mut line).unwrap();
+    String::from_utf8(line[..length - 1].to_vec()).unwrap()
+}
+
+fn sign_in(password: &str) -> Message<'_> {
+    Message::Authenticate {
+        user_name: "administrator",
+        password: Password(password),
+    }
+}
+
+/// Assert that the login gives the frame of `Hello` to its caller.
+async fn assert_finds_hello(shell: &mut Shell, input: &str) {
+    match shell.authenticate().await {
+        Err(crate::Error::ConsoleManagement(hello)) => assert_eq!(hello, frame(1, &HELLO)),
+        other => panic!("input: {input:?}, result: {other:?}"),
+    }
+}
+
+/// A host sends `Hello` again until it gets an answer. The shell must not take
+/// the frame as the password of the new account.
+#[task::test]
+async fn login_does_not_take_a_repeated_hello_as_a_new_password() {
+    let hello = frame(1, &HELLO);
+    let input = format!("alice\n{hello}\n{hello}\n");
+    let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+    assert_finds_hello(&mut shell, &input).await;
+    // The second frame is at the prompt for the user name.
+    assert_finds_hello(&mut shell, &input).await;
+    let users = shell.context.users_manager;
+    assert!(users.get_user_identifier("alice").is_err());
+}
+
+#[task::test]
+async fn login_finds_hello_at_each_prompt() {
+    let hello = frame(1, &HELLO);
+    let password = testing::administrator_password();
+    let interactive = xila::file_system::character_device::TerminalAttributes::INTERACTIVE;
+    for before in ["", "\n", "alice\n", "alice\npass", "al\u{e9}ce"] {
+        let input = format!("{before}{hello}\n");
+        let (mut shell, state) =
+            shell_with_login_terminal("/devices/hello", input.as_bytes()).await;
+        assert_finds_hello(&mut shell, &input).await;
+        assert_eq!(state.attributes(), interactive);
+    }
+    let input = format!("alice\n{password}\n{hello}\n");
+    let (mut shell, _) = shell_without_account(input.as_bytes()).await;
+    assert_finds_hello(&mut shell, &input).await;
+    // The first password of an account that has none.
+    for before in ["", "password\n"] {
+        let input = format!("administrator\n\n{before}{hello}\n");
+        let (mut shell, state) =
+            shell_with_login_terminal("/devices/hello", input.as_bytes()).await;
+        remove_administrator_password(&shell).await;
+        assert_finds_hello(&mut shell, &input).await;
+        assert_eq!(state.attributes(), interactive);
+    }
+}
+
+/// Another frame, a damaged one or an incomplete one is not a name or a password.
+#[task::test]
+async fn login_discards_each_other_frame() {
+    let password = testing::administrator_password();
+    let long = "x".repeat(256);
+    let without_number = frame(0, &HELLO);
+    let hello = frame(1, &HELLO);
+    let damaged = hello.replace("AQ", "AR");
+    assert_ne!(damaged, hello);
+    let frames = [
+        frame(1, &sign_in(password)),
+        frame(1, &sign_in(&long)),
+        frame(1, &Message::Describe),
+        without_number,
+        damaged,
+        format!("{hello}x"),
+        "~XC".into(),
+        "~XC\u{e9}".into(),
+    ];
+    let mut input = Vec::new();
+    for line in [String::from("administrator"), password.into()] {
+        for frame in &frames {
+            input.extend_from_slice(frame.as_bytes());
+            input.push(b'\n');
+        }
+        // Not a character.
+        input.extend(b"~XC\xff\n");
+        input.extend_from_slice(line.as_bytes());
+        input.push(b'\n');
+    }
+    let (mut shell, _) = shell_with_login_terminal("/devices/other_frames", &input).await;
+    assert_eq!(
+        shell.authenticate().await.unwrap().as_deref(),
+        Some("administrator")
+    );
+    assert_eq!(errors_written(&mut shell).await, "");
+}
+
+/// The name buffer does not grow for a frame, so no copy of a password stays on
+/// the heap.
+#[test]
+fn a_frame_fits_in_the_buffer_of_a_user_name() {
+    use crate::commands::console_management::line_capacity;
+    assert_eq!(line_capacity("~XCAQ"), frame(1, &HELLO).len());
+    assert!(line_capacity("~XC") <= 32);
+    assert_eq!(line_capacity("alice"), 256);
+}
+
+/// The launch gives the root identity, so only root can ask for it.
+#[task::test]
+async fn only_a_root_shell_starts_the_responder() {
+    let mut shell = shell().await;
+    let users = shell.context.users_manager;
+    let user = users.get_user_identifier("administrator").unwrap();
+    let tasks = shell.context.task_manager;
+    tasks.set_user(shell.task, user).unwrap();
+    let result = shell.manage_console(frame(1, &HELLO)).await;
+    tasks
+        .set_user(shell.task, xila::users::UserIdentifier::ROOT)
+        .unwrap();
+    assert!(matches!(result, Err(crate::Error::PermissionDenied)));
+}
+
+/// A host signs in with frames, and ends its session. Then a person logs in at
+/// the prompt, which the shell shows again.
+#[task::test]
+async fn a_host_signs_in_and_the_prompt_comes_back() {
+    shell_authentication::reset_for_tests();
+    let password = testing::administrator_password();
+    let wrong = format!("{password}-wrong");
+    let mut input = String::new();
+    for (number, message) in (1..).zip([
+        HELLO,
+        Message::Statistics { path: "/" },
+        sign_in(&wrong),
+        sign_in(password),
+        Message::End,
+    ]) {
+        input.push_str(&frame(number, &message));
+        input.push('\n');
+    }
+    input.push_str(&format!("administrator\n{password}\nexit\n"));
+    let (mut shell, state) =
+        shell_with_login_terminal("/devices/management", input.as_bytes()).await;
+    mount_executables!(
+        shell.context,
+        shell.context.virtual_file_system,
+        shell.task,
+        &[(
+            &"/applications/executables/transfer",
+            transfer_application::TransferExecutable
+        )]
+    )
+    .await
+    .unwrap();
+    assert_eq!(shell.main(Vec::new()).await, Ok(()));
+    assert_eq!(state.unread(), b"");
+    assert_eq!(shell.user, "administrator");
+
+    let output = contents(&shell, "/shell-output").await;
+    let mut decoder = LineDecoder::new();
+    let mut answers = Vec::new();
+    for byte in output.bytes() {
+        if let Some(Event::Line {
+            frame: Some(Ok(frame)),
+            ..
+        }) = decoder.push(byte)
+        {
+            answers.push((
+                frame.number,
+                match frame.message.unwrap() {
+                    Message::Welcome { state, .. } => Ok(Some(state)),
+                    Message::Done => Ok(None),
+                    Message::Failure { code, .. } => Err(code),
+                    other => panic!("{other:?}"),
+                },
+            ));
+        }
+    }
+    // A new image has no marker file.
+    assert_eq!(
+        answers,
+        [
+            (1, Ok(Some(SessionState::SignInRequired))),
+            (2, Err(FailureCode::PermissionDenied)),
+            (3, Err(FailureCode::AuthenticationFailed)),
+            (4, Ok(Some(SessionState::Disabled))),
+            (5, Ok(None)),
+        ]
+    );
+    assert!(!output.contains(password));
+}
+
+/// Without the executable, the login continues.
+#[task::test]
+async fn login_continues_when_the_board_has_no_responder() {
+    let mut input = format!("{}\n", frame(1, &HELLO)).into_bytes();
+    input.extend(login_input());
+    input.extend(b"exit\n");
+    let (mut shell, _) = shell_with_login_terminal("/devices/no_responder", &input).await;
+    assert_eq!(shell.main(Vec::new()).await, Ok(()));
+    assert_eq!(shell.user, "administrator");
+    assert_ne!(errors_written(&mut shell).await, "");
+}

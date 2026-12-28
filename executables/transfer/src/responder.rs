@@ -11,8 +11,8 @@ use alloc::{
 };
 use console_protocol::{
     EntryKind, Event, FailureCode, Frame, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_TEXT, Message, NO_REQUEST, Services, SessionState, VERSION, encode_frame,
-    property, select_version,
+    MAXIMUM_LINE, MAXIMUM_TEXT, Message, NO_REQUEST, SessionState, VERSION, encode_frame, erase,
+    property,
 };
 use core::{
     future::Future,
@@ -37,6 +37,10 @@ use zeroize::Zeroizing;
 /// A session ends after this time without a valid request, so that a host
 /// that disappears does not keep the console.
 const IDLE_TIMEOUT_NANOSECONDS: u64 = 60_000_000_000;
+
+/// The same time after a host signed in with frames. The board does not see that
+/// a person removed the cable, and the next person must not use the session.
+const SIGNED_IN_TIMEOUT_NANOSECONDS: u64 = 10_000_000_000;
 
 /// Wait between two polls of the console input when it has no byte.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -83,6 +87,7 @@ const _: () = {
 
 #[cfg(feature = "development_debugging")]
 mod debugging;
+mod sign_in;
 
 #[cfg(all(
     test,
@@ -106,17 +111,26 @@ struct Write {
 
 enum Flow {
     Continue,
+    /// The line was not a request.
+    Ignore,
     End,
 }
 
-// The buffers of a session can have private data. `Zeroizing` overwrites them
-// when they are dropped, also when the task is stopped.
+// The buffers of a session can have a password or private data. `Zeroizing`
+// overwrites them when they are dropped, also when the task is stopped.
 struct ConsoleInput {
     bytes: Zeroizing<[u8; 64]>,
     pending: Range<usize>,
 }
 
 impl ConsoleInput {
+    /// Overwrite each byte that does not wait for the decoder. The end of the
+    /// block can have bytes of the read before.
+    fn erase_used(&mut self) {
+        erase(&mut self.bytes[..self.pending.start]);
+        erase(&mut self.bytes[self.pending.end..]);
+    }
+
     fn interrupt_pending(&mut self, input: &mut File<'_>) -> io_error::Result<bool> {
         if self.bytes[self.pending.clone()].contains(&INTERRUPT) {
             return Ok(true);
@@ -147,7 +161,9 @@ impl ConsoleInput {
 struct Session<'s> {
     standard: &'s mut Standard<'static>,
     task: TaskIdentifier,
-    privileged: bool,
+    state: SessionState,
+    /// Whether the login shell started the session, and the host signs in.
+    signs_in: bool,
     write: Option<Write>,
     terminal: Option<TerminalAttributes>,
     input: ConsoleInput,
@@ -158,23 +174,45 @@ struct Session<'s> {
     length: usize,
 }
 
-pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Result<(), String> {
+/// Serve the host of the console. `hello` is the frame that the login shell
+/// received. The host must then sign in, and the identity of the task gives it
+/// no right. Without `hello`, the user started the session in the shell.
+pub async fn serve(
+    standard: &mut Standard<'static>,
+    task: TaskIdentifier,
+    hello: Option<&str>,
+) -> Result<(), String> {
+    let mut input = ConsoleInput {
+        bytes: Zeroizing::new([0; 64]),
+        pending: 0..0,
+    };
+    let state = if let Some(hello) = hello {
+        // The session answers this frame first, with its number.
+        let Some(line) = input.bytes.get_mut(..=hello.len()) else {
+            return Err(t!("errors.unexpected_message").into());
+        };
+        line[..hello.len()].copy_from_slice(hello.as_bytes());
+        line[hello.len()] = b'\n';
+        input.pending = 0..line.len();
+        SessionState::SignInRequired
+    } else if session_is_privileged(standard, task).await {
+        SessionState::Privileged
+    } else {
+        SessionState::Unprivileged
+    };
     let terminal = match standard.input().control(GET_TERMINAL_ATTRIBUTES, &()).await {
         Ok(attributes) => Some(attributes),
         Err(io_error::Kind::Unsupported | io_error::Kind::InappropriateIoControl) => None,
         Err(error) => return Err(terminal_error(error)),
     };
-    let privileged = session_is_privileged(standard, task).await;
     let mut session = Session {
         standard,
         task,
-        privileged,
+        state,
+        signs_in: hello.is_some(),
         write: None,
         terminal,
-        input: ConsoleInput {
-            bytes: Zeroizing::new([0; 64]),
-            pending: 0..0,
-        },
+        input,
         number: NO_REQUEST,
         line: Zeroizing::new([0; MAXIMUM_LINE]),
         length: 0,
@@ -184,8 +222,7 @@ pub async fn serve(standard: &mut Standard<'static>, task: TaskIdentifier) -> Re
         Err(error) => Err(error),
     };
     session.abort_write().await;
-    let restored = session.restore_terminal().await;
-    result.and(restored)
+    result.and(session.restore_terminal().await)
 }
 
 fn terminal_error(error: io_error::Kind) -> String {
@@ -193,17 +230,48 @@ fn terminal_error(error: io_error::Kind) -> String {
 }
 
 async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
-    // The block ends the greeting before the request loop.
-    {
-        let welcome = session.welcome(VERSION);
-        #[cfg(feature = "development_debugging")]
-        let welcome = session.advertise_debugging(welcome).await;
-        session.send(&welcome).await?;
+    if !session.signs_in {
+        // The greeting is the answer to a `Hello` that nobody sent.
+        let hello = Message::Hello {
+            minimum_version: VERSION,
+            maximum_version: VERSION,
+        };
+        if let Ok(result) = session.change_state(hello).await {
+            result?;
+        }
     }
-
     let mut decoder = LineDecoder::new();
-    let mut deadline = task::deadline_after_nanoseconds(IDLE_TIMEOUT_NANOSECONDS);
+    let mut deadline = session.deadline();
     'session: loop {
+        while let Some(index) = session.input.pending.next() {
+            let byte = session.input.bytes[index];
+            let frame = match decoder.push(byte) {
+                None => continue,
+                Some(Event::Interrupt) => break 'session Ok(()),
+                Some(Event::Overflow) => None,
+                // A damaged frame gets no answer, and an answer that the console
+                // sends back is not a request.
+                Some(Event::Line { frame, .. }) => frame
+                    .and_then(Result::ok)
+                    .filter(|frame| frame.message.map_or(true, |message| message.is_request())),
+            };
+            let locked = session.is_locked();
+            let flow = match frame {
+                Some(frame) => session.handle(frame).await,
+                None => Ok(Flow::Ignore),
+            };
+            if locked {
+                // The line can have a password, also when the frame is damaged.
+                decoder.erase();
+                session.input.erase_used();
+            }
+            match flow {
+                Ok(Flow::Continue) => deadline = session.deadline(),
+                Ok(Flow::Ignore) => {}
+                Ok(Flow::End) => break 'session Ok(()),
+                Err(error) => break 'session Err(error),
+            }
+        }
         // A ready read can win over an expired deadline when input is continuous.
         if embassy_time::Instant::now() >= deadline {
             break Ok(());
@@ -223,26 +291,6 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
             Ok(Err(error)) => break Err(t!("errors.console_read", error = error).to_string()),
         };
         session.input.pending = 0..count;
-        while let Some(index) = session.input.pending.next() {
-            let byte = session.input.bytes[index];
-            let frame = match decoder.push(byte) {
-                Some(Event::Interrupt) => break 'session Ok(()),
-                // A damaged frame gets no answer, and an answer that the console
-                // sends back is not a request.
-                Some(Event::Line {
-                    frame: Some(Ok(frame)),
-                    ..
-                }) if frame.message.map_or(true, |message| message.is_request()) => frame,
-                _ => continue,
-            };
-            match session.handle(frame).await {
-                Ok(Flow::Continue) => {
-                    deadline = task::deadline_after_nanoseconds(IDLE_TIMEOUT_NANOSECONDS);
-                }
-                Ok(Flow::End) => break 'session Ok(()),
-                Err(error) => break 'session Err(error),
-            }
-        }
     }
 }
 
@@ -388,22 +436,6 @@ fn removal_command(path: &str) -> String {
 }
 
 impl Session<'_> {
-    fn welcome(&self, version: u8) -> Message<'static> {
-        Message::Welcome {
-            version,
-            state: if self.privileged {
-                SessionState::Privileged
-            } else {
-                SessionState::Unprivileged
-            },
-            maximum_data: MAXIMUM_DATA as u16,
-            services: Services {
-                file_transfer: true,
-                debugging: false,
-            },
-        }
-    }
-
     fn virtual_file_system(&self) -> &'static VirtualFileSystem {
         self.standard.context.virtual_file_system
     }
@@ -453,7 +485,7 @@ impl Session<'_> {
     }
 
     fn require_privilege(&self) -> Result<(), Failure> {
-        if self.privileged {
+        if self.state == SessionState::Privileged {
             Ok(())
         } else {
             Err((
@@ -494,25 +526,23 @@ impl Session<'_> {
             return Ok(Flow::Continue);
         };
         let result = match message {
+            _ if !self.permits(&message) => Err((
+                FailureCode::PermissionDenied,
+                String::from(t!("errors.session_state")),
+            )),
             Message::Hello {
                 minimum_version,
                 maximum_version,
-            } => {
-                let answer =
-                    match select_version(minimum_version, maximum_version, VERSION, VERSION) {
-                        Some(version) => {
-                            let welcome = self.welcome(version);
-                            #[cfg(feature = "development_debugging")]
-                            let welcome = self.advertise_debugging(welcome).await;
-                            welcome
-                        }
-                        None => Message::UnsupportedVersion {
-                            minimum_version: VERSION,
-                            maximum_version: VERSION,
-                        },
-                    };
-                return self.send(&answer).await.map(|()| Flow::Continue);
-            }
+            } if !(minimum_version..=maximum_version).contains(&VERSION) => Ok(self
+                .send(&Message::UnsupportedVersion {
+                    minimum_version: VERSION,
+                    maximum_version: VERSION,
+                })
+                .await),
+            Message::Hello { .. }
+            | Message::Authenticate { .. }
+            | Message::CreateFirstAccount { .. }
+            | Message::Enable => self.change_state(message).await,
             Message::End => {
                 self.send(&Message::Done).await?;
                 return Ok(Flow::End);
@@ -563,10 +593,11 @@ impl Session<'_> {
             }
         }
         #[cfg(feature = "volume_statistics")]
-        if let Ok(volume) = self
-            .virtual_file_system()
-            .get_volume_statistics(self.task, &"/")
-            .await
+        if !self.is_locked()
+            && let Ok(volume) = self
+                .virtual_file_system()
+                .get_volume_statistics(self.task, &"/")
+                .await
         {
             for (identifier, size) in [
                 (property::STORAGE_SIZE, volume.size()),

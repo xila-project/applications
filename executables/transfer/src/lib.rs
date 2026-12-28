@@ -68,14 +68,26 @@ async fn main(mut standard: Standard<'static>, arguments: Vec<String>) -> Result
         }
         _ => (words, Service::Transfer),
     };
-    let [command] = words else {
-        return Err(usage_error(&mut standard).await);
+    let (command, hello) = match words {
+        [command] => (command.as_str(), None),
+        // The login shell gives the `Hello` that it received.
+        [command, hello] if command == "sign-in" => ("serve", Some(hello.as_str())),
+        _ => return Err(usage_error(&mut standard).await),
     };
-    let result = match command.as_str() {
-        "serve" if is_enabled(&standard, task, service).await => {
-            responder::serve(&mut standard, task).await
+    let result = match command {
+        "serve" => {
+            let refusal = if hello.is_none() {
+                (!is_enabled(&standard, task, service).await).then_some(t!("errors.disabled"))
+            } else {
+                // The sign-in reads the accounts.
+                let user = standard.context.task_manager.get_user(task);
+                (user != Ok(UserIdentifier::ROOT)).then_some(t!("errors.root_required"))
+            };
+            match refusal {
+                Some(refusal) => Err(String::from(refusal)),
+                None => responder::serve(&mut standard, task, hello).await,
+            }
         }
-        "serve" => Err(String::from(t!("errors.disabled"))),
         "enable" => set_enabled(&standard, task, service, true).await,
         "disable" => set_enabled(&standard, task, service, false).await,
         "status" => {
@@ -168,6 +180,17 @@ async fn set_enabled(
     {
         return Err(String::from(t!("errors.root_required")));
     }
+    update_marker(standard, task, service, enabled).await
+}
+
+/// Create or remove a marker file. The caller must check that the user is
+/// permitted to do this.
+async fn update_marker(
+    standard: &Standard<'static>,
+    task: TaskIdentifier,
+    service: Service,
+    enabled: bool,
+) -> Result<(), String> {
     if !check_marker_parent(standard, task).await {
         return Err(String::from(t!("errors.marker_parent")));
     }

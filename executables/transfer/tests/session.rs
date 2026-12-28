@@ -38,6 +38,7 @@ testing_support::instantiate_global_allocator!();
 
 #[cfg(feature = "development_debugging")]
 mod debugging;
+mod sign_in;
 
 /// Owned copy of a response, so that the test can keep several of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +47,8 @@ enum Response {
         privileged: bool,
         debugging: bool,
     },
+    /// A `Welcome` of a session that has no service yet.
+    Locked(SessionState),
     Done,
     Property(u8, String),
     Failure(FailureCode, String),
@@ -105,14 +108,17 @@ fn numbered_responses(output: &[u8]) -> Vec<(u8, Response)> {
                         file_transfer,
                         debugging,
                     } = services;
-                    assert!(file_transfer);
-                    Response::Welcome {
-                        privileged: match state {
-                            SessionState::Privileged => true,
-                            SessionState::Unprivileged => false,
-                            other => panic!("unexpected session state: {other:?}"),
-                        },
-                        debugging,
+                    let signed_in =
+                        matches!(state, SessionState::Privileged | SessionState::Unprivileged);
+                    assert_eq!(file_transfer, signed_in);
+                    if signed_in {
+                        Response::Welcome {
+                            privileged: state == SessionState::Privileged,
+                            debugging,
+                        }
+                    } else {
+                        assert!(!debugging);
+                        Response::Locked(state)
                     }
                 }
                 Message::Done => Response::Done,
@@ -231,10 +237,15 @@ async fn transfer_with(
 }
 
 async fn initialize() -> (&'static ExecutableContext, TaskIdentifier) {
-    let standard = testing::initialize(false, false).await;
-    let context = standard.context;
-    let file_system = context.virtual_file_system;
+    let context = testing::initialize(false, false).await.context;
     let task = context.task_manager.get_current_task_identifier().await;
+    mount(context, task).await;
+    (context, task)
+}
+
+/// Create the directories of the tests and mount the executable.
+async fn mount(context: &'static ExecutableContext, task: TaskIdentifier) {
+    let file_system = context.virtual_file_system;
     for directory in ["/configuration", "/configuration/system", "/transfer-test"] {
         let _ = file_system.create_directory(task, &directory).await;
     }
@@ -249,8 +260,6 @@ async fn initialize() -> (&'static ExecutableContext, TaskIdentifier) {
     )
     .await
     .unwrap();
-
-    (context, task)
 }
 
 #[task::test]
@@ -747,10 +756,11 @@ async fn hello_replaces_the_number_that_the_responder_keeps() {
     }
 }
 
-/// No host sends the number 0. Such a request does nothing: the upload stays
-/// open, and the responder still knows the last request.
+/// No host sends the number 0. The responder refuses such a request: the upload
+/// stays open, and the last request does not run again. The refusal replaces
+/// only the kept frame.
 #[task::test]
-async fn a_request_with_the_number_zero_has_no_effect() {
+async fn a_request_with_the_number_zero_does_no_operation() {
     let (context, task) = initialize().await;
     assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
     let path = "/transfer-test/zero";
@@ -866,7 +876,8 @@ async fn an_unknown_request_has_an_answer_and_a_damaged_frame_has_none() {
             [
                 (0, Response::Welcome { .. }),
                 (9, Response::Failure(FailureCode::InvalidRequest, _)),
-                (10, Response::Failure(FailureCode::InvalidRequest, _)),
+                // The user signed in before the session.
+                (10, Response::Failure(FailureCode::PermissionDenied, _)),
                 (0, Response::Failure(FailureCode::InvalidRequest, _)),
                 (11, Response::Done),
             ]

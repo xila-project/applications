@@ -1,10 +1,12 @@
 {
   "errors": {
     "absolute_path": "Usare un percorso assoluto del dispositivo senza componenti vuoti, . o ..",
+    "authentication": "Il nome utente o la password non sono corretti, oppure questo account non può accedere",
     "close_file": "Impossibile chiudere il file",
     "commit_write": "Impossibile sostituire il file di destinazione",
     "console_read": "Impossibile leggere la console ({error})",
     "console_write": "Impossibile scrivere sulla console ({error})",
+    "control_character": "La password contiene un carattere di controllo",
     "create_temporary": "Impossibile creare il file temporaneo",
     "debugging_unavailable": "Il debug da console è disabilitato o non consentito. Eseguire sudo transfer enable debugging.",
     "detail": "{operation} ({error})",
@@ -25,8 +27,10 @@
     "regular_file_required": "Si possono leggere solo file regolari",
     "remove": "Impossibile rimuovere la voce",
     "reserved_suffix": "Il suffisso .transfer è riservato ai file temporanei",
+    "retry_later": "Troppi tentativi. Attendere, poi riprovare",
     "root_required": "Eseguire il comando come root",
     "run_path": "Specificare un percorso assoluto del dispositivo o il nome di un eseguibile",
+    "session_state": "La sessione non consente questa richiesta nel suo stato attuale",
     "size_mismatch": "Ricevuti {written} byte su {expected}",
     "start": "Impossibile avviare {path} ({error})",
     "statistics": "Impossibile leggere le statistiche del file",

@@ -14,6 +14,7 @@ authentication = { workspace = true, optional = true, features = [
   "user_management",
 ] }
 base64 = { version = "0.22", default-features = false, optional = true }
+console_protocol = { workspace = true, optional = true }
 embassy-sync = { workspace = true }
 embassy-futures = { workspace = true }
 xila_network_control = { workspace = true, optional = true }
@@ -45,6 +46,9 @@ default = [
 # Boards with little flash leave them out.
 account-commands = ["dep:authentication"]
 process-control = ["xila/process_control"]
+# Start the `transfer` executable when a host sends a frame of the console
+# protocol at a login prompt. The board must also mount this executable.
+console-management = ["dep:console_protocol"]
 # These three features are off with default-features = false unless the
 # target enables them.
 
@@ -113,6 +117,9 @@ little_fs = { workspace = true }
 testing = { workspace = true }
 testing_support = { workspace = true }
 xila-package-application = { path = "../../package" }
+xila-transfer-application = { path = "../../transfer", features = [
+  "console_management",
+] }
 critical-section = { workspace = true, features = ["std"] }
 xila = { workspace = true, default-features = false, features = [
   "log_ring_buffer",

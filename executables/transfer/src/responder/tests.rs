@@ -51,3 +51,16 @@ fn the_end_of_a_session_overwrites_the_input() {
     };
     overwrites_at_its_end(&input.bytes);
 }
+
+/// A password can be in the bytes of this read and of the one before.
+#[test]
+fn only_the_bytes_that_wait_for_the_decoder_stay_in_the_input() {
+    let mut input = ConsoleInput {
+        bytes: Zeroizing::new([b'x'; 64]),
+        pending: 10..12,
+    };
+    input.erase_used();
+    let mut expected = [0; 64];
+    expected[10..12].fill(b'x');
+    assert_eq!(*input.bytes, expected);
+}
