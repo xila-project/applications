@@ -15,16 +15,22 @@ macro_rules! text {
         "not found: "
     };
     (targets) => {
-        "package targets "
+        "package not supported: it targets "
     };
     (requires) => {
-        "package requires Xila "
+        "package not supported: it requires Xila "
     };
     (archive_rejected) => {
         "package rejected: "
     };
-    (verification) => {
-        "package verification failed: "
+    (not_supported) => {
+        "package not supported: it "
+    };
+    (interrupted) => {
+        "cannot recover the interrupted package operation: "
+    };
+    (registry_file) => {
+        "cannot find the registry file "
     };
     (create) => {
         "cannot create "
@@ -49,5 +55,8 @@ macro_rules! text {
     };
     (services) => {
         "the package has services that start at each boot without a login"
+    };
+    (code_store_full) => {
+        "the code store has too little contiguous space or no free entry"
     };
 }

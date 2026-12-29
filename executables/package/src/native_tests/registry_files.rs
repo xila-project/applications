@@ -5,11 +5,11 @@
 
 use super::*;
 
-const FILES: &str = "/temporary/registry";
-const ARCHIVE: &str = "/temporary/local.xpk";
+pub(super) const FILES: &str = "/temporary/registry";
+pub(super) const ARCHIVE: &str = "/temporary/local.xpk";
 
 /// Copy the files of the registry, without its archives, to the device.
-async fn copy(device: &Device, registry: &Registry) {
+pub(super) async fn copy(device: &Device, registry: &Registry) {
     let files: Vec<_> = {
         let mut pages = registry.pages.lock().unwrap();
         pages.requests = 0;
@@ -86,7 +86,7 @@ async fn refuse_each_missing_or_changed_file(
                 .remove(device.task, Path::from_str(&local))
                 .await
                 .unwrap();
-            let missing = format!("xila: {local} is missing");
+            let missing = format!("xila: cannot find the registry file {local}");
             refuse(device, registry, command, fixture, &missing).await;
 
             let mut changed = original.clone();

@@ -777,6 +777,39 @@ this same executable under it. Dependency installation will be planned by
 `package install` itself, through package_manager's planner, once registry
 entries declare dependencies.
 
+## Exit status
+
+A program that starts `package`, for example over the console of the device,
+reads the exit status. The text on standard error is for a person and can
+change.
+
+| Status | Meaning | What helps |
+| ---: | --- | --- |
+| 0 | Success | |
+| 1 | A problem that has no number of its own | The text on standard error |
+| 2 | The storage or the code store is full | Remove an application |
+| 3 | Another package operation runs, or the recovery of an interrupted one failed | Try again. If the status stays, run `package recover` and read the text |
+| 4 | A local registry file is missing, the registry files expired or are older than the ones that the device accepted, or the clock has no time | Set the clock, and get the files again |
+| 5 | The archive is damaged or not complete, a signature, a key or a digest is not correct, or the registry withdrew the version | Do not install this file |
+| 6 | The package is not for this device, this firmware or this version of Xila, or a file has a later format or a later signature suite | Select another version, or update the firmware |
+| 7 | The package has services that the administrator must accept | Accept them with `--allow-services`, or stop |
+
+- These numbers do not change. A later version can add a number. A program
+  treats a number that it does not know as 1.
+- `upgrade --all` and `list --upgradable` end with 1 if the check of a package
+  fails. A recovery that fails during `upgrade --all` or after an installation
+  has the status of its own problem, often 1, and not 3.
+- An error can come after the installation: "is installed, but not its
+  services". The new version is then in place, and its services do not start.
+  Run `package recover`. This command ends with an error if it cannot recover
+  the services.
+- With the feature `stored-native-programs`, a program with a damaged header can
+  give 1 and not 5.
+- The status helps to select a message. It is not a proof: read the origin
+  record of the package after an installation.
+
+See [decision 0107](../../documentation/decisions/0107-give-package-fixed-exit-statuses.md).
+
 ## Who may change packages
 
 Only root can install, upgrade, remove or recover packages, or add or remove
@@ -811,3 +844,4 @@ The application must be explicitly registered in each native platform's
 - [0077. Bind code store entries to package transactions](../../documentation/decisions/0077-bind-code-store-entries-to-package-transactions.md)
 - [0083. Roll back a package from its previous origin](../../documentation/decisions/0083-roll-back-a-package-from-its-previous-origin.md)
 - [0084. Install a local archive with local registry files](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md)
+- [0107. Give `package` fixed exit statuses](../../documentation/decisions/0107-give-package-fixed-exit-statuses.md)

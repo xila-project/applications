@@ -72,6 +72,10 @@ pub(crate) struct Fixture<'a> {
     capabilities: &'a [&'a str],
     /// Add a member that this version does not know to the manifest.
     added_member: bool,
+    /// Use the next format version in the manifest.
+    later_format: bool,
+    /// The suite byte of the signature.
+    suite: u8,
 }
 
 impl<'a> Fixture<'a> {
@@ -90,6 +94,8 @@ impl<'a> Fixture<'a> {
             services: &[],
             capabilities: &[],
             added_member: false,
+            later_format: false,
+            suite: Suite::Ed25519 as u8,
         }
     }
 
@@ -165,6 +171,11 @@ impl<'a> Fixture<'a> {
         } else {
             json.clone()
         };
+        let text = if self.later_format {
+            later_format(&text)
+        } else {
+            text
+        };
         assert_eq!(text.len(), json.len());
         let signature = self
             .signer
@@ -176,8 +187,23 @@ impl<'a> Fixture<'a> {
             .position(|window| window == json.as_bytes())
             .unwrap();
         archive[position..position + text.len()].copy_from_slice(text.as_bytes());
+        if let Some(signature) = signature {
+            let mut windows = archive.windows(signature.len());
+            let position = windows.position(|window| window == signature).unwrap();
+            archive[position] = self.suite;
+        }
         archive
     }
+}
+
+/// `document` with the next format version, which has the same length.
+fn later_format(document: &str) -> String {
+    const MEMBER: &str = "\"format_version\":";
+    let position = document.find(MEMBER).unwrap() + MEMBER.len();
+    let digit = document.as_bytes()[position] - b'0';
+    assert!(digit < 9);
+    let (start, end) = (&document[..position], &document[position + 1..]);
+    format!("{start}{}{end}", digit + 1)
 }
 
 /// An Ed25519 signature record: the suite byte, then the signature.
@@ -239,6 +265,12 @@ pub(crate) async fn run(
 /// Run a command with its standard output and error in files. Return whether
 /// it succeeded and both texts.
 async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
+    let (status, output, errors) = status(device, words).await;
+    (status == 0, output, errors)
+}
+
+/// Like [`output`], with the exit status.
+async fn status(device: &Device, words: &[&str]) -> (usize, String, String) {
     const PATHS: [&str; 3] = ["/temporary/input", "/temporary/output", "/temporary/errors"];
     let mut files = Vec::new();
     for path in PATHS {
@@ -254,14 +286,13 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
     let [input, output, errors] = files.try_into().ok().unwrap();
     let standard = Standard::new(device.standard.context, input, output, errors);
     let arguments = words.iter().map(|word| word.to_string()).collect();
-    let succeeded = crate::main(
+    let result = crate::main(
         standard,
         arguments,
         #[cfg(feature = "code-store")]
         code_store::Index::blank(),
     )
-    .await
-    .is_ok();
+    .await;
     let mut texts = Vec::new();
     for path in &PATHS[1..] {
         let mut bytes = Vec::new();
@@ -271,7 +302,8 @@ async fn output(device: &Device, words: &[&str]) -> (bool, String, String) {
         texts.push(String::from_utf8(bytes).unwrap());
     }
     let errors = texts.pop().unwrap();
-    (succeeded, texts.pop().unwrap(), errors)
+    let status = result.map_or_else(|status| status.get(), |()| 0);
+    (status, texts.pop().unwrap(), errors)
 }
 
 pub(crate) struct Device {
@@ -441,7 +473,7 @@ async fn refuses_a_native_package_that_does_not_fit_the_device() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("package targets thumbv7em-none-eabihf"),
+        error.contains("it targets thumbv7em-none-eabihf"),
         "{error}"
     );
     assert!(error.contains(RUNNING_TARGET), "{error}");
@@ -471,7 +503,7 @@ async fn refuses_a_native_package_that_does_not_fit_the_device() {
             .await
             .unwrap_err();
         assert!(
-            error.contains(&format!("package requires Xila {version}")),
+            error.contains(&format!("it requires Xila {version}")),
             "{error}"
         );
     }
@@ -568,9 +600,8 @@ struct Pages {
     /// The URL of each request with an `Authorization` header, and its value.
     #[cfg(feature = "fleet")]
     authorized: Vec<(String, String)>,
-    /// The path that answers with a redirect to another server.
-    #[cfg(feature = "fleet")]
-    redirected: Option<&'static str>,
+    /// The path that answers with a redirect, and the head of its response.
+    redirected: Option<(&'static str, &'static [u8])>,
     /// The URL and the document of each `POST`.
     #[cfg(feature = "fleet-report")]
     documents: Vec<(String, String)>,
@@ -687,10 +718,11 @@ impl DirectBaseOperations for Client {
             }
             None => b"HTTP/1.1 404 Not Found\r\n\r\n",
         });
-        #[cfg(feature = "fleet")]
-        if pages.redirected == Some(path) {
+        if let Some((redirected, head)) = pages.redirected
+            && redirected == path
+        {
             pages.body.clear();
-            pages.head = Some(b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\n\r\n");
+            pages.head = Some(head);
         }
         pages.offset = 0;
         Poll::Ready(Ok(buffer.len()))
@@ -737,6 +769,7 @@ struct Registry {
     firmware_keys: Vec<NamedKey>,
     /// The name and version of each withdrawn entry.
     withdrawn: Vec<(&'static str, &'static str)>,
+    withdrawal_reason: &'static str,
     /// The generation of each published developer key without a rotation.
     key_generation: u32,
     /// Each published root with its signature. `publish` serves them all.
@@ -799,6 +832,7 @@ impl Registry {
             repository_signer: 9,
             firmware_keys: Vec::new(),
             withdrawn: Vec::new(),
+            withdrawal_reason: WITHDRAWAL_REASON,
             key_generation: 1,
             roots: BTreeMap::new(),
         }
@@ -912,7 +946,7 @@ impl Registry {
                 withdrawn: self
                     .withdrawn
                     .contains(&(fixture.name, fixture.version))
-                    .then(|| WITHDRAWAL_REASON.into()),
+                    .then(|| self.withdrawal_reason.into()),
             });
             archives.push((url, archive));
         }
@@ -958,7 +992,7 @@ async fn a_package_with_services_is_refused() {
         let words = ["install", "/temporary/a.xpk", "--public-key", KEY_PATH];
         let (succeeded, _, errors) = output(&device, &words).await;
         assert!(!succeeded);
-        assert!(errors.contains("package has services"), "{errors}");
+        assert!(errors.contains("it has services"), "{errors}");
         assert!(device.is_clean().await);
     }
 }
@@ -966,6 +1000,7 @@ async fn a_package_with_services_is_refused() {
 #[cfg(feature = "code-store")]
 mod code_store;
 mod downgrade;
+mod exit_statuses;
 #[cfg(feature = "fleet")]
 mod fleet;
 mod recovery;
@@ -1057,7 +1092,7 @@ async fn a_repository_with_a_format_2_root_is_refused_with_its_format() {
         .await
         .unwrap();
     registry.publish_format_2_root();
-    let refused = "root.json has format 2, but this system reads only format 3; \
+    let refused = "root.json not supported: it has format 2, but this system reads only format 3; \
                    the repository or the system needs an update";
 
     // The configured root key.
@@ -1313,7 +1348,10 @@ async fn an_oversized_signature_is_refused() {
     let error = package(&mut device.standard, &["install", NAME])
         .await
         .unwrap_err();
-    assert!(error.contains("response larger than 65 bytes"), "{error}");
+    assert!(
+        error.contains("index.json not supported: response larger than 65 bytes"),
+        "{error}"
+    );
     assert_eq!(device.installed_version().await, None);
 }
 
@@ -1330,7 +1368,7 @@ async fn a_hybrid_root_key_is_refused_before_the_download() {
     bytes[1..33].copy_from_slice(signer(7).verifying_key().as_bytes());
     let key =
         xila_package_manifest::encode_public_key(&SuitePublicKey::from_bytes(&bytes).unwrap());
-    let refusal = "this system cannot verify the signature suite of the root key";
+    let refusal = "root key not supported: this system cannot verify its signature suite";
 
     let command = ["repository", "add", "other", REGISTRY, "--root-key", &key];
     let error = package(&mut device.standard, &command).await.unwrap_err();
@@ -1563,7 +1601,7 @@ async fn a_repository_refuses_a_native_archive_that_it_does_not_pin() {
         let error = package(&mut device.standard, &["install", &path])
             .await
             .unwrap_err();
-        assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+        assert!(error.contains("its size or SHA-256 differs"), "{error}");
         assert_eq!(device.installed_version().await, None);
         assert!(device.is_clean().await);
     }
@@ -1609,7 +1647,7 @@ async fn a_repository_refuses_a_download_that_differs_from_its_entry() {
     let error = package(&mut device.standard, &["install", NAME])
         .await
         .unwrap_err();
-    assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+    assert!(error.contains("its size or SHA-256 differs"), "{error}");
     assert_eq!(device.installed_version().await, None);
     assert!(device.is_clean().await, "no download file remains");
 }
@@ -1668,7 +1706,7 @@ async fn a_registry_source_checks_the_archive_that_it_extracts() {
             Ok(_) => assert!(accepted),
             Err(error) => {
                 assert!(!accepted, "{error}");
-                assert!(error.contains("archive size or SHA-256 differs"), "{error}");
+                assert!(error.contains("its size or SHA-256 differs"), "{error}");
                 assert!(device.is_clean().await);
             }
         }

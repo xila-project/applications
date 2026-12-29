@@ -189,6 +189,7 @@ async fn a_newer_version_keeps_the_approval_of_the_same_services_and_rights() {
         let problem = run(&device, &archive, &UPGRADE).await.unwrap_err();
         assert!(problem.contains(ALLOWED), "{problem}");
         assert!(problem.contains(shown), "{problem}");
+        assert_eq!(status(&device, &UPGRADE).await.0, 7);
         assert_eq!(installed(&device).await, expected(&[SENSOR, connect]));
     }
     let archive = version("2.0.0", &[SENSOR, more]);
@@ -442,8 +443,14 @@ async fn an_origin_that_cannot_be_read_keeps_the_marker() {
     let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
     let origin = storage.read(&path, 4096).await.unwrap().unwrap();
     write(device.vfs, device.task, &path, b"{").await;
-    let report = run(&device, &[], &["recover"]).await.unwrap();
-    assert!(report.contains("Cannot recover the services"), "{report}");
+    // The command to repair the package must not end with a success.
+    let (status, report, errors) = status(&device, &["recover"]).await;
+    assert_eq!(status, 1, "{report}");
+    assert!(errors.contains("cannot recover the services"), "{errors}");
+    // Another command only reports the problem.
+    let report = run(&device, &[], &["remove", "example.xila.other"]).await;
+    let report = report.unwrap_err();
+    assert!(!report.contains("recover the services"), "{report}");
     assert_eq!(installed(&device).await, state);
 
     write(device.vfs, device.task, &path, &origin).await;

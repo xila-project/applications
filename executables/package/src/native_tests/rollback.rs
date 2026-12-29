@@ -4,7 +4,7 @@ use super::*;
 
 const WARNING: &str = "The user data stay.";
 const NO_PREVIOUS: &str = "has no recorded older version";
-const OTHER_ARCHIVE: &str = "another archive than the pinned one";
+const OTHER_ARCHIVE: &str = "it is not the pinned one";
 const USER_DATA: &str = "/configuration/applications/example.xila.native.json";
 const V1: &[u8] = b"\x7fELF native program v1";
 const V2: &[u8] = b"\x7fELF native program v2";

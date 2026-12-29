@@ -63,7 +63,7 @@ impl VirtualStorage {
 // The fixed parts of the messages, for a program that must recognize a problem.
 pub(crate) const WRITE: &str = "cannot write";
 #[cfg(any(feature = "fleet", feature = "package-rollback"))]
-pub(crate) const OTHER_ARCHIVE: &str = "another archive than the pinned one";
+pub(crate) const OTHER_ARCHIVE: &str = "archive rejected: it is not the pinned one";
 
 fn error(context: &str, path: &str, detail: impl core::fmt::Display) -> String {
     format!("{context} {path}: {detail}")
@@ -268,7 +268,7 @@ pub async fn begin(
     repository::ensure_directory(vfs, task, repository::ORIGINS).await?;
     session.recovery = installation::recover(&mut session.storage, &LAYOUT)
         .await
-        .map_err(|e| format!("cannot recover the interrupted package operation: {e}"))?;
+        .map_err(|e| format!(concat!(text!(interrupted), "{}"), e))?;
     #[cfg(feature = "package-services")]
     crate::services::recover(&mut session).await;
     Ok(session)

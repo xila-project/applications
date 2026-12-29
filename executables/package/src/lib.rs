@@ -11,6 +11,7 @@ mod text;
 mod cli;
 #[cfg(feature = "code-store")]
 pub mod code_store;
+mod exit_status;
 #[cfg(feature = "fleet")]
 mod fleet;
 #[cfg(all(test, target_os = "linux"))]
@@ -822,6 +823,11 @@ async fn change(
     let recovered_services = !session.report.is_empty();
     #[cfg(not(feature = "package-services"))]
     let recovered_services = false;
+    // Other commands only report this problem, so that a removal can free space.
+    #[cfg(feature = "package-services")]
+    let problem = matches!(command, cli::Command::Recover)
+        .then(|| services::take_problem(&mut session))
+        .flatten();
     #[cfg(feature = "package-services")]
     write_report(standard, &mut session).await?;
     match command {
@@ -915,6 +921,10 @@ async fn change(
                     &format!("Removed {removed} abandoned temporary entries."),
                 )
                 .await?;
+            }
+            #[cfg(feature = "package-services")]
+            if let Some(problem) = problem {
+                return Err(problem);
             }
             Ok(())
         }
@@ -1073,7 +1083,7 @@ pub async fn main(
     if let Err(problem) = result.await {
         write_error_line(&mut standard, &format!("package: {problem}")).await;
         let _ = standard.error().flush().await;
-        return Err(NonZeroUsize::new(1).unwrap());
+        return Err(exit_status::exit_status(&problem));
     }
     Ok(())
 }

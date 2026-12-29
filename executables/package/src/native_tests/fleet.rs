@@ -183,7 +183,10 @@ async fn the_credential_stays_with_the_fleet_source() {
 
     // A redirect could send the credential to another server.
     publish(&registry, &list(3, &[]));
-    registry.pages.lock().unwrap().redirected = Some(LIST_PATH);
+    registry.pages.lock().unwrap().redirected = Some((
+        LIST_PATH,
+        b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\n\r\n",
+    ));
     let problem = package(&mut device.standard, APPLY).await.unwrap_err();
     assert!(problem.contains("refusing the redirect"), "{problem}");
     assert!(!problem.contains("secret"));
@@ -303,7 +306,7 @@ async fn a_package_that_the_device_refuses_does_not_stop_the_others() {
     for expected in [
         "example.xila.first: no repository has the address",
         "example.xila.foreign: example.xila.foreign 1.0.0 not found for",
-        "example.xila.changed: another archive than the pinned one",
+        "example.xila.changed: archive rejected: it is not the pinned one",
         "example.xila.unlisted: example.xila.unlisted 1.0.0 not found for",
         "example.xila.native: example.xila.native was installed from a local archive",
         "failed packages: 5",
@@ -353,7 +356,7 @@ async fn a_refused_archive_keeps_the_installed_version() {
     };
     let (succeeded, _, errors) = output(&device, APPLY).await;
     assert!(!succeeded);
-    assert!(errors.contains("archive size or SHA-256"), "{errors}");
+    assert!(errors.contains("its size or SHA-256"), "{errors}");
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
     // The device keeps the new list, and the next check completes it.
     assert_eq!(saved_version(&device).await, 3);
