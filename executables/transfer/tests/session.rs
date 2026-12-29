@@ -57,7 +57,8 @@ enum Response {
     Data(Vec<u8>),
     DataEnd([u8; 32]),
     UnsupportedVersion(u8, u8),
-    Exited(i32),
+    /// The status, and the size of the output.
+    Exited(i32, u32),
     #[cfg(feature = "development_debugging")]
     Screenshot(u16, u16, console_protocol::debugging::PixelFormat),
     #[cfg(feature = "development_debugging")]
@@ -137,7 +138,10 @@ fn numbered_responses(output: &[u8]) -> Vec<(u8, Response)> {
                     minimum_version,
                     maximum_version,
                 } => Response::UnsupportedVersion(minimum_version, maximum_version),
-                Message::Exited { status } => Response::Exited(status),
+                Message::Exited {
+                    status,
+                    output_size,
+                } => Response::Exited(status, output_size),
                 #[cfg(feature = "development_debugging")]
                 Message::DebugResponse(console_protocol::debugging::Response::Screenshot(
                     screenshot,
@@ -562,7 +566,8 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
             Response::Failure(FailureCode::InvalidRequest, String::new()),
             Response::Failure(FailureCode::InvalidRequest, String::new()),
             Response::Done,
-            Response::Exited(0),
+            Response::Data(b"enabled\n".to_vec()),
+            Response::Exited(0, 8),
             Response::Done,
             Response::Failure(FailureCode::NotFound, String::new()),
             Response::Done,
@@ -708,9 +713,9 @@ async fn a_repeated_request_has_one_effect_and_the_same_answer() {
         answers[19..],
         [
             (13, Response::Done),
-            (13, Response::Exited(0)),
-            (13, Response::Exited(0)),
-            (13, Response::Exited(0)),
+            (13, Response::Exited(0, 0)),
+            (13, Response::Exited(0, 0)),
+            (13, Response::Exited(0, 0)),
         ]
     );
 }
@@ -1227,7 +1232,11 @@ impl DirectBaseOperations for OpenConsole {
     }
 
     fn write(&self, _: &mut Context<'_>, buffer: &[u8], _: Size) -> Poll<io_error::Result<usize>> {
-        self.0.lock().unwrap().output.extend_from_slice(buffer);
+        let mut state = self.0.lock().unwrap();
+        if state.is_broken {
+            return Poll::Ready(Err(io_error::Kind::InputOutput));
+        }
+        state.output.extend_from_slice(buffer);
         Poll::Ready(Ok(buffer.len()))
     }
 }
@@ -1400,6 +1409,8 @@ struct DownloadState {
     input: VecDeque<u8>,
     output: Vec<u8>,
     interrupted: bool,
+    /// Each write to the console fails.
+    is_broken: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1608,14 +1619,23 @@ async fn control_c_stops_a_download_after_the_first_data_frame() {
     file_system.unmount(output_path, false).await.unwrap();
 }
 
+const TERMINAL: &str = "/transfer-test/terminal";
+
+/// The terminal of the session is not in raw mode while a program runs. It can
+/// thus change Control+C to an interrupt.
 struct TerminalProbe;
 
 impl ExecutableTrait for TerminalProbe {
-    fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+    fn main(standard: Standard<'static>, _: Vec<String>) -> MainFuture {
         Box::pin(async move {
+            let context = standard.context;
+            let task = context.task_manager.get_current_task_identifier().await;
+            let access = AccessFlags::Read.into();
+            let mut terminal = File::open(context.virtual_file_system, task, TERMINAL, access)
+                .await
+                .unwrap();
             assert_eq!(
-                standard
-                    .input()
+                terminal
                     .control(GET_TERMINAL_ATTRIBUTES, &())
                     .await
                     .unwrap(),
@@ -1744,7 +1764,7 @@ async fn control_c_stops_a_running_program_and_ends_the_session() {
                 debugging: false,
             },
             Response::Done,
-            Response::Exited(-130),
+            Response::Exited(-130, 0),
         ]
     );
     output.close(file_system).await.unwrap();
@@ -1781,6 +1801,11 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
             path: "missing-program",
             arguments: "",
         },
+        // It is not executable.
+        Message::Run {
+            path,
+            arguments: "",
+        },
         Message::Run {
             path: "terminal-probe",
             arguments: "",
@@ -1805,19 +1830,13 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
         },
         raw_output,
     );
-    let terminal_path = "/transfer-test/terminal";
     file_system
-        .mount_character_device(task, terminal_path, terminal)
+        .mount_character_device(task, TERMINAL, terminal)
         .await
         .unwrap();
-    let mut terminal = File::open(
-        file_system,
-        task,
-        terminal_path,
-        AccessFlags::READ_WRITE.into(),
-    )
-    .await
-    .unwrap();
+    let mut terminal = File::open(file_system, task, TERMINAL, AccessFlags::READ_WRITE.into())
+        .await
+        .unwrap();
     let flags = Flags::new(
         AccessFlags::READ_WRITE,
         Some(CreateFlags::CREATE_TRUNCATE),
@@ -1875,7 +1894,11 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
     let mut answers = responses(&bytes);
     assert!(matches!(
         answers.remove(4),
-        Response::Failure(FailureCode::Failed, _)
+        Response::Failure(FailureCode::NotFound, text) if text.contains("missing-program")
+    ));
+    assert!(matches!(
+        answers.remove(4),
+        Response::Failure(FailureCode::PermissionDenied, _)
     ));
     assert_eq!(
         answers,
@@ -1888,7 +1911,7 @@ async fn a_real_terminal_accepts_full_frames_and_restores_its_attributes() {
             Response::Done,
             Response::Done,
             Response::Done,
-            Response::Exited(0),
+            Response::Exited(0, 0),
             Response::Done,
         ]
     );

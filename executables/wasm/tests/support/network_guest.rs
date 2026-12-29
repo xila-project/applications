@@ -82,8 +82,8 @@ pub async fn run_until(
 #[allow(dead_code, reason = "only the test of a service uses it")]
 pub async fn read_errors(standard: &mut Standard<'static>) -> File<'static> {
     let file_system = standard.context.virtual_file_system;
-    let pipe = File::create_unnamed_pipe(file_system, 4096, StateFlags::empty());
-    let (reader, writer) = pipe.await.unwrap();
+    let (reader, writer) =
+        File::create_unnamed_pipe(file_system, 4096, StateFlags::empty()).unwrap();
     core::mem::replace(&mut standard.standard_error, writer)
         .close(file_system)
         .await

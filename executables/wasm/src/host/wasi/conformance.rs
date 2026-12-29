@@ -2952,9 +2952,7 @@ async fn guest_with_pipe(
     state: xila::file_system::StateFlags,
 ) -> (Guest, File<'static>) {
     let mut guest = Guest::new().await;
-    let (reader, writer) = File::create_unnamed_pipe(guest.vfs, 64, state)
-        .await
-        .unwrap();
+    let (reader, writer) = File::create_unnamed_pipe(guest.vfs, 64, state).unwrap();
     let (item, other) = if descriptor == 0 {
         let file = reader.into_synchronous_file();
         (FileSystemItem::StandardInput(FileVariant { file }), writer)
@@ -3079,9 +3077,7 @@ async fn a_transfer_that_waited_moves_at_most_256_bytes() {
     for descriptor in [0, 1] {
         let mut guest = Guest::new().await;
         let blocking = xila::file_system::StateFlags::empty();
-        let (mut reader, mut writer) = File::create_unnamed_pipe(guest.vfs, 512, blocking)
-            .await
-            .unwrap();
+        let (mut reader, mut writer) = File::create_unnamed_pipe(guest.vfs, 512, blocking).unwrap();
         guest.put(1100, &1200u32.to_le_bytes());
         guest.put(1104, &300u32.to_le_bytes());
         guest.put(1200, &[0xee; 300]);

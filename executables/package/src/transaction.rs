@@ -49,9 +49,9 @@ impl VirtualStorage {
         }
     }
 
-    /// Whether the entry at `path` has no attributes. A power cut during its
-    /// creation leaves this state, and the entry then holds no data. The virtual
-    /// file system removes such an entry, but it does not open it.
+    /// Whether the entry at `path` has no attributes. An older Core could leave
+    /// this state after a power cut, and the entry then holds no data. The
+    /// virtual file system removes such an entry, but it does not open it.
     async fn is_incomplete(&self, path: &str) -> bool {
         self.vfs
             .get_link_statistics_for_task(self.task, &Path::from_str(path))

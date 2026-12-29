@@ -238,26 +238,13 @@ impl UpgradeTest {
         starting_count - self.disk.writes_left.load(Ordering::Relaxed)
     }
 
-    /// Stop the creation of `path` before its attributes are on the disk.
-    async fn stop_creation(&self, path: &str, directory: bool) {
-        let image = self.disk.image();
-        let path = Path::from_str(path);
-        for writes in 0..1024 {
-            self.disk.restore(&image);
-            let device = self.restart().await;
-            self.disk.writes_left.store(writes, Ordering::Relaxed);
-            let _ = if directory {
-                Directory::create(device.vfs, device.task, path).await
-            } else {
-                File::write_to_path(device.vfs, device.task, path, b"data").await
-            };
-            let device = self.restart().await;
-            let problem = device.vfs.get_statistics(&path).await.err();
-            if problem == Some(Kind::MissingAttribute) {
-                return;
-            }
-        }
-        panic!("No cut leaves {path:?} without attributes");
+    /// Create an entry without attributes, as an older Core did after a power cut.
+    fn create_incomplete(&self, path: &str, directory: bool) {
+        let filesystem = little_fs::FileSystem::new(self.disk, Self::options()).unwrap();
+        let content = (!directory).then_some(&[][..]);
+        filesystem
+            .create_entry_without_attributes(Path::from_str(path), content)
+            .unwrap();
     }
 
     /// A device that restarted after an upgrade stopped between its renames.
@@ -383,8 +370,8 @@ async fn the_fleet_task_repairs_an_upgrade_after_each_disk_write() {
     assert_ne!(missing, 0, "no cut left the device without the package");
 }
 
-/// A power cut during a creation can leave an entry without attributes, which
-/// the virtual file system refuses to open.
+/// An older Core could leave an entry without attributes after a power cut. The
+/// virtual file system refuses to open it.
 #[task::test]
 async fn entries_without_attributes_do_not_stop_a_recovery() {
     let test = UpgradeTest::new().await;
@@ -399,14 +386,14 @@ async fn entries_without_attributes_do_not_stop_a_recovery() {
             .await
             .unwrap();
         for path in [".incoming-a", ".incoming-b/executables"] {
-            test.stop_creation(&LAYOUT.bundle(path), true).await;
+            test.create_incomplete(&LAYOUT.bundle(path), true);
         }
         for path in [
             &LAYOUT.bundle(".incoming-b/file"),
             &format!("{}.new", transaction::JOURNAL),
             &format!("{}.new", LAYOUT.origin(NAME)),
         ] {
-            test.stop_creation(path, false).await;
+            test.create_incomplete(path, false);
         }
         let mut device = test.restart().await;
         recover(&mut device).await;
@@ -430,7 +417,7 @@ async fn an_origin_without_attributes_is_refused() {
             .remove(device.task, Path::from_str(&path))
             .await
             .unwrap();
-        test.stop_creation(incomplete, false).await;
+        test.create_incomplete(incomplete, false);
 
         let mut device = test.restart().await;
         let other = signer(2);
@@ -457,7 +444,7 @@ async fn an_origin_without_attributes_is_refused() {
         .remove(device.task, Path::from_str(&path))
         .await
         .unwrap();
-    test.stop_creation(&path, false).await;
+    test.create_incomplete(&path, false);
     device = test.restart().await;
     package(&mut device.standard, &["remove", NAME])
         .await

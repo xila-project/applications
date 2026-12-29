@@ -25,11 +25,11 @@ use embassy_time::with_deadline;
 use embedded_i18n::t;
 use executable::{Launch, Standard};
 use file_system::{
-    AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, Statistics,
+    AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, StateFlags, Statistics,
     character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
 };
 use sha2::{Digest, Sha256};
-use task::TaskIdentifier;
+use task::{JoinHandle, TaskIdentifier};
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{Directory, DirectoryCapability, File, RemovalMode, VirtualFileSystem};
 use zeroize::Zeroizing;
@@ -51,6 +51,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Directory of the executables that `Run` finds by name.
 const EXECUTABLES_DIRECTORY: &str = "/applications/executables/";
+const NULL_DEVICE: &str = "/devices/standard_io/null";
 
 /// Retries while another task holds the file system lock, one for each
 /// [`POLL_INTERVAL`].
@@ -373,14 +374,17 @@ fn entry_kind(kind: Kind) -> EntryKind {
     }
 }
 
-fn failure(context: &str, error: io_error::Kind) -> Failure {
-    let code = match error {
+fn failure_code(error: io_error::Kind) -> FailureCode {
+    match error {
         io_error::Kind::NotFound => FailureCode::NotFound,
         io_error::Kind::PermissionDenied => FailureCode::PermissionDenied,
         _ => FailureCode::Failed,
-    };
+    }
+}
+
+fn failure(context: &str, error: io_error::Kind) -> Failure {
     (
-        code,
+        failure_code(error),
         t!("errors.detail", operation = context, error = error).to_string(),
     )
 }
@@ -1079,11 +1083,27 @@ impl Session<'_> {
         } else {
             arguments.split('\0').map(String::from).collect()
         };
-        let standard = self
-            .standard
-            .duplicate()
+        let file_system = self.virtual_file_system();
+        let streams = async {
+            // The console belongs to the host. A program of root can still open it.
+            let input = File::open(
+                file_system,
+                self.task,
+                NULL_DEVICE,
+                AccessFlags::Read.into(),
+            );
+            let input = input.await?;
+            let (output, writer) =
+                File::create_unnamed_pipe(file_system, MAXIMUM_DATA, StateFlags::empty())?;
+            let errors = writer.duplicate().await?;
+            Ok::<_, io_error::Kind>((
+                output,
+                Standard::new(self.standard.context, input, writer, errors),
+            ))
+        };
+        let (output, standard) = streams
             .await
-            .map_err(|error| failure(t!("errors.duplicate_streams"), error))?;
+            .map_err(|error| failure(t!("errors.open_streams"), error))?;
         if let Err(error) = self.restore_terminal().await {
             return Ok(Err(error));
         }
@@ -1099,25 +1119,78 @@ impl Session<'_> {
             launch,
         )
         .await;
-        let status = match started {
-            Ok(handle) => {
-                let acknowledged = self.send(&Message::Done).await;
-                // The program still owns the terminal if the acknowledgement fails.
-                let status = handle.join().await;
-                if let Err(error) = acknowledged {
-                    return Ok(Err(error));
-                }
-                Ok(status)
+        let result = match started {
+            Ok(program) => match self.forward(output, program).await {
+                Ok(result) => Ok(result),
+                Err(error) => return Ok(Err(error)),
+            },
+            Err(error) => {
+                let code = match &error {
+                    executable::Error::FileSystem(error) => failure_code(*error),
+                    executable::Error::PermissionDenied => FailureCode::PermissionDenied,
+                    _ => FailureCode::Failed,
+                };
+                let text = t!("errors.start", path = path.as_str(), error = error).to_string();
+                Err((code, text))
             }
-            Err(error) => Err((
-                FailureCode::Failed,
-                t!("errors.start", path = path.as_str(), error = error).to_string(),
-            )),
         };
         if let Err(error) = self.set_terminal(TerminalAttributes::RAW).await {
             return Ok(Err(error));
         }
-        let status = i32::try_from(status?).unwrap_or(i32::MIN);
-        Ok(self.send(&Message::Exited { status }).await)
+        let (status, output_size) = result?;
+        let status = i32::try_from(status).unwrap_or(i32::MIN);
+        let message = Message::Exited {
+            status,
+            output_size,
+        };
+        Ok(self.send(&message).await)
+    }
+
+    /// Confirm the start of a program, send its output, and return its status and
+    /// the size of the output.
+    ///
+    /// After an error of the console, the next write of the program fails.
+    async fn forward(
+        &mut self,
+        mut output: File<'static>,
+        mut program: JoinHandle<isize>,
+    ) -> Result<(isize, u32), String> {
+        let mut buffer = Zeroizing::new([0; MAXIMUM_DATA]);
+        let (mut count, mut status) = (None, None);
+        let mut output_size = 0_u32;
+        loop {
+            let is_open = count != Some(0);
+            if is_open {
+                let message = match count {
+                    None => Message::Done,
+                    Some(count) => {
+                        output_size = output_size.wrapping_add(count as u32);
+                        Message::Data {
+                            data: &buffer[..count],
+                        }
+                    }
+                };
+                self.send(&message).await?;
+            }
+            if let Some(status) = status {
+                return Ok((status, output_size));
+            }
+            let mut read = pin!(output.read(&mut *buffer));
+            let next = poll_fn(|context| {
+                // Before the read: after the end of the program, one read gets
+                // the complete pipe. Another program can keep the pipe open.
+                if let Poll::Ready(value) = program.poll_join(context) {
+                    status = Some(value);
+                }
+                if is_open && let Poll::Ready(result) = read.as_mut().poll(context) {
+                    return Poll::Ready(result.unwrap_or(0));
+                }
+                match status {
+                    Some(_) => Poll::Ready(0),
+                    None => Poll::Pending,
+                }
+            });
+            count = Some(next.await);
+        }
     }
 }

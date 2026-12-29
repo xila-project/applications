@@ -82,8 +82,9 @@ async fn shell_futures_reserve_no_space_for_rare_states() {
     assert!(arguments < size_of_val(&shell.sudo(&[])));
     // A line holds the original streams one time during a redirection.
     assert!(pipeline < arguments + 2 * streams);
-    // A line without a pipe reserves no space for the stages.
-    assert!(pipeline < size_of_val(&shell.run_stages(&[])));
+    // A line without a pipe reserves no space for the stages. With them, the future
+    // holds the stages and the original streams.
+    assert!(pipeline < size_of_val(&shell.run_stages(&[])) + streams);
 
     let session = size_of_val(&shell.main(Vec::new()));
     let entry = size_of_val(&crate::main(shell.standard, Vec::new()));
@@ -863,7 +864,6 @@ async fn duplicated_pipe_writers_must_all_close_before_eof() {
         8,
         StateFlags::from_bits_truncate(0),
     )
-    .await
     .unwrap();
     let mut reader = reader;
     let duplicate = writer.duplicate().await.unwrap();

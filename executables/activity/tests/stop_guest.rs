@@ -134,9 +134,7 @@ async fn activity_stops_the_selected_guest_and_remains_usable() {
         .await
         .unwrap();
     let (mut ready, writer) =
-        File::create_unnamed_pipe(filesystem, 16, StateFlags::from_bits_truncate(0))
-            .await
-            .unwrap();
+        File::create_unnamed_pipe(filesystem, 16, StateFlags::from_bits_truncate(0)).unwrap();
     let mut guest_io = standard.duplicate().await.unwrap();
     guest_io.standard_out = writer;
     let (guest, identifier) = manager
