@@ -4,8 +4,8 @@
 - Date: 2026-12-12
 - Source: Recorded (https://github.com/xila-project/applications/issues/403, maintainer decision of 2026-12-12)
 - Crates: xila-wasm
-- Supersedes: [0001](0001-run-guests-with-wasmi.md)
-- Amends: [0040](0040-evaluate-wamr-classic-for-small-targets.md), [0044](0044-engine-neutral-wasi-host.md), [0046](0046-resume-wamr-imports-with-their-result.md)
+- Supersedes: 0001
+- Amends: 0040, [0044](0044-engine-neutral-wasi-host.md), [0046](0046-resume-wamr-imports-with-their-result.md)
 - Review trigger: a smaller engine (tinywasm, measured in issue 403) gives the same RAM and flash memory use with faster execution, a guest needs a Wasm proposal that the WAMR classic interpreter does not support, or the pinned WAMR SDK builds for riscv32 (the RISC-V boards could then switch)
 
 ## Context
@@ -46,9 +46,10 @@ The RISC-V boards (ESP32-C6, ESP32-P4) keep Wasmi: the pinned WAMR SDK build pro
 
 - [Issue 403](https://github.com/xila-project/applications/issues/403) (measurements of 8 and 9 December 2026)
 - [Platforms PR 443](https://github.com/xila-project/platforms/pull/443) (the board-side switch and the 12 December 2026 firmware measurements)
+- Earlier records (superseded; see the index): 0001 (adopted Wasmi on 2026-10-12; `applications#26` on 2026-10-21 rejected swapping engines solely for epoch interruption) and 0040 (2026-12-08/09 QEMU harness: Wasmi 2.0.2 941,636 B flash / 29,356 B static RAM / 314,228 B peak heap, WAMR classic 230,120 / 16,968 / 183,432, WAMR fast 235,556 / 18,000 / 317,212; 2026-12-09 WT32-SC01 prototype: Wasmi 2,871,408 B flash / 135,212 B static RAM, WAMR classic 2,102,800 / 120,696).
 - [Issue 496](https://github.com/xila-project/applications/issues/496) (`host.xila_task_metrics` on WAMR)
-- [Record 0001](0001-run-guests-with-wasmi.md) (superseded)
-- [Record 0040](0040-evaluate-wamr-classic-for-small-targets.md) (the evaluated proposal)
+- 0001. Run WebAssembly guests with Wasmi (superseded by 0047; see the index)
+- 0040. Evaluate WAMR classic for small targets (superseded by 0047; see the index)
 - [Record 0042](0042-select-webassembly-engines-at-registration.md) (engine selection at registration)
 - `executables/wasm/Cargo.toml` (`engine_wamr`, `engine_wasmi`, `engine_wamr_fast_interpreter`)
 - `executables/wasm/README.md`

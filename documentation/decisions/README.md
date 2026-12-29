@@ -43,7 +43,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0037](0037-per-application-guest-stack.md) | Choose the WebAssembly guest stack size per application | Accepted | 2026-12-08 |
 | [0038](0038-separate-window-notifications-from-shutdown-checks.md) | Separate window notifications from shutdown checks | Accepted | 2026-12-08 |
 | [0039](0039-redraw-the-changed-command-line-suffix.md) | Redraw the changed command line suffix | Accepted | 2026-12-08 |
-| [0040](0040-evaluate-wamr-classic-for-small-targets.md) | Evaluate WAMR classic for small targets | Superseded by 0047 | 2026-12-09 |
+| 0040 | Evaluate WAMR classic for small targets | Superseded by 0047 | 2026-12-09 |
 | [0041](0041-draw-serpent-with-objects.md) | Draw Serpent with LVGL objects and limit the line length | Accepted | 2026-12-09 |
 | [0042](0042-select-webassembly-engines-at-registration.md) | Select WebAssembly engines at registration | Accepted | 2026-12-09 |
 | [0043](0043-install-native-packages-like-webassembly-packages.md) | Install native packages with the rules of WebAssembly packages | Accepted | 2026-12-12 |
@@ -69,7 +69,7 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0064](0064-install-package-services-on-approval.md) | Install package services only on approval | Proposed | 2026-12-24 |
 | [0065](0065-share-the-mqtt-frames-between-guests-and-the-shell.md) | Share the MQTT frames between the guest API and the shell | Proposed | 2026-12-24 |
 | [0066](0066-give-guests-a-tcp-client-with-a-deadline.md) | Give guests a TCP client with a deadline | Proposed | 2026-12-24 |
-| [0068](0068-stop-network-commands-with-one-wait.md) | Stop the network commands with one wait | Superseded by 0105 | 2026-12-24 |
+| 0068 | Stop the network commands with one wait | Superseded by 0105 | 2026-12-24 |
 | [0103](0103-offer-remote-access-with-an-ssh-server.md) | Offer remote access with an SSH server | Proposed | 2026-12-27 |
 | [0104](0104-sign-in-at-the-login-prompt-with-frames.md) | Sign in at the login prompt with frames | Accepted | 2026-12-28 |
 | [0107](0107-give-package-fixed-exit-statuses.md) | Give `package` fixed exit statuses | Proposed | 2026-12-28 |

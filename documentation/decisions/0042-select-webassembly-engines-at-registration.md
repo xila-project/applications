@@ -4,7 +4,7 @@
 - Date: 2026-12-09
 - Source: [Applications issue 421](https://github.com/xila-project/applications/issues/421)
 - Crate: xila-wasm
-- Amends: [0040](0040-evaluate-wamr-classic-for-small-targets.md)
+- Amends: 0040 (superseded by 0047; see the index)
 
 ## Decision
 

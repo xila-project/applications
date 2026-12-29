@@ -8,7 +8,7 @@
 
 ## Context
 
-Record 0011 set the translation and validation fuel costs to zero. Wasmi 2.0.2 returned a fatal error when a fuel slice ended inside the lazy translation of a callee, so the guest could not resume.
+Record 0011 (2026-11-22, [applications#173](https://github.com/xila-project/applications/pull/173)) set the translation and validation fuel costs to zero and measured lazy translation reducing the code-heavy scenario by 49 percent peak and 56 percent resident heap, calculator by 52 percent peak and 67 percent resident heap, and calculator host debug load time from 147 ms to 14 ms. Wasmi 2.0.2 returned a fatal error when a fuel slice ended inside the lazy translation of a callee, so the guest could not resume.
 
 Wasmi 2.0.6 fixes this (wasmi-labs/wasmi#2156). A call that runs out of fuel while Wasmi translates its callee is now resumable. The resumable call handle reports the fuel that the translation requires.
 

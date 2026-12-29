@@ -4,12 +4,12 @@
 - Date: 2026-12-28
 - Source: Recorded ([Issue 856](https://github.com/xila-project/applications/issues/856))
 - Crates: xila-command-line-shell
-- Supersedes: [0068](0068-stop-network-commands-with-one-wait.md)
+- Supersedes: 0068
 - Review trigger: a built-in command needs a longer cleanup after a stop request, or the wait moves to the task manager of Core
 
 ## Context
 
-A built-in command runs in the task of the shell. A stop request (Control+C, the command `stop` or the shutdown) sets a signal and wakes this task, but each command must look at the signal. Decision 0068 added a wait to `sleep` and to the network commands, only with `terminal-interrupt`. The other commands did not have it. `cat > file` stopped the shutdown, because its file stayed open. `cat`, `grep`, `find`, `tree`, `wc`, `head`, `tail` and `cp` continued after Control+C.
+A built-in command runs in the task of the shell. A stop request (Control+C, the command `stop` or the shutdown) sets a signal and wakes this task, but each command must look at the signal. Decision 0068 (2026-12-24, [Issue 675](https://github.com/xila-project/applications/issues/675)) added a wait to `sleep` and to the network commands, only with `terminal-interrupt` (`shell_full` `thumbv7em-none-eabihf` probe: off 336,878 B unchanged, on 338,582 to 340,406 B, +1,824 B; an `async` wrapper per command was rejected at +3,448 B). The other commands did not have it. `cat > file` stopped the shutdown, because its file stayed open. `cat`, `grep`, `find`, `tree`, `wc`, `head`, `tail` and `cp` continued after Control+C.
 
 ## Decision
 
