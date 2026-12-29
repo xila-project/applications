@@ -12,7 +12,6 @@ testing_support::instantiate_global_allocator!();
 mod support;
 
 use core::{
-    ffi::CStr,
     future::{Future, poll_fn},
     task::Poll,
     time::Duration,
@@ -106,44 +105,15 @@ impl MountOperations for ContendedPlayback {}
 impl CharacterDevice for ContendedPlayback {}
 
 unsafe fn label(root: *mut lvgl::lv_obj_t, text: &str) -> *mut lvgl::lv_obj_t {
-    unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_label_class)
-            && CStr::from_ptr(lvgl::lv_label_get_text(root))
-                .to_bytes()
-                .starts_with(text.as_bytes())
-        {
-            return root;
-        }
-        for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = label(lvgl::lv_obj_get_child(root, index as i32), text);
-            if !found.is_null() {
-                return found;
-            }
-        }
-        core::ptr::null_mut()
-    }
+    unsafe { support::find_label_matching(root, &|label| label.starts_with(text.as_bytes())) }
 }
 
 async fn wait_label(manager: &Manager, text: &str) {
-    for _ in 0..400 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            != 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let _lock = manager.synchronous_lock();
-            if unsafe { !label(root, text).is_null() } {
-                return;
-            }
-        }
-        xila::task::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("Synth did not display {text:?}");
+    let found = support::try_wait_label_matching(manager, 400, Duration::from_millis(5), |label| {
+        label.starts_with(text.as_bytes())
+    })
+    .await;
+    assert!(found, "Synth did not display {text:?}");
 }
 
 /// Selects a value on the first widget of `class` and reports it to the guest.

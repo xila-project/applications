@@ -46,12 +46,8 @@ unsafe fn find(root: Object, matches: &impl Fn(Object) -> bool) -> Option<Object
 }
 
 unsafe fn find_label(root: Object, expected: &str) -> Option<Object> {
-    unsafe {
-        find(root, &|object| {
-            lvgl::lv_obj_has_class(object, &lvgl::lv_label_class)
-                && CStr::from_ptr(lvgl::lv_label_get_text(object)).to_bytes() == expected.as_bytes()
-        })
-    }
+    let label = unsafe { support::find_label(root, expected) };
+    (!label.is_null()).then_some(label)
 }
 
 unsafe fn value(label: Object) -> Option<u64> {

@@ -14,7 +14,7 @@ mod playback;
 #[path = "support/graphics.rs"]
 mod support;
 
-use core::{ffi::CStr, future::poll_fn, task::Poll, time::Duration};
+use core::time::Duration;
 use xila::graphics::{Manager, lvgl};
 use xila::task;
 
@@ -24,51 +24,27 @@ fn text(key: &str) -> String {
 
 unsafe fn find_label(root: *mut lvgl::lv_obj_t, text: &str, contains: bool) -> *mut lvgl::lv_obj_t {
     unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_label_class) {
-            let label = CStr::from_ptr(lvgl::lv_label_get_text(root)).to_bytes();
-            if if contains {
+        if contains {
+            support::find_label_contains(root, text)
+        } else {
+            support::find_label(root, text)
+        }
+    }
+}
+
+async fn wait_label(manager: &Manager, text: &str, contains: bool) {
+    let found =
+        support::try_wait_label_matching(manager, 1000, Duration::from_millis(10), |label| {
+            if contains {
                 label
                     .windows(text.len())
                     .any(|window| window == text.as_bytes())
             } else {
                 label == text.as_bytes()
-            } {
-                return root;
             }
-        }
-        for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = find_label(lvgl::lv_obj_get_child(root, index as i32), text, contains);
-            if !found.is_null() {
-                return found;
-            }
-        }
-        core::ptr::null_mut()
-    }
-}
-
-async fn wait_label(manager: &Manager, text: &str, contains: bool) {
-    for _ in 0..1000 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            != 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let found = {
-                let _lock = manager.synchronous_lock();
-                unsafe { !find_label(root, text, contains).is_null() }
-            };
-            if found {
-                return;
-            }
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("Clock did not display {text:?}");
+        })
+        .await;
+    assert!(found, "Clock did not display {text:?}");
 }
 
 /// Depth-first search for the first object of `class`.
@@ -500,30 +476,5 @@ async fn open_alarm_tab(manager: &Manager) {
 }
 
 async fn close_and_join(manager: &Manager, handle: xila::task::JoinHandle<isize>) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap();
-    manager
-        .with_lvgl(|lvgl| manager.send_window_close_request(lvgl, root))
-        .await
-        .unwrap();
-    let mut join = core::pin::pin!(handle.join());
-    for _ in 0..1000 {
-        if let Poll::Ready(status) =
-            poll_fn(|context| Poll::Ready(join.as_mut().poll(context))).await
-        {
-            assert_eq!(status, 0);
-            assert_eq!(
-                manager
-                    .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-                    .await
-                    .unwrap(),
-                0
-            );
-            return;
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("Clock did not exit on close request");
+    support::close_and_join(manager, handle, 1000, Duration::from_millis(10), "Clock").await;
 }
