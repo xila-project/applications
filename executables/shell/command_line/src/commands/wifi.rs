@@ -133,49 +133,28 @@ pub enum WifiError {
 }
 
 impl fmt::Display for WifiError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            WifiError::Usage => write!(formatter, "{}", t!("wifi.errors.usage")),
-            WifiError::NoInterface => write!(formatter, "{}", t!("wifi.errors.no_interface")),
-            WifiError::NotRoot => write!(formatter, "{}", t!("wifi.errors.not_root")),
-            WifiError::InvalidName => write!(formatter, "{}", t!("wifi.errors.invalid_name")),
-            WifiError::InvalidPassword => {
-                write!(formatter, "{}", t!("wifi.errors.invalid_password"))
-            }
-            WifiError::UnsupportedSecurity => {
-                write!(formatter, "{}", t!("wifi.errors.unsupported_security"))
-            }
-            WifiError::Timeout => write!(formatter, "{}", t!("wifi.errors.timeout")),
-            WifiError::ScanFailed => write!(formatter, "{}", t!("wifi.errors.scan_failed")),
-            WifiError::ConnectionFailed { name, reason } => write!(
-                formatter,
-                "{}",
-                t!(
-                    "wifi.errors.connection_failed",
-                    arg0 = name.as_str(),
-                    arg1 = reason_label(*reason)
-                )
-            ),
-            WifiError::NotSaved(name) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("wifi.errors.not_saved", arg0 = name.as_str())
-                )
-            }
-            WifiError::PasswordTooLong => {
-                write!(formatter, "{}", t!("wifi.errors.password_too_long"))
-            }
+            WifiError::Usage => f.write_str(t!("wifi.errors.usage")),
+            WifiError::NoInterface => f.write_str(t!("wifi.errors.no_interface")),
+            WifiError::NotRoot => f.write_str(t!("wifi.errors.not_root")),
+            WifiError::InvalidName => f.write_str(t!("wifi.errors.invalid_name")),
+            WifiError::InvalidPassword => f.write_str(t!("wifi.errors.invalid_password")),
+            WifiError::UnsupportedSecurity => f.write_str(t!("wifi.errors.unsupported_security")),
+            WifiError::Timeout => f.write_str(t!("wifi.errors.timeout")),
+            WifiError::ScanFailed => f.write_str(t!("wifi.errors.scan_failed")),
+            WifiError::ConnectionFailed { name, reason } => t!(
+                "wifi.errors.connection_failed",
+                arg0 = name.as_str(),
+                arg1 = reason_label(*reason)
+            )
+            .fmt(f),
+            WifiError::NotSaved(name) => t!("wifi.errors.not_saved", arg0 = name.as_str()).fmt(f),
+            WifiError::PasswordTooLong => f.write_str(t!("wifi.errors.password_too_long")),
             WifiError::EchoNotSuppressed(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("wifi.errors.echo_not_suppressed", arg0 = error)
-                )
+                t!("wifi.errors.echo_not_suppressed", arg0 = error).fmt(f)
             }
-            WifiError::Control(error) => {
-                write!(formatter, "{}", t!("wifi.errors.control", arg0 = error))
-            }
+            WifiError::Control(error) => t!("wifi.errors.control", arg0 = error).fmt(f),
         }
     }
 }

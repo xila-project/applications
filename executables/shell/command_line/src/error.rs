@@ -222,441 +222,226 @@ impl From<fmt::Error> for Error<'_> {
 }
 
 impl Display for Error<'_> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Error::ExitStatus(status) => write!(formatter, "{status}"),
-            Error::Syntax(error) => write!(
-                formatter,
-                "{}",
-                t!(
-                    "errors.syntax_error_at_byte",
-                    arg0 = error.position,
-                    arg1 = error.message
-                )
-            ),
+            Error::ExitStatus(status) => write!(f, "{status}"),
+            Error::Syntax(error) => t!(
+                "errors.syntax_error_at_byte",
+                arg0 = error.position,
+                arg1 = error.message
+            )
+            .fmt(f),
             Error::FailedToWriteFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_write_file", arg0 = error)
-                )
+                t!("errors.failed_to_write_file", arg0 = error).fmt(f)
             }
-            Error::LineTooLong => write!(formatter, "{}", t!("errors.line_too_long")),
-            Error::InvalidUtf8Input => {
-                write!(formatter, "{}", t!("errors.invalid_utf_8_input"))
-            }
-            Error::FailedToRename(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_rename_path", arg0 = error)
-                )
-            }
+            Error::LineTooLong => f.write_str(t!("errors.line_too_long")),
+            Error::InvalidUtf8Input => f.write_str(t!("errors.invalid_utf_8_input")),
+            Error::FailedToRename(error) => t!("errors.failed_to_rename_path", arg0 = error).fmt(f),
             Error::FailedToCreateSymbolicLink(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_symbolic_link", arg0 = error)
-                )
+                t!("errors.failed_to_create_symbolic_link", arg0 = error).fmt(f)
             }
             Error::FailedToReadSymbolicLink(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_symbolic_link", arg0 = error)
-                )
+                t!("errors.failed_to_read_symbolic_link", arg0 = error).fmt(f)
             }
-            Error::Lifecycle(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.lifecycle_request_failed", arg0 = error)
-                )
-            }
+            Error::Lifecycle(error) => t!("errors.lifecycle_request_failed", arg0 = error).fmt(f),
             Error::FailedToHidePassword(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_hide_password", arg0 = error)
-                )
+                t!("errors.failed_to_hide_password", arg0 = error).fmt(f)
             }
             Error::FailedToRestoreTerminalEcho(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_restore_terminal_echo", arg0 = error)
-                )
+                t!("errors.failed_to_restore_terminal_echo", arg0 = error).fmt(f)
             }
             // The login loop handles it.
             #[cfg(feature = "console-management")]
             Error::ConsoleManagement(_) => Ok(()),
-            Error::AuthenticationWait => {
-                write!(formatter, "{}", t!("errors.authentication_wait"))
-            }
+            Error::AuthenticationWait => f.write_str(t!("errors.authentication_wait")),
             Error::AuthenticationFailed(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.authentication_failed", arg0 = error)
-                )
+                t!("errors.authentication_failed", arg0 = error).fmt(f)
             }
             Error::FailedToSetTaskUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_task_user", arg0 = error)
-                )
+                t!("errors.failed_to_set_task_user", arg0 = error).fmt(f)
             }
             Error::FailedToSetEnvironmentVariable(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_environment_variable", arg0 = error)
-                )
+                t!("errors.failed_to_set_environment_variable", arg0 = error).fmt(f)
             }
             Error::FailedToTokenizeCommandLine => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_tokenize_command_line")
-                )
+                f.write_str(t!("errors.failed_to_tokenize_command_line"))
             }
             Error::MissingFileNameAfterRedirectOut => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.missing_file_name_after_redirect_out")
-                )
+                f.write_str(t!("errors.missing_file_name_after_redirect_out"))
             }
             Error::MissingFileNameAfterRedirectIn => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.missing_file_name_after_redirect_in")
-                )
+                f.write_str(t!("errors.missing_file_name_after_redirect_in"))
             }
-            Error::MissingCommand => {
-                write!(formatter, "{}", t!("execution.errors.missing_command"))
-            }
-            Error::CommandNotFound => {
-                write!(formatter, "{}", t!("execution.errors.command_not_found"))
-            }
+            Error::MissingCommand => f.write_str(t!("execution.errors.missing_command")),
+            Error::CommandNotFound => f.write_str(t!("execution.errors.command_not_found")),
             Error::FailedToGetTaskUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_task_user", arg0 = error)
-                )
+                t!("errors.failed_to_get_task_user", arg0 = error).fmt(f)
             }
             Error::FailedToGetTaskIdentifier => {
-                write!(formatter, "{}", t!("errors.failed_to_get_task_identifier"))
+                f.write_str(t!("errors.failed_to_get_task_identifier"))
             }
-            Error::InvalidPath => write!(formatter, "{}", t!("errors.invalid_path")),
-            Error::FailedToGetPath => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_environment_variable")
-                )
-            }
-            Error::FailedToExecuteCommand => {
-                write!(formatter, "{}", t!("errors.failed_to_execute_command"))
-            }
+            Error::InvalidPath => f.write_str(t!("errors.invalid_path")),
+            Error::FailedToGetPath => f.write_str(t!("errors.failed_to_get_environment_variable")),
+            Error::FailedToExecuteCommand => f.write_str(t!("errors.failed_to_execute_command")),
             #[cfg(feature = "process-control")]
-            Error::FailedToStopTask(error) => Display::fmt(error, formatter),
-            Error::FailedToJoinTask => {
-                write!(formatter, "{}", t!("errors.failed_to_join_task"))
-            }
+            Error::FailedToStopTask(error) => Display::fmt(error, f),
+            Error::FailedToJoinTask => f.write_str(t!("errors.failed_to_join_task")),
             Error::InvalidNumberOfArguments => {
-                write!(formatter, "{}", t!("errors.invalid_number_of_arguments"))
+                f.write_str(t!("errors.invalid_number_of_arguments"))
             }
             Error::FailedToRemoveEnvironmentVariable(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_environment_variable", arg0 = error)
-                )
+                t!("errors.failed_to_remove_environment_variable", arg0 = error).fmt(f)
             }
-            Error::FailedToJoinPath => {
-                write!(formatter, "{}", t!("errors.failed_to_join_path"))
-            }
+            Error::FailedToJoinPath => f.write_str(t!("errors.failed_to_join_path")),
             Error::FailedToCreateDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_directory", arg0 = error)
-                )
+                t!("errors.failed_to_create_directory", arg0 = error).fmt(f)
             }
             Error::FailedToRemoveDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_remove_directory", arg0 = error)
-                )
+                t!("errors.failed_to_remove_directory", arg0 = error).fmt(f)
             }
             Error::FailedToOpenDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_directory", arg0 = error)
-                )
+                t!("errors.failed_to_open_directory", arg0 = error).fmt(f)
             }
-            Error::FailedToOpenFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_file", arg0 = error)
-                )
-            }
-            Error::FailedToReadFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_file", arg0 = error)
-                )
-            }
-            Error::RequiresValue => {
-                write!(formatter, "{}", t!("errors.option_requires_a_value"))
-            }
-            Error::DoesNotRequireValue => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.option_does_not_require_a_value")
-                )
-            }
+            Error::FailedToOpenFile(error) => t!("errors.failed_to_open_file", arg0 = error).fmt(f),
+            Error::FailedToReadFile(error) => t!("errors.failed_to_read_file", arg0 = error).fmt(f),
+            Error::RequiresValue => f.write_str(t!("errors.option_requires_a_value")),
+            Error::DoesNotRequireValue => f.write_str(t!("errors.option_does_not_require_a_value")),
             #[cfg(feature = "crash-command")]
-            Error::CrashReports(error) => {
-                write!(formatter, "{}", t!("errors.crash_reports", arg0 = error))
-            }
-            Error::InvalidArgument => {
-                write!(formatter, "{}", t!("errors.invalid_argument"))
-            }
+            Error::CrashReports(error) => t!("errors.crash_reports", arg0 = error).fmt(f),
+            Error::InvalidArgument => f.write_str(t!("errors.invalid_argument")),
             Error::MissingPositionalArgument(name) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.missing_positional_argument", arg0 = name)
-                )
+                t!("errors.missing_positional_argument", arg0 = name).fmt(f)
             }
-            Error::InvalidOption => {
-                write!(formatter, "{}", t!("errors.invalid_option"))
-            }
+            Error::InvalidOption => f.write_str(t!("errors.invalid_option")),
             Error::FailedToGetMetadata(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_metadata", arg0 = error)
-                )
+                t!("errors.failed_to_get_metadata", arg0 = error).fmt(f)
             }
             Error::FailedToSetCurrentDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_current_directory", arg0 = error)
-                )
+                t!("errors.failed_to_set_current_directory", arg0 = error).fmt(f)
             }
             Error::FailedToReadDirectoryEntry(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_directory_entry", arg0 = error)
-                )
+                t!("errors.failed_to_read_directory_entry", arg0 = error).fmt(f)
             }
             #[cfg(feature = "network")]
-            Error::NetworkUnavailable => {
-                write!(formatter, "{}", t!("errors.network_unavailable"))
-            }
+            Error::NetworkUnavailable => f.write_str(t!("errors.network_unavailable")),
             #[cfg(feature = "network")]
             Error::FailedToResolve(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_resolve_domain", arg0 = error)
-                )
+                t!("errors.failed_to_resolve_domain", arg0 = error).fmt(f)
             }
             #[cfg(feature = "network")]
             Error::FailedToCreateSocket(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_create_socket", arg0 = error)
-                )
+                t!("errors.failed_to_create_socket", arg0 = error).fmt(f)
             }
             Error::ArgumentParsing(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.argument_parsing_error", arg0 = error)
-                )
+                t!("errors.argument_parsing_error", arg0 = error).fmt(f)
             }
-            Error::InvalidSleepDuration => {
-                write!(formatter, "{}", t!("sleep.errors.invalid_duration"))
-            }
-            Error::InvalidTimeZoneSetting => {
-                write!(formatter, "{}", t!("time_zone.errors.invalid"))
-            }
+            Error::InvalidSleepDuration => f.write_str(t!("sleep.errors.invalid_duration")),
+            Error::InvalidTimeZoneSetting => f.write_str(t!("time_zone.errors.invalid")),
             #[cfg(feature = "time-zone-command")]
-            Error::TimeZoneRequiresRoot => {
-                write!(formatter, "{}", t!("time_zone.errors.root_required"))
-            }
+            Error::TimeZoneRequiresRoot => f.write_str(t!("time_zone.errors.root_required")),
             #[cfg(feature = "time-zone-command")]
-            Error::TimeZoneTargetNotRoot => {
-                write!(formatter, "{}", t!("time_zone.errors.target_not_root"))
-            }
+            Error::TimeZoneTargetNotRoot => f.write_str(t!("time_zone.errors.target_not_root")),
             #[cfg(any(feature = "time-zone-command", feature = "account-commands"))]
-            Error::InvalidArguments(message) => write!(formatter, "{message}"),
+            Error::InvalidArguments(message) => write!(f, "{message}"),
             Error::FailedToSetTimeZone(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("time_zone.errors.failed_to_set", arg0 = error)
-                )
+                t!("time_zone.errors.failed_to_set", arg0 = error).fmt(f)
             }
             Error::FailedToSetPermissions(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_permissions", arg0 = error)
-                )
+                t!("errors.failed_to_set_permissions", arg0 = error).fmt(f)
             }
-            Error::Format => {
-                write!(formatter, "{}", t!("errors.format_failed"))
+            Error::Format => f.write_str(t!("errors.format_failed")),
+            Error::SudoUsage => f.write_str(t!("sudo.errors.usage")),
+            Error::SudoNotAllowed => f.write_str(t!("sudo.errors.not_allowed")),
+            Error::SudoUnknownUser(user) => {
+                t!("sudo.errors.unknown_user", arg0 = user.as_str()).fmt(f)
             }
-            Error::SudoUsage => write!(formatter, "{}", t!("sudo.errors.usage")),
-            Error::SudoNotAllowed => write!(formatter, "{}", t!("sudo.errors.not_allowed")),
-            Error::SudoUnknownUser(user) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.unknown_user", arg0 = user.as_str())
-            ),
-            Error::SudoBuiltIn(command) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.built_in", arg0 = command.as_str())
-            ),
-            Error::SudoLockedOut(seconds) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.locked_out", arg0 = seconds)
-            ),
-            Error::SudoAborted => write!(formatter, "{}", t!("sudo.errors.aborted")),
-            Error::SudoFailedToExecute(error) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.failed_to_execute", arg0 = error)
-            ),
-            Error::SudoCommandNotAllowed(command) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.command_not_allowed", arg0 = command.as_str())
-            ),
-            Error::SudoBusy => write!(formatter, "{}", t!("sudo.errors.busy")),
-            Error::SudoEchoNotSuppressed(error) => write!(
-                formatter,
-                "{}",
-                t!("sudo.errors.echo_not_suppressed", arg0 = error)
-            ),
-            Error::SudoPasswordTooLong => {
-                write!(formatter, "{}", t!("sudo.errors.password_too_long"))
+            Error::SudoBuiltIn(command) => {
+                t!("sudo.errors.built_in", arg0 = command.as_str()).fmt(f)
             }
+            Error::SudoLockedOut(seconds) => t!("sudo.errors.locked_out", arg0 = seconds).fmt(f),
+            Error::SudoAborted => f.write_str(t!("sudo.errors.aborted")),
+            Error::SudoFailedToExecute(error) => {
+                t!("sudo.errors.failed_to_execute", arg0 = error).fmt(f)
+            }
+            Error::SudoCommandNotAllowed(command) => {
+                t!("sudo.errors.command_not_allowed", arg0 = command.as_str()).fmt(f)
+            }
+            Error::SudoBusy => f.write_str(t!("sudo.errors.busy")),
+            Error::SudoEchoNotSuppressed(error) => {
+                t!("sudo.errors.echo_not_suppressed", arg0 = error).fmt(f)
+            }
+            Error::SudoPasswordTooLong => f.write_str(t!("sudo.errors.password_too_long")),
             #[cfg(feature = "time-commands")]
-            Error::InvalidDateTime => write!(formatter, "{}", t!("errors.invalid_date_time")),
+            Error::InvalidDateTime => f.write_str(t!("errors.invalid_date_time")),
             #[cfg(feature = "time-commands")]
-            Error::BeforeBuildDate => write!(formatter, "{}", t!("errors.before_build_date")),
+            Error::BeforeBuildDate => f.write_str(t!("errors.before_build_date")),
             #[cfg(any(
                 feature = "time-commands",
                 feature = "factory-reset",
                 feature = "static-address"
             ))]
-            Error::NotRoot => write!(formatter, "{}", t!("errors.not_root")),
+            Error::NotRoot => f.write_str(t!("errors.not_root")),
             #[cfg(feature = "factory-reset")]
             Error::FactoryReset(error) => {
-                write!(formatter, "{} {error}", t!("factory_reset.failed"))
+                write!(f, "{} {error}", t!("factory_reset.failed"))
             }
             #[cfg(feature = "factory-reset")]
-            Error::FactoryResetUsage => write!(formatter, "{}", t!("factory_reset.usage")),
+            Error::FactoryResetUsage => f.write_str(t!("factory_reset.usage")),
             #[cfg(feature = "factory-reset")]
             Error::FactoryResetTerminalRequired => {
-                write!(formatter, "{}", t!("factory_reset.terminal_required"))
+                f.write_str(t!("factory_reset.terminal_required"))
             }
             #[cfg(feature = "factory-reset")]
             Error::FactoryResetRestartUnavailable => {
-                write!(formatter, "{}", t!("factory_reset.restart_unavailable"))
+                f.write_str(t!("factory_reset.restart_unavailable"))
             }
             #[cfg(feature = "factory-reset")]
             Error::FactoryResetRestartFailed(error) => {
-                write!(
-                    formatter,
-                    "{} {error}",
-                    t!("factory_reset.restart_manually")
-                )
+                write!(f, "{} {error}", t!("factory_reset.restart_manually"))
             }
             #[cfg(feature = "time-commands")]
-            Error::InvalidTimeZone(error) => write!(formatter, "{error}"),
+            Error::InvalidTimeZone(error) => write!(f, "{error}"),
             #[cfg(feature = "time-commands")]
-            Error::RealTimeClockNotValid => {
-                write!(formatter, "{}", t!("errors.real_time_clock_not_valid"))
-            }
+            Error::RealTimeClockNotValid => f.write_str(t!("errors.real_time_clock_not_valid")),
             #[cfg(any(feature = "time-commands", feature = "gpio-command"))]
-            Error::InvalidSubcommand(command) => write!(
-                formatter,
-                "{}",
-                t!("errors.invalid_subcommand", arg0 = command)
-            ),
+            Error::InvalidSubcommand(command) => {
+                t!("errors.invalid_subcommand", arg0 = command).fmt(f)
+            }
             #[cfg(any(
                 feature = "time-commands",
                 feature = "log-command",
                 feature = "gpio-command",
                 feature = "static-address"
             ))]
-            Error::FailedToControlDevice(error) => write!(
-                formatter,
-                "{}",
-                t!("errors.failed_to_control_device", arg0 = error)
-            ),
+            Error::FailedToControlDevice(error) => {
+                t!("errors.failed_to_control_device", arg0 = error).fmt(f)
+            }
             #[cfg(feature = "time-commands")]
-            Error::Time(error) => write!(formatter, "{error}"),
+            Error::Time(error) => write!(f, "{error}"),
             #[cfg(feature = "time-commands")]
-            Error::ManualTime(error) => write!(formatter, "{error}"),
+            Error::ManualTime(error) => write!(f, "{error}"),
             Error::FailedToReadEnvironmentVariable(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_environment_variable", arg0 = error)
-                )
+                t!("errors.failed_to_read_environment_variable", arg0 = error).fmt(f)
             }
-            Error::PasswordsDoNotMatch => {
-                write!(formatter, "{}", t!("errors.passwords_do_not_match"))
-            }
-            Error::PermissionDenied => {
-                write!(formatter, "{}", t!("errors.permission_denied"))
-            }
+            Error::PasswordsDoNotMatch => f.write_str(t!("errors.passwords_do_not_match")),
+            Error::PermissionDenied => f.write_str(t!("errors.permission_denied")),
             #[cfg(feature = "wifi-command")]
-            Error::Wifi(error) => write!(formatter, "{error}"),
+            Error::Wifi(error) => write!(f, "{error}"),
             #[cfg(feature = "static-address")]
-            Error::StaticAddress(error) => write!(formatter, "{error}"),
+            Error::StaticAddress(error) => write!(f, "{error}"),
             #[cfg(feature = "mqtt-command")]
-            Error::Mqtt(error) => write!(formatter, "{error}"),
+            Error::Mqtt(error) => write!(f, "{error}"),
             #[cfg(feature = "account-commands")]
-            Error::AccountChangeFailed(error) => write!(formatter, "{error}"),
+            Error::AccountChangeFailed(error) => write!(f, "{error}"),
             #[cfg(feature = "account-commands")]
-            Error::AccountRootRequired(command) => write!(
-                formatter,
-                "{}",
-                t!("errors.account_root_required", arg0 = command.as_str())
-            ),
-            #[cfg(feature = "account-commands")]
-            Error::AccountNameRequired => {
-                write!(formatter, "{}", t!("errors.account_name_required"))
+            Error::AccountRootRequired(command) => {
+                t!("errors.account_root_required", arg0 = command.as_str()).fmt(f)
             }
-            Error::NotExecutable => write!(formatter, "{}", t!("errors.not_executable")),
+            #[cfg(feature = "account-commands")]
+            Error::AccountNameRequired => f.write_str(t!("errors.account_name_required")),
+            Error::NotExecutable => f.write_str(t!("errors.not_executable")),
             Error::CommandFailedToStart(error) => {
-                write!(
-                    formatter,
-                    "{}: {error}",
-                    t!("errors.failed_to_execute_command")
-                )
+                write!(f, "{}: {error}", t!("errors.failed_to_execute_command"))
             }
         }
     }

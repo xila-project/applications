@@ -88,129 +88,62 @@ impl From<graphics::Error> for Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Self::Graphics(error) => {
-                write!(formatter, "{}", t!("errors.graphics_error", arg0 = error))
-            }
-            Self::FailedToCreateObject => {
-                write!(formatter, "{}", t!("errors.failed_to_create_object"))
-            }
-            Self::FailedToGetChild => {
-                write!(formatter, "{}", t!("errors.failed_to_get_child"))
-            }
+            Self::Graphics(error) => t!("errors.graphics_error", arg0 = error).fmt(f),
+            Self::FailedToCreateObject => f.write_str(t!("errors.failed_to_create_object")),
+            Self::FailedToGetChild => f.write_str(t!("errors.failed_to_get_child")),
             Self::FailedToSetEnvironmentVariable(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_environment_variable", arg0 = error)
-                )
+                t!("errors.failed_to_set_environment_variable", arg0 = error).fmt(f)
             }
-            Self::InvalidUtf8(error) => {
-                write!(formatter, "{}", t!("errors.invalid_utf_8", arg0 = error))
-            }
-            Self::AuthenticationWait => {
-                write!(formatter, "{}", t!("errors.authentication_wait"))
-            }
+            Self::InvalidUtf8(error) => t!("errors.invalid_utf_8", arg0 = error).fmt(f),
+            Self::AuthenticationWait => f.write_str(t!("errors.authentication_wait")),
             Self::AuthenticationFailed(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.authentication_failed", arg0 = error)
-                )
+                t!("errors.authentication_failed", arg0 = error).fmt(f)
             }
             Self::FailedToSetTaskUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_task_user", arg0 = error)
-                )
+                t!("errors.failed_to_set_task_user", arg0 = error).fmt(f)
             }
             Self::FailedToDeserializeShortcut(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_deserialize_shortcut", arg0 = error)
-                )
+                t!("errors.failed_to_deserialize_shortcut", arg0 = error).fmt(f)
             }
             Self::FailedToGetCurrentTaskIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_current_task_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_current_task_identifier", arg0 = error).fmt(f)
             }
-            Self::FailedToReadShortcutDirectory(failure) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!(
-                        "errors.failed_to_read_shortcut_directory",
-                        arg0 = failure.opening
-                    )
-                )
-            }
+            Self::FailedToReadShortcutDirectory(failure) => t!(
+                "errors.failed_to_read_shortcut_directory",
+                arg0 = failure.opening
+            )
+            .fmt(f),
             Self::FailedToGetShortcutFilePath => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_shortcut_file_path")
-                )
+                f.write_str(t!("errors.failed_to_get_shortcut_file_path"))
             }
             Self::FailedToReadShortcutFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_shortcut_file", arg0 = error)
-                )
+                t!("errors.failed_to_read_shortcut_file", arg0 = error).fmt(f)
             }
             Self::FailedToOpenStandardFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_standard_file", arg0 = error)
-                )
+                t!("errors.failed_to_open_standard_file", arg0 = error).fmt(f)
             }
             Self::FailedToExecuteShortcut(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_execute_shortcut", arg0 = error)
-                )
+                t!("errors.failed_to_execute_shortcut", arg0 = error).fmt(f)
             }
             Self::NullCharacterInString(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.null_character_in_string", arg0 = error)
-                )
+                t!("errors.null_character_in_string", arg0 = error).fmt(f)
             }
-            Self::MissingArguments => {
-                write!(formatter, "{}", t!("errors.missing_arguments"))
-            }
+            Self::MissingArguments => f.write_str(t!("errors.missing_arguments")),
             Self::InvalidOption => {
-                write!(formatter, "Invalid option")
+                write!(f, "Invalid option")
             }
             Self::InvalidNumberOfArguments => {
-                write!(formatter, "Invalid number of arguments")
+                write!(f, "Invalid number of arguments")
             }
             Self::FailedToAddShortcut(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_add_shortcut", arg0 = error)
-                )
+                t!("errors.failed_to_add_shortcut", arg0 = error).fmt(f)
             }
             Self::FailedToOpenDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_directory", arg0 = error)
-                )
+                t!("errors.failed_to_open_directory", arg0 = error).fmt(f)
             }
-            Self::PasswordsDoNotMatch => {
-                write!(formatter, "{}", t!("errors.passwords_do_not_match"))
-            }
+            Self::PasswordsDoNotMatch => f.write_str(t!("errors.passwords_do_not_match")),
         }
     }
 }

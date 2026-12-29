@@ -75,21 +75,13 @@ pub enum MqttError {
 }
 
 impl fmt::Display for MqttError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Usage => write!(formatter, "{}", t!("mqtt.errors.usage")),
-            Self::Device(error) => {
-                write!(formatter, "{}", t!("mqtt.errors.device", arg0 = error))
-            }
-            Self::PasswordFile(error) => write!(
-                formatter,
-                "{}",
-                t!("mqtt.errors.password_file", arg0 = error)
-            ),
-            Self::Session(error) => {
-                write!(formatter, "{}", t!("mqtt.errors.session", arg0 = error))
-            }
-            Self::Subscription => write!(formatter, "{}", t!("mqtt.errors.subscription")),
+            Self::Usage => f.write_str(t!("mqtt.errors.usage")),
+            Self::Device(error) => t!("mqtt.errors.device", arg0 = error).fmt(f),
+            Self::PasswordFile(error) => t!("mqtt.errors.password_file", arg0 = error).fmt(f),
+            Self::Session(error) => t!("mqtt.errors.session", arg0 = error).fmt(f),
+            Self::Subscription => f.write_str(t!("mqtt.errors.subscription")),
         }
     }
 }
