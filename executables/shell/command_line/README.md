@@ -292,6 +292,9 @@ tasks.
 `777`, optionally with a leading zero. It uses VFS ownership checks. Symbolic
 modes, special bits, and recursive changes are unsupported.
 
+On a terminal, `ls`, `find` and `tree` show each control character in a name as a
+question mark. In a file or a pipe, the name stays as it is.
+
 `tree` includes hidden entries, skips `.` and `..`, and streams entries in
 filesystem order. `-L N` limits levels below the selected directory; `-L 0`
 prints only that directory. Default and maximum depth are 32, with paths bounded

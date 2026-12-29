@@ -40,12 +40,12 @@ pub(super) async fn execute<'a>(
     // Open before printing so nonexistent or inaccessible roots fail without a false listing.
     walk(vfs, task, path, depth, async |level, name| {
         if level == 0 {
-            return context.write_out_fmt(format_args!("{name}\n")).await;
+            return context.write_out_name(format_args!("{name}")).await;
         }
         for _ in 1..level {
             context.write_out_fmt(format_args!("|   ")).await?;
         }
-        context.write_out_fmt(format_args!("|-- {name}\n")).await
+        context.write_out_name(format_args!("|-- {name}")).await
     })
     .await
 }

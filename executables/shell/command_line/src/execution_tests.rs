@@ -1901,6 +1901,51 @@ async fn graphical_terminal_receives_a_long_command_without_line_breaks() {
     assert!(edit.ends_with(&command));
 }
 
+#[cfg(all(feature = "line-editing", feature = "file-utilities"))]
+#[task::test]
+async fn only_a_terminal_gets_question_marks_for_control_characters_in_names() {
+    let path = "/devices/listing_terminal";
+    let state = LoginTerminalState::graphical(b"");
+    let (mut shell, state) = shell_with_scripted_terminal(path, state).await;
+    run(&mut shell, "mkdir /listing").await.unwrap();
+    let name = "\u{e9}\u{1b}[2J\n\u{85}z";
+    write_file(&shell, &format!("/listing/{name}"), b"").await;
+    let shown = "\u{e9}?[2J??z";
+
+    let lines = [
+        "ls /listing",
+        "ls -l /listing",
+        "find /listing",
+        "tree /listing",
+    ];
+    for line in lines {
+        run(&mut shell, line).await.unwrap();
+    }
+    let output = contents(&shell, "/shell-output").await;
+    assert_eq!(output.matches(name).count(), lines.len(), "{output:?}");
+    assert!(!output.contains(shown));
+
+    shell.standard.standard_out = File::open(
+        shell.context.virtual_file_system,
+        shell.task,
+        path,
+        AccessFlags::Write.into(),
+    )
+    .await
+    .unwrap();
+    for line in lines {
+        run(&mut shell, line).await.unwrap();
+    }
+    let output = state.graphical_output.lock().unwrap().take().unwrap();
+    let output = String::from_utf8(output).unwrap();
+    assert_eq!(output.matches(shown).count(), lines.len(), "{output:?}");
+    assert!(
+        output
+            .chars()
+            .all(|character| character == '\n' || !character.is_control())
+    );
+}
+
 #[task::test]
 async fn login_hides_the_password_and_restores_echo() {
     let (mut shell, state) =
