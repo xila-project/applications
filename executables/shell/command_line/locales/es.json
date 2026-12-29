@@ -41,6 +41,7 @@
     "authentication_wait": "Espera antes de volver a intentarlo.",
     "argument_parsing_error": "Error al analizar los argumentos: {arg0}",
     "authentication_failed": "Error de autenticación: {arg0}",
+    "wrong_name_or_password": "Nombre o contraseña incorrectos",
     "before_build_date": "La hora es anterior a la fecha de compilación del firmware.",
     "crash_reports": "No se puede acceder a los informes de fallos: {arg0}",
     "failed_to_control_device": "No se pudo enviar el comando de control: {arg0}",

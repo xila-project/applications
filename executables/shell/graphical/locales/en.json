@@ -2,6 +2,7 @@
   "errors": {
     "authentication_wait": "Wait before trying again.",
     "authentication_failed": "Authentication failed: {arg0}",
+    "wrong_name_or_password": "Wrong name or password",
     "exit_status": "Exit status: {status}",
     "failed_to_add_shortcut": "Failed to add shortcut: {arg0}",
     "failed_to_create_object": "Failed to create object",

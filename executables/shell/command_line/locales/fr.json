@@ -41,6 +41,7 @@
     "authentication_wait": "Attendez avant de réessayer.",
     "argument_parsing_error": "Erreur d’analyse des arguments : {arg0}",
     "authentication_failed": "Échec de l’authentification : {arg0}",
+    "wrong_name_or_password": "Nom ou mot de passe incorrect",
     "before_build_date": "L’heure est antérieure à la date de compilation du micrologiciel.",
     "crash_reports": "Impossible d’accéder aux rapports de plantage : {arg0}",
     "failed_to_control_device": "Échec de l’envoi de la commande de contrôle : {arg0}",

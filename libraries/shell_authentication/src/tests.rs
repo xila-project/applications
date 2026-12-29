@@ -177,6 +177,29 @@ fn each_refusal_of_a_password_has_one_derivation() {
     assert!(!skipped_derivation(&Err(Error::InvalidPassword)));
 }
 
+#[test]
+fn each_refusal_shows_one_error() {
+    use authentication::Error;
+    for error in [
+        Error::InvalidPassword,
+        Error::LoginDisabled,
+        Error::FailedToGetUserFilePath,
+        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
+        Error::FailedToGetUserIdentifier(users::Error::InvalidUserIdentifier),
+    ] {
+        assert!(matches!(refusal(error), Error::InvalidPassword));
+    }
+    assert!(matches!(
+        refusal(Error::PasswordNotSet),
+        Error::PasswordNotSet
+    ));
+    // Another password does not repair the storage.
+    assert!(matches!(
+        refusal(Error::FailedToOpenUserFile(io_error::Kind::InputOutput)),
+        Error::FailedToOpenUserFile(io_error::Kind::InputOutput)
+    ));
+}
+
 /// A context with the account `alice` in memory and no account records.
 async fn fixture() -> (
     authentication::Context<'static>,

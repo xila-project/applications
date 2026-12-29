@@ -98,6 +98,9 @@ impl Display for Error {
             }
             Self::InvalidUtf8(error) => t!("errors.invalid_utf_8", arg0 = error).fmt(f),
             Self::AuthenticationWait => f.write_str(t!("errors.authentication_wait")),
+            Self::AuthenticationFailed(authentication::Error::InvalidPassword) => {
+                f.write_str(t!("errors.wrong_name_or_password"))
+            }
             Self::AuthenticationFailed(error) => {
                 t!("errors.authentication_failed", arg0 = error).fmt(f)
             }
