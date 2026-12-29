@@ -7,10 +7,8 @@ use getargs_derive::GetArgs;
 use xila::task::TaskIdentifier;
 use xila::time::{self, ClockSource, Manager, Timestamp};
 
-use super::{CommandContext, UserCommand, civil_time};
+use super::{CommandContext, civil_time};
 use crate::{Error, Result};
-
-pub struct DateCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -42,34 +40,26 @@ const fn parse_decimal(text: &str) -> u64 {
 /// time earlier than it would seed UTC but never reach the clock.
 const BUILD_DATE_FLOOR: i64 = parse_decimal(env!("XILA_BUILD_EPOCH")) as i64;
 
-impl UserCommand for DateCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = DateArguments::parse(options)?;
-        let executable_context = context.executable_context();
-        let manager = executable_context.time_manager;
-        let task = context.task_id();
-        match arguments.set {
-            Some(value) => {
-                set_utc(
-                    context,
-                    executable_context.task_manager,
-                    task,
-                    manager,
-                    value,
-                )
-                .await
-            }
-            None => show(context, manager, task).await,
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = DateArguments::parse(options)?;
+    let executable_context = context.executable_context();
+    let manager = executable_context.time_manager;
+    let task = context.task_id();
+    match arguments.set {
+        Some(value) => {
+            set_utc(
+                context,
+                executable_context.task_manager,
+                task,
+                manager,
+                value,
+            )
+            .await
         }
+        None => show(context, manager, task).await,
     }
 }
 

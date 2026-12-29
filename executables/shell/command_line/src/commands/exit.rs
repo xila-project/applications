@@ -3,37 +3,16 @@ use getargs_derive::GetArgs;
 
 use crate::Result;
 
-use super::{CommandContext, UserCommand};
-
-pub struct ExitCommand;
-
-impl UserCommand for ExitCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_exit(context, options)
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "exit", about = "Exit the shell.")]
 pub(super) struct ExitArguments {}
 
-fn execute_exit<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let _ = ExitArguments::parse(options)?;
 
     context.stop();

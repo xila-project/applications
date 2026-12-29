@@ -7,24 +7,7 @@ use xila::{
     virtual_file_system::Directory,
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct ListCommand;
-
-impl UserCommand for ListCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_list(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "ls", about = "List a directory.")]
@@ -112,14 +95,10 @@ async fn write_long_entry<C: CommandContext>(
         .await
 }
 
-async fn execute_list<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let ListArguments { path, long } = ListArguments::parse(options)?;
     let path = resolve_list_path(context, path);
 

@@ -2,9 +2,7 @@ use crate::{Error, Result};
 use getargs_derive::GetArgs;
 use xila::file_system::Permissions;
 
-use super::{CommandContext, UserCommand, directory::resolve_path};
-
-pub struct ChmodCommand;
+use super::{CommandContext, directory::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -27,27 +25,19 @@ fn parse_mode(mode: &str) -> Result<Permissions> {
         .ok_or(Error::InvalidArgument)
 }
 
-impl UserCommand for ChmodCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let ChmodArguments { mode, path } = ChmodArguments::parse(options)?;
-        let permissions = parse_mode(mode)?;
-        let path = resolve_path(context, path)?;
-        context
-            .executable_context()
-            .virtual_file_system
-            .set_permissions(context.task_id(), &path, permissions)
-            .await
-            .map_err(Error::FailedToSetPermissions)
-    }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
+    let ChmodArguments { mode, path } = ChmodArguments::parse(options)?;
+    let permissions = parse_mode(mode)?;
+    let path = resolve_path(context, path)?;
+    context
+        .executable_context()
+        .virtual_file_system
+        .set_permissions(context.task_id(), &path, permissions)
+        .await
+        .map_err(Error::FailedToSetPermissions)
 }
 
 #[cfg(test)]
@@ -141,13 +131,11 @@ mod filesystem_tests {
         mode: &'a str,
         path: &'a str,
     ) -> Result<(), Error<'a>> {
-        ChmodCommand
-            .execute(
-                context,
-                &mut getargs::Options::new([mode, path].into_iter()),
-                "",
-            )
-            .await
+        execute(
+            context,
+            &mut getargs::Options::new([mode, path].into_iter()),
+        )
+        .await
     }
 
     #[task::test]

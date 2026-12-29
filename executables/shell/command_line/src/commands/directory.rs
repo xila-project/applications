@@ -7,56 +7,7 @@ use xila::{
     virtual_file_system::Directory,
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct CreateDirectoryCommand;
-pub struct RemoveFileCommand;
-pub struct RemoveDirectoryCommand;
-
-impl UserCommand for CreateDirectoryCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_create_directory(context, options).await
-    }
-}
-
-impl UserCommand for RemoveFileCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_remove_file(context, options).await
-    }
-}
-
-impl UserCommand for RemoveDirectoryCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_remove_directory(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "mkdir", about = "Create a directory.")]
@@ -105,14 +56,10 @@ fn can_remove_with_rmdir(kind: Kind) -> bool {
     kind == Kind::Directory
 }
 
-async fn execute_create_directory<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn create<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let DirectoryCreateArguments { path } = DirectoryCreateArguments::parse(options)?;
 
     let path = resolve_path(context, path)?;
@@ -126,14 +73,10 @@ where
     .map_err(Error::FailedToCreateDirectory)
 }
 
-async fn execute_remove_file<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn remove_file<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let FileRemoveArguments { path } = FileRemoveArguments::parse(options)?;
     let path = resolve_path(context, path)?;
 
@@ -156,14 +99,10 @@ where
         .map_err(Error::FailedToRemoveDirectory)
 }
 
-async fn execute_remove_directory<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn remove<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let DirectoryRemoveArguments { path } = DirectoryRemoveArguments::parse(options)?;
     let path = resolve_path(context, path)?;
 

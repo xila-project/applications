@@ -13,7 +13,7 @@ use xila::file_system::{AccessFlags, Path, PathOwned};
 use xila::io_error::Kind;
 use xila::virtual_file_system::File;
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result};
 
 const DIRECTION_INPUT: u8 = 0;
@@ -21,8 +21,6 @@ const DIRECTION_OUTPUT: u8 = 1;
 const PULL_NONE: u8 = 0;
 const PULL_UP: u8 = 1;
 const PULL_DOWN: u8 = 2;
-
-pub struct GpioCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -84,54 +82,46 @@ fn line_path(line: &str) -> Result<PathOwned> {
     Path::GPIO_DEVICES.join(line).ok_or(Error::InvalidPath)
 }
 
-impl UserCommand for GpioCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = GpioArguments::parse(options)?;
-        let action = parse_action(&arguments)?;
-        let path = line_path(arguments.line)?;
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = GpioArguments::parse(options)?;
+    let action = parse_action(&arguments)?;
+    let path = line_path(arguments.line)?;
 
-        let executable_context = context.executable_context();
-        let vfs = executable_context.virtual_file_system;
-        let task = context.task_id();
-        // `CONFIGURE` is a write control command, so the virtual file system
-        // requires write access even when reading a line.
-        let mut file = File::open(vfs, task, &path, AccessFlags::READ_WRITE.into())
-            .await
-            .map_err(Error::FailedToOpenFile)?;
+    let executable_context = context.executable_context();
+    let vfs = executable_context.virtual_file_system;
+    let task = context.task_id();
+    // `CONFIGURE` is a write control command, so the virtual file system
+    // requires write access even when reading a line.
+    let mut file = File::open(vfs, task, &path, AccessFlags::READ_WRITE.into())
+        .await
+        .map_err(Error::FailedToOpenFile)?;
 
-        let request = match action {
-            Action::Read { pull } => ConfigureAbi {
-                version: ABI_VERSION,
-                direction: DIRECTION_INPUT,
-                pull,
-                ..Default::default()
-            },
-            Action::Write { level } => ConfigureAbi {
-                version: ABI_VERSION,
-                direction: DIRECTION_OUTPUT,
-                initial_level: level,
-                ..Default::default()
-            },
-        };
+    let request = match action {
+        Action::Read { pull } => ConfigureAbi {
+            version: ABI_VERSION,
+            direction: DIRECTION_INPUT,
+            pull,
+            ..Default::default()
+        },
+        Action::Write { level } => ConfigureAbi {
+            version: ABI_VERSION,
+            direction: DIRECTION_OUTPUT,
+            initial_level: level,
+            ..Default::default()
+        },
+    };
 
-        let result = run(context, &mut file, action, &request).await;
-        // Closing the last descriptor releases the line back to high impedance.
-        let closed = file.close(vfs).await;
-        result?;
-        closed.map_err(|error| match action {
-            Action::Read { .. } => Error::FailedToReadFile(error),
-            Action::Write { .. } => Error::FailedToWriteFile(error),
-        })
-    }
+    let result = run(context, &mut file, action, &request).await;
+    // Closing the last descriptor releases the line back to high impedance.
+    let closed = file.close(vfs).await;
+    result?;
+    closed.map_err(|error| match action {
+        Action::Read { .. } => Error::FailedToReadFile(error),
+        Action::Write { .. } => Error::FailedToWriteFile(error),
+    })
 }
 
 async fn run<C: CommandContext>(

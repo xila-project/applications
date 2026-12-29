@@ -17,13 +17,11 @@ use xila::{
     file_system::AccessFlags, internationalization::t, io_error::Kind, virtual_file_system::File,
 };
 
-use super::{CommandContext, UserCommand, directory::resolve_path};
+use super::{CommandContext, directory::resolve_path};
 use crate::{Error, SIGNAL_POLL_INTERVAL, sudo::wipe};
 
 /// The identifier of the only command that needs a result.
 const IDENTIFIER: u16 = 1;
-
-pub struct MqttCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -112,66 +110,58 @@ impl From<mqtt_frames::Error> for MqttError {
     }
 }
 
-impl UserCommand for MqttCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> crate::Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = MqttArguments::parse(options)?;
-        let quality = Quality::from_number(arguments.quality);
-        let command = match (arguments.action, quality, arguments.message) {
-            ("publish", Some(quality), message) if arguments.count.is_none() => Command::Publish {
-                identifier: IDENTIFIER,
-                topic: arguments.topic,
-                payload: message.unwrap_or_default().as_bytes(),
-                quality,
-                retain: arguments.retain,
-            },
-            ("subscribe", Some(maximum_quality), None) if !arguments.retain => Command::Subscribe {
-                identifier: IDENTIFIER,
-                filter: arguments.topic,
-                maximum_quality,
-            },
-            _ => return Err(Error::Mqtt(MqttError::Usage)),
-        };
-        let password = read_password(context, &arguments).await?;
-        let mut device = File::open(
-            context.executable_context().virtual_file_system,
-            context.task_id(),
-            DEVICE_PATH,
-            AccessFlags::READ_WRITE.into(),
-        )
-        .await
-        .map_err(|error| Error::Mqtt(MqttError::Device(error)))?;
-        let manager = context.executable_context().task_manager;
-        let task = context.task_id();
-        let stopped = async {
-            while !xila::lifecycle::tasks::termination_requested(manager, task).await {
-                xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL).await;
-            }
-        };
-        let work = run(context, &mut device, &arguments, password, &command);
-        let result = match select(work, stopped).await {
-            Either::First(result) => result,
-            // The broker may not have the message.
-            Either::Second(()) if matches!(command, Command::Publish { .. }) => {
-                Err(Error::Mqtt(Kind::Interrupted.into()))
-            }
-            Either::Second(()) => Ok(()),
-        };
-        // The device ends a session that is still open.
-        let closed = device
-            .close(context.executable_context().virtual_file_system)
-            .await;
-        result?;
-        closed.map_err(|error| Error::Mqtt(error.into()))
-    }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> crate::Result<(), Error<'a>> {
+    let arguments = MqttArguments::parse(options)?;
+    let quality = Quality::from_number(arguments.quality);
+    let command = match (arguments.action, quality, arguments.message) {
+        ("publish", Some(quality), message) if arguments.count.is_none() => Command::Publish {
+            identifier: IDENTIFIER,
+            topic: arguments.topic,
+            payload: message.unwrap_or_default().as_bytes(),
+            quality,
+            retain: arguments.retain,
+        },
+        ("subscribe", Some(maximum_quality), None) if !arguments.retain => Command::Subscribe {
+            identifier: IDENTIFIER,
+            filter: arguments.topic,
+            maximum_quality,
+        },
+        _ => return Err(Error::Mqtt(MqttError::Usage)),
+    };
+    let password = read_password(context, &arguments).await?;
+    let mut device = File::open(
+        context.executable_context().virtual_file_system,
+        context.task_id(),
+        DEVICE_PATH,
+        AccessFlags::READ_WRITE.into(),
+    )
+    .await
+    .map_err(|error| Error::Mqtt(MqttError::Device(error)))?;
+    let manager = context.executable_context().task_manager;
+    let task = context.task_id();
+    let stopped = async {
+        while !xila::lifecycle::tasks::termination_requested(manager, task).await {
+            xila::task::Manager::sleep(SIGNAL_POLL_INTERVAL).await;
+        }
+    };
+    let work = run(context, &mut device, &arguments, password, &command);
+    let result = match select(work, stopped).await {
+        Either::First(result) => result,
+        // The broker may not have the message.
+        Either::Second(()) if matches!(command, Command::Publish { .. }) => {
+            Err(Error::Mqtt(Kind::Interrupted.into()))
+        }
+        Either::Second(()) => Ok(()),
+    };
+    // The device ends a session that is still open.
+    let closed = device
+        .close(context.executable_context().virtual_file_system)
+        .await;
+    result?;
+    closed.map_err(|error| Error::Mqtt(error.into()))
 }
 
 /// The first line of the password file. The caller erases it.

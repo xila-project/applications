@@ -8,24 +8,7 @@ use xila::{
     shared::unit::{BYTES_SUFFIX, IntegerUnit},
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct StatisticsCommand;
-
-impl UserCommand for StatisticsCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_statistics(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "stat", about = "Show file metadata.")]
@@ -119,14 +102,10 @@ fn format_statistics(
     )
 }
 
-async fn execute_statistics<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let StatisticsArguments { path } = StatisticsArguments::parse(options)?;
     let path = resolve_path(context, path)?;
 

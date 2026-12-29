@@ -22,9 +22,9 @@ pub(super) struct StopArguments<'a> {
     identifier: &'a str,
 }
 
-pub(super) async fn list<'a, I: Iterator<Item = &'a str>, C: CommandContext>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
+pub(super) async fn list<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), Error<'a>> {
     ListArguments::parse(options)?;
     let executable = context.executable_context();
@@ -55,9 +55,9 @@ pub(super) async fn list<'a, I: Iterator<Item = &'a str>, C: CommandContext>(
     Ok(())
 }
 
-pub(super) async fn stop<'a, I: Iterator<Item = &'a str>, C: CommandContext>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
+pub(super) async fn stop<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), Error<'a>> {
     let StopArguments { identifier } = StopArguments::parse(options)?;
     let identifier = identifier

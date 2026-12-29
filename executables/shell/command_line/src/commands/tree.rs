@@ -7,12 +7,10 @@ use xila::{
     virtual_file_system::{Directory, VirtualFileSystem},
 };
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 
 const MAX_DEPTH: usize = 32;
 const MAX_PATH_BYTES: usize = 1024;
-
-pub struct TreeCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -26,36 +24,28 @@ pub(super) struct TreeArguments<'a> {
     depth: usize,
 }
 
-impl UserCommand for TreeCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let TreeArguments { path, depth } = TreeArguments::parse(options)?;
-        if depth > MAX_DEPTH {
-            return Err(Error::InvalidArgument);
-        }
-        let path = resolve_path(context.current_directory(), path)?;
-        let vfs = context.executable_context().virtual_file_system;
-        let task = context.task_id();
-        // Open before printing so nonexistent or inaccessible roots fail without a false listing.
-        walk(vfs, task, path, depth, async |level, name| {
-            if level == 0 {
-                return context.write_out_fmt(format_args!("{name}\n")).await;
-            }
-            for _ in 1..level {
-                context.write_out_fmt(format_args!("|   ")).await?;
-            }
-            context.write_out_fmt(format_args!("|-- {name}\n")).await
-        })
-        .await
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
+    let TreeArguments { path, depth } = TreeArguments::parse(options)?;
+    if depth > MAX_DEPTH {
+        return Err(Error::InvalidArgument);
     }
+    let path = resolve_path(context.current_directory(), path)?;
+    let vfs = context.executable_context().virtual_file_system;
+    let task = context.task_id();
+    // Open before printing so nonexistent or inaccessible roots fail without a false listing.
+    walk(vfs, task, path, depth, async |level, name| {
+        if level == 0 {
+            return context.write_out_fmt(format_args!("{name}\n")).await;
+        }
+        for _ in 1..level {
+            context.write_out_fmt(format_args!("|   ")).await?;
+        }
+        context.write_out_fmt(format_args!("|-- {name}\n")).await
+    })
+    .await
 }
 
 fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {

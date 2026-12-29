@@ -82,41 +82,6 @@ use xila::{
     task::TaskIdentifier,
 };
 
-#[cfg(feature = "wifi-command")]
-use self::wifi::WifiCommand;
-use self::{
-    change_directory::ChangeDirectoryCommand,
-    chmod::ChmodCommand,
-    clear::ClearCommand,
-    concatenate::ConcatenateCommand,
-    cp::CopyCommand,
-    directory::{CreateDirectoryCommand, RemoveDirectoryCommand, RemoveFileCommand},
-    echo::EchoCommand,
-    environment_variables::{
-        PrintEnvironmentVariableCommand, RemoveEnvironmentVariableCommand,
-        SetEnvironmentVariableCommand,
-    },
-    exit::ExitCommand,
-    list::ListCommand,
-    mv::MoveCommand,
-    print_working_directory::PrintWorkingDirectoryCommand,
-    sleep::SleepCommand,
-    statistics::StatisticsCommand,
-    touch::TouchCommand,
-    which::WhichCommand,
-};
-#[cfg(feature = "time-commands")]
-use self::{date::DateCommand, real_time_clock::RealTimeClockCommand, uptime::UptimeCommand};
-#[cfg(feature = "network")]
-use self::{
-    dns::DnsResolveCommand, ip::IpCommand, ping::PingCommand, web_request::WebRequestCommand,
-};
-#[cfg(feature = "file-utilities")]
-use self::{
-    find::FindCommand, grep::GrepCommand, head::HeadCommand, tail::TailCommand, tree::TreeCommand,
-    word_count::WordCountCommand,
-};
-
 pub(crate) use interrupt::STOPPED_STATUS;
 pub use interrupt::StopRequest;
 
@@ -136,18 +101,6 @@ pub trait CommandContext {
     fn current_directory_owned(&self) -> PathOwned {
         self.current_directory().to_owned()
     }
-}
-
-pub trait UserCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext;
 }
 
 #[derive(Clone, Copy)]
@@ -483,94 +436,80 @@ where
         )),
         #[cfg(feature = "factory-reset")]
         UserCommandKind::Reset => Box::pin(reset::execute(context, options)),
-        UserCommandKind::Exit => Box::pin(ExitCommand.execute(context, options, paths)),
-        UserCommandKind::ChangeDirectory => {
-            Box::pin(ChangeDirectoryCommand.execute(context, options, paths))
-        }
-        UserCommandKind::Echo => Box::pin(EchoCommand.execute(context, options, paths)),
-        UserCommandKind::List => Box::pin(ListCommand.execute(context, options, paths)),
-        UserCommandKind::Clear => Box::pin(ClearCommand.execute(context, options, paths)),
+        UserCommandKind::Exit => Box::pin(exit::execute(context, options)),
+        UserCommandKind::ChangeDirectory => Box::pin(change_directory::execute(context, options)),
+        UserCommandKind::Echo => Box::pin(echo::execute(context, options)),
+        UserCommandKind::List => Box::pin(list::execute(context, options)),
+        UserCommandKind::Clear => Box::pin(clear::execute(context, options)),
         #[cfg(feature = "crash-command")]
-        UserCommandKind::Crash => Box::pin(crash::CrashCommand.execute(context, options, paths)),
-        UserCommandKind::Chmod => Box::pin(ChmodCommand.execute(context, options, paths)),
-        UserCommandKind::Concatenate => {
-            Box::pin(ConcatenateCommand.execute(context, options, paths))
-        }
+        UserCommandKind::Crash => Box::pin(crash::execute(context, options)),
+        UserCommandKind::Chmod => Box::pin(chmod::execute(context, options)),
+        UserCommandKind::Concatenate => Box::pin(concatenate::execute(context, options)),
         #[cfg(feature = "gpio-command")]
-        UserCommandKind::Gpio => Box::pin(gpio::GpioCommand.execute(context, options, paths)),
+        UserCommandKind::Gpio => Box::pin(gpio::execute(context, options)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::Grep => Box::pin(GrepCommand.execute(context, options, paths)),
-        UserCommandKind::Statistics => Box::pin(StatisticsCommand.execute(context, options, paths)),
+        UserCommandKind::Grep => Box::pin(grep::execute(context, options)),
+        UserCommandKind::Statistics => Box::pin(statistics::execute(context, options)),
         #[cfg(feature = "process-control")]
         UserCommandKind::Processes => Box::pin(processes::list(context, options)),
         #[cfg(feature = "process-control")]
         UserCommandKind::Stop => Box::pin(processes::stop(context, options)),
-        UserCommandKind::CreateDirectory => {
-            Box::pin(CreateDirectoryCommand.execute(context, options, paths))
-        }
+        UserCommandKind::CreateDirectory => Box::pin(directory::create(context, options)),
         UserCommandKind::SetEnvironmentVariable => {
-            Box::pin(SetEnvironmentVariableCommand.execute(context, options, paths))
+            Box::pin(environment_variables::set(context, options))
         }
         UserCommandKind::RemoveEnvironmentVariable => {
-            Box::pin(RemoveEnvironmentVariableCommand.execute(context, options, paths))
+            Box::pin(environment_variables::remove(context, options))
         }
-        UserCommandKind::RemoveFile => Box::pin(RemoveFileCommand.execute(context, options, paths)),
-        UserCommandKind::RemoveDirectory => {
-            Box::pin(RemoveDirectoryCommand.execute(context, options, paths))
-        }
+        UserCommandKind::RemoveFile => Box::pin(directory::remove_file(context, options)),
+        UserCommandKind::RemoveDirectory => Box::pin(directory::remove(context, options)),
         #[cfg(feature = "network")]
-        UserCommandKind::WebRequest => Box::pin(WebRequestCommand.execute(context, options, paths)),
+        UserCommandKind::WebRequest => Box::pin(web_request::execute(context, options)),
         #[cfg(feature = "network")]
-        UserCommandKind::DnsResolve => Box::pin(DnsResolveCommand.execute(context, options, paths)),
+        UserCommandKind::DnsResolve => Box::pin(dns::execute(context, options)),
         #[cfg(feature = "network")]
-        UserCommandKind::Ping => Box::pin(PingCommand.execute(context, options, paths)),
+        UserCommandKind::Ping => Box::pin(ping::execute(context, options)),
         #[cfg(feature = "network")]
-        UserCommandKind::Ip => Box::pin(IpCommand.execute(context, options, paths)),
+        UserCommandKind::Ip => Box::pin(ip::execute(context, options)),
         UserCommandKind::PrintWorkingDirectory => {
-            Box::pin(PrintWorkingDirectoryCommand.execute(context, options, paths))
+            Box::pin(print_working_directory::execute(context, options))
         }
-        UserCommandKind::Realpath => {
-            Box::pin(realpath::RealpathCommand.execute(context, options, paths))
-        }
+        UserCommandKind::Realpath => Box::pin(realpath::execute(context, options)),
         UserCommandKind::PrintEnvironmentVariable => {
-            Box::pin(PrintEnvironmentVariableCommand.execute(context, options, paths))
+            Box::pin(environment_variables::print(context, options))
         }
-        UserCommandKind::Which => Box::pin(WhichCommand.execute(context, options, paths)),
+        UserCommandKind::Which => Box::pin(which::execute(context, options, paths)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::WordCount => Box::pin(WordCountCommand.execute(context, options, paths)),
+        UserCommandKind::WordCount => Box::pin(word_count::execute(context, options)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::Head => Box::pin(HeadCommand.execute(context, options, paths)),
+        UserCommandKind::Head => Box::pin(head::execute(context, options)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::Tail => Box::pin(TailCommand.execute(context, options, paths)),
+        UserCommandKind::Tail => Box::pin(tail::execute(context, options)),
         #[cfg(feature = "time-zone-command")]
-        UserCommandKind::TimeZone => {
-            Box::pin(time_zone::TimeZoneCommand.execute(context, options, paths))
-        }
+        UserCommandKind::TimeZone => Box::pin(time_zone::execute(context, options)),
         #[cfg(feature = "wifi-command")]
-        UserCommandKind::Wifi => Box::pin(WifiCommand.execute(context, options, paths)),
+        UserCommandKind::Wifi => Box::pin(wifi::execute(context, options)),
         #[cfg(feature = "mqtt-command")]
-        UserCommandKind::Mqtt => Box::pin(mqtt::MqttCommand.execute(context, options, paths)),
-        UserCommandKind::Touch => Box::pin(TouchCommand.execute(context, options, paths)),
-        UserCommandKind::Sleep => Box::pin(SleepCommand.execute(context, options, paths)),
-        UserCommandKind::Help => Box::pin(help::HelpCommand.execute(context, options, paths)),
+        UserCommandKind::Mqtt => Box::pin(mqtt::execute(context, options)),
+        UserCommandKind::Touch => Box::pin(touch::execute(context, options)),
+        UserCommandKind::Sleep => Box::pin(sleep::execute(context, options)),
+        UserCommandKind::Help => Box::pin(help::execute(context, options, paths)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::Tree => Box::pin(TreeCommand.execute(context, options, paths)),
+        UserCommandKind::Tree => Box::pin(tree::execute(context, options)),
         #[cfg(feature = "file-utilities")]
-        UserCommandKind::Find => Box::pin(FindCommand.execute(context, options, paths)),
-        UserCommandKind::Move => Box::pin(MoveCommand.execute(context, options, paths)),
-        UserCommandKind::Copy => Box::pin(CopyCommand.execute(context, options, paths)),
-        UserCommandKind::Link => Box::pin(ln::LinkCommand.execute(context, options, paths)),
-        UserCommandKind::ReadLink => Box::pin(ln::ReadLinkCommand.execute(context, options, paths)),
+        UserCommandKind::Find => Box::pin(find::execute(context, options)),
+        UserCommandKind::Move => Box::pin(mv::execute(context, options)),
+        UserCommandKind::Copy => Box::pin(cp::execute(context, options)),
+        UserCommandKind::Link => Box::pin(ln::link(context, options)),
+        UserCommandKind::ReadLink => Box::pin(ln::read_link(context, options)),
         #[cfg(feature = "log-command")]
-        UserCommandKind::Log => Box::pin(log::LogCommand.execute(context, options, paths)),
+        UserCommandKind::Log => Box::pin(log::execute(context, options)),
         #[cfg(feature = "time-commands")]
-        UserCommandKind::Date => Box::pin(DateCommand.execute(context, options, paths)),
+        UserCommandKind::Date => Box::pin(date::execute(context, options)),
         #[cfg(feature = "time-commands")]
-        UserCommandKind::Uptime => Box::pin(UptimeCommand.execute(context, options, paths)),
+        UserCommandKind::Uptime => Box::pin(uptime::execute(context, options)),
         #[cfg(feature = "time-commands")]
-        UserCommandKind::RealTimeClock => {
-            Box::pin(RealTimeClockCommand.execute(context, options, paths))
-        }
+        UserCommandKind::RealTimeClock => Box::pin(real_time_clock::execute(context, options)),
         // `sudo` reads a password from the Shell's own input, so the Shell runs
         // it before resolving built-ins and it never reaches this dispatch.
         UserCommandKind::Sudo => Box::pin(ready(Err(crate::Error::SudoUsage))),

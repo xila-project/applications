@@ -8,26 +8,9 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 
 const LINE_BUFFER_SIZE: usize = 256;
-
-pub struct GrepCommand;
-
-impl UserCommand for GrepCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_grep(context, options).await
-    }
-}
 
 fn resolve_path<C: CommandContext>(
     context: &C,
@@ -114,14 +97,10 @@ async fn search_file<C: CommandContext>(
     search_reader(context, pattern, &mut file, matched).await
 }
 
-async fn execute_grep<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
     let pattern = options
         .next_positional()
         .ok_or(Error::MissingPositionalArgument("PATTERN"))?;

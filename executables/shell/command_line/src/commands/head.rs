@@ -6,24 +6,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct HeadCommand;
-
-impl UserCommand for HeadCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_head(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "head", about = "Print the first lines of a file.")]
@@ -83,14 +66,10 @@ async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec
     Ok(output)
 }
 
-async fn execute_head<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let HeadArguments { path, lines } = HeadArguments::parse(options)?;
     let path = resolve_path(context, path)?;
 

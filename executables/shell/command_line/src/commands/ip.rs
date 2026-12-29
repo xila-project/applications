@@ -10,24 +10,7 @@ use xila::{
 };
 use xila_network_control::read_when_free;
 
-use super::{CommandContext, UserCommand};
-
-pub struct IpCommand;
-
-impl UserCommand for IpCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> crate::Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_ip(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[cfg_attr(
@@ -323,14 +306,10 @@ async fn configure_address<'a, C: CommandContext>(
     Ok(())
 }
 
-async fn execute_ip<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> crate::Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> crate::Result<(), crate::Error<'a>> {
     let IpArguments {
         command,
         #[cfg(feature = "static-address")]
@@ -387,7 +366,7 @@ mod tests {
         macro_rules! run {
             ($line:expr) => {{
                 let arguments: Vec<&str> = $line.split_whitespace().collect();
-                execute_ip(
+                execute(
                     &mut shell,
                     &mut getargs::Options::new(arguments.into_iter()),
                 )

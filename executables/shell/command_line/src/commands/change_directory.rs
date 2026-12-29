@@ -3,24 +3,7 @@ use alloc::borrow::ToOwned;
 use getargs_derive::GetArgs;
 use xila::{file_system::Path, virtual_file_system::Directory};
 
-use super::{CommandContext, UserCommand};
-
-pub struct ChangeDirectoryCommand;
-
-impl UserCommand for ChangeDirectoryCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_change_directory(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "cd", about = "Change the current directory.")]
@@ -28,14 +11,10 @@ pub(super) struct ChangeDirectoryArguments<'a> {
     path: &'a str,
 }
 
-async fn execute_change_directory<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let ChangeDirectoryArguments { path } = ChangeDirectoryArguments::parse(options)?;
 
     let current_directory = resolve_target_directory(context.current_directory(), path)?;

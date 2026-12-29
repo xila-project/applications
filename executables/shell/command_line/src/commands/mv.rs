@@ -1,9 +1,7 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, UserCommand, directory::resolve_path};
-
-pub struct MoveCommand;
+use super::{CommandContext, directory::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -15,31 +13,23 @@ pub(super) struct MoveArguments<'a> {
     destination: &'a str,
 }
 
-impl UserCommand for MoveCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let MoveArguments {
-            source,
-            destination,
-        } = MoveArguments::parse(options)?;
-        let source = resolve_path(context, source)?;
-        let destination = resolve_path(context, destination)?;
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
+    let MoveArguments {
+        source,
+        destination,
+    } = MoveArguments::parse(options)?;
+    let source = resolve_path(context, source)?;
+    let destination = resolve_path(context, destination)?;
 
-        context
-            .executable_context()
-            .virtual_file_system
-            .rename(context.task_id(), &source, &destination)
-            .await
-            .map_err(Error::FailedToRename)
-    }
+    context
+        .executable_context()
+        .virtual_file_system
+        .rename(context.task_id(), &source, &destination)
+        .await
+        .map_err(Error::FailedToRename)
 }
 
 #[cfg(test)]

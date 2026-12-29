@@ -21,10 +21,8 @@ use xila::task::{EnvironmentVariable, TaskIdentifier};
 use xila::time_zone::iana;
 use xila::users::{GroupIdentifier, UserIdentifier};
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result, Shell, execution::write_all};
-
-pub struct TimeZoneCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -64,27 +62,19 @@ pub(crate) fn validate_sudo_arguments(arguments: &[String], target: UserIdentifi
     Ok(())
 }
 
-impl UserCommand for TimeZoneCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = TimeZoneArguments::parse(options)?;
-        let output = output(
-            context.executable_context(),
-            context.task_id(),
-            arguments.value,
-            arguments.list,
-        )
-        .await?;
-        context.write_out(output.as_bytes()).await
-    }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = TimeZoneArguments::parse(options)?;
+    let output = output(
+        context.executable_context(),
+        context.task_id(),
+        arguments.value,
+        arguments.list,
+    )
+    .await?;
+    context.write_out(output.as_bytes()).await
 }
 
 impl Shell {

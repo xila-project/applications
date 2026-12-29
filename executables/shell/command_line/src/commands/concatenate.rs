@@ -7,24 +7,7 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::{CommandContext, UserCommand};
-
-pub struct ConcatenateCommand;
-
-impl UserCommand for ConcatenateCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_concatenate(context, options).await
-    }
-}
+use super::CommandContext;
 
 fn resolve_path<C: CommandContext>(
     context: &C,
@@ -69,14 +52,10 @@ async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) ->
     Ok(())
 }
 
-async fn execute_concatenate<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<()>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
     check_no_more_options(options)?;
 
     let mut supplied = false;

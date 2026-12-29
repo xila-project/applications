@@ -9,24 +9,7 @@ use xila::{
     network::{self, DnsQueryKind},
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct DnsResolveCommand;
-
-impl UserCommand for DnsResolveCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_dns_resolve(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(name = "dns_resolve", about = "Resolve a DNS name.")]
@@ -172,14 +155,10 @@ async fn resolve_record<C: CommandContext>(
     Ok(())
 }
 
-async fn execute_dns_resolve<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let DnsResolveArguments {
         domain,
         a_enabled,

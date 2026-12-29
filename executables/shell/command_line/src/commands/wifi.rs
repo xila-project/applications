@@ -36,7 +36,7 @@ use xila::{
     virtual_file_system::{Directory, File},
 };
 
-use super::{CommandContext, STOPPED_STATUS, StopRequest, UserCommand};
+use super::{CommandContext, STOPPED_STATUS, StopRequest};
 use crate::{
     Error,
     sudo::{Password, PasswordReadError, read_hidden_line},
@@ -88,8 +88,6 @@ impl Pauses {
         Ok(())
     }
 }
-
-pub struct WifiCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -229,26 +227,18 @@ fn write_name(output: &mut String, ssid: &WifiSsid) {
     }
 }
 
-impl UserCommand for WifiCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> crate::Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = WifiArguments::parse(options)?;
-        let stop = context.stop_request();
-        let result = run(context, arguments.action, arguments.name).await;
-        // A stop request ends the command without a message.
-        if result.is_err() && stop.requested() {
-            return Err(Error::ExitStatus(STOPPED_STATUS));
-        }
-        result.map_err(Error::Wifi)
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> crate::Result<(), Error<'a>> {
+    let arguments = WifiArguments::parse(options)?;
+    let stop = context.stop_request();
+    let result = run(context, arguments.action, arguments.name).await;
+    // A stop request ends the command without a message.
+    if result.is_err() && stop.requested() {
+        return Err(Error::ExitStatus(STOPPED_STATUS));
     }
+    result.map_err(Error::Wifi)
 }
 
 async fn run<C: CommandContext>(

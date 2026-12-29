@@ -17,10 +17,8 @@ use xila::file_system::{AccessFlags, Path};
 use xila::time::{ClockSource, Manager, RealtimeSample, Timestamp};
 use xila::virtual_file_system::File;
 
-use super::{CommandContext, UserCommand, civil_time};
+use super::{CommandContext, civil_time};
 use crate::{Error, Result};
-
-pub struct RealTimeClockCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -38,24 +36,16 @@ const SHOW: &str = "show";
 const SYSTEM_TO_CLOCK: &str = "system_to_clock";
 const CLOCK_TO_SYSTEM: &str = "clock_to_system";
 
-impl UserCommand for RealTimeClockCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = RealTimeClockArguments::parse(options)?;
-        match arguments.command {
-            SHOW => show(context).await,
-            SYSTEM_TO_CLOCK => system_to_clock(context).await,
-            CLOCK_TO_SYSTEM => clock_to_system(context).await,
-            _ => Err(Error::InvalidSubcommand("real_time_clock")),
-        }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = RealTimeClockArguments::parse(options)?;
+    match arguments.command {
+        SHOW => show(context).await,
+        SYSTEM_TO_CLOCK => system_to_clock(context).await,
+        CLOCK_TO_SYSTEM => clock_to_system(context).await,
+        _ => Err(Error::InvalidSubcommand("real_time_clock")),
     }
 }
 

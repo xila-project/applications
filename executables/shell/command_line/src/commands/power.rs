@@ -15,9 +15,9 @@ pub(super) struct PoweroffArguments {}
 #[command(name = "reboot", about = "Shut Xila down and restart.")]
 pub(super) struct RebootArguments {}
 
-pub async fn execute<'a, I: Iterator<Item = &'a str>>(
+pub(super) async fn execute<'a>(
     context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, I>,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
     action: Action,
 ) -> crate::Result<(), crate::Error<'a>> {
     match action {

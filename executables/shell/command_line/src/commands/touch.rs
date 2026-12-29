@@ -6,56 +6,46 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, UserCommand, directory::resolve_path};
+use super::{CommandContext, directory::resolve_path};
 
 const HELP: &str =
     "Usage: touch FILE...\nCreate missing files and update access and modification times.";
 
-pub struct TouchCommand;
-
-impl UserCommand for TouchCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        match options.next_opt() {
-            Ok(None) => {}
-            Ok(Some(getargs::Opt::Long("help"))) | Ok(Some(getargs::Opt::Short('h'))) => {
-                return Err(Error::ArgumentParsing(ArgumentError::Help(HELP)));
-            }
-            _ => return Err(Error::InvalidOption),
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
+    match options.next_opt() {
+        Ok(None) => {}
+        Ok(Some(getargs::Opt::Long("help"))) | Ok(Some(getargs::Opt::Short('h'))) => {
+            return Err(Error::ArgumentParsing(ArgumentError::Help(HELP)));
         }
+        _ => return Err(Error::InvalidOption),
+    }
 
-        let mut supplied_path = false;
-        while let Some(argument) = options.next_positional() {
-            supplied_path = true;
-            let path = resolve_path(context, argument)?;
-            let virtual_file_system = context.executable_context().virtual_file_system;
-            let file = File::open(
-                virtual_file_system,
-                context.task_id(),
-                &path,
-                Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
-            )
+    let mut supplied_path = false;
+    while let Some(argument) = options.next_positional() {
+        supplied_path = true;
+        let path = resolve_path(context, argument)?;
+        let virtual_file_system = context.executable_context().virtual_file_system;
+        let file = File::open(
+            virtual_file_system,
+            context.task_id(),
+            &path,
+            Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
+        )
+        .await
+        .map_err(Error::FailedToOpenFile)?;
+        file.close(virtual_file_system)
             .await
             .map_err(Error::FailedToOpenFile)?;
-            file.close(virtual_file_system)
-                .await
-                .map_err(Error::FailedToOpenFile)?;
-        }
-
-        if !supplied_path {
-            return Err(Error::InvalidNumberOfArguments);
-        }
-
-        Ok(())
     }
+
+    if !supplied_path {
+        return Err(Error::InvalidNumberOfArguments);
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -129,9 +119,7 @@ mod filesystem_tests {
     }
 
     async fn touch<'a>(context: &mut Context, paths: &'a [&'a str]) -> Result<(), Error<'a>> {
-        TouchCommand
-            .execute(context, &mut Options::new(paths.iter().copied()), "")
-            .await
+        execute(context, &mut Options::new(paths.iter().copied())).await
     }
 
     async fn statistics(context: &Context, path: &str) -> Statistics {

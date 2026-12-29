@@ -2,56 +2,7 @@ use crate::{Error, Result};
 use getargs::Options;
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, UserCommand};
-
-pub struct SetEnvironmentVariableCommand;
-pub struct RemoveEnvironmentVariableCommand;
-pub struct PrintEnvironmentVariableCommand;
-
-impl UserCommand for SetEnvironmentVariableCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_set_environment_variable(context, options)
-    }
-}
-
-impl UserCommand for RemoveEnvironmentVariableCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_remove_environment_variable(context, options)
-    }
-}
-
-impl UserCommand for PrintEnvironmentVariableCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_print_environment_variable(context, options).await
-    }
-}
+use super::CommandContext;
 
 #[derive(GetArgs)]
 #[command(
@@ -75,14 +26,10 @@ pub(super) struct GetEnvironmentVariableArguments<'a> {
     key: &'a str,
 }
 
-fn execute_set_environment_variable<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn set<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let SetEnvironmentVariableArguments { argument } =
         SetEnvironmentVariableArguments::parse(options)?;
 
@@ -95,14 +42,10 @@ where
         .map_err(Error::FailedToSetEnvironmentVariable)
 }
 
-fn execute_remove_environment_variable<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn remove<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let RemoveEnvironmentVariableArguments { name } =
         RemoveEnvironmentVariableArguments::parse(options)?;
 
@@ -113,14 +56,10 @@ where
         .map_err(Error::FailedToRemoveEnvironmentVariable)
 }
 
-async fn execute_print_environment_variable<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn print<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let GetEnvironmentVariableArguments { key } = GetEnvironmentVariableArguments::parse(options)?;
     let task_manager = &context.executable_context().task_manager;
 
