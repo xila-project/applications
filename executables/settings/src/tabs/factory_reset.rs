@@ -164,7 +164,7 @@ pub(super) mod tests {
             Capabilities::RESTART.0
         }
 
-        fn restart(&mut self, _: u8) -> core::result::Result<(), peripherals::power::Error> {
+        fn restart(&mut self, _: u8) -> xila::io_error::Result<()> {
             Ok(())
         }
     }

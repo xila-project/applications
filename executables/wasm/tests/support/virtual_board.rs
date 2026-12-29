@@ -8,10 +8,11 @@ use peripherals::{
         EdgeInput, Edges, GpioController, InputConfig, LineCapabilities, LineId, OutputConfig,
         PinState,
     },
-    one_wire::{Bus, Error, MockBus, RomCode},
+    one_wire::{Bus, MockBus, RomCode},
 };
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::Mutex;
+use xila::io_error::Kind;
 
 /// The states of a line.
 pub const RELEASED: u8 = 0;
@@ -191,24 +192,24 @@ pub struct Sensors<const COUNT: usize> {
 }
 
 impl<const COUNT: usize> Bus for Sensors<COUNT> {
-    fn reset(&mut self) -> Result<bool, Error> {
+    fn reset(&mut self) -> Result<bool, Kind> {
         self.bus.reset()
     }
 
-    fn read_bit(&mut self) -> Result<bool, Error> {
+    fn read_bit(&mut self) -> Result<bool, Kind> {
         self.bus.read_bit()
     }
 
-    fn write_bit(&mut self, bit: bool) -> Result<(), Error> {
+    fn write_bit(&mut self, bit: bool) -> Result<(), Kind> {
         self.bus.write_bit(bit)
     }
 
-    fn match_rom(&mut self, rom: RomCode) -> Result<(), Error> {
+    fn match_rom(&mut self, rom: RomCode) -> Result<(), Kind> {
         self.position = 0;
         self.bus.match_rom(rom)
     }
 
-    fn read_byte(&mut self) -> Result<u8, Error> {
+    fn read_byte(&mut self) -> Result<u8, Kind> {
         const POWER_ON: [u8; 9] = [0x50, 0x05, 0x4b, 0x46, 0x7f, 0xff, 0x0c, 0x10, 0x1c];
         let byte = self.bus.read_byte()?;
         let position = self.position;

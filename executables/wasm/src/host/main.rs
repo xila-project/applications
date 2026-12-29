@@ -407,9 +407,14 @@ mod source_tests {
         let root =
             xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
                 .unwrap();
-        let file_system =
-            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, root)
-                .unwrap();
+        let file_system = xila::virtual_file_system::initialize(
+            task_manager,
+            users_manager,
+            time_manager,
+            root,
+            1,
+        )
+        .unwrap();
         let file_system = &file_system;
         let task = task_manager.get_current_task_identifier().await;
         let path = "/growing.wasm";

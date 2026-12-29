@@ -201,7 +201,7 @@ async fn fixture() -> (
     )
     .unwrap();
     let virtual_file_system = Box::leak(Box::new(
-        virtual_file_system::initialize(task_manager, users_manager, time, file_system).unwrap(),
+        virtual_file_system::initialize(task_manager, users_manager, time, file_system, 1).unwrap(),
     ));
     let context = authentication::Context {
         virtual_file_system,

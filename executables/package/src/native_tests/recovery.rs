@@ -125,6 +125,7 @@ pub(super) async fn mount(
             context.users_manager,
             context.time_manager,
             filesystem,
+            1,
         )
         .unwrap(),
     ));

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use command_line_shell::Shell;
 use device::power::Capabilities;
 use drivers_peripherals::{mount_peripheral, power::PowerHandle};
-use peripherals::power::{self, PowerController};
+use peripherals::power::PowerController;
 use xila::{
     file_system::{
         AccessFlags, ControlCommand, ControlCommandIdentifier, DirectBaseOperations,
@@ -78,7 +78,7 @@ impl PowerController for RestartDevice {
         Capabilities::RESTART.0
     }
 
-    fn restart(&mut self, _: u8) -> core::result::Result<(), power::Error> {
+    fn restart(&mut self, _: u8) -> Result<()> {
         Ok(())
     }
 }

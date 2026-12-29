@@ -265,6 +265,7 @@ mod tests {
                 users_manager,
                 time_manager,
                 filesystem,
+                1,
             )
             .unwrap(),
         ));
@@ -606,6 +607,7 @@ mod tests {
                 users_manager,
                 time_manager,
                 filesystem,
+                1,
             )
             .unwrap(),
         ));
