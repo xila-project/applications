@@ -1,7 +1,7 @@
 //! A session that the login shell starts for the `Hello` of a host.
 
 use super::*;
-use console_protocol::Password;
+use console_protocol::{NO_REQUEST, Password};
 use std::time::{Duration, Instant};
 
 const HELLO: Message<'static> = Message::Hello {
@@ -657,7 +657,7 @@ async fn a_stop_request_ends_the_session_of_a_silent_host() {
 #[task::test]
 async fn a_stop_request_ends_the_session_of_transfer_serve() {
     let (context, task) = initialize_accounts().await;
-    let (arguments, number) = (vec!["serve".into()], console_protocol::NO_REQUEST);
+    let (arguments, number) = (vec!["serve".into()], NO_REQUEST);
     let mut host = Host::start(context, task, arguments, number).await;
     assert_eq!(host.answer().await, [PRIVILEGED]);
     host.request(Message::WriteBegin {
@@ -681,6 +681,116 @@ async fn a_stop_request_ends_the_session_of_transfer_serve() {
     context.task_manager.send_signal(session, signal).unwrap();
     assert!(host.silence().await < Duration::from_secs(5));
     assert!(!temporary().await);
+}
+
+/// A session can remove the temporary file of a transfer in another session.
+/// This transfer then fails, and the file that it replaces does not change. A new
+/// transfer to the same path succeeds.
+#[task::test]
+async fn a_transfer_fails_when_another_session_removes_its_temporary_file() {
+    let (context, task) = initialize_accounts().await;
+    let serve = || Host::start(context, task, vec!["serve".into()], NO_REQUEST);
+    let (mut first, mut second) = (serve().await, serve().await);
+    assert_eq!(first.answer().await, [PRIVILEGED]);
+    assert_eq!(second.answer().await, [PRIVILEGED]);
+    let (path, temporary) = ("/transfer-test/upload", "/transfer-test/upload.transfer");
+    let begin = Message::WriteBegin {
+        path,
+        size: 3,
+        mode: None,
+    };
+    let end = |content: &[u8]| Message::WriteEnd {
+        algorithm: HashAlgorithm::Sha256,
+        digest: Sha256::digest(content).into(),
+    };
+    for (content, removed) in [(b"old", false), (b"new", true)] {
+        assert_eq!(first.request(begin).await, Response::Done);
+        let data = Message::WriteData { data: content };
+        assert_eq!(first.request(data).await, Response::Done);
+        if removed {
+            let remove = Message::Remove { path: temporary };
+            assert_eq!(second.request(remove).await, Response::Done);
+        }
+        let answer = first.request(end(content)).await;
+        if removed {
+            assert!(matches!(
+                answer,
+                Response::Failure(FailureCode::NotFound, _)
+            ));
+        } else {
+            assert_eq!(answer, Response::Done);
+        }
+    }
+    let mut answers = Vec::new();
+    second.number += 1;
+    second.write(numbered_frames(&[(second.number, Message::Read { path })]));
+    while !matches!(answers.last(), Some(Response::DataEnd(_))) {
+        answers.extend(second.answer().await);
+    }
+    assert_eq!(answers[0], Response::Data(b"old".to_vec()));
+
+    // The first session continues, and the second one replaces its transfer.
+    let remove = Message::Remove { path: temporary };
+    for request in [begin, Message::WriteData { data: b"new" }] {
+        assert_eq!(first.request(request).await, Response::Done);
+    }
+    for request in [remove, begin, Message::WriteData { data: b"two" }] {
+        assert_eq!(second.request(request).await, Response::Done);
+    }
+    // Neither the end nor another request of the first session changes the second one.
+    assert!(matches!(
+        first.request(end(b"new")).await,
+        Response::Failure(FailureCode::NotFound, _)
+    ));
+    assert_eq!(second.request(end(b"two")).await, Response::Done);
+    assert_eq!(second.request(begin).await, Response::Done);
+    assert_eq!(first.request(remove).await, Response::Done);
+    assert_eq!(first.request(begin).await, Response::Done);
+    assert_eq!(second.request(Message::Describe).await, Response::Done);
+    assert_eq!(
+        first.request(Message::WriteData { data: b"end" }).await,
+        Response::Done
+    );
+    assert_eq!(first.request(end(b"end")).await, Response::Done);
+}
+
+/// After an error of the storage, the open file gives no statistics.
+#[task::test]
+async fn a_failed_write_keeps_the_temporary_file_of_another_session() {
+    let (context, task) = initialize_accounts().await;
+    let volume = "/transfer-test/small";
+    let _ = context
+        .virtual_file_system
+        .create_directory(task, &volume)
+        .await;
+    mount_small(context, task, volume).await;
+    let serve = || Host::start(context, task, vec!["serve".into()], NO_REQUEST);
+    let (mut first, mut second) = (serve().await, serve().await);
+    assert_eq!(first.answer().await, [PRIVILEGED]);
+    assert_eq!(second.answer().await, [PRIVILEGED]);
+    let begin = |size| Message::WriteBegin {
+        path: "/transfer-test/small/upload",
+        size,
+        mode: None,
+    };
+    let remove = Message::Remove {
+        path: "/transfer-test/small/upload.transfer",
+    };
+    assert_eq!(first.request(begin(1024 * 64)).await, Response::Done);
+    for request in [remove, begin(3), Message::WriteData { data: b"two" }] {
+        assert_eq!(second.request(request).await, Response::Done);
+    }
+    let data = [7; MAXIMUM_DATA];
+    let mut answer = Response::Done;
+    while answer == Response::Done {
+        answer = first.request(Message::WriteData { data: &data }).await;
+    }
+    assert!(matches!(answer, Response::Failure(FailureCode::NoSpace, _)));
+    let end = Message::WriteEnd {
+        algorithm: HashAlgorithm::Sha256,
+        digest: Sha256::digest(b"two").into(),
+    };
+    assert_eq!(second.request(end).await, Response::Done);
 }
 
 /// The locked state stays open longer than a signed-in session. In this one, an
