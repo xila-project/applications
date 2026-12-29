@@ -4,11 +4,8 @@
 //! this identity. Before the sign-in, the rights thus come only from
 //! [`Session::state`], and never from the identity of a task.
 
-use super::{Failure, Session, is_privileged};
-use alloc::{
-    boxed::Box,
-    string::{String, ToString},
-};
+use super::{Answer, Session, Stop, invalid, is_privileged, refuse};
+use alloc::{boxed::Box, string::ToString};
 use console_protocol::{FailureCode, MAXIMUM_DATA, Message, Services, SessionState, VERSION};
 use embedded_i18n::t;
 use users::UserIdentifier;
@@ -52,10 +49,7 @@ impl Session<'_> {
 
     /// Answer `Hello` and the requests of the sign-in: change the state of the
     /// session, then send it.
-    pub(super) async fn change_state(
-        &mut self,
-        message: Message<'_>,
-    ) -> Result<Result<(), String>, Failure> {
+    pub(super) async fn change_state(&mut self, message: Message<'_>) -> Answer {
         let standard = &*self.standard;
         let context = standard.context;
         let accounts = authentication::Context {
@@ -81,9 +75,9 @@ impl Session<'_> {
                 // of a refusal limits the number of these lines.
                 let Some(user) = result.await else {
                     xila::log::warning!("transfer: sign-in refused");
-                    return Err((
+                    return Err(refuse(
                         FailureCode::AuthenticationFailed,
-                        String::from(t!("errors.authentication")),
+                        t!("errors.authentication"),
                     ));
                 };
                 Some((user, "signed in"))
@@ -93,10 +87,7 @@ impl Session<'_> {
                 password,
             } => {
                 if !password.is_valid_for_new_account() {
-                    return Err((
-                        FailureCode::InvalidRequest,
-                        String::from(t!("errors.password_refused")),
-                    ));
+                    return Err(invalid(t!("errors.password_refused")));
                 }
                 // Core refuses this when an account exists, also when two
                 // requests come at the same time. This refusal is fast and has no
@@ -109,21 +100,21 @@ impl Session<'_> {
                         authentication::Error::InvalidUserName => FailureCode::InvalidRequest,
                         _ => FailureCode::Failed,
                     };
-                    (code, error.to_string())
+                    Stop::Refuse(code, error.to_string())
                 })?;
                 Some((user, "created the first account"))
             }
             Message::Enable => {
                 // Only a member of the group `sudo` still has the root identity.
                 if context.task_manager.get_user(self.task) != Ok(UserIdentifier::ROOT) {
-                    return Err((
+                    return Err(refuse(
                         FailureCode::PermissionDenied,
-                        String::from(t!("errors.privilege")),
+                        t!("errors.privilege"),
                     ));
                 }
                 crate::update_marker(standard, self.task, crate::Service::Transfer, true)
                     .await
-                    .map_err(|text| (FailureCode::Failed, text))?;
+                    .map_err(|text| Stop::Refuse(FailureCode::Failed, text))?;
                 self.state = SessionState::Privileged;
                 None
             }
@@ -146,26 +137,25 @@ impl Session<'_> {
             let (user, state) = (user.as_u16(), self.state);
             xila::log::information!("transfer: user {user} {event}: {state:?}");
         }
-        Ok(self
-            .send(&Message::Welcome {
-                version: VERSION,
-                state: self.state,
-                maximum_data: MAXIMUM_DATA as u16,
-                services: Services {
-                    file_transfer: self.has_rights(),
-                    #[cfg(feature = "development_debugging")]
-                    debugging: self.debugging_allowed().await,
-                    #[cfg(not(feature = "development_debugging"))]
-                    debugging: false,
-                },
-            })
-            .await)
+        self.send(&Message::Welcome {
+            version: VERSION,
+            state: self.state,
+            maximum_data: MAXIMUM_DATA as u16,
+            services: Services {
+                file_transfer: self.has_rights(),
+                #[cfg(feature = "development_debugging")]
+                debugging: self.debugging_allowed().await,
+                #[cfg(not(feature = "development_debugging"))]
+                debugging: false,
+            },
+        })
+        .await
     }
 
     /// Take the identity of `user`, and return the state of their session. A
     /// member of the group `sudo` keeps the root identity of the task. For
     /// another user, the task never becomes root again.
-    async fn open(&self, user: UserIdentifier) -> Result<SessionState, Failure> {
+    async fn open(&self, user: UserIdentifier) -> Answer<SessionState> {
         let context = self.standard.context;
         // The user cannot always read the directory of the marker.
         let enabled = crate::is_enabled(self.standard, self.task, crate::Service::Transfer).await;
@@ -175,12 +165,8 @@ impl Session<'_> {
         } else {
             user
         };
-        self.take_identity(target).ok_or_else(|| {
-            (
-                FailureCode::Failed,
-                String::from(t!("errors.session_state")),
-            )
-        })?;
+        self.take_identity(target)
+            .ok_or_else(|| refuse(FailureCode::Failed, t!("errors.session_state")))?;
         Ok(if !enabled {
             SessionState::Disabled
         } else if privileged {
