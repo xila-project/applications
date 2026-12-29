@@ -1,7 +1,7 @@
 //! The listener, the connections and the settings.
 
 use alloc::{boxed::Box, rc::Rc, vec::Vec};
-use core::{cell::RefCell, hint::black_box, time::Duration};
+use core::{cell::RefCell, future::pending, hint::black_box, time::Duration};
 use embassy_futures::select::{Either, Either3, select, select_array, select3};
 use embassy_sync::signal::Signal;
 use portable_atomic::{AtomicBool, Ordering};
@@ -43,13 +43,16 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 const STOP_LIMIT: Duration = Duration::from_millis(500);
 /// Time for a finished connection to end before the server refuses a new client.
 const FINISH_LIMIT: Duration = Duration::from_millis(200);
-/// Time before a new try after an error of the listening socket.
-const RETRY_INTERVAL: Duration = Duration::from_millis(500);
+/// Time before a new try without a network. No event reports the network, and
+/// the task of an interface without a link already wakes each second.
+const NETWORK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Each connection needs one free block of this size until its shell runs.
 const FREE_MEMORY: usize = 24 * 1024;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The server has its listening sockets.
+static ACCEPTING: AtomicBool = AtomicBool::new(false);
 /// The mark of the one server that uses the slots.
 struct Running;
 
@@ -70,6 +73,10 @@ impl Drop for Running {
 
 pub(crate) fn is_running() -> bool {
     RUNNING.load(Ordering::Acquire)
+}
+
+pub(crate) fn is_accepting() -> bool {
+    ACCEPTING.load(Ordering::Acquire)
 }
 
 /// Run the server until the calling task gets a stop request.
@@ -102,6 +109,7 @@ async fn run_until_stop(context: &'static ExecutableContext, task: TaskIdentifie
                 break;
             }
         }
+        ACCEPTING.store(false, Ordering::Release);
         connections.end(END_SESSIONS.swap(false, Ordering::AcqRel));
         if let Either::First(()) = select(wait_for_stop(context, task), CHANGED.wait()).await {
             break;
@@ -119,7 +127,8 @@ async fn accepts_clients(context: &'static ExecutableContext, task: TaskIdentifi
     !context.task_manager.termination_requested(task) && is_marked(context, task, MARKER_PATH).await
 }
 
-/// Accept connections with one host key.
+/// Accept connections with one host key. Without a network, wait for it: only
+/// the host key can cause an error.
 async fn listen(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
@@ -127,10 +136,7 @@ async fn listen(
 ) -> Result<()> {
     NEW_HOST_KEY.store(false, Ordering::Release);
     let key = Box::pin(keys::load_or_make_host_key(context, task)).await?;
-    log::information!(
-        "SSH: port {PORT}, host key {}",
-        keys::fingerprint(key.verifying_key().as_bytes())
-    );
+    let fingerprint = keys::fingerprint(key.verifying_key().as_bytes());
     let server = Rc::new(Server {
         context,
         task,
@@ -138,6 +144,7 @@ async fn listen(
         connections: connections.clone(),
     });
     let mut listeners: [Option<TcpSocket>; LISTENERS] = [const { None }; LISTENERS];
+    let mut was_accepting = None;
     while accepts_clients(context, task).await && !NEW_HOST_KEY.load(Ordering::Acquire) {
         let is_full = connections.places.borrow().is_full();
         for listener in &mut listeners {
@@ -145,11 +152,29 @@ async fn listen(
                 // Without a listening socket, a new client gets a refusal at once.
                 close(listener.take()).await;
             } else if listener.is_none() {
-                *listener = Some(Box::pin(open_listener(context)).await?);
+                // Only a network that is down causes an error.
+                *listener = Box::pin(open_listener(context)).await.ok();
+            }
+        }
+        let accepting = listeners.iter().all(Option::is_some);
+        // One message for each change, and not for each try.
+        if !is_full && was_accepting.replace(accepting) != Some(accepting) {
+            ACCEPTING.store(accepting, Ordering::Release);
+            if accepting {
+                log::information!("SSH: port {PORT}, host key {fingerprint}");
+            } else {
+                log::warning!("SSH: waits for the network");
             }
         }
         let accepted = select_array(listeners.each_mut().map(accept));
-        let changed = select(CHANGED.wait(), connections.changed.wait());
+        let retry = async {
+            if is_full || accepting {
+                pending().await
+            } else {
+                Manager::sleep(NETWORK_INTERVAL).await;
+            }
+        };
+        let changed = select3(CHANGED.wait(), connections.changed.wait(), retry);
         match select3(wait_for_stop(context, task), changed, accepted).await {
             Either3::First(()) | Either3::Second(_) => {}
             Either3::Third((Ok(()), index)) => {
@@ -161,11 +186,7 @@ async fn listen(
             }
             // The client left before the server saw it.
             Either3::Third((Err(Kind::ConnectionReset), _)) => {}
-            Either3::Third((Err(error), index)) => {
-                log::warning!("SSH: cannot accept a connection: {error}");
-                close(listeners[index].take()).await;
-                Manager::sleep(RETRY_INTERVAL).await;
-            }
+            Either3::Third((Err(_), index)) => close(listeners[index].take()).await,
         }
     }
     for listener in listeners {
@@ -180,7 +201,7 @@ async fn accept(listener: &mut Option<TcpSocket>) -> Result<()> {
             let port = Port::from_inner(PORT);
             socket.accept(None::<IpAddress>, port).await
         }
-        None => core::future::pending().await,
+        None => pending().await,
     }
 }
 

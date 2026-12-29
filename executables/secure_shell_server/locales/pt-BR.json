@@ -9,6 +9,7 @@
   "status": {
     "disabled": "desativado",
     "enabled": "ativado",
+    "not_accepting": "ativado, mas não aceita conexões no momento",
     "not_running": "ativado, mas não está em execução neste dispositivo",
     "passwords": "Senhas: {state}",
     "server": "Servidor: {state}"

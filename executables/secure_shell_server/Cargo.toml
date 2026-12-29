@@ -34,6 +34,8 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 task = { workspace = true, features = ["test_harness"] }
+testing = { workspace = true }
+testing_support = { workspace = true }
 
 [lib]
 name = "secure_shell_server"
