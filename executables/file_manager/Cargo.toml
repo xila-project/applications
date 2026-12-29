@@ -31,7 +31,7 @@ open-file = [
 embassy-futures = { workspace = true, optional = true }
 embedded-i18n = { workspace = true, optional = true }
 xila_shell_shortcut = { workspace = true, optional = true }
-xila = { workspace = true, default-features = true, features = [
+xila = { workspace = true, default-features = false, features = [
   "graphics",
   "file_browser",
 ] }
