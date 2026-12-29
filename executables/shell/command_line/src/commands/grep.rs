@@ -1,5 +1,4 @@
 use core::num::NonZeroUsize;
-use getargs::Options;
 use xila::{
     file_system::{AccessFlags, Path},
     virtual_file_system::File,
@@ -7,7 +6,7 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
 const LINE_BUFFER_SIZE: usize = 256;
 
@@ -17,8 +16,8 @@ fn contains(line: &[u8], pattern: &[u8]) -> bool {
             && line.windows(pattern.len()).any(|window| window == pattern))
 }
 
-async fn search_reader<C: CommandContext>(
-    context: &mut C,
+async fn search_reader(
+    context: &mut CommandContext<'_>,
     pattern: &[u8],
     input: &mut File<'_>,
     matched: &mut bool,
@@ -62,8 +61,8 @@ async fn search_reader<C: CommandContext>(
     Ok(())
 }
 
-async fn search_file<C: CommandContext>(
-    context: &mut C,
+async fn search_file(
+    context: &mut CommandContext<'_>,
     path: &Path,
     pattern: &[u8],
     matched: &mut bool,
@@ -81,8 +80,8 @@ async fn search_file<C: CommandContext>(
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let pattern = options
         .next_positional()

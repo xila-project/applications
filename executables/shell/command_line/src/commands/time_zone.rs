@@ -21,7 +21,7 @@ use xila::task::{EnvironmentVariable, TaskIdentifier};
 use xila::time_zone::iana;
 use xila::users::{GroupIdentifier, UserIdentifier};
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result, Shell, execution::write_all};
 
 #[derive(GetArgs)]
@@ -63,8 +63,8 @@ pub(crate) fn validate_sudo_arguments(arguments: &[String], target: UserIdentifi
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = TimeZoneArguments::parse(options)?;
     let output = output(

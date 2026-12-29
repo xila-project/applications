@@ -36,7 +36,7 @@ use xila::{
     virtual_file_system::{Directory, File},
 };
 
-use super::{CommandContext, STOPPED_STATUS, StopRequest};
+use super::{CommandContext, Options, STOPPED_STATUS, StopRequest};
 use crate::{
     Error,
     sudo::{Password, PasswordReadError, read_hidden_line},
@@ -207,8 +207,8 @@ fn write_name(output: &mut String, ssid: &WifiSsid) {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> crate::Result<(), Error<'a>> {
     let arguments = WifiArguments::parse(options).map_err(|error| match error {
         getargs_derive::Error::Help(_) => Error::ArgumentParsing(error),
@@ -223,11 +223,7 @@ pub(super) async fn execute<'a>(
     result.map_err(Error::Wifi)
 }
 
-async fn run<C: CommandContext>(
-    context: &mut C,
-    action: &str,
-    name: &str,
-) -> Result<(), WifiError> {
+async fn run(context: &mut CommandContext<'_>, action: &str, name: &str) -> Result<(), WifiError> {
     match (action, name.is_empty()) {
         ("scan" | "status", true) => {}
         ("connect" | "forget", false) => require_root(context)?,
@@ -247,7 +243,7 @@ async fn run<C: CommandContext>(
     closed.map_err(WifiError::Control)
 }
 
-fn require_root<C: CommandContext>(context: &C) -> Result<(), WifiError> {
+fn require_root(context: &CommandContext<'_>) -> Result<(), WifiError> {
     let executable = context.executable_context();
     match executable.task_manager.get_user(context.task_id()) {
         Ok(user) if user == UserIdentifier::ROOT => Ok(()),
@@ -256,8 +252,8 @@ fn require_root<C: CommandContext>(context: &C) -> Result<(), WifiError> {
 }
 
 /// Open the first interface that answers the Wi-Fi control commands.
-async fn open_interface<C: CommandContext>(
-    context: &C,
+async fn open_interface(
+    context: &CommandContext<'_>,
     writable: bool,
 ) -> Result<File<'static>, WifiError> {
     let executable = context.executable_context();
@@ -327,10 +323,7 @@ async fn access_point(
         .await?)
 }
 
-async fn scan<C: CommandContext>(
-    context: &mut C,
-    interface: &mut File<'_>,
-) -> Result<(), WifiError> {
+async fn scan(context: &mut CommandContext<'_>, interface: &mut File<'_>) -> Result<(), WifiError> {
     let stop = context.stop_request();
     turn_radio_on(interface, stop).await?;
     interface
@@ -374,8 +367,8 @@ async fn wait_for_scan(interface: &mut File<'_>, stop: StopRequest) -> Result<()
     }
 }
 
-async fn status<C: CommandContext>(
-    context: &mut C,
+async fn status(
+    context: &mut CommandContext<'_>,
     interface: &mut File<'_>,
 ) -> Result<(), WifiError> {
     let radio = interface.control(GET_WIFI_RADIO_STATE, &()).await?;
@@ -464,8 +457,8 @@ async fn find_access_point(
     Ok(best)
 }
 
-async fn connect<C: CommandContext>(
-    context: &mut C,
+async fn connect(
+    context: &mut CommandContext<'_>,
     interface: &mut File<'_>,
     name: &str,
 ) -> Result<(), WifiError> {
@@ -589,8 +582,8 @@ async fn disconnect(interface: &mut File<'_>, stop: StopRequest) -> Result<(), W
     .await
 }
 
-async fn forget<C: CommandContext>(
-    context: &mut C,
+async fn forget(
+    context: &mut CommandContext<'_>,
     interface: &mut File<'_>,
     name: &str,
 ) -> Result<(), WifiError> {
@@ -680,8 +673,8 @@ fn is_unsupported(error: Kind) -> bool {
 /// as it is. Any other failure to turn echo off ends the command before it
 /// reads the password. The previous attributes come back whatever the result.
 /// End of input or a termination request aborts the connection.
-async fn read_secret_line<C: CommandContext>(
-    context: &mut C,
+async fn read_secret_line(
+    context: &mut CommandContext<'_>,
     password: &mut Password,
     name: &str,
 ) -> Result<(), WifiError> {

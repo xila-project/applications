@@ -1,4 +1,3 @@
-use getargs::Options;
 use xila::{
     file_system::{AccessFlags, Path},
     virtual_file_system::File,
@@ -6,9 +5,9 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
-async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) -> Result<()> {
+async fn read_file_and_write(context: &mut CommandContext<'_>, path: &Path) -> Result<()> {
     let virtual_file_system = &context.executable_context().virtual_file_system;
 
     let mut file = File::open(
@@ -36,8 +35,8 @@ async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) ->
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     check_no_more_options(options)?;
 
@@ -58,7 +57,7 @@ pub(super) async fn execute<'a>(
     Ok(())
 }
 
-async fn copy_input<C: CommandContext>(context: &mut C) -> Result<()> {
+async fn copy_input(context: &mut CommandContext<'_>) -> Result<()> {
     let mut buffer = [0; 256];
     loop {
         let count = context

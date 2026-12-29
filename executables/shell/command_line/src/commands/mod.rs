@@ -69,42 +69,16 @@ mod word_count;
 
 #[cfg(feature = "account-commands")]
 use crate::accounts;
-use crate::{Error, Result, ShellCommandContext};
-use alloc::{borrow::ToOwned, boxed::Box, string::String};
+use crate::{CommandContext, Error, Result};
+use alloc::{boxed::Box, string::String};
 use core::{
-    fmt,
     future::{Future, ready},
     num::NonZeroUsize,
     pin::Pin,
     slice,
 };
-use xila::file_system::Path;
-use xila::{
-    executable::{ExecutableContext, Standard},
-    file_system::PathOwned,
-    task::TaskIdentifier,
-};
 
-pub(crate) use interrupt::STOPPED_STATUS;
-pub use interrupt::StopRequest;
-
-pub trait CommandContext {
-    fn executable_context(&self) -> &'static ExecutableContext;
-    fn task_id(&self) -> TaskIdentifier;
-    fn stop_request(&self) -> StopRequest {
-        StopRequest::new(self.executable_context().task_manager, self.task_id())
-    }
-    fn current_directory(&self) -> &Path;
-    fn set_current_directory(&mut self, directory: PathOwned);
-    fn stop(&mut self);
-    async fn write_out_fmt(&mut self, arguments: fmt::Arguments<'_>) -> Result<()>;
-    async fn write_out(&mut self, buffer: &[u8]) -> Result<()>;
-    async fn write_out_line(&mut self, buffer: &[u8]) -> Result<()>;
-    fn standard(&mut self) -> &mut Standard<'static>;
-    fn current_directory_owned(&self) -> PathOwned {
-        self.current_directory().to_owned()
-    }
-}
+pub(crate) use interrupt::{STOPPED_STATUS, StopRequest};
 
 pub(crate) type Options<'a> = getargs::Options<&'a str, Arguments<'a>>;
 
@@ -126,7 +100,7 @@ impl<'a> Iterator for Arguments<'a> {
 /// One future for all commands would reserve the space of the largest one in
 /// each command line (decision records 0074 and 0108).
 type Start = for<'b, 'a, 's> fn(
-    &'b mut ShellCommandContext<'s>,
+    &'b mut CommandContext<'s>,
     &'b mut Options<'a>,
     &'b str,
 ) -> Pin<Box<dyn Future<Output = Result<(), Error<'a>>> + 'b>>;
@@ -470,7 +444,7 @@ pub(crate) static BUILTINS: &[Builtin] = &[
 pub(crate) async fn dispatch<'a>(
     start: Start,
     handles_stop_request: bool,
-    context: &mut ShellCommandContext<'_>,
+    context: &mut CommandContext<'_>,
     options: &mut Options<'a>,
     paths: &str,
 ) -> Result<(), Error<'a>> {
@@ -494,10 +468,7 @@ pub(crate) async fn dispatch<'a>(
     }
 }
 
-fn check_no_more_options<'a, I>(options: &mut getargs::Options<&'a str, I>) -> crate::Result<()>
-where
-    I: Iterator<Item = &'a str>,
-{
+fn check_no_more_options(options: &mut Options<'_>) -> Result<()> {
     if Ok(None) != options.next_opt() {
         return Err(crate::Error::InvalidOption);
     }
@@ -508,294 +479,136 @@ where
 #[cfg(test)]
 mod tests {
     use super::Builtin;
-    use xila::task;
+    #[cfg(feature = "network")]
+    use crate::execution::tests::shell_with;
+    use crate::execution::tests::{contents, run, shell};
+    #[cfg(feature = "network")]
+    use alloc::{format, string::ToString};
+    use core::{
+        future::{Future, poll_fn},
+        pin::pin,
+        task::Poll,
+    };
+    use xila::{executable::mount_executables, internationalization::t, task};
 
     const FILE_UTILITIES: [&str; 6] = ["find", "grep", "head", "tail", "tree", "wc"];
     const NETWORK_COMMANDS: [&str; 4] = ["web_request", "dns_resolve", "ping", "ip"];
 
-    #[derive(Default)]
-    pub(super) struct HelpContext {
-        pub(super) output: alloc::string::String,
-        pub(super) executable_context: Option<&'static xila::executable::ExecutableContext>,
-        pub(super) task: Option<xila::task::TaskIdentifier>,
-    }
-
-    impl super::CommandContext for HelpContext {
-        fn stop_request(&self) -> super::StopRequest {
-            Default::default()
-        }
-        fn executable_context(&self) -> &'static xila::executable::ExecutableContext {
-            self.executable_context
-                .expect("help must not access OS services")
-        }
-        fn task_id(&self) -> xila::task::TaskIdentifier {
-            self.task.expect("help must not access the current task")
-        }
-        fn current_directory(&self) -> &xila::file_system::Path {
-            self.task
-                .expect("help must not access the current directory");
-            xila::file_system::Path::ROOT
-        }
-        fn set_current_directory(&mut self, _: xila::file_system::PathOwned) {
-            panic!("help must not change directory")
-        }
-        fn stop(&mut self) {
-            panic!("exit --help must not stop the shell")
-        }
-        async fn write_out_fmt(
-            &mut self,
-            arguments: core::fmt::Arguments<'_>,
-        ) -> crate::Result<()> {
-            use core::fmt::Write;
-            self.output.write_fmt(arguments).map_err(Into::into)
-        }
-        async fn write_out(&mut self, _: &[u8]) -> crate::Result<()> {
-            panic!("unexpected byte output")
-        }
-        async fn write_out_line(&mut self, _: &[u8]) -> crate::Result<()> {
-            panic!("unexpected line output")
-        }
-        fn standard(&mut self) -> &mut xila::executable::Standard<'static> {
-            panic!("help must not write to stderr")
-        }
-    }
-
-    #[cfg(all(
-        feature = "network",
-        any(target_os = "linux", target_os = "macos", target_os = "windows")
-    ))]
+    #[cfg(feature = "network")]
     #[task::test]
     async fn network_commands_report_a_missing_network_manager() {
-        use alloc::string::ToString;
+        let mut shell = shell().await;
+        for line in ["dns_resolve example.org", "ping example.org"] {
+            assert!(matches!(
+                run(&mut shell, line).await,
+                Err(crate::Error::NetworkUnavailable)
+            ));
+        }
+        assert_eq!(
+            crate::Error::NetworkUnavailable.to_string(),
+            t!("errors.network_unavailable")
+        );
+    }
 
-        let standard = testing::initialize(false, false).await;
-        let mut context = HelpContext {
-            executable_context: Some(standard.context),
-            ..Default::default()
-        };
+    #[cfg(feature = "network")]
+    #[task::test]
+    async fn network_commands_report_no_available_network_interface() {
+        let mut shell = shell_with(testing::initialize(false, true).await).await;
+        for line in ["dns_resolve -a example.org", "ping example.org"] {
+            run(&mut shell, line).await.unwrap();
+        }
+        let message = t!("dns.errors.no_network_interface", arg0 = "example.org");
+        assert_eq!(
+            contents(&shell, "/shell-output").await,
+            format!("{message}\n{message}\n")
+        );
+    }
 
-        for name in ["dns_resolve", "ping"] {
-            let mut options = getargs::Options::new(["example.org"].into_iter());
-            let result = if name == "ping" {
-                super::ping::execute(&mut context, &mut options).await
-            } else {
-                super::dns::execute(&mut context, &mut options).await
-            };
-            let error = result.unwrap_err();
+    #[task::test]
+    async fn sleep_yields_then_completes_without_output() {
+        let mut shell = shell().await;
+        {
+            let mut future = pin!(run(&mut shell, "sleep 5ms"));
+            let start = std::time::Instant::now();
+            poll_fn(|context| {
+                assert!(future.as_mut().poll(context).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            future.await.unwrap();
+            // Embassy truncates its clock to microseconds; allow for that rounding.
+            assert!(start.elapsed() >= core::time::Duration::from_millis(4));
+        }
+        run(&mut shell, "sleep 0").await.unwrap();
+        assert!(contents(&shell, "/shell-output").await.is_empty());
+    }
 
-            assert!(matches!(error, crate::Error::NetworkUnavailable));
-            assert_eq!(
-                error.to_string(),
-                xila::internationalization::t!("errors.network_unavailable").to_string()
+    #[task::test]
+    async fn sleep_and_help_refuse_wrong_arguments() {
+        let mut shell = shell().await;
+        assert!(matches!(
+            run(&mut shell, "sleep 1.5s").await,
+            Err(crate::Error::InvalidSleepDuration)
+        ));
+        for line in ["help ls extra", "help --unknown"] {
+            assert!(
+                matches!(
+                    run(&mut shell, line).await,
+                    Err(crate::Error::ArgumentParsing(_))
+                ),
+                "{line}"
             );
         }
     }
 
-    #[cfg(all(
-        feature = "network",
-        any(target_os = "linux", target_os = "macos", target_os = "windows")
-    ))]
+    #[cfg(feature = "file-utilities")]
     #[task::test]
-    async fn dns_reports_no_available_network_interface() {
-        let standard = testing::initialize(false, true).await;
-        let mut context = HelpContext {
-            executable_context: Some(standard.context),
-            ..Default::default()
-        };
-        let mut options = getargs::Options::new(["-a", "example.org"].into_iter());
-
-        super::dns::execute(&mut context, &mut options)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            context.output,
-            alloc::format!(
-                "{}\n",
-                xila::internationalization::t!(
-                    "dns.errors.no_network_interface",
-                    arg0 = "example.org"
-                )
-            )
-        );
-    }
-
-    #[cfg(all(
-        feature = "network",
-        any(target_os = "linux", target_os = "macos", target_os = "windows")
-    ))]
-    #[task::test]
-    async fn ping_reports_no_available_network_interface() {
-        let standard = testing::initialize(false, true).await;
-        let mut context = HelpContext {
-            executable_context: Some(standard.context),
-            ..Default::default()
-        };
-        let mut options = getargs::Options::new(["example.org"].into_iter());
-
-        super::ping::execute(&mut context, &mut options)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            context.output,
-            alloc::format!(
-                "{}\n",
-                xila::internationalization::t!(
-                    "dns.errors.no_network_interface",
-                    arg0 = "example.org"
-                )
-            )
-        );
-    }
-
-    #[task::test]
-    async fn sleep_yields_then_completes_without_accessing_os_services() {
-        use core::{
-            future::{Future, poll_fn},
-            task::Poll,
-        };
-        let mut context = HelpContext {
-            output: alloc::string::String::new(),
-            ..Default::default()
-        };
-        let mut options = getargs::Options::new(["5ms"].into_iter());
-        let mut future = core::pin::pin!(super::sleep::execute(&mut context, &mut options));
-        let start = std::time::Instant::now();
-        poll_fn(|task_context| {
-            assert!(matches!(future.as_mut().poll(task_context), Poll::Pending));
-            Poll::Ready(())
-        })
-        .await;
-        future.await.unwrap();
-        // Embassy truncates its clock to microseconds; allow for that rounding.
-        assert!(start.elapsed() >= core::time::Duration::from_millis(4));
-    }
-
-    #[task::test]
-    async fn sleep_zero_completes_without_output() {
-        let mut context = HelpContext {
-            output: alloc::string::String::new(),
-            ..Default::default()
-        };
-        let mut options = getargs::Options::new(["0"].into_iter());
-        super::sleep::execute(&mut context, &mut options)
-            .await
-            .unwrap();
-        assert!(context.output.is_empty());
-    }
-
-    #[test]
-    fn sleep_rejects_invalid_duration_before_waiting() {
-        use core::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-        let mut context = HelpContext {
-            output: alloc::string::String::new(),
-            ..Default::default()
-        };
-        let mut options = getargs::Options::new(["1.5s"].into_iter());
-        let mut future = core::pin::pin!(super::sleep::execute(&mut context, &mut options));
-        let mut task_context = Context::from_waker(Waker::noop());
-        assert!(matches!(
-            future.as_mut().poll(&mut task_context),
-            Poll::Ready(Err(crate::Error::InvalidSleepDuration))
-        ));
-    }
-
-    #[test]
-    fn help_rejects_extra_arguments_and_unknown_options() {
-        use core::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-        for arguments in [["ls", "extra"], ["--unknown", ""]] {
-            let mut context = HelpContext {
-                output: alloc::string::String::new(),
-                ..Default::default()
-            };
-            let arguments = arguments
-                .into_iter()
-                .filter(|argument| !argument.is_empty());
-            let mut options = getargs::Options::new(arguments);
-            let mut future = core::pin::pin!(super::help::execute(&mut context, &mut options, ""));
-            assert!(matches!(
-                future
-                    .as_mut()
-                    .poll(&mut Context::from_waker(Waker::noop())),
-                Poll::Ready(Err(_))
-            ));
+    async fn cat_and_grep_refuse_options() {
+        let mut shell = shell().await;
+        for line in ["cat -n /missing", "grep pattern -i /missing"] {
+            assert!(
+                matches!(
+                    run(&mut shell, line).await,
+                    Err(crate::Error::InvalidOption)
+                ),
+                "{line}"
+            );
         }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[task::test]
     async fn help_discovers_mounted_executables_and_ignores_nonexecutable_entries() {
-        use xila::{
-            executable::mount_executables,
-            file_system::{AccessFlags, CreateFlags, Flags},
-            virtual_file_system::{Directory, File},
-        };
-        let standard = testing::initialize(false, false).await;
-        let executable_context = standard.context;
-        let vfs = &executable_context.virtual_file_system;
-        let task = executable_context
-            .task_manager
-            .get_current_task_identifier()
-            .await;
-        Directory::create(vfs, task, "/help_test").await.unwrap();
-        Directory::create(vfs, task, "/help_test/subdirectory")
-            .await
-            .unwrap();
-        let file = File::open(
-            vfs,
-            task,
-            "/help_test/plain_file",
-            Flags::new(AccessFlags::Write, Some(CreateFlags::Create), None),
-        )
-        .await
-        .unwrap();
-        file.close(vfs).await.unwrap();
+        let mut shell = shell().await;
+        for line in ["mkdir /help_test", "mkdir /help_test/subdirectory"] {
+            run(&mut shell, line).await.unwrap();
+        }
         mount_executables!(
-            executable_context,
-            vfs,
-            task,
+            shell.context,
+            shell.context.virtual_file_system,
+            shell.task,
             &[("/help_test/tool", crate::ShellExecutable)]
         )
         .await
         .unwrap();
-        let mut context = HelpContext {
-            executable_context: Some(executable_context),
-            task: Some(task),
-            ..Default::default()
-        };
-        let paths = "/help_missing:/help_test";
-        let mut options = getargs::Options::new([].into_iter());
-        super::help::execute(&mut context, &mut options, paths)
-            .await
-            .unwrap();
-        assert!(
-            context.output.lines().any(|line| line == "tool"),
-            "{}",
-            context.output
-        );
-        assert!(!context.output.contains("plain_file"));
-        assert!(!context.output.contains("subdirectory"));
-        context.output.clear();
-        let mut options = getargs::Options::new(["tool"].into_iter());
-        super::help::execute(&mut context, &mut options, paths)
-            .await
-            .unwrap();
-        assert!(context.output.contains(xila::internationalization::t!(
-            "help.external_executable_description"
-        )));
-        for (command, status) in [("missing", 127), ("plain_file", 126), ("subdirectory", 127)] {
-            let mut options = getargs::Options::new([command].into_iter());
-            let error = super::help::execute(&mut context, &mut options, paths)
-                .await
-                .unwrap_err();
-            assert_eq!(error.command_status(), status);
+        for line in [
+            "touch /help_test/plain_file",
+            "export PATH=/help_missing:/help_test",
+            "help",
+            "help tool",
+        ] {
+            assert_eq!(shell.execute_line(line).await.unwrap(), 0, "{line}");
+        }
+        let output = contents(&shell, "/shell-output").await;
+        assert!(output.lines().any(|line| line == "tool"), "{output}");
+        assert!(!output.contains("plain_file"));
+        assert!(!output.contains("subdirectory"));
+        assert!(output.contains(t!("help.external_executable_description")));
+        for (line, status) in [
+            ("help missing", 127),
+            ("help plain_file", 126),
+            ("help subdirectory", 127),
+        ] {
+            assert_eq!(shell.execute_line(line).await.unwrap(), status, "{line}");
         }
     }
 

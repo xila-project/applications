@@ -1,9 +1,8 @@
-use getargs::Options;
 use getargs_derive::GetArgs;
 use xila::internationalization::t;
 use xila::task::{Error as TaskError, StopOutcome, TaskIdentifier};
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -23,8 +22,8 @@ pub(super) struct StopArguments<'a> {
 }
 
 pub(super) async fn list<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     ListArguments::parse(options)?;
     let executable = context.executable_context();
@@ -56,8 +55,8 @@ pub(super) async fn list<'a>(
 }
 
 pub(super) async fn stop<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let StopArguments { identifier } = StopArguments::parse(options)?;
     let identifier = identifier

@@ -1,13 +1,13 @@
 use crate::error::Result;
 use alloc::{vec, vec::Vec};
-use getargs::{Arg, Options};
+use getargs::Arg;
 use xila::{
     file_system::{AccessFlags, Path},
     virtual_file_system::File,
 };
 use xila_http::{HttpRequestBuilder, Url};
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 
 fn select_client_device_path(url: &Url<'_>) -> Option<&'static str> {
     match url.scheme {
@@ -26,7 +26,7 @@ struct WebRequestParameters<'a> {
 }
 
 fn parse_web_request_parameters<'a, I>(
-    options: &mut Options<&'a str, I>,
+    options: &mut getargs::Options<&'a str, I>,
 ) -> Result<WebRequestParameters<'a>>
 where
     I: Iterator<Item = &'a str>,
@@ -139,8 +139,8 @@ async fn build_request_buffer<'a>(
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let parameters = parse_web_request_parameters(options)?;
     let virtual_file_system = &context.executable_context().virtual_file_system;

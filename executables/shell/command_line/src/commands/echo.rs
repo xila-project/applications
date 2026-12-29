@@ -1,9 +1,8 @@
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::Result;
-use getargs::Options;
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    arguments: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    arguments: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let mut first = true;
     while let Some(argument) = arguments.next_positional() {

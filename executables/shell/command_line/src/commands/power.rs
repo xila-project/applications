@@ -4,7 +4,7 @@
 //! device's capabilities, then the platform stops every task (this shell
 //! included), commits storage and performs the action.
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use xila::lifecycle::{self, Action};
 
 #[derive(getargs_derive::GetArgs)]
@@ -16,8 +16,8 @@ pub(super) struct PoweroffArguments {}
 pub(super) struct RebootArguments {}
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
     action: Action,
 ) -> crate::Result<(), crate::Error<'a>> {
     match action {

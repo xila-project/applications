@@ -10,7 +10,7 @@ use xila::{
 };
 use xila_network_control::read_when_free;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 
 #[derive(GetArgs)]
 #[cfg_attr(
@@ -58,8 +58,8 @@ impl core::fmt::Display for StaticAddressError {
 
 /// `WRITE` is a constant, so that a build without `static-address` has the
 /// read-only instance only.
-async fn open_interface<C: CommandContext, const WRITE: bool>(
-    context: &C,
+async fn open_interface<const WRITE: bool>(
+    context: &CommandContext<'_>,
     interface: &str,
 ) -> Result<File<'static>> {
     let executable_context = context.executable_context();
@@ -108,8 +108,8 @@ fn read_routes(interface: &str, file: &mut File<'_>) -> Result<String, Kind> {
     Ok(lines)
 }
 
-async fn show_routes<C: CommandContext>(
-    context: &mut C,
+async fn show_routes(
+    context: &mut CommandContext<'_>,
     virtual_file_system: &VirtualFileSystem,
     task: xila::task::TaskIdentifier,
 ) -> crate::Result<()> {
@@ -126,7 +126,7 @@ async fn show_routes<C: CommandContext>(
             continue;
         }
 
-        let mut file = open_interface::<_, false>(context, &entry.name).await?;
+        let mut file = open_interface::<false>(context, &entry.name).await?;
         let mut lines = String::new();
         read_when_free(&mut || {
             lines = read_routes(&entry.name, &mut file)?;
@@ -155,8 +155,8 @@ fn read_addresses(file: &mut File<'_>) -> Result<String, Kind> {
     Ok(lines)
 }
 
-async fn show_address<C: CommandContext>(
-    context: &mut C,
+async fn show_address(
+    context: &mut CommandContext<'_>,
     virtual_file_system: &VirtualFileSystem,
     task: xila::task::TaskIdentifier,
 ) -> crate::Result<()> {
@@ -175,7 +175,7 @@ async fn show_address<C: CommandContext>(
             continue;
         }
 
-        let mut file = open_interface::<_, false>(context, &entry.name).await?;
+        let mut file = open_interface::<false>(context, &entry.name).await?;
 
         let state = match file.control(GET_STATE, &()).await {
             Ok(state) => state,
@@ -237,8 +237,8 @@ async fn show_address<C: CommandContext>(
 }
 
 #[cfg(feature = "static-address")]
-async fn configure_address<'a, C: CommandContext>(
-    context: &mut C,
+async fn configure_address<'a>(
+    context: &mut CommandContext<'_>,
     virtual_file_system: &VirtualFileSystem,
     task: xila::task::TaskIdentifier,
     arguments: &[&'a str],
@@ -277,7 +277,7 @@ async fn configure_address<'a, C: CommandContext>(
                 .map_err(|invalid| Error::StaticAddress(StaticAddressError::Invalid(invalid)))?
         }
     };
-    let mut file = open_interface::<_, true>(context, interface).await?;
+    let mut file = open_interface::<true>(context, interface).await?;
     let can_save = static_address::can_save(executable, &mut file)
         .await
         .map_err(Error::FailedToControlDevice)?;
@@ -307,8 +307,8 @@ async fn configure_address<'a, C: CommandContext>(
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> crate::Result<(), crate::Error<'a>> {
     let IpArguments {
         command,
@@ -344,8 +344,9 @@ pub(super) async fn execute<'a>(
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 mod tests {
-    use super::{super::tests::HelpContext, *};
-    use alloc::{string::ToString, vec::Vec};
+    use super::*;
+    use crate::execution::tests::{contents, run, shell_with};
+    use alloc::vec::Vec;
     use xila::{internationalization::t, network::STORES_CONFIGURATION, users::UserIdentifier};
     use xila_network_control::static_address::{self, Invalid};
 
@@ -358,24 +359,24 @@ mod tests {
             standard.context.virtual_file_system,
         );
         let task = tasks.get_current_task_identifier().await;
-        let mut shell = HelpContext {
-            executable_context: Some(standard.context),
-            task: Some(task),
-            ..Default::default()
-        };
+        let manager = standard.context.network_manager.unwrap();
+        let mut shell = shell_with(standard).await;
         macro_rules! run {
-            ($line:expr) => {{
-                let arguments: Vec<&str> = $line.split_whitespace().collect();
-                execute(
-                    &mut shell,
-                    &mut getargs::Options::new(arguments.into_iter()),
-                )
-                .await
+            ($line:expr) => {
+                run(&mut shell, &alloc::format!("ip {}", $line)).await
+            };
+        }
+        macro_rules! not_saved {
+            ($count:expr) => {{
+                let output = contents(&shell, "/shell-output").await;
+                assert_eq!(output.matches(t!("ip.address.not_saved")).count(), $count);
             }};
         }
         macro_rules! configuration {
             ($name:expr) => {{
-                let mut file = open_interface::<_, false>(&shell, $name).await.unwrap();
+                let mut file = open_interface::<false>(&CommandContext::new(&mut shell), $name)
+                    .await
+                    .unwrap();
                 let configuration = static_address::read(&mut file).await.unwrap();
                 file.close(files).await.unwrap();
                 configuration
@@ -421,15 +422,13 @@ mod tests {
                 "{line}"
             );
         }
-        let manager = standard.context.network_manager.unwrap();
         let (device, controller) = xila::network::create_loopback_device();
         manager
             .mount_interface(task, "test0", device, controller, None)
             .await
             .unwrap();
-        let not_saved = t!("ip.address.not_saved").to_string();
         run!("address set test0 10.0.0.2/24 dns 1.1.1.1 gateway 10.0.0.1").unwrap();
-        assert!(shell.output.contains(&not_saved));
+        not_saved!(1);
         assert_eq!(
             configuration!("test0").address,
             Some(("10.0.0.2".parse().unwrap(), 24))
@@ -446,19 +445,18 @@ mod tests {
                 Some("1.1.1.1".parse().unwrap())
             )
         );
-        shell.output.clear();
         run!("address dhcp test0").unwrap();
-        assert!(shell.output.contains(&not_saved) && configuration!("test0").dhcp);
+        not_saved!(2);
+        assert!(configuration!("test0").dhcp);
         let (controller, _runner) = MockWifiController::new(MockWifiConfiguration::demo()).unwrap();
         let (device, _) = xila::network::create_loopback_device();
         manager
             .mount_interface(task, "wlan0", device, controller, None)
             .await
             .unwrap();
-        shell.output.clear();
         run!("address set wlan0 10.0.0.2/24 gateway 10.0.0.1").unwrap();
         if !STORES_CONFIGURATION {
-            return assert!(shell.output.contains(&not_saved));
+            return not_saved!(3);
         }
         let mut stored = Vec::new();
         File::read_from_path(
@@ -474,7 +472,6 @@ mod tests {
             .create_directory(task, &"/configuration/system/network-wlan0.json.new")
             .await
             .unwrap();
-        shell.output.clear();
         assert!(matches!(
             run!("address set wlan0 10.0.0.3/24"),
             Err(Error::StaticAddress(StaticAddressError::SaveFailed(_)))

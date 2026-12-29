@@ -13,7 +13,7 @@ use xila::file_system::{AccessFlags, Path, PathOwned};
 use xila::io_error::Kind;
 use xila::virtual_file_system::File;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 const DIRECTION_INPUT: u8 = 0;
@@ -83,8 +83,8 @@ fn line_path(line: &str) -> Result<PathOwned> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = GpioArguments::parse(options)?;
     let action = parse_action(&arguments)?;
@@ -124,8 +124,8 @@ pub(super) async fn execute<'a>(
     })
 }
 
-async fn run<C: CommandContext>(
-    context: &mut C,
+async fn run(
+    context: &mut CommandContext<'_>,
     file: &mut File<'static>,
     action: Action,
     request: &ConfigureAbi,
@@ -164,7 +164,7 @@ async fn run<C: CommandContext>(
 /// ends at a line of standard input. After the end of the input, only a stop
 /// request ends it.
 #[cfg(not(feature = "terminal-interrupt"))]
-async fn wait_for_line<C: CommandContext>(context: &mut C) -> Result<()> {
+async fn wait_for_line(context: &mut CommandContext<'_>) -> Result<()> {
     // One byte at a time leaves the lines after the first one in the input.
     let mut byte = [0; 1];
     loop {

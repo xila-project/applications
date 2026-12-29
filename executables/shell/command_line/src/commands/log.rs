@@ -12,7 +12,7 @@ use xila::file_system::{AccessFlags, Path};
 use xila::log::{Level, LevelFilter};
 use xila::virtual_file_system::File;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 /// The time between two reads of the node with `--follow`.
@@ -42,8 +42,8 @@ pub(super) struct LogArguments {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = LogArguments::parse(options)?;
     let prints = arguments.follow || arguments.level.is_some();
@@ -109,7 +109,7 @@ pub(super) async fn execute<'a>(
     Ok(())
 }
 
-async fn open<C: CommandContext>(context: &C, access: AccessFlags) -> Result<File<'static>> {
+async fn open(context: &CommandContext<'_>, access: AccessFlags) -> Result<File<'static>> {
     let executable_context = context.executable_context();
     let task = executable_context
         .task_manager
@@ -126,8 +126,8 @@ async fn open<C: CommandContext>(context: &C, access: AccessFlags) -> Result<Fil
 }
 
 /// Prints the lines that the file did not give yet.
-async fn print_lines<C: CommandContext>(
-    context: &mut C,
+async fn print_lines(
+    context: &mut CommandContext<'_>,
     file: &mut File<'static>,
     maximum: Option<Level>,
 ) -> Result<()> {
@@ -165,8 +165,8 @@ fn is_shown(line: &[u8], maximum: Option<Level>) -> bool {
 
 /// Prints new lines until a line of standard input arrives. After the end of
 /// standard input, only a stop request ends the command.
-async fn follow<C: CommandContext>(
-    context: &mut C,
+async fn follow(
+    context: &mut CommandContext<'_>,
     file: &mut File<'static>,
     maximum: Option<Level>,
 ) -> Result<()> {

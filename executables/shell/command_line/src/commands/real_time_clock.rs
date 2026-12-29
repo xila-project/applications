@@ -17,7 +17,7 @@ use xila::file_system::{AccessFlags, Path};
 use xila::time::{ClockSource, Manager, RealtimeSample, Timestamp};
 use xila::virtual_file_system::File;
 
-use super::{CommandContext, civil_time};
+use super::{CommandContext, Options, civil_time};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -37,8 +37,8 @@ const SYSTEM_TO_CLOCK: &str = "system_to_clock";
 const CLOCK_TO_SYSTEM: &str = "clock_to_system";
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = RealTimeClockArguments::parse(options)?;
     match arguments.command {
@@ -51,7 +51,7 @@ pub(super) async fn execute<'a>(
 
 /// Opens the real-time clock device node. A read-write open is reserved to
 /// root by the node's permissions.
-async fn open_device<C: CommandContext>(context: &C, access: AccessFlags) -> Result<File<'static>> {
+async fn open_device(context: &CommandContext<'_>, access: AccessFlags) -> Result<File<'static>> {
     let executable_context = context.executable_context();
     let task = executable_context
         .task_manager
@@ -68,7 +68,7 @@ async fn open_device<C: CommandContext>(context: &C, access: AccessFlags) -> Res
 }
 
 /// Reads the clock through `GET_TIME`.
-async fn get_time<C: CommandContext>(context: &C) -> Result<(File<'static>, RealTimeClockTimeAbi)> {
+async fn get_time(context: &CommandContext<'_>) -> Result<(File<'static>, RealTimeClockTimeAbi)> {
     let mut file = open_device(context, AccessFlags::Read).await?;
     let request = RealTimeClockTimeAbi {
         version: ABI_VERSION,
@@ -88,7 +88,7 @@ fn format_time(seconds: i64, nanoseconds: u32) -> alloc::string::String {
     civil_time::format_civil(civil_time::civil_from_unix(seconds, nanoseconds))
 }
 
-async fn show<C: CommandContext>(context: &mut C) -> Result<()> {
+async fn show(context: &mut CommandContext<'_>) -> Result<()> {
     let (_file, answer) = get_time(context).await?;
     if answer.valid == NOT_VALID {
         context
@@ -107,7 +107,7 @@ async fn show<C: CommandContext>(context: &mut C) -> Result<()> {
 
 /// Sets the clock from the system UTC time through `SET_TIME`. The read-write
 /// open already restricts this to root.
-async fn system_to_clock<C: CommandContext>(context: &mut C) -> Result<()> {
+async fn system_to_clock(context: &mut CommandContext<'_>) -> Result<()> {
     let manager = context.executable_context().time_manager;
     let timestamp = manager.realtime_now().map_err(Error::Time)?;
     let mut file = open_device(context, AccessFlags::READ_WRITE).await?;
@@ -137,7 +137,7 @@ async fn system_to_clock<C: CommandContext>(context: &mut C) -> Result<()> {
 /// Sets the system UTC time from the clock, as root only: the sample is
 /// recorded with [`ClockSource::Rtc`], so the write-back task never stores it
 /// back into the same clock.
-async fn clock_to_system<C: CommandContext>(context: &mut C) -> Result<()> {
+async fn clock_to_system(context: &mut CommandContext<'_>) -> Result<()> {
     let (_file, answer) = get_time(context).await?;
     if answer.valid != VALID {
         return Err(Error::RealTimeClockNotValid);

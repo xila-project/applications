@@ -17,12 +17,12 @@ pub(crate) const STOPPED_STATUS: NonZeroUsize = NonZeroUsize::new(130).unwrap();
 ///
 /// The default value is never requested.
 #[derive(Clone, Copy, Default)]
-pub struct StopRequest {
+pub(crate) struct StopRequest {
     task: Option<(&'static Manager, TaskIdentifier)>,
 }
 
 impl StopRequest {
-    pub(super) fn new(task_manager: &'static Manager, task: TaskIdentifier) -> Self {
+    pub(crate) fn new(task_manager: &'static Manager, task: TaskIdentifier) -> Self {
         Self {
             task: Some((task_manager, task)),
         }

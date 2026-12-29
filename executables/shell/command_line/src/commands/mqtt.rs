@@ -17,7 +17,7 @@ use xila::{
     file_system::AccessFlags, internationalization::t, io_error::Kind, virtual_file_system::File,
 };
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 use crate::{Error, SIGNAL_POLL_INTERVAL, sudo::wipe};
 
 /// The identifier of the only command that needs a result.
@@ -103,8 +103,8 @@ impl From<mqtt_frames::Error> for MqttError {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> crate::Result<(), Error<'a>> {
     let arguments = MqttArguments::parse(options)?;
     let quality = Quality::from_number(arguments.quality);
@@ -157,8 +157,8 @@ pub(super) async fn execute<'a>(
 }
 
 /// The first line of the password file. The caller erases it.
-async fn read_password<C: CommandContext>(
-    context: &C,
+async fn read_password(
+    context: &CommandContext<'_>,
     arguments: &MqttArguments<'_>,
 ) -> crate::Result<Vec<u8>> {
     let mut password = Vec::new();
@@ -186,8 +186,8 @@ async fn read_password<C: CommandContext>(
     Ok(password)
 }
 
-async fn run<C: CommandContext>(
-    context: &mut C,
+async fn run(
+    context: &mut CommandContext<'_>,
     device: &mut File<'static>,
     arguments: &MqttArguments<'_>,
     mut password: Vec<u8>,
@@ -262,8 +262,8 @@ async fn publish(
 
 /// Prints the messages until `count` is reached or a line of standard input
 /// arrives. At the end of standard input, only the first condition remains.
-async fn subscribe<C: CommandContext>(
-    context: &mut C,
+async fn subscribe(
+    context: &mut CommandContext<'_>,
     device: &mut File<'_>,
     reader: &mut EventReader,
     command: &Command<'_>,

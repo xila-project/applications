@@ -1,10 +1,9 @@
-use getargs::Options;
 use getargs_derive::GetArgs;
 use xila::internationalization::t;
 
 use crate::{Result, resolver::resolve_for_task};
 
-use super::{Builtin, CommandContext};
+use super::{Builtin, CommandContext, Options};
 
 #[derive(GetArgs)]
 #[command(name = "which", about = "Find an executable.")]
@@ -13,8 +12,8 @@ pub(super) struct WhichArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
     paths: &str,
 ) -> Result<(), crate::Error<'a>> {
     let WhichArguments { command } = WhichArguments::parse(options)?;

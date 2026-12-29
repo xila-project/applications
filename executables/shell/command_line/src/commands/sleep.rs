@@ -1,7 +1,7 @@
 use core::time::Duration;
 use getargs_derive::GetArgs;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -14,8 +14,8 @@ pub(super) struct SleepArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    _context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    _context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = SleepArguments::parse(options)?;
     let duration = parse_duration(arguments.duration).ok_or(Error::InvalidSleepDuration)?;
