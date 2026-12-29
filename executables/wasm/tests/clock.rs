@@ -96,18 +96,7 @@ async fn set_rollers(manager: &Manager, tab: i32, values: &[u32]) {
 
 /// The Gregorian year in UTC of a Unix time in seconds.
 fn year_at(seconds: u64) -> u64 {
-    let mut days = seconds / 86_400;
-    let mut year = 1970_u64;
-    loop {
-        let leap =
-            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-        let length = if leap { 366 } else { 365 };
-        if days < length {
-            return year;
-        }
-        days -= length;
-        year += 1;
-    }
+    xila::shared::civil_from_days((seconds / 86_400) as i64).0 as u64
 }
 
 fn current_year() -> u64 {
