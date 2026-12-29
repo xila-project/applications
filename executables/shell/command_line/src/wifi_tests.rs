@@ -904,6 +904,89 @@ async fn ip_address_shows_an_interface_without_a_hardware_address() {
     }
 }
 
+#[task::test]
+async fn ip_skips_unreadable_network_devices() {
+    use xila::file_system::Permissions;
+
+    let mut shell = shell(b"").await;
+    let files = shell.context.virtual_file_system;
+    let tasks = shell.context.task_manager;
+    files
+        .mount_character_device(
+            shell.task,
+            "/devices/network/busy0",
+            BusyInterface::default(),
+        )
+        .await
+        .unwrap();
+    files
+        .mount_character_device(
+            shell.task,
+            "/devices/network/restricted",
+            BusyInterface::default(),
+        )
+        .await
+        .unwrap();
+    for (path, mode) in [
+        ("/devices", 0o755),
+        ("/devices/network", 0o755),
+        ("/devices/network/wlan0", 0o644),
+        ("/devices/network/busy0", 0o644),
+        ("/devices/network/restricted", 0o600),
+    ] {
+        files
+            .set_permissions(shell.task, &path, Permissions::from_octal(mode).unwrap())
+            .await
+            .unwrap();
+    }
+    let user = UserIdentifier::new(1000);
+    shell
+        .context
+        .users_manager
+        .add_user(
+            user,
+            "network_reader",
+            xila::users::GroupIdentifier::ROOT,
+            "/users/network_reader",
+        )
+        .unwrap();
+    tasks.set_user(shell.task, user).unwrap();
+
+    for command in ["ip address", "ip route"] {
+        let status = shell.execute_line(command).await.unwrap();
+        assert_eq!(
+            status,
+            0,
+            "{command}: {}",
+            contents(&shell, "/shell-errors").await
+        );
+    }
+    let output = contents(&shell, "/shell-output").await;
+    assert!(
+        output.contains("busy0 [Enabled, Up, MTU: 1500]"),
+        "{output}"
+    );
+    assert!(output.contains("192.168.1.10/24"), "{output}");
+    assert!(
+        output.contains("0.0.0.0/0 via 192.168.1.1 device busy0"),
+        "{output}"
+    );
+    assert!(!output.contains("restricted"), "{output}");
+    assert_eq!(contents(&shell, "/shell-errors").await, "");
+
+    // Each error other than PermissionDenied at the opening still stops the command.
+    tasks.set_user(shell.task, UserIdentifier::ROOT).unwrap();
+    files
+        .create_directory(shell.task, &"/devices/network/not_a_device")
+        .await
+        .unwrap();
+    tasks.set_user(shell.task, user).unwrap();
+    for command in ["ip address", "ip route"] {
+        let status = shell.execute_line(command).await.unwrap();
+        assert_ne!(status, 0, "{command}");
+    }
+}
+
 /// Run `command`, ask the shell task to stop, and expect the command to end
 /// long before its own timeout and without a message.
 async fn assert_stops(shell: &mut Shell, command: &str) {
