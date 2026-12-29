@@ -249,7 +249,7 @@ pub(super) mod wamr {
             let task = wasi.task;
             let state = State::new(context, task, Default::default(), wasi);
             let mut instance = module
-                .instantiate(state, NonZeroU32::new(16 * 1024).unwrap(), 1)
+                .instantiate(state, NonZeroU32::new(16 * 1024).unwrap(), 3)
                 .unwrap();
             instance.data_mut().in_start_function = false;
             Self {

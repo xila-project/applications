@@ -322,9 +322,10 @@ confinement root.
 The WASI functions do not depend on an engine. Each function is generic over
 the `WasiCaller` trait (`src/host/wasi/caller.rs`) and returns a WASI status
 or an interrupt. A call that must wait gives a pending value to the adapter:
-a yield, a clock poll or a started path operation. `random_get` uses a path
-operation that opens `/devices/random/source`. Its completion fills the
-buffer.
+a yield, a clock poll, a started path operation or the buffer of `random_get`.
+The completion of `random_get` opens `/devices/random/source` and fills the
+buffer. A read of the device can give fewer bytes than asked. The other tasks
+run after each 256 bytes, and a stop request ends the call there.
 
 The engine adapter stops the guest and waits for the value with `complete`.
 When the guest resumes, the adapter gives it the status. The adapters are
