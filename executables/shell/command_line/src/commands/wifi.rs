@@ -231,7 +231,10 @@ pub(super) async fn execute<'a>(
     context: &mut impl CommandContext,
     options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> crate::Result<(), Error<'a>> {
-    let arguments = WifiArguments::parse(options)?;
+    let arguments = WifiArguments::parse(options).map_err(|error| match error {
+        getargs_derive::Error::Help(_) => Error::ArgumentParsing(error),
+        _ => Error::Wifi(WifiError::Usage),
+    })?;
     let stop = context.stop_request();
     let result = run(context, arguments.action, arguments.name).await;
     // A stop request ends the command without a message.

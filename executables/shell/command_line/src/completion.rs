@@ -236,10 +236,9 @@ impl Shell {
         let (parent, prefix) = split_path(&word.prefix);
         let mut matches = Matches::default();
         if word.command && parent.is_empty() {
-            for (name, _, _) in BUILTINS {
-                matches.add(name, prefix, false);
+            for builtin in BUILTINS {
+                matches.add(builtin.name, prefix, false);
             }
-            matches.add("sudo", prefix, false);
         }
         let mut remaining_entries = ENTRY_LIMIT;
         let search = self.find_completion_matches(

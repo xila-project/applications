@@ -1,6 +1,6 @@
 use crate::{
     Error, Result, Shell, ShellCommandContext,
-    commands::{dispatch_user_command, resolve_user_command},
+    commands::{Arguments, Builtin, Options, Run, dispatch},
     parser, resolver,
     tokenizer::{Kind, Segment, Segments, SyntaxError, Token},
 };
@@ -473,29 +473,34 @@ impl Shell {
         let Some(name) = arguments.first() else {
             return 0;
         };
-        if name == "sudo" {
-            // Other commands do not reserve space for `sudo` (applications#398).
-            return Box::pin(self.sudo(arguments)).await;
-        }
         let search_path = self
             .context
             .task_manager
             .get_environment_variable(self.task, resolver::SEARCH_PATH_VARIABLE)
             .ok();
         let paths = search_path.as_ref().map_or("", |path| path.get_value());
-        let result = match resolve_user_command(name) {
+        let result = match Builtin::find(name).map(|builtin| builtin.run) {
+            // Other commands do not reserve space for `sudo` (applications#398).
+            Some(Run::Sudo) => return Box::pin(self.sudo(arguments)).await,
             #[cfg(feature = "account-commands")]
-            Some(crate::commands::UserCommandKind::Account(command)) => {
-                Box::pin(self.account_command(command, arguments))
-                    .await
-                    .map(|()| 0)
-            }
-            Some(command) => {
-                let mut options = getargs::Options::new(arguments[1..].iter().map(String::as_str));
+            Some(Run::Account(command)) => Box::pin(self.account_command(command, arguments))
+                .await
+                .map(|()| 0),
+            Some(Run::Command {
+                start,
+                handles_stop_request,
+            }) => {
+                let mut options = Options::new(Arguments(arguments[1..].iter()));
                 let mut context = ShellCommandContext::new(self);
-                dispatch_user_command(command, &mut context, &mut options, paths)
-                    .await
-                    .map(|()| 0)
+                dispatch(
+                    start,
+                    handles_stop_request,
+                    &mut context,
+                    &mut options,
+                    paths,
+                )
+                .await
+                .map(|()| 0)
             }
             None => {
                 self.execute(arguments.iter().map(String::as_str), paths)

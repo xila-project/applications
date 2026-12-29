@@ -5,7 +5,8 @@ use xila::file_system::Path;
 
 use super::{CommandContext, paths::resolve_path};
 
-const HELP: &str = "Usage: ln TARGET LINK\nCreate a symbolic link.";
+pub(super) const LINK_HELP: &str = "Usage: ln TARGET LINK\nCreate a symbolic link.";
+pub(super) const READ_LINK_HELP: &str = "Usage: readlink LINK\nPrint a symbolic link target.";
 
 #[derive(GetArgs)]
 #[command(name = "ln", about = "Create a symbolic link.")]
@@ -21,7 +22,7 @@ pub(super) async fn link<'a>(
     match options.next_opt() {
         Ok(None) => {}
         Ok(Some(getargs::Opt::Long("help"))) | Ok(Some(getargs::Opt::Short('h'))) => {
-            return Err(Error::ArgumentParsing(ArgumentError::Help(HELP)));
+            return Err(Error::ArgumentParsing(ArgumentError::Help(LINK_HELP)));
         }
         _ => return Err(Error::InvalidOption),
     }
@@ -42,9 +43,7 @@ pub(super) async fn read_link<'a>(
     match options.next_opt() {
         Ok(None) => {}
         Ok(Some(getargs::Opt::Long("help"))) | Ok(Some(getargs::Opt::Short('h'))) => {
-            return Err(Error::ArgumentParsing(ArgumentError::Help(
-                "Usage: readlink LINK\nPrint a symbolic link target.",
-            )));
+            return Err(Error::ArgumentParsing(ArgumentError::Help(READ_LINK_HELP)));
         }
         _ => return Err(Error::InvalidOption),
     };

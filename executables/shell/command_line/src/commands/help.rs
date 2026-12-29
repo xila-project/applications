@@ -2,7 +2,7 @@ use getargs_derive::GetArgs;
 use xila::internationalization::t;
 use xila::virtual_file_system::Directory;
 
-use super::{BUILTINS, CommandContext};
+use super::{BUILTINS, Builtin, CommandContext};
 use crate::{
     Error, Result,
     resolver::{check_executable, resolve_for_task, split_search_path},
@@ -25,8 +25,10 @@ pub(super) async fn execute<'a>(
     if command == "reset" {
         return super::reset::write_help(context).await;
     }
-    if let Some((_, _, help)) = BUILTINS.iter().find(|entry| entry.0 == command) {
-        return context.write_out_fmt(format_args!("{help}\n")).await;
+    if let Some(builtin) = Builtin::find(command) {
+        return context
+            .write_out_fmt(format_args!("{}\n", builtin.help))
+            .await;
     }
 
     if !command.is_empty() {
@@ -50,8 +52,10 @@ pub(super) async fn execute<'a>(
     context
         .write_out_fmt(format_args!("{}\n", t!("help.built_in_commands_title")))
         .await?;
-    for (name, _, _) in BUILTINS {
-        context.write_out_fmt(format_args!("{name}\n")).await?;
+    for builtin in BUILTINS {
+        context
+            .write_out_fmt(format_args!("{}\n", builtin.name))
+            .await?;
     }
     context
         .write_out_fmt(format_args!("{}\n", t!("help.available_executables_title")))
@@ -80,7 +84,7 @@ async fn list_executables<C: CommandContext>(context: &mut C, paths: &str) -> Re
             .await
             .map_err(Error::FailedToReadDirectoryEntry)?
         {
-            if BUILTINS.iter().any(|builtin| builtin.0 == entry.name) {
+            if Builtin::find(&entry.name).is_some() {
                 continue;
             }
             let entry_path = entry.join_path(path).ok_or(Error::FailedToJoinPath)?;

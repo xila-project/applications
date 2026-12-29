@@ -4,7 +4,7 @@ use xila::internationalization::t;
 
 use crate::{Result, resolver::resolve_for_task};
 
-use super::{CommandContext, resolve_user_command};
+use super::{Builtin, CommandContext};
 
 #[derive(GetArgs)]
 #[command(name = "which", about = "Find an executable.")]
@@ -21,7 +21,7 @@ pub(super) async fn execute<'a>(
 
     // Built-ins take precedence in execution; `which` reports them as built-ins
     // instead of searching the search path.
-    if resolve_user_command(command).is_some() {
+    if Builtin::find(command).is_some() {
         context
             .write_out_fmt(format_args!("{}\n", t!("which.built_in", arg0 = command)))
             .await?;

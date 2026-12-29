@@ -4324,8 +4324,8 @@ async fn processes_lists_tasks_and_stop_escalates_only_if_needed() {
 #[cfg(not(feature = "process-control"))]
 #[test]
 fn process_commands_are_absent_when_disabled() {
-    assert!(crate::commands::resolve_user_command("processes").is_none());
-    assert!(crate::commands::resolve_user_command("stop").is_none());
+    assert!(crate::commands::Builtin::find("processes").is_none());
+    assert!(crate::commands::Builtin::find("stop").is_none());
 }
 
 #[cfg(feature = "terminal-interrupt")]

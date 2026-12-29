@@ -8,7 +8,7 @@ use xila::{
 
 use super::{CommandContext, paths::resolve_path};
 
-const HELP: &str =
+pub(super) const HELP: &str =
     "Usage: touch FILE...\nCreate missing files and update access and modification times.";
 
 pub(super) async fn execute<'a>(
