@@ -9,7 +9,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, STOPPED_STATUS};
+use super::{CommandContext, Options, STOPPED_STATUS};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -19,7 +19,7 @@ pub(super) struct ResetArguments {
     factory: bool,
 }
 
-pub(super) async fn write_help(context: &mut impl CommandContext) -> Result<()> {
+pub(super) async fn write_help(context: &mut CommandContext<'_>) -> Result<()> {
     context
         .write_out_line(t!("factory_reset.usage").as_bytes())
         .await?;
@@ -29,8 +29,8 @@ pub(super) async fn write_help(context: &mut impl CommandContext) -> Result<()> 
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     match ResetArguments::parse(options) {
         Ok(arguments) if arguments.factory => {}

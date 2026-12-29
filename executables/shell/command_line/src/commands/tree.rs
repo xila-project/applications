@@ -8,7 +8,7 @@ use xila::{
 };
 
 use super::{
-    CommandContext,
+    CommandContext, Options,
     paths::{MAX_PATH_BYTES, resolve_bounded_path},
 };
 
@@ -27,8 +27,8 @@ pub(super) struct TreeArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let TreeArguments { path, depth } = TreeArguments::parse(options)?;
     if depth > MAX_DEPTH {

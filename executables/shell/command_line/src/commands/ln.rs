@@ -3,7 +3,7 @@ use alloc::vec;
 use getargs_derive::{Error as ArgumentError, GetArgs};
 use xila::file_system::Path;
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 
 pub(super) const LINK_HELP: &str = "Usage: ln TARGET LINK\nCreate a symbolic link.";
 pub(super) const READ_LINK_HELP: &str = "Usage: readlink LINK\nPrint a symbolic link target.";
@@ -16,8 +16,8 @@ struct LinkArguments<'a> {
 }
 
 pub(super) async fn link<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     match options.next_opt() {
         Ok(None) => {}
@@ -37,8 +37,8 @@ pub(super) async fn link<'a>(
 }
 
 pub(super) async fn read_link<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     match options.next_opt() {
         Ok(None) => {}

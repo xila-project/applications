@@ -1,13 +1,12 @@
 use crate::{Error, Result};
 use alloc::{format, string::String};
-use getargs::Options;
 use getargs_derive::GetArgs;
 use xila::{
     internationalization::t,
     shared::unit::{BYTES_SUFFIX, IntegerUnit},
 };
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "stat", about = "Show file metadata.")]
@@ -15,8 +14,8 @@ pub(super) struct StatisticsArguments<'a> {
     path: &'a str,
 }
 
-async fn resolve_user_name<C: CommandContext>(
-    context: &C,
+async fn resolve_user_name(
+    context: &CommandContext<'_>,
     user: xila::users::UserIdentifier,
 ) -> String {
     match context
@@ -29,8 +28,8 @@ async fn resolve_user_name<C: CommandContext>(
     }
 }
 
-async fn resolve_group_name<C: CommandContext>(
-    context: &C,
+async fn resolve_group_name(
+    context: &CommandContext<'_>,
     group: xila::users::GroupIdentifier,
 ) -> String {
     match context
@@ -86,8 +85,8 @@ fn format_statistics(
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let StatisticsArguments { path } = StatisticsArguments::parse(options)?;
     let path = join_path(context.current_directory(), path);

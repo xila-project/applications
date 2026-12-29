@@ -7,7 +7,7 @@ use getargs_derive::GetArgs;
 use xila::task::TaskIdentifier;
 use xila::time::{self, ClockSource, Manager, Timestamp};
 
-use super::{CommandContext, civil_time};
+use super::{CommandContext, Options, civil_time};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -41,8 +41,8 @@ const fn parse_decimal(text: &str) -> u64 {
 const BUILD_DATE_FLOOR: i64 = parse_decimal(env!("XILA_BUILD_EPOCH")) as i64;
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = DateArguments::parse(options)?;
     let executable_context = context.executable_context();
@@ -63,8 +63,8 @@ pub(super) async fn execute<'a>(
     }
 }
 
-async fn set_utc<C: CommandContext>(
-    context: &mut C,
+async fn set_utc(
+    context: &mut CommandContext<'_>,
     task_manager: &xila::task::Manager,
     task: TaskIdentifier,
     manager: &Manager<'_>,
@@ -89,8 +89,8 @@ async fn set_utc<C: CommandContext>(
     Ok(())
 }
 
-async fn show<C: CommandContext>(
-    context: &mut C,
+async fn show(
+    context: &mut CommandContext<'_>,
     manager: &Manager<'_>,
     task: TaskIdentifier,
 ) -> Result<()> {
@@ -126,8 +126,8 @@ async fn show<C: CommandContext>(
 /// Prints the local time when the task's `TZ` variable is set. An unparseable
 /// `TZ` only downgrades the display to UTC: a warning goes to standard error
 /// and the command continues.
-async fn show_local_time<C: CommandContext>(
-    context: &mut C,
+async fn show_local_time(
+    context: &mut CommandContext<'_>,
     task: TaskIdentifier,
     seconds: i64,
     nanoseconds: u32,

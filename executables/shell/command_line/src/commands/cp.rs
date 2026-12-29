@@ -5,7 +5,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(name = "cp", about = "Copy a file to a destination path or directory.")]
@@ -14,8 +14,8 @@ pub(super) struct CopyArguments<'a> {
     destination: &'a str,
 }
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let CopyArguments {
         source,

@@ -3,7 +3,7 @@
 
 use getargs_derive::GetArgs;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 #[derive(GetArgs)]
@@ -11,18 +11,15 @@ use crate::{Error, Result};
 pub(super) struct UptimeArguments {}
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let _ = UptimeArguments::parse(options)?;
     let uptime = context.executable_context().time_manager.uptime();
     show_uptime(context, uptime).await
 }
 
-async fn show_uptime<C: CommandContext>(
-    context: &mut C,
-    uptime: xila::time::Duration,
-) -> Result<()> {
+async fn show_uptime(context: &mut CommandContext<'_>, uptime: xila::time::Duration) -> Result<()> {
     let seconds = uptime.as_secs();
     let days = seconds / 86_400;
     let hours = (seconds % 86_400) / 3_600;

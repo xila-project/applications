@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, Shell, ShellCommandContext,
+    CommandContext, Error, Result, Shell,
     commands::{Arguments, Builtin, Options, Run, dispatch, paths::join_path},
     parser, resolver,
     tokenizer::{Kind, Segment, Segments, SyntaxError, Token},
@@ -483,7 +483,7 @@ impl Shell {
                 handles_stop_request,
             }) => {
                 let mut options = Options::new(Arguments(arguments[1..].iter()));
-                let mut context = ShellCommandContext::new(self);
+                let mut context = CommandContext::new(self);
                 dispatch(
                     start,
                     handles_stop_request,

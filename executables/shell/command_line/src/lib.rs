@@ -38,7 +38,7 @@ mod sudo;
 mod tokenizer;
 #[cfg(all(test, feature = "wifi-command"))]
 mod wifi_tests;
-use commands::{CommandContext, paths::join_path};
+use commands::{StopRequest, paths::join_path};
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;
 
@@ -120,24 +120,25 @@ impl OutputBuffer {
         execution::write_all(file, self.0.as_bytes()).await
     }
 }
-struct ShellCommandContext<'a> {
+struct CommandContext<'a> {
     shell: &'a mut Shell,
     output: OutputBuffer,
 }
-impl<'a> ShellCommandContext<'a> {
+impl<'a> CommandContext<'a> {
     fn new(shell: &'a mut Shell) -> Self {
         Self {
             shell,
             output: OutputBuffer::default(),
         }
     }
-}
-impl CommandContext for ShellCommandContext<'_> {
     fn executable_context(&self) -> &'static executable::ExecutableContext {
         self.shell.context
     }
     fn task_id(&self) -> TaskIdentifier {
         self.shell.task
+    }
+    fn stop_request(&self) -> StopRequest {
+        StopRequest::new(self.shell.context.task_manager, self.shell.task)
     }
     fn current_directory(&self) -> &Path {
         &self.shell.current_directory

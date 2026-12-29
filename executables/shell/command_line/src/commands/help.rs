@@ -2,7 +2,7 @@ use getargs_derive::GetArgs;
 use xila::internationalization::t;
 use xila::virtual_file_system::Directory;
 
-use super::{BUILTINS, Builtin, CommandContext};
+use super::{BUILTINS, Builtin, CommandContext, Options};
 use crate::{
     Error, Result,
     resolver::{check_executable, resolve_for_task, split_search_path},
@@ -16,8 +16,8 @@ pub(super) struct HelpArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
     paths: &str,
 ) -> Result<(), Error<'a>> {
     let HelpArguments { command } = HelpArguments::parse(options)?;
@@ -64,7 +64,7 @@ pub(super) async fn execute<'a>(
 }
 
 /// Stream names with one open directory and one candidate path at a time.
-async fn list_executables<C: CommandContext>(context: &mut C, paths: &str) -> Result<()> {
+async fn list_executables(context: &mut CommandContext<'_>, paths: &str) -> Result<()> {
     if paths.is_empty() {
         return Ok(());
     }

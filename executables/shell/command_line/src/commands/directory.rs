@@ -1,9 +1,8 @@
 use crate::{Error, Result};
-use getargs::Options;
 use getargs_derive::GetArgs;
 use xila::{file_system::Kind, virtual_file_system::Directory};
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(name = "mkdir", about = "Create a directory.")]
@@ -32,8 +31,8 @@ fn can_remove_with_rmdir(kind: Kind) -> bool {
 }
 
 pub(super) async fn create<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let DirectoryCreateArguments { path } = DirectoryCreateArguments::parse(options)?;
 
@@ -49,8 +48,8 @@ pub(super) async fn create<'a>(
 }
 
 pub(super) async fn remove_file<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let FileRemoveArguments { path } = FileRemoveArguments::parse(options)?;
     let path = resolve_path(context.current_directory(), path)?;
@@ -75,8 +74,8 @@ pub(super) async fn remove_file<'a>(
 }
 
 pub(super) async fn remove<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let DirectoryRemoveArguments { path } = DirectoryRemoveArguments::parse(options)?;
     let path = resolve_path(context.current_directory(), path)?;

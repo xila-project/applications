@@ -1,8 +1,7 @@
 use crate::{Error, Result};
-use getargs::Options;
 use getargs_derive::GetArgs;
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 
 #[derive(GetArgs)]
 #[command(
@@ -27,8 +26,8 @@ pub(super) struct GetEnvironmentVariableArguments<'a> {
 }
 
 pub(super) async fn set<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let SetEnvironmentVariableArguments { argument } =
         SetEnvironmentVariableArguments::parse(options)?;
@@ -43,8 +42,8 @@ pub(super) async fn set<'a>(
 }
 
 pub(super) async fn remove<'a>(
-    context: &mut impl CommandContext,
-    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let RemoveEnvironmentVariableArguments { name } =
         RemoveEnvironmentVariableArguments::parse(options)?;
@@ -57,8 +56,8 @@ pub(super) async fn remove<'a>(
 }
 
 pub(super) async fn print<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let GetEnvironmentVariableArguments { key } = GetEnvironmentVariableArguments::parse(options)?;
     let task_manager = &context.executable_context().task_manager;

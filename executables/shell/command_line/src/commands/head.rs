@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use getargs_derive::GetArgs;
 use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "head", about = "Print the first lines of a file.")]
@@ -48,8 +48,8 @@ async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let HeadArguments { path, lines } = HeadArguments::parse(options)?;
     let path = join_path(context.current_directory(), path);
@@ -72,7 +72,6 @@ pub(super) async fn execute<'a>(
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
-    use getargs::Options;
 
     use super::HeadArguments;
 
@@ -124,7 +123,7 @@ mod tests {
     #[test]
     fn parses_option_value_before_positional_path() {
         let args = ["-n", "2", "notes.txt"];
-        let mut options = Options::new(args.into_iter());
+        let mut options = getargs::Options::new(args.into_iter());
 
         let parsed = HeadArguments::parse(&mut options);
 

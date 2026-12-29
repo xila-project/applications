@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use getargs_derive::GetArgs;
 use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "tail", about = "Print the last lines of a file.")]
@@ -70,8 +70,8 @@ async fn read_tail_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let TailArguments { path, lines } = TailArguments::parse(options)?;
     let path = join_path(context.current_directory(), path);

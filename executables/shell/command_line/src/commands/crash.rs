@@ -9,7 +9,7 @@ use xila::{
     io_error::Kind as IoErrorKind,
 };
 
-use super::CommandContext;
+use super::{CommandContext, Options};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -36,8 +36,8 @@ pub(super) struct CrashArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), Error<'a>> {
     let arguments = CrashArguments::parse(options)?;
     if (arguments.raw && arguments.operation != Operation::Export)
@@ -116,8 +116,8 @@ fn decode(bytes: &[u8]) -> Result<Record<'_>> {
 }
 
 /// Report an unreadable entry on standard error and let the listing continue.
-async fn warn_skipped<C: CommandContext>(
-    context: &mut C,
+async fn warn_skipped(
+    context: &mut CommandContext<'_>,
     identifier: ReportIdentifier,
     reason: IoErrorKind,
 ) {
@@ -128,8 +128,8 @@ async fn warn_skipped<C: CommandContext>(
     .await;
 }
 
-async fn show<C: CommandContext>(
-    context: &mut C,
+async fn show(
+    context: &mut CommandContext<'_>,
     identifier: ReportIdentifier,
     record: Record<'_>,
 ) -> Result<()> {
@@ -201,7 +201,7 @@ async fn show<C: CommandContext>(
     Ok(())
 }
 
-async fn export<C: CommandContext>(context: &mut C, bytes: &[u8]) -> Result<()> {
+async fn export(context: &mut CommandContext<'_>, bytes: &[u8]) -> Result<()> {
     // Each complete chunk has no padding, so the lines form one Base64 stream.
     for chunk in bytes.chunks(57) {
         let mut output = [0; 76];

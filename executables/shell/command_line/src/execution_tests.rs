@@ -6,8 +6,11 @@ use xila::executable::{ExecutableTrait, MainFuture, mount_executables};
 use xila::internationalization::t;
 use xila::task;
 
-async fn shell() -> Shell {
-    let mut standard = testing::initialize(false, false).await;
+pub(crate) async fn shell() -> Shell {
+    shell_with(testing::initialize(false, false).await).await
+}
+
+pub(crate) async fn shell_with(mut standard: Standard<'static>) -> Shell {
     let context = standard.context;
     let task = context.task_manager.get_current_task_identifier().await;
     standard.standard_in = File::open(
@@ -44,7 +47,27 @@ async fn shell() -> Shell {
     .unwrap();
     Shell::new(standard).await
 }
-async fn contents(shell: &Shell, path: &str) -> String {
+
+/// Run a built-in command and return its error. A command line only prints it.
+/// The search path is empty: a test that finds a program uses `execute_line`.
+pub(crate) async fn run(shell: &mut Shell, line: &str) -> Result<(), Error<'static>> {
+    let arguments: Vec<String> = line.split(' ').map(String::from).collect();
+    let arguments = arguments.leak();
+    let Some(Run::Command {
+        start,
+        handles_stop_request,
+    }) = Builtin::find(&arguments[0]).map(|builtin| builtin.run)
+    else {
+        panic!("{line}");
+    };
+    let mut options = Options::new(Arguments(arguments[1..].iter()));
+    let mut context = CommandContext::new(shell);
+    let result = dispatch(start, handles_stop_request, &mut context, &mut options, "").await;
+    shell.standard.out().flush().await.unwrap();
+    result
+}
+
+pub(crate) async fn contents(shell: &Shell, path: &str) -> String {
     let mut output = Vec::new();
     File::read_from_path(
         shell.context.virtual_file_system,

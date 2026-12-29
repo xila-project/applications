@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use getargs_derive::GetArgs;
 use xila::file_system::Permissions;
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -26,8 +26,8 @@ fn parse_mode(mode: &str) -> Result<Permissions> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let ChmodArguments { mode, path } = ChmodArguments::parse(options)?;
     let permissions = parse_mode(mode)?;
@@ -81,68 +81,19 @@ mod tests {
 ))]
 mod filesystem_tests {
     use super::*;
+    use crate::execution::tests::{run, shell};
     use alloc::borrow::ToOwned;
     use xila::task;
     use xila::{
-        executable::{ExecutableContext, Standard},
-        file_system::{AccessFlags, CreateFlags, Flags, Path, PathOwned},
-        task::TaskIdentifier,
+        file_system::{AccessFlags, CreateFlags, Flags, Path},
         users::{GroupIdentifier, UserIdentifier},
         virtual_file_system::{Directory, File},
     };
 
-    struct Context {
-        standard: Standard<'static>,
-        task: TaskIdentifier,
-    }
-
-    impl CommandContext for Context {
-        fn executable_context(&self) -> &'static ExecutableContext {
-            self.standard.context
-        }
-        fn task_id(&self) -> TaskIdentifier {
-            self.task
-        }
-        fn current_directory(&self) -> &Path {
-            Path::from_str("/chmod_test")
-        }
-        fn set_current_directory(&mut self, _: PathOwned) {
-            panic!("unexpected directory change")
-        }
-        fn stop(&mut self) {
-            panic!("unexpected exit")
-        }
-        async fn write_out_fmt(&mut self, _: core::fmt::Arguments<'_>) -> Result<()> {
-            Ok(())
-        }
-        async fn write_out(&mut self, _: &[u8]) -> Result<()> {
-            Ok(())
-        }
-        async fn write_out_line(&mut self, _: &[u8]) -> Result<()> {
-            Ok(())
-        }
-        fn standard(&mut self) -> &mut Standard<'static> {
-            &mut self.standard
-        }
-    }
-
-    async fn chmod<'a>(
-        context: &mut Context,
-        mode: &'a str,
-        path: &'a str,
-    ) -> Result<(), Error<'a>> {
-        execute(
-            context,
-            &mut getargs::Options::new([mode, path].into_iter()),
-        )
-        .await
-    }
-
     #[task::test]
     async fn changes_file_and_directory_modes_and_enforces_ownership() {
-        let standard = testing::initialize(false, false).await;
-        let services = standard.context;
-        let task = services.task_manager.get_current_task_identifier().await;
+        let mut shell = shell().await;
+        let (services, task) = (shell.context, shell.task);
         let vfs = services.virtual_file_system;
         Directory::create(vfs, task, "/chmod_test").await.unwrap();
         Directory::create(vfs, task, "/chmod_test/directory")
@@ -159,9 +110,9 @@ mod filesystem_tests {
         .close(vfs)
         .await
         .unwrap();
-        let mut context = Context { standard, task };
-        chmod(&mut context, "0640", "file").await.unwrap();
-        chmod(&mut context, "700", "/chmod_test/directory")
+        shell.current_directory = Path::from_str("/chmod_test").to_owned();
+        run(&mut shell, "chmod 0640 file").await.unwrap();
+        run(&mut shell, "chmod 700 /chmod_test/directory")
             .await
             .unwrap();
         assert_eq!(
@@ -180,9 +131,9 @@ mod filesystem_tests {
                 .as_u16(),
             0o700
         );
-        assert!(chmod(&mut context, "888", "file").await.is_err());
+        assert!(run(&mut shell, "chmod 888 file").await.is_err());
         assert!(matches!(
-            chmod(&mut context, "644", "missing").await,
+            run(&mut shell, "chmod 644 missing").await,
             Err(Error::FailedToSetPermissions(_))
         ));
         let owner = UserIdentifier::new(263);
@@ -205,17 +156,17 @@ mod filesystem_tests {
             .await
             .unwrap();
         services.task_manager.set_user(task, owner).unwrap();
-        chmod(&mut context, "600", "file").await.unwrap();
-        chmod(&mut context, "750", "directory").await.unwrap();
+        run(&mut shell, "chmod 600 file").await.unwrap();
+        run(&mut shell, "chmod 750 directory").await.unwrap();
         services.task_manager.set_user(task, other).unwrap();
         assert!(matches!(
-            chmod(&mut context, "777", "file").await,
+            run(&mut shell, "chmod 777 file").await,
             Err(Error::FailedToSetPermissions(
                 xila::io_error::Kind::PermissionDenied
             ))
         ));
         assert!(matches!(
-            chmod(&mut context, "777", "directory").await,
+            run(&mut shell, "chmod 777 directory").await,
             Err(Error::FailedToSetPermissions(
                 xila::io_error::Kind::PermissionDenied
             ))
@@ -232,7 +183,7 @@ mod filesystem_tests {
             .task_manager
             .set_user(task, UserIdentifier::ROOT)
             .unwrap();
-        chmod(&mut context, "000", "file").await.unwrap();
+        run(&mut shell, "chmod 000 file").await.unwrap();
         assert_eq!(
             vfs.get_statistics(&"/chmod_test/file")
                 .await
@@ -241,7 +192,7 @@ mod filesystem_tests {
             Permissions::NONE
         );
         assert_eq!(
-            resolve_path(context.current_directory(), "./directory").unwrap(),
+            resolve_path(&shell.current_directory, "./directory").unwrap(),
             Path::from_str("/chmod_test/directory").to_owned()
         );
     }

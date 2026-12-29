@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, paths::resolve_path};
+use super::{CommandContext, Options, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -14,8 +14,8 @@ pub(super) struct MoveArguments<'a> {
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let MoveArguments {
         source,

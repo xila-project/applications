@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use getargs_derive::GetArgs;
 use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::{CommandContext, paths::join_path};
+use super::{CommandContext, Options, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "wc", about = "Count characters, words and lines.")]
@@ -93,8 +93,8 @@ async fn count_file(file: &mut File<'_>) -> Result<Counts> {
     Ok(counts)
 }
 
-async fn write_counts<C: CommandContext>(
-    context: &mut C,
+async fn write_counts(
+    context: &mut CommandContext<'_>,
     counts: &Counts,
     arguments: &WordCountArguments<'_>,
 ) -> Result<()> {
@@ -124,8 +124,8 @@ async fn write_counts<C: CommandContext>(
 }
 
 pub(super) async fn execute<'a>(
-    context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+    context: &mut CommandContext<'_>,
+    options: &mut Options<'a>,
 ) -> Result<(), crate::Error<'a>> {
     let mut arguments = WordCountArguments::parse(options)?;
 
