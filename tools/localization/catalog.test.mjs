@@ -47,7 +47,7 @@ function inflate(flat) {
   return nested;
 }
 
-test("all Xila locale files are nested and round-trip without changing messages", () => {
+test("all application locale files are nested and round-trip without changing messages", () => {
   const catalogs = ["executables", "libraries"].flatMap((directory) =>
     findCatalogs(path.join(ROOT, directory)),
   );
