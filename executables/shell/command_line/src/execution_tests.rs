@@ -4757,6 +4757,41 @@ async fn true_and_false_ignore_their_arguments() {
     assert_eq!(contents(&shell, "/shell-errors").await, "");
 }
 
+#[task::test]
+async fn ls_starts_at_the_current_directory() {
+    let mut shell = shell().await;
+    for line in [
+        "mkdir /outer",
+        "mkdir /outer/inner",
+        "mkdir /outer/inner/leaf",
+    ] {
+        assert_eq!(shell.execute_line(line).await.unwrap(), 0, "{line}");
+    }
+    let mut listed = 0;
+    for (directory, line, entry) in [
+        ("/outer", "ls", "inner"),
+        ("/outer", "ls inner", "leaf"),
+        ("/outer", "ls ./inner", "leaf"),
+        ("/outer", "ls -l inner", "leaf"),
+        ("/outer/inner", "ls ..", "inner"),
+        ("/", "ls /outer/inner", "leaf"),
+    ] {
+        shell
+            .execute_line(&format!("cd {directory}"))
+            .await
+            .unwrap();
+        assert_eq!(shell.execute_line(line).await.unwrap(), 0, "{line}");
+        let output = contents(&shell, "/shell-output").await;
+        let found = output[listed..]
+            .lines()
+            .find(|found| found.split(' ').next_back() == Some(entry));
+        assert!(found.is_some(), "{line}: {}", &output[listed..]);
+        assert_eq!(found.unwrap().starts_with("d "), line.contains("-l"));
+        listed = output.len();
+    }
+    assert_ne!(shell.execute_line("ls missing").await.unwrap(), 0);
+}
+
 #[cfg(feature = "console-management")]
 #[path = "console_management_tests.rs"]
 mod console_management;

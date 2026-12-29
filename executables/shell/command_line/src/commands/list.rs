@@ -1,5 +1,4 @@
 use crate::{Error, Result};
-use alloc::borrow::ToOwned;
 use alloc::string::ToString;
 use getargs_derive::GetArgs;
 use xila::{
@@ -7,7 +6,7 @@ use xila::{
     virtual_file_system::Directory,
 };
 
-use super::CommandContext;
+use super::{CommandContext, paths::join_canonical_path};
 
 #[derive(GetArgs)]
 #[command(name = "ls", about = "List a directory.")]
@@ -30,14 +29,6 @@ mod parser_tests {
         let parsed = ListArguments::from_args(["-l", "/"].into_iter()).unwrap();
         assert_eq!(parsed.path, "/");
         assert!(parsed.long);
-    }
-}
-
-fn resolve_list_path<C: CommandContext>(context: &C, path: &str) -> xila::file_system::PathOwned {
-    if path.is_empty() {
-        context.current_directory_owned()
-    } else {
-        Path::from_str(path).to_owned()
     }
 }
 
@@ -100,7 +91,7 @@ pub(super) async fn execute<'a>(
     options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), crate::Error<'a>> {
     let ListArguments { path, long } = ListArguments::parse(options)?;
-    let path = resolve_list_path(context, path);
+    let path = join_canonical_path(context.current_directory(), path);
 
     let virtual_file_system = &context.executable_context().virtual_file_system;
     let mut directory = Directory::open(virtual_file_system, context.task_id(), &path)
