@@ -13,6 +13,19 @@ pub(super) struct HeadArguments<'a> {
     lines: usize,
 }
 
+fn push_head_bytes(output: &mut Vec<u8>, chunk: &[u8], remaining_lines: &mut usize) -> bool {
+    for &byte in chunk {
+        output.push(byte);
+        if byte == b'\n' {
+            *remaining_lines -= 1;
+            if *remaining_lines == 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     if lines_to_keep == 0 {
@@ -32,15 +45,8 @@ async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec
             break;
         }
 
-        for &byte in &buffer[..bytes_read] {
-            output.push(byte);
-
-            if byte == b'\n' {
-                remaining_lines -= 1;
-                if remaining_lines == 0 {
-                    return Ok(output);
-                }
-            }
+        if push_head_bytes(&mut output, &buffer[..bytes_read], &mut remaining_lines) {
+            return Ok(output);
         }
     }
 
@@ -73,7 +79,7 @@ pub(super) async fn execute<'a>(
 mod tests {
     use alloc::vec::Vec;
 
-    use super::HeadArguments;
+    use super::{HeadArguments, push_head_bytes};
 
     fn select_head_bytes(input: &[u8], lines_to_keep: usize) -> Vec<u8> {
         let mut output = Vec::new();
@@ -82,16 +88,7 @@ mod tests {
         }
 
         let mut remaining_lines = lines_to_keep;
-        for &byte in input {
-            output.push(byte);
-            if byte == b'\n' {
-                remaining_lines -= 1;
-                if remaining_lines == 0 {
-                    break;
-                }
-            }
-        }
-
+        push_head_bytes(&mut output, input, &mut remaining_lines);
         output
     }
 
