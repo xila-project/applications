@@ -6,7 +6,7 @@ use xila::io_error::Kind;
 use xila::{
     file_system::{AccessFlags, Path},
     network::{GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_ROUTE, GET_ROUTE_COUNT, GET_STATE},
-    virtual_file_system::{Directory, File, VirtualFileSystem},
+    virtual_file_system::{Directory, File},
 };
 use xila_network_control::read_when_free;
 
@@ -108,15 +108,14 @@ fn read_routes(interface: &str, file: &mut File<'_>) -> Result<String, Kind> {
     Ok(lines)
 }
 
-async fn show_routes(
-    context: &mut CommandContext<'_>,
-    virtual_file_system: &VirtualFileSystem,
-    task: xila::task::TaskIdentifier,
-) -> crate::Result<()> {
-    let mut directory = Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES)
-        .await
-        .map_err(Error::FailedToOpenDirectory)?;
-
+/// Returns the next entry of `/devices/network` that the user may open.
+/// An entry that refuses the opening with [`Kind::PermissionDenied`] (such as
+/// a client device restricted to root) is skipped; each other error stops the
+/// command.
+async fn next_device(
+    context: &CommandContext<'_>,
+    directory: &mut Directory<'_>,
+) -> crate::Result<Option<(String, File<'static>)>> {
     while let Some(entry) = directory
         .read()
         .await
@@ -126,10 +125,24 @@ async fn show_routes(
             continue;
         }
 
-        let mut file = open_interface::<false>(context, &entry.name).await?;
+        match open_interface::<false>(context, &entry.name).await {
+            Ok(file) => return Ok(Some((entry.name, file))),
+            Err(Error::FailedToOpenFile(Kind::PermissionDenied)) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(None)
+}
+
+async fn show_routes(
+    context: &mut CommandContext<'_>,
+    directory: &mut Directory<'_>,
+) -> crate::Result<()> {
+    while let Some((name, mut file)) = next_device(context, directory).await? {
         let mut lines = String::new();
         read_when_free(&mut || {
-            lines = read_routes(&entry.name, &mut file)?;
+            lines = read_routes(&name, &mut file)?;
             Ok(())
         })
         .await
@@ -157,26 +170,11 @@ fn read_addresses(file: &mut File<'_>) -> Result<String, Kind> {
 
 async fn show_address(
     context: &mut CommandContext<'_>,
-    virtual_file_system: &VirtualFileSystem,
-    task: xila::task::TaskIdentifier,
+    directory: &mut Directory<'_>,
 ) -> crate::Result<()> {
-    let mut directory = Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES)
-        .await
-        .map_err(Error::FailedToOpenDirectory)?;
-
     let mut index = 1;
 
-    while let Some(entry) = directory
-        .read()
-        .await
-        .map_err(Error::FailedToReadDirectoryEntry)?
-    {
-        if entry.name == "." || entry.name == ".." {
-            continue;
-        }
-
-        let mut file = open_interface::<false>(context, &entry.name).await?;
-
+    while let Some((name, mut file)) = next_device(context, directory).await? {
         let state = match file.control(GET_STATE, &()).await {
             Ok(state) => state,
             // Not an interface, such as the HTTP client devices.
@@ -210,7 +208,7 @@ async fn show_address(
         context
             .write_out_fmt(format_args!(
                 "{}. {} [{}, {}, MTU: {}]\n",
-                index, entry.name, state, status, maximum_transmission_unit
+                index, name, state, status, maximum_transmission_unit
             ))
             .await?;
         if let Some([a, b, c, d, e, f]) = hardware_address {
@@ -239,7 +237,7 @@ async fn show_address(
 #[cfg(feature = "static-address")]
 async fn configure_address<'a>(
     context: &mut CommandContext<'_>,
-    virtual_file_system: &VirtualFileSystem,
+    virtual_file_system: &xila::virtual_file_system::VirtualFileSystem,
     task: xila::task::TaskIdentifier,
     arguments: &[&'a str],
 ) -> crate::Result<(), crate::Error<'a>> {
@@ -328,10 +326,18 @@ pub(super) async fn execute<'a>(
         "address" | "a" if !arguments.is_empty() => {
             configure_address(context, virtual_file_system, task, &arguments).await?
         }
-        "address" | "a" => show_address(context, virtual_file_system, task).await?,
         #[cfg(feature = "static-address")]
         "route" | "r" if !arguments.is_empty() => return Err(crate::Error::InvalidOption),
-        "route" | "r" => show_routes(context, virtual_file_system, task).await?,
+        "address" | "a" | "route" | "r" => {
+            let mut directory = Directory::open(virtual_file_system, task, Path::NETWORK_DEVICES)
+                .await
+                .map_err(Error::FailedToOpenDirectory)?;
+            if matches!(command, "address" | "a") {
+                show_address(context, &mut directory).await?
+            } else {
+                show_routes(context, &mut directory).await?
+            }
+        }
         _ => return Err(crate::Error::InvalidOption),
     }
 
