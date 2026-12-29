@@ -142,7 +142,8 @@ async fn fill_disk(filesystem: &VirtualFileSystem, task: task::TaskIdentifier, p
         }
     }
     assert_eq!(failure, Some(Kind::NoSpace));
-    filler.close(filesystem).await.unwrap();
+    // The volume did not get the last block.
+    assert_eq!(filler.close(filesystem).await, Err(Kind::InputOutput));
 }
 
 /// Start Text Editor with `path` as its argument.

@@ -176,7 +176,6 @@ async fn write_and_type(context: &'static ExecutableContext, key: u8) {
         16,
         xila::file_system::StateFlags::from_bits_truncate(0),
     )
-    .await
     .unwrap();
 
     let type_key = async {

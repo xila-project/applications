@@ -87,7 +87,6 @@ mod conformance_wamr {
             .unwrap();
         let (reader, _writer) =
             File::create_unnamed_pipe(guest.vfs, 64, xila::file_system::StateFlags::empty())
-                .await
                 .unwrap();
         let file = reader.into_synchronous_file();
         let mut wasi = WasiContext {

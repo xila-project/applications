@@ -67,6 +67,7 @@ ed25519-dalek = { version = "3.0", default-features = false }
 testing = { workspace = true }
 testing_support = { workspace = true }
 critical-section = { workspace = true, features = ["std"] }
+little_fs = { workspace = true, features = ["test_harness"] }
 task = { workspace = true, features = ["test_harness"] }
 # Without it, the launcher refuses every ELF file, so the launch test could not run.
 xila = { workspace = true, features = ["native-dev"] }

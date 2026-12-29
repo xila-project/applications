@@ -303,7 +303,6 @@ impl Shell {
                     PIPE_BYTES,
                     StateFlags::from_bits_truncate(0),
                 )
-                .await
                 .map_err(Error::FailedToOpenFile)?;
                 standard.standard_out = writer;
                 input = Some(reader);

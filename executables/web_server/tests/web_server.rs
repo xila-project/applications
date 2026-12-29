@@ -84,9 +84,7 @@ async fn start_without_network() -> Service {
     mount_executables!(context, files, task, &[(EXECUTABLE, WebServer)])
         .await
         .unwrap();
-    let (error, writer) = File::create_unnamed_pipe(files, 512, StateFlags::NonBlocking)
-        .await
-        .unwrap();
+    let (error, writer) = File::create_unnamed_pipe(files, 512, StateFlags::NonBlocking).unwrap();
     let (input, output, _) = standard.split();
     let standard = Standard::new(context, input, output, writer);
     // The service runs until the end of the test.
