@@ -6,6 +6,7 @@ use xila::{
 };
 
 use super::{CommandContext, Options, paths::resolve_path};
+use crate::execution::write_all;
 
 #[derive(GetArgs)]
 #[command(name = "cp", about = "Copy a file to a destination path or directory.")]
@@ -83,19 +84,4 @@ pub(super) async fn execute<'a>(
         .close(virtual_file_system)
         .await
         .map_err(Error::FailedToWriteFile)
-}
-
-async fn write_all(file: &mut File<'_>, buffer: &[u8]) -> Result<()> {
-    let mut offset = 0;
-    while offset < buffer.len() {
-        let written = file
-            .write(&buffer[offset..])
-            .await
-            .map_err(Error::FailedToWriteFile)?;
-        if written == 0 {
-            return Err(Error::FailedToWriteFile(xila::io_error::Kind::WriteZero));
-        }
-        offset += written;
-    }
-    Ok(())
 }
