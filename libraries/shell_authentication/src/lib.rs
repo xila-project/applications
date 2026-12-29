@@ -335,11 +335,9 @@ pub fn refusal(error: authentication::Error) -> authentication::Error {
     match error {
         Error::InvalidPassword
         | Error::LoginDisabled
-        | Error::FailedToGetUserFilePath
-        | Error::FailedToOpenUserFile(io_error::Kind::NotFound)
-        | Error::FailedToGetUserIdentifier(users::Error::InvalidUserIdentifier) => {
-            Error::InvalidPassword
-        }
+        | Error::InvalidUserName
+        | Error::FileSystem(io_error::Kind::NotFound)
+        | Error::Users(users::Error::InvalidUserIdentifier) => Error::InvalidPassword,
         error => error,
     }
 }

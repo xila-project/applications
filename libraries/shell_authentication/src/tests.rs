@@ -166,7 +166,7 @@ fn network_failures_do_not_refuse_the_console() {
 fn each_refusal_of_a_password_has_one_derivation() {
     use authentication::Error;
     for error in [
-        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
+        Error::FileSystem(io_error::Kind::NotFound),
         Error::LoginDisabled,
         Error::PasswordNotSet,
     ] {
@@ -183,9 +183,9 @@ fn each_refusal_shows_one_error() {
     for error in [
         Error::InvalidPassword,
         Error::LoginDisabled,
-        Error::FailedToGetUserFilePath,
-        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
-        Error::FailedToGetUserIdentifier(users::Error::InvalidUserIdentifier),
+        Error::InvalidUserName,
+        Error::FileSystem(io_error::Kind::NotFound),
+        Error::Users(users::Error::InvalidUserIdentifier),
     ] {
         assert!(matches!(refusal(error), Error::InvalidPassword));
     }
@@ -195,8 +195,8 @@ fn each_refusal_shows_one_error() {
     ));
     // Another password does not repair the storage.
     assert!(matches!(
-        refusal(Error::FailedToOpenUserFile(io_error::Kind::InputOutput)),
-        Error::FailedToOpenUserFile(io_error::Kind::InputOutput)
+        refusal(Error::FileSystem(io_error::Kind::InputOutput)),
+        Error::FileSystem(io_error::Kind::InputOutput)
     ));
 }
 

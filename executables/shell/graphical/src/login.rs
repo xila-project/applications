@@ -685,9 +685,7 @@ impl Login {
             move |task| async move {
                 // The account can have a new name since the start of the session.
                 let name = context.users_manager.get_user_name(user).map_err(|error| {
-                    LoginError::Authentication(AuthenticationError::FailedToGetUserIdentifier(
-                        error,
-                    ))
+                    LoginError::Authentication(AuthenticationError::Users(error))
                 })?;
                 let authentication_context = authentication::Context {
                     virtual_file_system: context.virtual_file_system,
