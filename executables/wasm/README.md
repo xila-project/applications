@@ -681,7 +681,6 @@ such as fs-verity.
 
 ## Design decisions
 
-- [0001. Run WebAssembly guests with Wasmi](../../documentation/decisions/0001-run-guests-with-wasmi.md) (superseded by 0047)
 - [0047. Run WebAssembly guests with the WAMR classic interpreter by default](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md)
 - [0002. Keep the Wasm runtime and the guest API in Applications](../../documentation/decisions/0002-wasm-runtime-and-guest-api-in-applications.md)
 - [0003. Let each application own its launcher shortcut](../../documentation/decisions/0003-app-owned-launcher-shortcuts.md)
@@ -690,8 +689,6 @@ such as fs-verity.
 - [0008. Write the accepted WebAssembly feature set out in the engine, and meter execution with fuel](../../documentation/decisions/0008-explicit-engine-feature-set-and-fuel.md)
 - [0009. Never start a guest with a granted identity](../../documentation/decisions/0009-no-granted-identity-for-guests.md)
 - [0010. Release the WebAssembly source bytes after compilation](../../documentation/decisions/0010-release-source-bytes-after-compilation.md)
-- [0011. Offer lazy translation with free translation fuel](../../documentation/decisions/0011-lazy-translation-option.md) (superseded by 0045)
-- [0013. Link guests with byte-sized memory pages and a 32 KiB stack](../../documentation/decisions/0013-byte-pages-and-32kib-stack.md) (superseded by 0037)
 - [0014. Shrink release guests with a size profile and wasm-opt](../../documentation/decisions/0014-size-profile-and-wasm-opt.md)
 - [0015. Reserve one linear memory block per guest](../../documentation/decisions/0015-one-memory-block-per-guest.md)
 - [0018. Apache-2.0 licence with the crate manifest as single source](../../documentation/decisions/0018-apache-2-0-licence-with-manifest-single-source.md)
@@ -753,7 +750,7 @@ targets. Its interpreter variant and page support come from the SDK features.
 
 ## WAMR classic engine
 
-See [decision 0040](../../documentation/decisions/0040-evaluate-wamr-classic-for-small-targets.md) (the evaluated proposal) and [decision 0047](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md) (the default).
+See [decision 0047](../../documentation/decisions/0047-run-guests-with-wamr-classic-by-default.md) (the default).
 
 Build Calculator with `--target wasm32-wasip1`. Both engines provide
 `xila_v1.graphics_call`, so one Calculator package works on both.

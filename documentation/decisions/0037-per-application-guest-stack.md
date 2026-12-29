@@ -8,7 +8,7 @@
 
 ## Context
 
-[Record 0013](0013-byte-pages-and-32kib-stack.md) linked every bundled WebAssembly guest with 1-byte linear memory pages and a shared 32 KiB stack (`-zstack-size=32768`). The stack sits first in linear memory, so every running guest reserves 32 KiB of linear memory for it.
+Record 0013 (2026-11-24, [applications#192](https://github.com/xila-project/applications/pull/192)) linked every bundled WebAssembly guest with 1-byte linear memory pages and a shared 32 KiB stack (`-zstack-size=32768`), reducing initial linear memory across the seven guests of that date from 983,040 B to 452,848 B (24 to 68 percent per guest; Synth 131,072 B to 41,328 B). The stack sits first in linear memory, so every running guest reserves 32 KiB of linear memory for it.
 
 Only Calculator needs that much stack. Its parser allows 32 levels of nesting, which uses between 16 and 20 KiB of stack. Every other bundled guest with host tests stayed at or below 11.3 KiB. On boards without PSRAM, the per-guest linear memory limit is 96 KiB (Platforms #250), so 16 KiB of unused stack takes one sixth of a guest's memory budget.
 
@@ -47,6 +47,6 @@ Any guest whose call chain grows beyond 12 KiB must raise its stack size argumen
 ## References
 
 - [applications#399](https://github.com/xila-project/applications/issues/399)
-- [Record 0013](0013-byte-pages-and-32kib-stack.md)
+- 0013. Link guests with byte-sized memory pages and a 32 KiB stack (superseded by 0037; see the index)
 - `tools/wasm_guest_build/src/lib.rs`
 - `executables/wasm/README.md` section "Guest linear memory"
