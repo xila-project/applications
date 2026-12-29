@@ -1,9 +1,7 @@
 use crate::{Error, Result};
-use alloc::borrow::ToOwned;
 use getargs::Arg;
-use xila::file_system::{Path, PathOwned};
 
-use super::CommandContext;
+use super::{CommandContext, paths::resolve_path};
 
 pub(super) async fn execute<'a>(
     context: &mut impl CommandContext,
@@ -19,7 +17,7 @@ pub(super) async fn execute<'a>(
                 return Ok(());
             }
             Arg::Positional(path) => {
-                let path = resolve_path(context.current_directory(), path)?;
+                let path = resolve_path(context.current_directory(), path)?.canonicalize();
                 context
                     .executable_context()
                     .virtual_file_system
@@ -47,49 +45,4 @@ pub(super) struct RealpathArguments;
 impl RealpathArguments {
     pub const HELP: &'static str =
         "Usage: realpath PATH...\nPrint canonical paths for existing files and directories.";
-}
-
-fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {
-    let path = Path::from_str(path);
-    if !path.is_valid() {
-        return Err(Error::InvalidPath);
-    }
-
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        base.to_owned().join(path).ok_or(Error::FailedToJoinPath)?
-    };
-
-    Ok(path.canonicalize())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::resolve_path;
-    use xila::file_system::Path;
-
-    #[test]
-    fn resolves_and_canonicalizes_relative_and_absolute_paths() {
-        let base = Path::from_str("/home/user");
-
-        assert_eq!(
-            resolve_path(base, "../docs/./readme").unwrap().as_str(),
-            "/home/docs/readme"
-        );
-        assert_eq!(resolve_path(base, "/tmp/../var").unwrap().as_str(), "/var");
-        assert_eq!(resolve_path(base, "/../b").unwrap().as_str(), "/b");
-        assert_eq!(resolve_path(base, "/../../tmp").unwrap().as_str(), "/tmp");
-        assert_eq!(
-            resolve_path(Path::from_str("/"), "../../tmp")
-                .unwrap()
-                .as_str(),
-            "/tmp"
-        );
-    }
-
-    #[test]
-    fn rejects_invalid_paths() {
-        assert!(resolve_path(Path::from_str("/home"), "bad?name").is_err());
-    }
 }

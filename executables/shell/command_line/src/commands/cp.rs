@@ -5,7 +5,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(name = "cp", about = "Copy a file to a destination path or directory.")]
@@ -21,8 +21,8 @@ pub(super) async fn execute<'a>(
         source,
         destination,
     } = CopyArguments::parse(options)?;
-    let source = resolve_path(context, source)?;
-    let mut destination = resolve_path(context, destination)?;
+    let source = resolve_path(context.current_directory(), source)?;
+    let mut destination = resolve_path(context.current_directory(), destination)?;
     let virtual_file_system = context.executable_context().virtual_file_system;
     let task = context.task_id();
 

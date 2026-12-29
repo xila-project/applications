@@ -1,12 +1,8 @@
 use crate::{Error, Result};
-use alloc::borrow::ToOwned;
 use getargs_derive::GetArgs;
-use xila::{
-    file_system::{AccessFlags, Path},
-    virtual_file_system::File,
-};
+use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::CommandContext;
+use super::{CommandContext, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "wc", about = "Count characters, words and lines.")]
@@ -33,22 +29,6 @@ struct Counts {
 struct CountState {
     current_line_length: usize,
     in_word: bool,
-}
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    path: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(path);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
 }
 
 fn update_counts(counts: &mut Counts, state: &mut CountState, byte: u8) {
@@ -162,7 +142,7 @@ pub(super) async fn execute<'a>(
     let counts = if arguments.path.is_empty() || arguments.path == "-" {
         count_file(context.standard().input()).await?
     } else {
-        let path = resolve_path(context, arguments.path)?;
+        let path = join_path(context.current_directory(), arguments.path)?;
         let mut file = File::open(
             context.executable_context().virtual_file_system,
             context.task_id(),
@@ -178,77 +158,7 @@ pub(super) async fn execute<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{CountState, Counts, finalize_counts, resolve_path, update_counts};
-    use crate::{Result, commands::CommandContext};
-    use alloc::borrow::ToOwned;
-    use core::fmt;
-    use xila::{
-        executable::Standard,
-        file_system::{Path, PathOwned},
-        task::TaskIdentifier,
-    };
-
-    struct FakeContext {
-        current_directory: PathOwned,
-    }
-
-    impl CommandContext for FakeContext {
-        fn task_id(&self) -> TaskIdentifier {
-            TaskIdentifier::new(1)
-        }
-
-        fn current_directory(&self) -> &Path {
-            &self.current_directory
-        }
-
-        fn set_current_directory(&mut self, directory: PathOwned) {
-            self.current_directory = directory;
-        }
-
-        fn stop(&mut self) {}
-
-        async fn write_out_fmt(&mut self, _arguments: fmt::Arguments<'_>) -> Result<()> {
-            Ok(())
-        }
-
-        async fn write_out(&mut self, _buffer: &[u8]) -> Result<()> {
-            Ok(())
-        }
-
-        async fn write_out_line(&mut self, _buffer: &[u8]) -> Result<()> {
-            Ok(())
-        }
-
-        fn executable_context(&self) -> &'static xila::executable::ExecutableContext {
-            panic!("executable context not needed in this test")
-        }
-
-        fn standard(&mut self) -> &mut Standard<'static> {
-            panic!("standard not needed in this test")
-        }
-    }
-
-    #[test]
-    fn resolve_path_keeps_absolute_path() {
-        let context = FakeContext {
-            current_directory: Path::from_str("/base").to_owned(),
-        };
-
-        let path = resolve_path(&context, "/tmp/file.txt").unwrap();
-
-        assert_eq!(path.as_str(), "/tmp/file.txt");
-    }
-
-    #[test]
-    fn resolve_path_expands_relative_path_from_context() {
-        let context = FakeContext {
-            current_directory: Path::from_str("/base").to_owned(),
-        };
-
-        let path = resolve_path(&context, "file.txt").unwrap();
-
-        assert_eq!(path.as_str(), "/base/file.txt");
-    }
+    use super::{CountState, Counts, finalize_counts, update_counts};
 
     #[test]
     fn update_counts_tracks_words_lines_and_characters() {

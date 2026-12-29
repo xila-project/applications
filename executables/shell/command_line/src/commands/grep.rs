@@ -1,4 +1,3 @@
-use alloc::borrow::ToOwned;
 use core::num::NonZeroUsize;
 use getargs::Options;
 use xila::{
@@ -8,25 +7,9 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::CommandContext;
+use super::{CommandContext, paths::join_path};
 
 const LINE_BUFFER_SIZE: usize = 256;
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    argument: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(argument);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
-}
 
 fn contains(line: &[u8], pattern: &[u8]) -> bool {
     pattern.is_empty()
@@ -119,7 +102,7 @@ pub(super) async fn execute<'a>(
                 .map_err(Error::FailedToReadFile)?;
             search_reader(context, pattern.as_bytes(), &mut input, &mut matched).await?;
         } else {
-            let path = resolve_path(context, argument)?;
+            let path = join_path(context.current_directory(), argument)?;
             search_file(context, &path, pattern.as_bytes(), &mut matched).await?;
         }
     }

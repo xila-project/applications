@@ -6,7 +6,7 @@ use xila::{
     virtual_file_system::File,
 };
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 
 const HELP: &str =
     "Usage: touch FILE...\nCreate missing files and update access and modification times.";
@@ -26,7 +26,7 @@ pub(super) async fn execute<'a>(
     let mut supplied_path = false;
     while let Some(argument) = options.next_positional() {
         supplied_path = true;
-        let path = resolve_path(context, argument)?;
+        let path = resolve_path(context.current_directory(), argument)?;
         let virtual_file_system = context.executable_context().virtual_file_system;
         let file = File::open(
             virtual_file_system,

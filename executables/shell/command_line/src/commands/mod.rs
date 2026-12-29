@@ -36,6 +36,7 @@ mod log;
 #[cfg(feature = "mqtt-command")]
 pub(crate) mod mqtt;
 mod mv;
+mod paths;
 #[cfg(feature = "network")]
 mod ping;
 mod power;

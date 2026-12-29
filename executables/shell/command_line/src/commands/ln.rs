@@ -3,7 +3,7 @@ use alloc::vec;
 use getargs_derive::{Error as ArgumentError, GetArgs};
 use xila::file_system::Path;
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 
 const HELP: &str = "Usage: ln TARGET LINK\nCreate a symbolic link.";
 
@@ -26,7 +26,7 @@ pub(super) async fn link<'a>(
         _ => return Err(Error::InvalidOption),
     }
     let LinkArguments { target, link } = LinkArguments::parse(options)?;
-    let link = resolve_path(context, link)?;
+    let link = resolve_path(context.current_directory(), link)?;
     context
         .executable_context()
         .virtual_file_system
@@ -54,7 +54,7 @@ pub(super) async fn read_link<'a>(
     if options.next_positional().is_some() {
         return Err(Error::InvalidNumberOfArguments);
     }
-    let path = resolve_path(context, path)?;
+    let path = resolve_path(context.current_directory(), path)?;
     let mut target = vec![0; 4096];
     let length = context
         .executable_context()

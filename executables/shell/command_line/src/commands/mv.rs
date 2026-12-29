@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -21,8 +21,8 @@ pub(super) async fn execute<'a>(
         source,
         destination,
     } = MoveArguments::parse(options)?;
-    let source = resolve_path(context, source)?;
-    let destination = resolve_path(context, destination)?;
+    let source = resolve_path(context.current_directory(), source)?;
+    let destination = resolve_path(context.current_directory(), destination)?;
 
     context
         .executable_context()

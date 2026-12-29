@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use getargs_derive::GetArgs;
 use xila::file_system::Permissions;
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 
 #[derive(GetArgs)]
 #[command(
@@ -31,7 +31,7 @@ pub(super) async fn execute<'a>(
 ) -> Result<(), crate::Error<'a>> {
     let ChmodArguments { mode, path } = ChmodArguments::parse(options)?;
     let permissions = parse_mode(mode)?;
-    let path = resolve_path(context, path)?;
+    let path = resolve_path(context.current_directory(), path)?;
     context
         .executable_context()
         .virtual_file_system
@@ -241,7 +241,7 @@ mod filesystem_tests {
             Permissions::NONE
         );
         assert_eq!(
-            resolve_path(&context, "./directory").unwrap(),
+            resolve_path(context.current_directory(), "./directory").unwrap(),
             Path::from_str("/chmod_test/directory").to_owned()
         );
     }

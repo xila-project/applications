@@ -1,4 +1,3 @@
-use alloc::borrow::ToOwned;
 use getargs::Options;
 use xila::{
     file_system::{AccessFlags, Path},
@@ -7,23 +6,7 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::CommandContext;
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    argument: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(argument);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
-}
+use super::{CommandContext, paths::join_path};
 
 async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) -> Result<()> {
     let virtual_file_system = &context.executable_context().virtual_file_system;
@@ -64,7 +47,7 @@ pub(super) async fn execute<'a>(
         if argument == "-" {
             copy_input(context).await?;
         } else {
-            let path = resolve_path(context, argument)?;
+            let path = join_path(context.current_directory(), argument)?;
             read_file_and_write(context, &path).await?;
         }
     }

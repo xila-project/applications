@@ -17,7 +17,7 @@ use xila::{
     file_system::AccessFlags, internationalization::t, io_error::Kind, virtual_file_system::File,
 };
 
-use super::{CommandContext, directory::resolve_path};
+use super::{CommandContext, paths::resolve_path};
 use crate::{Error, SIGNAL_POLL_INTERVAL, sudo::wipe};
 
 /// The identifier of the only command that needs a result.
@@ -174,7 +174,7 @@ async fn read_password<C: CommandContext>(
         // A password has at most 255 bytes. The buffer does not move and leaves
         // no copy behind if the file has at most 256 bytes.
         password.reserve_exact(512);
-        let path = resolve_path(context, path)?;
+        let path = resolve_path(context.current_directory(), path)?;
         let result = File::read_from_path(
             context.executable_context().virtual_file_system,
             context.task_id(),

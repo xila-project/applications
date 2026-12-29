@@ -1,12 +1,9 @@
 use crate::{Error, Result};
-use alloc::{borrow::ToOwned, vec::Vec};
+use alloc::vec::Vec;
 use getargs_derive::GetArgs;
-use xila::{
-    file_system::{AccessFlags, Path},
-    virtual_file_system::File,
-};
+use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::CommandContext;
+use super::{CommandContext, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "tail", about = "Print the last lines of a file.")]
@@ -14,22 +11,6 @@ pub(super) struct TailArguments<'a> {
     path: &'a str,
     #[arg(short = 'n', long = "lines", default_value_t = 10)]
     lines: usize,
-}
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    path: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(path);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
 }
 
 fn trim_to_last_lines(buffer: &mut Vec<u8>, lines_to_keep: usize) {
@@ -93,7 +74,7 @@ pub(super) async fn execute<'a>(
     options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), crate::Error<'a>> {
     let TailArguments { path, lines } = TailArguments::parse(options)?;
-    let path = resolve_path(context, path)?;
+    let path = join_path(context.current_directory(), path)?;
 
     let file = File::open(
         context.executable_context().virtual_file_system,
