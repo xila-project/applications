@@ -18,7 +18,7 @@ file-types = []
 
 [dependencies]
 miniserde = { workspace = true }
-xila = { workspace = true }
+xila = { workspace = true, default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 device = { workspace = true }
