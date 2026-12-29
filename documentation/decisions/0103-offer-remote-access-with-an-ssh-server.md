@@ -1,6 +1,6 @@
 # 0103. Offer remote access with an SSH server
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Source: [issue 535](https://github.com/xila-project/applications/issues/535)
 - Crates: `xila-secure-shell-server`, `xila-shell-authentication`

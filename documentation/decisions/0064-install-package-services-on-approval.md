@@ -1,6 +1,6 @@
 # 0064. Install package services only on approval
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Source: Recorded ([Issue 539](https://github.com/xila-project/applications/issues/539))
 - Crates: xila-package-application

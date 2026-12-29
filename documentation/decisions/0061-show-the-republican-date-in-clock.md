@@ -1,6 +1,6 @@
 # 0061. Show the French Republican date in Clock
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Source: Recorded ([Issue 663](https://github.com/xila-project/applications/issues/663))
 - Crates: xila-clock

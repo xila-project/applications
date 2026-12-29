@@ -1,6 +1,6 @@
 # 0108. Describe each shell command in one table entry
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
 - Source: Recorded ([Workspace issue 21](https://github.com/xila-project/workspace/issues/21), item 24)
 - Crates: xila-command-line-shell

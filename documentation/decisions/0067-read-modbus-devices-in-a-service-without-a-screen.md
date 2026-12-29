@@ -1,6 +1,6 @@
 # 0067. Read Modbus devices in a service without a screen
 
-- Status: Proposed. Decision [0081](0081-confirm-the-values-of-the-mqtt-services.md) adds the confirmation of the values.
+- Status: Accepted. Decision [0081](0081-confirm-the-values-of-the-mqtt-services.md) adds the confirmation of the values.
 - Date: 2026-12-24
 - Source: Recorded ([Issue 635](https://github.com/xila-project/applications/issues/635))
 - Crates: xila-modbus-mqtt

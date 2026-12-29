@@ -1,6 +1,6 @@
 # 0062. Free the terminal behind a small device node
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Source: Recorded ([Issue 641](https://github.com/xila-project/applications/issues/641))
 - Crates: xila-terminal

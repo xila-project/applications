@@ -1,6 +1,6 @@
 # 0082. Follow a fleet list in the package installer
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded (https://github.com/xila-project/package_manager/issues/204)
 - Crates: xila-package-application

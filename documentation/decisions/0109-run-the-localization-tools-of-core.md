@@ -1,6 +1,6 @@
 # 0109. Run the localization tools of the locked Core revision
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
 - Source: Recorded (https://github.com/xila-project/workspace/issues/21)
 - Crates: all with a `locales/` directory

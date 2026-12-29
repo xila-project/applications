@@ -1,6 +1,6 @@
 # 0077. Bind code store entries to package transactions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Applications #489](https://github.com/xila-project/applications/issues/489), [Core #689](https://github.com/xila-project/core/issues/689))
 - Crates: `xila-package-application`

@@ -1,6 +1,6 @@
 # 0076. Keep rare graphical shell steps in blocks of their own
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Issue 547](https://github.com/xila-project/applications/issues/547))
 - Crates: xila-graphical-shell, xila-settings

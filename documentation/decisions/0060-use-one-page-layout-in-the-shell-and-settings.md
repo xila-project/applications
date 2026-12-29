@@ -1,6 +1,6 @@
 # 0060. Use one page layout in the shell and Settings
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Source: [core#1399](https://github.com/xila-project/core/issues/1399)
 - Crates: `xila-graphical-shell`, `xila-settings`

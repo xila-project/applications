@@ -1,6 +1,6 @@
 # 0054. Lay out applications for compact displays
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: [Issue 558](https://github.com/xila-project/applications/issues/558)
 - Crates: `xila-wasm` (guest `layout` module), `xila-graphical-shell` and the graphical applications

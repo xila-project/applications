@@ -1,6 +1,6 @@
 # 0071. Give each output of the Sensor Node a safe state
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Source: Recorded ([Issue 672](https://github.com/xila-project/applications/issues/672))
 - Crates: xila-sensor-node

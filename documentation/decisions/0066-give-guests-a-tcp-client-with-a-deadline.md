@@ -1,6 +1,6 @@
 # 0066. Give guests a TCP client with a deadline
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Source: Recorded ([Issue 635](https://github.com/xila-project/applications/issues/635))
 - Crates: xila-wasm

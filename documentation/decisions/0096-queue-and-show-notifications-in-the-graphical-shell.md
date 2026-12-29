@@ -1,6 +1,6 @@
 # 0096. Queue and show notifications in the graphical shell
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: [Core issue 1292](https://github.com/xila-project/core/issues/1292)
 - Crates: `xila-graphical-shell`

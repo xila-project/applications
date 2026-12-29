@@ -1,6 +1,6 @@
 # 0056. Show the desk on a tap on the home indicator
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 - Source: [Issue 576](https://github.com/xila-project/applications/issues/576)
 - Crates: `xila-graphical-shell`

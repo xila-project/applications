@@ -1,6 +1,6 @@
 # 0053. Report application failures on the desk
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 - Source: [Issue 533](https://github.com/xila-project/applications/issues/533)
 - Crate: xila-graphical-shell
