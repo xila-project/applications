@@ -239,12 +239,14 @@ impl UpgradeTest {
     }
 
     /// Create an entry without attributes, as an older Core did after a power cut.
-    fn create_incomplete(&self, path: &str, directory: bool) {
+    async fn create_incomplete(&self, path: &str, directory: bool) {
         let filesystem = little_fs::FileSystem::new(self.disk, Self::options()).unwrap();
         let content = (!directory).then_some(&[][..]);
         filesystem
             .create_entry_without_attributes(Path::from_str(path), content)
             .unwrap();
+        let problem = self.restart().await.vfs.get_statistics(&path).await.err();
+        assert_eq!(problem, Some(Kind::MissingAttribute));
     }
 
     /// A device that restarted after an upgrade stopped between its renames.
@@ -386,14 +388,14 @@ async fn entries_without_attributes_do_not_stop_a_recovery() {
             .await
             .unwrap();
         for path in [".incoming-a", ".incoming-b/executables"] {
-            test.create_incomplete(&LAYOUT.bundle(path), true);
+            test.create_incomplete(&LAYOUT.bundle(path), true).await;
         }
         for path in [
             &LAYOUT.bundle(".incoming-b/file"),
             &format!("{}.new", transaction::JOURNAL),
             &format!("{}.new", LAYOUT.origin(NAME)),
         ] {
-            test.create_incomplete(path, false);
+            test.create_incomplete(path, false).await;
         }
         let mut device = test.restart().await;
         recover(&mut device).await;
@@ -417,7 +419,7 @@ async fn an_origin_without_attributes_is_refused() {
             .remove(device.task, Path::from_str(&path))
             .await
             .unwrap();
-        test.create_incomplete(incomplete, false);
+        test.create_incomplete(incomplete, false).await;
 
         let mut device = test.restart().await;
         let other = signer(2);
@@ -444,7 +446,7 @@ async fn an_origin_without_attributes_is_refused() {
         .remove(device.task, Path::from_str(&path))
         .await
         .unwrap();
-    test.create_incomplete(&path, false);
+    test.create_incomplete(&path, false).await;
     device = test.restart().await;
     package(&mut device.standard, &["remove", NAME])
         .await
