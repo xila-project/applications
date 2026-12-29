@@ -25,8 +25,8 @@ use executable::{
     is_execute_allowed, mount_executables,
 };
 use file_system::{
-    AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations,
-    Path, Permissions, Position, Size, Special,
+    AccessFlags, CreateFlags, DirectBaseOperations, DirectCharacterDevice, Flags, MemoryDevice,
+    MountOperations, Path, Permissions, Position, Size, Special,
     character_device::{GET_TERMINAL_ATTRIBUTES, TerminalAttributes},
 };
 use sha2::{Digest, Sha256};
@@ -1283,6 +1283,60 @@ async fn read_rejects_devices_pipes_and_directories() {
         );
     }
     assert_eq!(answers[4], Response::Done);
+}
+
+#[task::test]
+async fn a_full_storage_has_its_own_failure_code() {
+    let (context, task) = initialize().await;
+    let file_system = context.virtual_file_system;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    let small = little_fs::FileSystem::new_format(
+        MemoryDevice::<512>::new_static(1024 * 32),
+        little_fs::Options::new(256),
+    )
+    .unwrap();
+    file_system
+        .mount_file_system(small, "/transfer-test", task)
+        .await
+        .unwrap();
+    let data = [7; MAXIMUM_DATA];
+    let blocks = 128;
+    let mut messages = vec![Message::WriteBegin {
+        path: "/transfer-test/large",
+        size: (blocks * MAXIMUM_DATA) as u64,
+        mode: None,
+    }];
+    messages.extend((0..blocks).map(|_| Message::WriteData { data: &data }));
+    messages.extend([
+        Message::List {
+            path: "/transfer-test",
+        },
+        Message::End,
+    ]);
+    let (status, output) = transfer(context, task, &["serve"], &frames(&messages)).await;
+    assert_eq!(status, 0);
+    let answers = responses(&output);
+    let codes: Vec<_> = answers
+        .iter()
+        .filter_map(|answer| match answer {
+            Response::Failure(code, _) => Some(*code),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(codes[0], FailureCode::NoSpace);
+    // The write is over: the requests after it are out of order.
+    assert!(codes.len() > 1);
+    assert!(
+        codes[1..]
+            .iter()
+            .all(|code| *code == FailureCode::InvalidRequest)
+    );
+    // The partial file is removed.
+    assert!(
+        !answers
+            .iter()
+            .any(|answer| matches!(answer, Response::Entry(name) if name.starts_with("large")))
+    );
 }
 
 #[task::test]

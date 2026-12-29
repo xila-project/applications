@@ -400,6 +400,7 @@ fn failure_code(error: io_error::Kind) -> FailureCode {
     match error {
         io_error::Kind::NotFound => FailureCode::NotFound,
         io_error::Kind::PermissionDenied => FailureCode::PermissionDenied,
+        io_error::Kind::NoSpace => FailureCode::NoSpace,
         _ => FailureCode::Failed,
     }
 }

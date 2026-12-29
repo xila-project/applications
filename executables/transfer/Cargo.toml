@@ -72,6 +72,7 @@ zeroize = { workspace = true, optional = true }
 authentication = { workspace = true }
 drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
 console_protocol = { workspace = true, features = ["debugging"] }
+little_fs = { workspace = true }
 graphics = { workspace = true, features = ["headless_screen"] }
 device = { workspace = true }
 memory_file_system = { package = "xila-memory-file-system", git = "https://github.com/xila-project/core", branch = "main" }
