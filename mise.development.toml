@@ -32,3 +32,5 @@ extends = "dev:rust-wasi"
 
 [tasks."localization:lint"]
 tools.node = "{{ vars.node_version }}"
+# The task reads the tools of Core from the checkout that Cargo makes.
+tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }

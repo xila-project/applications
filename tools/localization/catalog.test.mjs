@@ -1,10 +1,13 @@
-import { localeCategories, pluralPlaceholdersMatch, pluralRoot } from "./plural.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { flattenCatalog, frenchTypographyIssues } from "./catalog.mjs";
+import { importCore } from "./core.mjs";
+
+// The tests of the tools are in Core. They also run on the catalogs of Core.
+await importCore("tools/localization/catalog.test.mjs");
+const { flattenCatalog } = await importCore("tools/localization/catalog.mjs");
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
@@ -44,37 +47,7 @@ function inflate(flat) {
   return nested;
 }
 
-test("flat, nested and mixed catalogs resolve to the same dotted keys", () => {
-  const mixed = {
-    menu: { actions: { save: "Save" }, "actions.cancel": "Cancel" },
-    "menu.title": "Menu",
-    items: { one: "One item", other: "{count} items" },
-  };
-  assert.deepEqual(
-    { ...flattenCatalog(mixed) },
-    {
-      "menu.actions.save": "Save",
-      "menu.actions.cancel": "Cancel",
-      "menu.title": "Menu",
-      "items.one": "One item",
-      "items.other": "{count} items",
-    },
-  );
-});
-
-test("rejects ambiguous keys which repository localization could silently merge", () => {
-  assert.throws(
-    () => flattenCatalog({ a: { b: "first" }, "a.b": "second" }),
-    /duplicate translation key/,
-  );
-  assert.throws(
-    () => flattenCatalog({ a: "parent", "a.b": "child" }),
-    /translation path collision/,
-  );
-  assert.throws(() => flattenCatalog([]), /expected a translation JSON object/);
-});
-
-test("all Xila locale files are nested and round-trip without changing messages", () => {
+test("all application locale files are nested and round-trip without changing messages", () => {
   const catalogs = ["executables", "libraries"].flatMap((directory) =>
     findCatalogs(path.join(ROOT, directory)),
   );
@@ -118,109 +91,6 @@ test("all Xila locale files are nested and round-trip without changing messages"
   assert.deepEqual([...unconverted].sort(), [], "Remaining flat catalogs");
 });
 
-test("French typography accepts no-break spaces, ’ and « » and skips placeholders", () => {
-  for (const value of [
-    "Erreur\u00a0: {arg0}",
-    "Alarme\u00a0! ",
-    "Répéter\u00a0; aucun",
-    "Impossible de résoudre «\u00a0{arg1}\u00a0»",
-    "Erreur\u00a0: {arg0:?}",
-    "Il est 12:30 sur http://exemple.fr",
-    "Durée\u00a0: {count, plural, one {# s} other {# s : x}}",
-    "Vérifier l’état",
-  ]) {
-    assert.deepEqual(frenchTypographyIssues(value), [], value);
-  }
-});
-
-test("French typography rejects plain spaces, missing spaces and straight apostrophes", () => {
-  for (const value of [
-    "Erreur : {arg0}",
-    "Erreur: {arg0}",
-    "Erreur\u202f: {arg0}",
-    "Alarme ! ",
-    "Répéter ; aucun",
-    "«{arg1}»",
-    "« {arg1} »",
-    "L'erreur",
-    'Dit "oui"',
-    "Quoi\u202f?",
-  ]) {
-    assert.notDeepEqual(frenchTypographyIssues(value), [], value);
-  }
-});
-
-test("French typography checks punctuation before placeholders and in punctuation groups", () => {
-  for (const value of ["Erreur:{arg0}", "Quoi?!", "{arg0}!"]) {
-    assert.ok(
-      frenchTypographyIssues(value).some((issue) =>
-        issue.startsWith("missing"),
-      ),
-      value,
-    );
-  }
-  for (const value of [
-    "Erreur\u00a0:{arg0}",
-    "Quoi\u00a0?!",
-    "{h}:{m}",
-    "12:30",
-  ]) {
-    assert.deepEqual(frenchTypographyIssues(value), [], value);
-  }
-});
-
-test("French typography skips straight quotes inside backtick code spans", () => {
-  assert.deepEqual(frenchTypographyIssues(`Exécuter \`echo 'x' "y"\``), []);
-  assert.notDeepEqual(frenchTypographyIssues(`L'exemple \`echo 'x' \``), []);
-  assert.notDeepEqual(
-    frenchTypographyIssues('Exécuter "echo" puis `echo "x"`'),
-    [],
-  );
-});
-
-test("French typography treats a backtick code span as one word", () => {
-  assert.deepEqual(frenchTypographyIssues("Utilisez `key: value`"), []);
-  assert.deepEqual(frenchTypographyIssues("Exécuter `echo quoi? ici`"), []);
-  // The punctuation after a span follows the French rules.
-  assert.notDeepEqual(frenchTypographyIssues("Exécuter `echo`: ici"), []);
-  // An unclosed backtick does not start a span.
-  assert.notDeepEqual(frenchTypographyIssues("Utilisez `key: value"), []);
-});
-
-test("French typography checks punctuation before closing punctuation", () => {
-  for (const value of [
-    "(facultatif?)",
-    "[oui/non?]",
-    "Vraiment?, dit-il",
-    "Quoi?.",
-    "Voir\u00a0: ici!)",
-    // A raw marker character counts as a placeholder.
-    "Erreur\uE000?",
-  ]) {
-    assert.ok(
-      frenchTypographyIssues(value).some((issue) =>
-        issue.startsWith("missing"),
-      ),
-      value,
-    );
-  }
-  for (const value of [
-    "{h}:{m}:{s}",
-    "std::fs",
-    "C:\\dossier",
-    "page.php?nom=a",
-    "(facultatif\u00a0?)",
-  ]) {
-    assert.deepEqual(frenchTypographyIssues(value), [], value);
-  }
-});
-
-test("French typography stays linear on a long word", () => {
-  const start = performance.now();
-  frenchTypographyIssues("a.".repeat(50000));
-  assert.ok(performance.now() - start < 500);
-});
-
 test("guest_ui_tests.json lists every guest test that reads a catalog", () => {
   const listPath = path.join(ROOT, "tools/localization/guest_ui_tests.json");
   assert.ok(existsSync(listPath), "missing tools/localization/guest_ui_tests.json");
@@ -237,22 +107,4 @@ test("guest_ui_tests.json lists every guest test that reads a catalog", () => {
     .filter(({ source }) => source.includes("localization::"))
     .map(({ file }) => file);
   assert.deepEqual([...listed].sort(), actual.sort());
-});
-
-test("French typography skips URLs and checks the surrounding prose", () => {
-  assert.deepEqual(frenchTypographyIssues("Voir https://xila.dev/?"), []);
-  assert.deepEqual(
-    frenchTypographyIssues("Voir «\u00a0https://xila.dev/a'b;\u00a0»"),
-    [],
-  );
-  assert.notDeepEqual(frenchTypographyIssues("Voir: https://xila.dev/?"), []);
-  assert.notDeepEqual(frenchTypographyIssues("Voir https://xila.dev/? !"), []);
-});
-
-test("checks locale plural categories and plural placeholders", () => {
-  assert.deepEqual(localeCategories("fr"), ["one", "other"]);
-  assert.deepEqual(localeCategories("pl"), ["one", "few", "many", "other"]);
-  assert.equal(pluralRoot("errors.other"), "errors");
-  assert.equal(pluralPlaceholdersMatch("{count} files", "files"), true);
-  assert.equal(pluralPlaceholdersMatch("{count} files", "{n} files"), false);
 });

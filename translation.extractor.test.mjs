@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import extract from "./translation.extractor.mjs";
+import { importCore } from "./tools/localization/core.mjs";
+
+const { default: extract } = await importCore("translation.extractor.mjs");
 
 const clock = "executables/clock/src/interface.rs";
 const shell = "executables/shell/command_line/src/commands/dns.rs";
