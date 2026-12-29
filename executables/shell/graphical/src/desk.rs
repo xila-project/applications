@@ -844,8 +844,8 @@ impl Desk {
                     .filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
                 {
                     let Some(shortcuts) = bundles
-                        .append(&bundle.name)
-                        .and_then(|directory| directory.append("shortcuts"))
+                        .join(&bundle.name)
+                        .and_then(|directory| directory.join("shortcuts"))
                     else {
                         continue;
                     };
@@ -861,7 +861,7 @@ impl Desk {
                         entry.kind == Kind::File
                             && xila_shell_shortcut::is_bundle_shortcut(&entry.name)
                     }) {
-                        let Some(path) = Path::append(&shortcuts, &entry.name) else {
+                        let Some(path) = shortcuts.join(&entry.name) else {
                             continue;
                         };
                         match Shortcut::read_from_path(self.context, &path, &mut buffer).await {

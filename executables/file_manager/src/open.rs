@@ -128,8 +128,8 @@ impl FileManager {
             .ensure_user_application_directories(task, user, "file_manager")
             .await
             .ok()?
-            .append("configuration")?
-            .append(&format!("{package}+{extension}"))
+            .join("configuration")?
+            .join(format!("{package}+{extension}"))
     }
 
     async fn is_chosen(&self, package: &str, extension: &str) -> bool {

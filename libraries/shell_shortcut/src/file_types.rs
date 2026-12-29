@@ -76,10 +76,10 @@ pub async fn find_openers(context: &'static ExecutableContext, path: &str) -> Ve
             for bundle in directory
                 .filter(|entry| entry.kind == Kind::Directory && !entry.name.starts_with('.'))
             {
-                let Some(root) = bundles.append(&bundle.name) else {
+                let Some(root) = bundles.join(&bundle.name) else {
                     continue;
                 };
-                if let Some(shortcuts) = Path::append(&root, "shortcuts") {
+                if let Some(shortcuts) = root.join("shortcuts") {
                     search(
                         context,
                         &shortcuts,
@@ -128,7 +128,7 @@ async fn search(
                 None => entry.name.ends_with(".json"),
             }
     }) {
-        let Some(file) = Path::append(directory, &entry.name) else {
+        let Some(file) = directory.join(&entry.name) else {
             continue;
         };
         let shortcut = Shortcut::read_from_path(context, &file, buffer)

@@ -25,7 +25,7 @@ async fn path(context: &ExecutableContext, task: TaskIdentifier) -> Result<PathO
         .virtual_file_system
         .get_user_home(user)
         .await?
-        .append(FILE_NAME)
+        .join(FILE_NAME)
         .ok_or(Kind::InvalidPath)
 }
 

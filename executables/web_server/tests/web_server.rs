@@ -14,7 +14,7 @@ use embassy_futures::{join::join, select::select};
 use std::time::{Duration, Instant};
 use xila::{
     executable::{self, LinkedRoot, NetworkRights, Standard, linked_executable, mount_executables},
-    file_system::{PathOwned, StateFlags},
+    file_system::StateFlags,
     network::TcpSocket,
     task::{self, TaskIdentifier},
     virtual_file_system::File,
@@ -24,7 +24,7 @@ xila_sys::entry!(web_server::run);
 
 linked_executable!(unsafe WebServer => xila_entry, stack_size = 64 * 1024,
     network = NetworkRights::LISTEN,
-    root = LinkedRoot::read_write(PathOwned::new("/home".into()).unwrap()));
+    root = LinkedRoot::read_write("/home".into()));
 
 const EXECUTABLE: &str = "/applications/executables/web_server";
 const NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";

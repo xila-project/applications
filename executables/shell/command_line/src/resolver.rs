@@ -167,9 +167,9 @@ mod tests {
     #[test]
     fn split_search_path_drops_empty_and_invalid_entries() {
         let entries: alloc::vec::Vec<&Path> =
-            split_search_path(":/a::relative:/bad path:/b:").collect();
+            split_search_path(":/a::relative:/bad\0path:/b c:").collect();
         let names: alloc::vec::Vec<&str> = entries.iter().map(|path| path.as_str()).collect();
-        assert_eq!(names, ["/a", "/b"]);
+        assert_eq!(names, ["/a", "/b c"]);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]

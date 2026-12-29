@@ -1404,6 +1404,15 @@ async fn path_open_grants_only_the_requested_rights() {
 }
 
 #[task::test]
+async fn a_name_can_have_a_space_and_punctuation() {
+    const NAME: &str = "a b:*?\"<>|";
+    let mut guest = Guest::new().await;
+    let fd = guest.open_with(NAME, CREATE, WRITE).unwrap();
+    assert_eq!(guest.write(fd, b"data"), 0);
+    guest.open(NAME, READ).unwrap();
+}
+
+#[task::test]
 async fn path_open_drops_reserved_rights_bits() {
     let mut guest = Guest::new().await;
     let fd = guest

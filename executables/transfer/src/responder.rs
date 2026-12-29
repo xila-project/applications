@@ -451,7 +451,6 @@ fn invalid(text: &str) -> Stop {
 fn absolute(path: &str) -> Answer<&Path> {
     let parsed = Path::from_str(path);
     if !parsed.is_absolute()
-        || !parsed.is_valid()
         || path
             .chars()
             .any(|character| character.is_control() || character == '\\')

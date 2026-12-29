@@ -590,15 +590,13 @@ async fn main_inner<E: Engine>(
             )
             .await?;
             let configuration = application_directory
-                .clone()
-                .append("configuration")
+                .join("configuration")
                 .ok_or(Error::InvalidPath)?;
             let data = application_directory
-                .clone()
-                .append("data")
+                .join("data")
                 .ok_or(Error::InvalidPath)?;
             let cache = application_directory
-                .append("cache")
+                .join("cache")
                 .ok_or(Error::InvalidPath)?;
             context.task_manager.set_environment_variables(
                 task,

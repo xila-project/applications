@@ -136,7 +136,7 @@ impl Shortcut {
         entry_name: &str,
         buffer: &mut Vec<u8>,
     ) -> Result<Shortcut> {
-        let shortcut_file_path = SHORTCUT_PATH.append(entry_name).ok_or(Error::Path)?;
+        let shortcut_file_path = SHORTCUT_PATH.join(entry_name).ok_or(Error::Path)?;
 
         let shortcut = Shortcut::read_from_path(context, &shortcut_file_path, buffer).await?;
 
@@ -169,7 +169,7 @@ impl Shortcut {
                 return Err(Error::Path);
             }
             bundle
-                .append(relative)
+                .join(relative)
                 .map(|path| path.as_str().to_string())
                 .ok_or(Error::Path)
         }

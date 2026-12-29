@@ -15,7 +15,7 @@ pub(crate) mod tests {
             .get_user_home(xila::users::UserIdentifier::ROOT)
             .await
             .unwrap()
-            .append(".appearance")
+            .join(".appearance")
             .unwrap();
         let root_home = vfs
             .ensure_user_home(task, xila::users::UserIdentifier::ROOT)

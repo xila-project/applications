@@ -99,7 +99,7 @@ async fn walk(
         .get_statistics(&path)
         .await
         .map_err(Error::FailedToGetMetadata)?;
-    let root_name = path.get_file_name();
+    let root_name = path.get_file_name().unwrap_or_default();
 
     if root_statistics.kind != Kind::Directory {
         if matches(root_name, root_statistics.kind, wanted_name, wanted_kind) {
@@ -119,30 +119,29 @@ async fn walk(
     }
 
     let mut stack = Vec::with_capacity(max_depth + 1);
-    stack.push((root, path.as_str().len()));
-    while let Some((directory, _)) = stack.last_mut() {
+    stack.push(root);
+    while let Some(directory) = stack.last_mut() {
         let entry = directory
             .read()
             .await
             .map_err(Error::FailedToReadDirectoryEntry)?;
         let Some(entry) = entry else {
-            let (directory, parent_length) = stack.pop().unwrap();
+            let directory = stack.pop().unwrap();
             directory
                 .close(vfs)
                 .await
                 .map_err(Error::FailedToOpenDirectory)?;
-            path.truncate(parent_length);
+            path.pop();
             continue;
         };
         if entry.name == "." || entry.name == ".." {
             continue;
         }
         let depth = stack.len();
-        let parent_length = path.as_str().len();
-        if parent_length + entry.name.len() + 1 > MAX_PATH_BYTES {
+        if path.get_length() + entry.name.len() + 1 > MAX_PATH_BYTES {
             return Err(Error::InvalidPath);
         }
-        path = path.append(&entry.name).ok_or(Error::FailedToJoinPath)?;
+        path = path.join(&entry.name).ok_or(Error::FailedToJoinPath)?;
         if matches(&entry.name, entry.kind, wanted_name, wanted_kind) {
             write_match(path.as_str()).await?;
         }
@@ -150,9 +149,9 @@ async fn walk(
             let child = Directory::open(vfs, task, &path)
                 .await
                 .map_err(Error::FailedToOpenDirectory)?;
-            stack.push((child, parent_length));
+            stack.push(child);
         } else {
-            path.truncate(parent_length);
+            path.pop();
         }
     }
     Ok(())

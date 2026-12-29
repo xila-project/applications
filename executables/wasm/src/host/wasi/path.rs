@@ -116,17 +116,11 @@ fn resolve_guest_path(directory: &PathOwned, path: &str) -> Result<PathOwned, Er
         return Err(Error::Notcapable);
     }
     let relative = path.strip_prefix('/').unwrap_or(path);
-    directory
-        .clone()
-        .join(Path::from_str(relative))
-        .ok_or(Error::Inval)
+    directory.join(relative).ok_or(Error::Inval)
 }
 
 fn guest_relative<'a>(directory: &Path, path: &'a Path) -> Result<&'a Path, Error> {
-    let relative = path
-        .strip_prefix_absolute(directory)
-        .ok_or(Error::Notcapable)?;
-    Ok(Path::new(relative.as_str().trim_start_matches('/')))
+    path.strip_prefix(directory).ok_or(Error::Notcapable)
 }
 
 /// A single in-flight path operation. Its future owns all data needed to wait.
@@ -954,14 +948,14 @@ mod tests {
 
     #[test]
     fn absolute_guest_paths_are_root_relative_to_the_preopen() {
-        let root = PathOwned::root();
+        let root = PathOwned::from("/");
         let path = resolve_guest_path(&root, "/test.txt").unwrap();
         assert_eq!(<PathOwned as AsRef<str>>::as_ref(&path), "/test.txt");
     }
 
     #[test]
     fn parent_components_cannot_escape_the_preopen() {
-        let root = PathOwned::root();
+        let root = PathOwned::from("/");
         assert!(matches!(
             resolve_guest_path(&root, "../outside"),
             Err(Error::Notcapable)
@@ -974,7 +968,7 @@ mod tests {
 
     #[test]
     fn link_targets_stay_beneath_the_directory_of_the_link() {
-        let root = PathOwned::try_from("/sandbox").unwrap();
+        let root = PathOwned::from("/sandbox");
         for target in ["/secret", "..", "../inside", "inside/../../outside"] {
             assert_eq!(check_link_target(target.as_bytes()), Err(Error::Notcapable));
         }
