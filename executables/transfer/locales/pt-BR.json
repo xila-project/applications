@@ -20,7 +20,7 @@
     "open_file": "Não foi possível abrir o arquivo",
     "open_streams": "Não foi possível abrir os fluxos do programa",
     "ownership_path": "Não é possível manter o proprietário do arquivo: o caminho tem um link ou um diretório que o root não controla",
-    "password_characters": "O prompt de login não consegue ler esta senha. Use outros caracteres",
+    "password_refused": "A senha está vazia, ou o prompt de login não consegue lê-la. Use outra senha",
     "privilege": "Esta operação exige root ou associação ao grupo sudo",
     "read_directory": "Não foi possível ler o diretório",
     "read_file": "Não foi possível ler o arquivo",

@@ -20,7 +20,7 @@
     "open_file": "Impossible d’ouvrir le fichier",
     "open_streams": "Impossible d’ouvrir les flux du programme",
     "ownership_path": "Impossible de conserver le propriétaire du fichier : le chemin contient un lien ou un répertoire que root ne contrôle pas",
-    "password_characters": "L’invite de connexion ne peut pas lire ce mot de passe. Utilisez d’autres caractères",
+    "password_refused": "Le mot de passe est vide, ou l’invite de connexion ne peut pas le lire. Utilisez un autre mot de passe",
     "privilege": "Cette opération nécessite le compte root ou l’appartenance au groupe sudo",
     "read_directory": "Impossible de lire le répertoire",
     "read_file": "Impossible de lire le fichier",

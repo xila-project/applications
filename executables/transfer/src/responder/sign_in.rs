@@ -9,9 +9,7 @@ use alloc::{
     boxed::Box,
     string::{String, ToString},
 };
-use console_protocol::{
-    FRAME_PREFIX, FailureCode, MAXIMUM_DATA, Message, Services, SessionState, VERSION,
-};
+use console_protocol::{FailureCode, MAXIMUM_DATA, Message, Services, SessionState, VERSION};
 use embedded_i18n::t;
 use users::UserIdentifier;
 
@@ -94,13 +92,10 @@ impl Session<'_> {
                 user_name,
                 password,
             } => {
-                // The login prompt cannot read such a password.
-                if password.0.as_bytes().starts_with(FRAME_PREFIX)
-                    || password.0.chars().any(char::is_control)
-                {
+                if !password.is_valid_for_new_account() {
                     return Err((
                         FailureCode::InvalidRequest,
-                        String::from(t!("errors.password_characters")),
+                        String::from(t!("errors.password_refused")),
                     ));
                 }
                 // Core refuses this when an account exists, also when two
@@ -109,9 +104,13 @@ impl Session<'_> {
                 let result = Box::pin(authentication::user::create_first_user(
                     &accounts, user_name, password.0,
                 ));
-                let user = result
-                    .await
-                    .map_err(|error| (FailureCode::Failed, error.to_string()))?;
+                let user = result.await.map_err(|error| {
+                    let code = match error {
+                        authentication::Error::InvalidUserName => FailureCode::InvalidRequest,
+                        _ => FailureCode::Failed,
+                    };
+                    (code, error.to_string())
+                })?;
                 Some((user, "created the first account"))
             }
             Message::Enable => {

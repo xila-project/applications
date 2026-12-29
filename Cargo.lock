@@ -3621,6 +3621,7 @@ dependencies = [
  "xila-testing",
  "xila-testing-support",
  "xila-users",
+ "xila-version",
  "xila-virtual-file-system",
  "zeroize",
 ]

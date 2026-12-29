@@ -20,7 +20,7 @@
     "open_file": "Die Datei kann nicht geöffnet werden",
     "open_streams": "Die Datenströme des Programms können nicht geöffnet werden",
     "ownership_path": "Der Dateieigentümer kann nicht erhalten werden: Der Pfad enthält eine Verknüpfung oder ein Verzeichnis, das root nicht kontrolliert",
-    "password_characters": "Die Anmeldung kann dieses Passwort nicht lesen. Verwenden Sie andere Zeichen",
+    "password_refused": "Das Passwort ist leer, oder die Anmeldung kann es nicht lesen. Verwenden Sie ein anderes Passwort",
     "privilege": "Dieser Vorgang erfordert root-Rechte oder die Mitgliedschaft in der Gruppe sudo",
     "read_directory": "Das Verzeichnis kann nicht gelesen werden",
     "read_file": "Die Datei kann nicht gelesen werden",

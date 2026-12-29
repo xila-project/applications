@@ -25,6 +25,7 @@ console_management = [
   "dep:users",
   "dep:virtual_file_system",
   "dep:xila",
+  "dep:xila_version",
   "dep:zeroize",
 ]
 # The size and the free space of the system volume in the answer to `Describe`.
@@ -64,6 +65,7 @@ key_names = { workspace = true, optional = true }
 users = { workspace = true, optional = true }
 virtual_file_system = { workspace = true, optional = true }
 xila = { workspace = true, optional = true }
+xila_version = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
