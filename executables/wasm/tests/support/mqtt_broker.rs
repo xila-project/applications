@@ -8,7 +8,7 @@ use loopback::HOST;
 use xila::{
     executable::ExecutableContext,
     network::{
-        Port, TcpSocket,
+        TcpSocket,
         mqtt::{Configuration, MqttClientDevice},
     },
     task::TaskIdentifier,
@@ -43,7 +43,6 @@ impl Broker {
 
     /// Accepts one client. Returns its connect packet.
     pub async fn accept(&mut self, port: u16) -> Vec<u8> {
-        let port = Port::from_inner(port);
         self.0.accept(Some(HOST), port).await.unwrap();
         let connect = self.packet().await;
         assert_eq!(connect[0], 0x10);

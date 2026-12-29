@@ -3,9 +3,8 @@
 //! Everyone on the network can reach the server. Each client costs memory, and
 //! each key exchange and each signature costs processor time.
 
-use core::{cell::Cell, time::Duration};
+use core::{cell::Cell, net::IpAddr, time::Duration};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
-use xila::network::IpAddress;
 
 /// Connections at the same time. Each one uses at most 16 KB until its shell is
 /// open. The programs of the shell use more.
@@ -143,7 +142,7 @@ enum State {
 
 /// One connection. `start` is a time of the monotonic clock.
 struct Place {
-    address: IpAddress,
+    address: IpAddr,
     start: Duration,
     state: State,
 }
@@ -157,9 +156,9 @@ struct Place {
 pub(crate) struct Places {
     places: [Option<Place>; MAXIMUM_CONNECTIONS],
     /// Each address with the end of its pause.
-    paused: [Option<(IpAddress, Duration)>; PAUSED_ADDRESSES],
+    paused: [Option<(IpAddr, Duration)>; PAUSED_ADDRESSES],
     /// The last address comes first.
-    known: [Option<IpAddress>; KNOWN_ADDRESSES],
+    known: [Option<IpAddr>; KNOWN_ADDRESSES],
     /// The server admits no unknown address before this time.
     next_unknown: Duration,
 }
@@ -181,7 +180,7 @@ impl Places {
     /// connections of `has_memory`, a free place does not help.
     pub(crate) fn admit(
         &self,
-        address: &IpAddress,
+        address: &IpAddr,
         now: Duration,
         has_memory: impl FnOnce(usize) -> bool,
     ) -> Option<usize> {
@@ -220,7 +219,7 @@ impl Places {
             .map(|(index, _)| index)
     }
 
-    fn is_known(&self, address: &IpAddress) -> bool {
+    fn is_known(&self, address: &IpAddr) -> bool {
         self.known.iter().flatten().any(|known| known == address)
     }
 
@@ -237,7 +236,7 @@ impl Places {
     pub(crate) fn occupy(
         &mut self,
         index: usize,
-        address: IpAddress,
+        address: IpAddr,
         now: Duration,
         has_memory: impl FnOnce(usize) -> bool,
     ) -> bool {
@@ -257,9 +256,9 @@ impl Places {
             return;
         };
         place.state = State::SignedIn;
-        if self.known[0].as_ref() != Some(&place.address) {
+        if self.known[0] != Some(place.address) {
             self.known.rotate_right(1);
-            self.known[0] = Some(place.address.clone());
+            self.known[0] = Some(place.address);
         }
     }
 
@@ -327,8 +326,8 @@ mod tests {
         Duration::from_secs(seconds)
     }
 
-    fn address(last: u8) -> IpAddress {
-        IpAddress::from([192, 0, 2, last])
+    fn address(last: u8) -> IpAddr {
+        IpAddr::from([192, 0, 2, last])
     }
 
     /// Admit a client, and end the connection that gives way. The interval of

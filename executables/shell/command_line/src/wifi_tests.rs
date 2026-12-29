@@ -831,8 +831,9 @@ impl xila::file_system::DirectBaseOperations for BusyInterface {
             GET_IP_ADDRESS_COUNT::IDENTIFIER => {
                 GET_IP_ADDRESS_COUNT::cast_output(output).map(|count| *count = 1)
             }
-            GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output)
-                .map(|address| *address = IpCidr::new_ipv4([192, 168, 1, 10], 24).into()),
+            GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output).map(|address| {
+                *address = IpCidr::new(core::net::Ipv4Addr::new(192, 168, 1, 10).into(), 24).into()
+            }),
             GET_ROUTE_COUNT::IDENTIFIER => {
                 GET_ROUTE_COUNT::cast_output(output).map(|count| *count = 1)
             }
@@ -1067,7 +1068,7 @@ async fn a_stop_request_ends_a_ping() {
     )
     .await
     .unwrap();
-    let address = xila::network::IpCidr::new_ipv4([10, 0, 0, 1], 24);
+    let address = xila::network::IpCidr::new(core::net::Ipv4Addr::new(10, 0, 0, 1).into(), 24);
     interface
         .control(xila::network::ADD_IP_ADDRESS, &address.into())
         .await

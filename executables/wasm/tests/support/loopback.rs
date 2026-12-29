@@ -26,7 +26,7 @@ pub async fn mount(context: &'static ExecutableContext, task: TaskIdentifier) {
     )
     .await
     .unwrap();
-    let address = IpCidrAbi::from(IpCidr::new_ipv4(HOST, 8));
+    let address = IpCidrAbi::from(IpCidr::new(core::net::Ipv4Addr::from(HOST).into(), 8));
     interface.control(ADD_IP_ADDRESS, &address).await.unwrap();
     interface.close(context.virtual_file_system).await.unwrap();
 }

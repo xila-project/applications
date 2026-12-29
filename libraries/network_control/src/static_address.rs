@@ -1,15 +1,14 @@
 //! Validation, application and persistence of a static IPv4 configuration.
 
-use core::net::Ipv4Addr;
+use core::net::{IpAddr, Ipv4Addr};
 use io_error::Result;
 use xila::{
     executable::ExecutableContext,
     network::{
         ADD_DNS_SERVER, ADD_IP_ADDRESS, ADD_ROUTE, GET_DHCP_STATE, GET_DNS_SERVER,
         GET_DNS_SERVER_COUNT, GET_IP_ADDRESS, GET_IP_ADDRESS_COUNT, GET_KIND, GET_ROUTE,
-        GET_ROUTE_COUNT, InterfaceKind, IpAddress, IpAddressAbi, IpCidr, IpCidrAbi,
-        REMOVE_DNS_SERVER, REMOVE_IP_ADDRESS, REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE,
-        STORES_CONFIGURATION,
+        GET_ROUTE_COUNT, InterfaceKind, IpAddressAbi, IpCidr, IpCidrAbi, REMOVE_DNS_SERVER,
+        REMOVE_IP_ADDRESS, REMOVE_ROUTE, Route, RouteAbi, SET_DHCP_STATE, STORES_CONFIGURATION,
     },
     users::UserIdentifier,
     virtual_file_system::{File, SynchronousFile},
@@ -117,23 +116,22 @@ fn read_once(file: &mut SynchronousFile<'_>) -> Result<Configuration> {
     };
     for index in 0..file.control(GET_IP_ADDRESS_COUNT, &())? {
         let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index)?)?;
-        if let IpCidr::IPv4(cidr) = address {
-            let address = Ipv4Addr::from(cidr.address.into_inner());
-            configuration.address = Some((address, cidr.prefix_length));
+        if let IpCidr::Ipv4(cidr) = address {
+            configuration.address = Some((cidr.address(), cidr.prefix_len()));
             break;
         }
     }
     for index in 0..file.control(GET_ROUTE_COUNT, &())? {
         let route = Route::try_from(file.control(GET_ROUTE, &index)?)?;
-        if let IpAddress::IPv4(router) = route.via_router {
-            configuration.gateway = Some(router.into_inner().into());
+        if let IpAddr::V4(router) = route.via_router {
+            configuration.gateway = Some(router);
             break;
         }
     }
     for index in 0..file.control(GET_DNS_SERVER_COUNT, &())? {
-        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index)?)?;
-        if let IpAddress::IPv4(server) = server {
-            configuration.name_server = Some(server.into_inner().into());
+        let server = IpAddr::try_from(file.control(GET_DNS_SERVER, &index)?)?;
+        if let IpAddr::V4(server) = server {
+            configuration.name_server = Some(server);
             break;
         }
     }
@@ -147,19 +145,19 @@ fn clear(file: &mut SynchronousFile<'_>) -> Result<()> {
     // From the last index, so that a removal does not move a later entry.
     for index in (0..file.control(GET_IP_ADDRESS_COUNT, &())?).rev() {
         let address = IpCidr::try_from(file.control(GET_IP_ADDRESS, &index)?)?;
-        if matches!(address, IpCidr::IPv4(_)) {
+        if matches!(address, IpCidr::Ipv4(_)) {
             file.control(REMOVE_IP_ADDRESS, &index)?;
         }
     }
     for index in (0..file.control(GET_ROUTE_COUNT, &())?).rev() {
         let route = Route::try_from(file.control(GET_ROUTE, &index)?)?;
-        if matches!(route.via_router, IpAddress::IPv4(_)) {
+        if route.via_router.is_ipv4() {
             file.control(REMOVE_ROUTE, &index)?;
         }
     }
     for index in (0..file.control(GET_DNS_SERVER_COUNT, &())?).rev() {
-        let server = IpAddress::try_from(file.control(GET_DNS_SERVER, &index)?)?;
-        if matches!(server, IpAddress::IPv4(_)) {
+        let server = IpAddr::try_from(file.control(GET_DNS_SERVER, &index)?)?;
+        if server.is_ipv4() {
             file.control(REMOVE_DNS_SERVER, &index)?;
         }
     }
@@ -184,15 +182,21 @@ fn set(file: &mut SynchronousFile<'_>, request: Request) -> Result<()> {
         return use_dhcp(file);
     };
     clear(file)?;
-    let address = IpCidr::new_ipv4(address.octets(), prefix);
-    file.control(ADD_IP_ADDRESS, &IpCidrAbi::from(address))?;
+    // The device checks the prefix, and `IpCidr::new` stops the program for a long one.
+    let IpAddressAbi { family, address } = IpAddr::V4(address).into();
+    let address = IpCidrAbi {
+        family,
+        address,
+        prefix_length: prefix,
+        ..IpCidrAbi::default()
+    };
+    file.control(ADD_IP_ADDRESS, &address)?;
     if let Some(gateway) = gateway {
         let route = Route::new_default_ipv4(gateway.octets());
         file.control(ADD_ROUTE, &RouteAbi::from(route))?;
     }
     if let Some(name_server) = name_server {
-        let server = IpAddress::new_ipv4(name_server.octets());
-        file.control(ADD_DNS_SERVER, &IpAddressAbi::from(server))?;
+        file.control(ADD_DNS_SERVER, &IpAddressAbi::from(IpAddr::V4(name_server)))?;
     }
     Ok(())
 }
