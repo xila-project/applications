@@ -8,7 +8,7 @@ use xila::{
 
 use crate::{
     Shell,
-    commands::BUILTINS,
+    commands::{BUILTINS, paths::join_path},
     resolver::{self, check_executable},
     tokenizer::{self, Kind as TokenKind, Segment, Segments},
 };
@@ -236,10 +236,9 @@ impl Shell {
         let (parent, prefix) = split_path(&word.prefix);
         let mut matches = Matches::default();
         if word.command && parent.is_empty() {
-            for (name, _, _) in BUILTINS {
-                matches.add(name, prefix, false);
+            for builtin in BUILTINS {
+                matches.add(builtin.name, prefix, false);
             }
-            matches.add("sudo", prefix, false);
         }
         let mut remaining_entries = ENTRY_LIMIT;
         let search = self.find_completion_matches(
@@ -300,14 +299,9 @@ impl Shell {
                 }
             }
         } else {
-            let path = Path::from_str(parent);
-            if path.is_absolute() {
-                search.scan(path, true).await;
-            } else if parent.is_empty() {
-                search.scan(&self.current_directory, true).await;
-            } else if let Some(path) = self.current_directory.clone().join(path) {
-                search.scan(&path, true).await;
-            }
+            search
+                .scan(&join_path(&self.current_directory, parent), true)
+                .await;
         }
     }
 }

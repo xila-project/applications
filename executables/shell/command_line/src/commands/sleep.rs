@@ -1,10 +1,8 @@
 use core::time::Duration;
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result};
-
-pub struct SleepCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -15,22 +13,14 @@ pub(super) struct SleepArguments<'a> {
     duration: &'a str,
 }
 
-impl UserCommand for SleepCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        _context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = SleepArguments::parse(options)?;
-        let duration = parse_duration(arguments.duration).ok_or(Error::InvalidSleepDuration)?;
-        xila::task::sleep(duration).await;
-        Ok(())
-    }
+pub(super) async fn execute<'a>(
+    _context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = SleepArguments::parse(options)?;
+    let duration = parse_duration(arguments.duration).ok_or(Error::InvalidSleepDuration)?;
+    xila::task::sleep(duration).await;
+    Ok(())
 }
 
 fn parse_duration(value: &str) -> Option<Duration> {

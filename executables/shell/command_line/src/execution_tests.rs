@@ -2480,7 +2480,7 @@ async fn sudo_shell_with(
             .set_environment_variable(task, variable, value)
             .unwrap();
     }
-    shell.current_directory = Path::from_str("/sudo_paths").to_owned();
+    shell.current_directory = xila::file_system::Path::from_str("/sudo_paths").to_owned();
     manager.set_user(task, user).unwrap();
     manager.set_group(task, group).unwrap();
     (shell, state, user, group)
@@ -4324,8 +4324,8 @@ async fn processes_lists_tasks_and_stop_escalates_only_if_needed() {
 #[cfg(not(feature = "process-control"))]
 #[test]
 fn process_commands_are_absent_when_disabled() {
-    assert!(crate::commands::resolve_user_command("processes").is_none());
-    assert!(crate::commands::resolve_user_command("stop").is_none());
+    assert!(crate::commands::Builtin::find("processes").is_none());
+    assert!(crate::commands::Builtin::find("stop").is_none());
 }
 
 #[cfg(feature = "terminal-interrupt")]
@@ -4679,6 +4679,82 @@ async fn interrupt_nested_shell(command: &str, marker: &str) {
     .await;
     assert!(matches!(result, Either::First((Ok(130), ()))));
     assert!(terminal.foreground.lock().unwrap().is_none());
+}
+
+/// The commands that have no option `--help`.
+const COMMANDS_WITHOUT_HELP_OPTION: [&str; 8] = [
+    "true",
+    "false",
+    "echo",
+    "cat",
+    "grep",
+    "web_request",
+    "pwd",
+    "sudo",
+];
+
+#[task::test]
+async fn each_built_in_command_has_a_help_and_a_completion() {
+    use crate::commands::BUILTINS;
+
+    async fn output(shell: &mut Shell, line: &str) -> String {
+        let length = contents(shell, "/shell-output").await.len();
+        assert_eq!(shell.execute_line(line).await.unwrap(), 0, "{line}");
+        contents(shell, "/shell-output").await.split_off(length)
+    }
+
+    let mut shell = shell().await;
+    let list = output(&mut shell, "help").await;
+    let title = xila::internationalization::t!("help.built_in_commands_title");
+    let names = list.strip_prefix(&format!("{title}\n")).unwrap();
+    assert!(
+        names
+            .lines()
+            .zip(BUILTINS)
+            .all(|(name, builtin)| name == builtin.name)
+    );
+    assert!(names.lines().count() > BUILTINS.len());
+
+    for builtin in BUILTINS {
+        let name = builtin.name;
+        let mut lines = vec![format!("help {name}")];
+        if !COMMANDS_WITHOUT_HELP_OPTION.contains(&name) {
+            lines.push(format!("{name} --help"));
+        }
+        for line in lines {
+            let help = output(&mut shell, &line).await;
+            assert!(help.contains(&format!("Usage: {name}")), "{line}");
+            // `reset` has a translated help.
+            assert!(
+                name == "reset" || help == format!("{}\n", builtin.help),
+                "{line}"
+            );
+        }
+        #[cfg(feature = "completion")]
+        {
+            let completion = shell.complete(name, name.len()).await.unwrap();
+            assert!(
+                completion
+                    .matches
+                    .visible()
+                    .iter()
+                    .any(|found| found == name)
+            );
+        }
+    }
+}
+
+#[task::test]
+async fn true_and_false_ignore_their_arguments() {
+    let mut shell = shell().await;
+    for (line, status) in [
+        ("true --ignored operand", 0),
+        ("false --ignored operand", 1),
+    ] {
+        assert_eq!(shell.execute_line(line).await.unwrap(), status);
+    }
+    assert_eq!(contents(&shell, "/shell-output").await, "");
+    assert_eq!(contents(&shell, "/shell-errors").await, "");
 }
 
 #[cfg(feature = "console-management")]

@@ -1,18 +1,18 @@
 use crate::{Error, Result};
-use alloc::{borrow::ToOwned, vec::Vec};
+use alloc::vec::Vec;
 use getargs_derive::GetArgs;
 use xila::{
-    file_system::{Kind, Path, PathOwned},
+    file_system::{Kind, PathOwned},
     task::TaskIdentifier,
     virtual_file_system::{Directory, VirtualFileSystem},
 };
 
-use super::{CommandContext, UserCommand};
+use super::{
+    CommandContext,
+    paths::{MAX_PATH_BYTES, resolve_bounded_path},
+};
 
 const MAX_DEPTH: usize = 32;
-const MAX_PATH_BYTES: usize = 1024;
-
-pub struct TreeCommand;
 
 #[derive(GetArgs)]
 #[command(
@@ -26,59 +26,28 @@ pub(super) struct TreeArguments<'a> {
     depth: usize,
 }
 
-impl UserCommand for TreeCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let TreeArguments { path, depth } = TreeArguments::parse(options)?;
-        if depth > MAX_DEPTH {
-            return Err(Error::InvalidArgument);
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
+    let TreeArguments { path, depth } = TreeArguments::parse(options)?;
+    if depth > MAX_DEPTH {
+        return Err(Error::InvalidArgument);
+    }
+    let path = resolve_bounded_path(context.current_directory(), path)?;
+    let vfs = context.executable_context().virtual_file_system;
+    let task = context.task_id();
+    // Open before printing so nonexistent or inaccessible roots fail without a false listing.
+    walk(vfs, task, path, depth, async |level, name| {
+        if level == 0 {
+            return context.write_out_fmt(format_args!("{name}\n")).await;
         }
-        let path = resolve_path(context.current_directory(), path)?;
-        let vfs = context.executable_context().virtual_file_system;
-        let task = context.task_id();
-        // Open before printing so nonexistent or inaccessible roots fail without a false listing.
-        walk(vfs, task, path, depth, async |level, name| {
-            if level == 0 {
-                return context.write_out_fmt(format_args!("{name}\n")).await;
-            }
-            for _ in 1..level {
-                context.write_out_fmt(format_args!("|   ")).await?;
-            }
-            context.write_out_fmt(format_args!("|-- {name}\n")).await
-        })
-        .await
-    }
-}
-
-fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {
-    if !Path::from_str(path).is_valid() {
-        return Err(Error::InvalidPath);
-    }
-    if base.as_str().len() + path.len() > MAX_PATH_BYTES && !Path::from_str(path).is_absolute() {
-        return Err(Error::InvalidPath);
-    }
-    if path.len() > MAX_PATH_BYTES {
-        return Err(Error::InvalidPath);
-    }
-    let path = Path::from_str(path);
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        base.to_owned().join(path).ok_or(Error::FailedToJoinPath)?
-    }
-    .canonicalize();
-    if path.as_str().len() > MAX_PATH_BYTES {
-        return Err(Error::InvalidPath);
-    }
-    Ok(path)
+        for _ in 1..level {
+            context.write_out_fmt(format_args!("|   ")).await?;
+        }
+        context.write_out_fmt(format_args!("|-- {name}\n")).await
+    })
+    .await
 }
 
 /// Stream entries in filesystem order. Each level retains one directory handle;
@@ -143,9 +112,9 @@ async fn walk(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::String;
+    use alloc::{borrow::ToOwned, string::String};
     use core::fmt::Write;
-    use xila::task;
+    use xila::{file_system::Path, task};
 
     #[test]
     fn parses_default_explicit_and_invalid_depth() {
@@ -154,20 +123,6 @@ mod tests {
         assert_eq!(args.depth, 2);
         assert_eq!(args.path, "nested");
         assert!(TreeArguments::from_args(["-L", "invalid"].into_iter()).is_err());
-    }
-
-    #[test]
-    fn resolves_relative_and_default_paths_against_current_directory() {
-        let base = Path::from_str("/work");
-        assert_eq!(resolve_path(base, "").unwrap().as_str(), "/work");
-        assert_eq!(
-            resolve_path(base, "nested").unwrap().as_str(),
-            "/work/nested"
-        );
-        assert_eq!(resolve_path(base, "/other").unwrap().as_str(), "/other");
-        assert_eq!(resolve_path(base, "../other").unwrap().as_str(), "/other");
-        assert!(resolve_path(base, &"x".repeat(1025)).is_err());
-        assert!(resolve_path(base, "bad?name").is_err());
     }
 
     #[task::test]

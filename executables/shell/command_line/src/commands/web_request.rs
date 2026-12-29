@@ -7,30 +7,13 @@ use xila::{
 };
 use xila_http::{HttpRequestBuilder, Url};
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 
 fn select_client_device_path(url: &Url<'_>) -> Option<&'static str> {
     match url.scheme {
         "http" => Some("/devices/network/http_client"),
         "https" => Some("/devices/network/https_client"),
         _ => None,
-    }
-}
-
-pub struct WebRequestCommand;
-
-impl UserCommand for WebRequestCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_web_request(context, options).await
     }
 }
 
@@ -155,14 +138,10 @@ async fn build_request_buffer<'a>(
     Ok(buffer)
 }
 
-async fn execute_web_request<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<()>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let parameters = parse_web_request_parameters(options)?;
     let virtual_file_system = &context.executable_context().virtual_file_system;
     let task = context.task_id();

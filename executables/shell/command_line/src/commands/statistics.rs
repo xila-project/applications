@@ -1,52 +1,18 @@
 use crate::{Error, Result};
-use alloc::{borrow::ToOwned, format, string::String};
+use alloc::{format, string::String};
 use getargs::Options;
 use getargs_derive::GetArgs;
 use xila::{
-    file_system::Path,
     internationalization::t,
     shared::unit::{BYTES_SUFFIX, IntegerUnit},
 };
 
-use super::{CommandContext, UserCommand};
-
-pub struct StatisticsCommand;
-
-impl UserCommand for StatisticsCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_statistics(context, options).await
-    }
-}
+use super::{CommandContext, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "stat", about = "Show file metadata.")]
 pub(super) struct StatisticsArguments<'a> {
     path: &'a str,
-}
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    path: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(path);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
 }
 
 async fn resolve_user_name<C: CommandContext>(
@@ -119,16 +85,12 @@ fn format_statistics(
     )
 }
 
-async fn execute_statistics<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let StatisticsArguments { path } = StatisticsArguments::parse(options)?;
-    let path = resolve_path(context, path)?;
+    let path = join_path(context.current_directory(), path);
 
     let statistics = context
         .executable_context()

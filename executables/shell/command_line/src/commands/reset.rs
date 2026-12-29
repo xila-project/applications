@@ -28,9 +28,9 @@ pub(super) async fn write_help(context: &mut impl CommandContext) -> Result<()> 
         .await
 }
 
-pub(super) async fn execute<'a, I: Iterator<Item = &'a str>>(
+pub(super) async fn execute<'a>(
     context: &mut impl CommandContext,
-    options: &mut getargs::Options<&'a str, I>,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), Error<'a>> {
     match ResetArguments::parse(options) {
         Ok(arguments) if arguments.factory => {}

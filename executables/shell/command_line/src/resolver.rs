@@ -1,7 +1,9 @@
 //! Resolve external commands from an explicit path or from PATH.
 
-use crate::error::{Error, Result};
-use alloc::borrow::ToOwned;
+use crate::{
+    commands::paths::join_path,
+    error::{Error, Result},
+};
 use xila::{
     executable::{ExecutableContext, is_execute_allowed},
     file_system::{Kind, Path, PathOwned},
@@ -17,14 +19,6 @@ pub(crate) fn split_search_path(value: &str) -> impl Iterator<Item = &Path> {
         .split(':')
         .map(Path::from_str)
         .filter(|path| path.is_absolute() && path.is_valid())
-}
-
-fn resolve_path_word(current_directory: &Path, path: &Path) -> Result<PathOwned> {
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        current_directory.join(path).ok_or(Error::FailedToJoinPath)
-    }
 }
 
 /// Check metadata without opening the executable. The loader verifies its
@@ -72,7 +66,7 @@ pub(crate) async fn resolve(
         return Err(Error::InvalidPath);
     }
     if command.contains('/') {
-        let candidate = resolve_path_word(current_directory, command_path)?;
+        let candidate = join_path(current_directory, command);
         check_executable(context, task, user, &candidate).await?;
         return Ok(candidate);
     }

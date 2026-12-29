@@ -9,10 +9,8 @@ use xila::{
     io_error::Kind as IoErrorKind,
 };
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result};
-
-pub struct CrashCommand;
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(super) enum Operation {
@@ -37,89 +35,79 @@ pub(super) struct CrashArguments<'a> {
     raw: bool,
 }
 
-impl UserCommand for CrashCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = CrashArguments::parse(options)?;
+    if (arguments.raw && arguments.operation != Operation::Export)
+        || (arguments.report.is_some()
+            && matches!(arguments.operation, Operation::List | Operation::Clear))
     {
-        let arguments = CrashArguments::parse(options)?;
-        if (arguments.raw && arguments.operation != Operation::Export)
-            || (arguments.report.is_some()
-                && matches!(arguments.operation, Operation::List | Operation::Clear))
-        {
-            return Err(Error::InvalidArgument);
-        }
+        return Err(Error::InvalidArgument);
+    }
 
-        let filesystem = context.executable_context().virtual_file_system;
-        let task = context.task_id();
-        match arguments.operation {
-            Operation::List => {
-                let reports = persistence::list(filesystem, task)
-                    .await
-                    .map_err(Error::CrashReports)?;
-                for identifier in reports.into_iter().rev() {
-                    let bytes = match persistence::read(filesystem, task, identifier).await {
-                        Ok(bytes) => bytes,
-                        Err(error) => {
-                            warn_skipped(context, identifier, error).await;
-                            continue;
-                        }
-                    };
-                    let record = match Record::read(&bytes) {
-                        Ok(record) if record.bytes().len() == bytes.len() => record,
-                        _ => {
-                            warn_skipped(context, identifier, IoErrorKind::CorruptData).await;
-                            continue;
-                        }
-                    };
-                    let header = record.header;
-                    let message = record.message;
-                    let end = message.floor_char_boundary(80);
-                    context
-                        .write_out_fmt(format_args!(
-                            "{identifier} {:?} {:?} task={} uptime={} us {}{}\n",
-                            header.kind,
-                            header.reset_reason,
-                            header.task_name.escape_debug(),
-                            header.uptime_microseconds,
-                            message[..end].escape_debug(),
-                            if end < message.len() { "..." } else { "" },
-                        ))
-                        .await?;
-                }
-                Ok(())
-            }
-            Operation::Show | Operation::Export => {
-                let identifier = match arguments.report {
-                    None | Some("latest") => persistence::list(filesystem, task)
-                        .await
-                        .map_err(Error::CrashReports)?
-                        .last()
-                        .copied()
-                        .ok_or(Error::CrashReports(IoErrorKind::NotFound))?,
-                    Some(name) => {
-                        ReportIdentifier::from_name(name).ok_or(Error::InvalidArgument)?
+    let filesystem = context.executable_context().virtual_file_system;
+    let task = context.task_id();
+    match arguments.operation {
+        Operation::List => {
+            let reports = persistence::list(filesystem, task)
+                .await
+                .map_err(Error::CrashReports)?;
+            for identifier in reports.into_iter().rev() {
+                let bytes = match persistence::read(filesystem, task, identifier).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        warn_skipped(context, identifier, error).await;
+                        continue;
                     }
                 };
-                let bytes = persistence::read(filesystem, task, identifier)
-                    .await
-                    .map_err(Error::CrashReports)?;
-                match arguments.operation {
-                    Operation::Show => show(context, identifier, decode(&bytes)?).await,
-                    _ if arguments.raw => context.write_out(&bytes).await,
-                    _ => export(context, &bytes).await,
-                }
+                let record = match Record::read(&bytes) {
+                    Ok(record) if record.bytes().len() == bytes.len() => record,
+                    _ => {
+                        warn_skipped(context, identifier, IoErrorKind::CorruptData).await;
+                        continue;
+                    }
+                };
+                let header = record.header;
+                let message = record.message;
+                let end = message.floor_char_boundary(80);
+                context
+                    .write_out_fmt(format_args!(
+                        "{identifier} {:?} {:?} task={} uptime={} us {}{}\n",
+                        header.kind,
+                        header.reset_reason,
+                        header.task_name.escape_debug(),
+                        header.uptime_microseconds,
+                        message[..end].escape_debug(),
+                        if end < message.len() { "..." } else { "" },
+                    ))
+                    .await?;
             }
-            Operation::Clear => persistence::clear(filesystem, task)
-                .await
-                .map_err(Error::CrashReports),
+            Ok(())
         }
+        Operation::Show | Operation::Export => {
+            let identifier = match arguments.report {
+                None | Some("latest") => persistence::list(filesystem, task)
+                    .await
+                    .map_err(Error::CrashReports)?
+                    .last()
+                    .copied()
+                    .ok_or(Error::CrashReports(IoErrorKind::NotFound))?,
+                Some(name) => ReportIdentifier::from_name(name).ok_or(Error::InvalidArgument)?,
+            };
+            let bytes = persistence::read(filesystem, task, identifier)
+                .await
+                .map_err(Error::CrashReports)?;
+            match arguments.operation {
+                Operation::Show => show(context, identifier, decode(&bytes)?).await,
+                _ if arguments.raw => context.write_out(&bytes).await,
+                _ => export(context, &bytes).await,
+            }
+        }
+        Operation::Clear => persistence::clear(filesystem, task)
+            .await
+            .map_err(Error::CrashReports),
     }
 }
 

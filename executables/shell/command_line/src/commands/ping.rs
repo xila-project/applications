@@ -7,24 +7,7 @@ use xila::{
 
 use crate::Error;
 
-use super::{CommandContext, UserCommand, dns::resolution_failure};
-
-pub struct PingCommand;
-
-impl UserCommand for PingCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> crate::Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_ping(context, options).await
-    }
-}
+use super::{CommandContext, dns::resolution_failure};
 
 const ICMP_IDENTIFIER: u16 = 0x22b;
 
@@ -142,14 +125,10 @@ fn ping_target<A>(resolution: Result<Option<A>, ResolveError>) -> PingTarget<A> 
     }
 }
 
-async fn execute_ping<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> crate::Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> crate::Result<(), crate::Error<'a>> {
     let PingArguments {
         target,
         count,

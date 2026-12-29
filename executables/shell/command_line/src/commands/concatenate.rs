@@ -1,4 +1,3 @@
-use alloc::borrow::ToOwned;
 use getargs::Options;
 use xila::{
     file_system::{AccessFlags, Path},
@@ -7,40 +6,7 @@ use xila::{
 
 use crate::{Error, Result, commands::check_no_more_options};
 
-use super::{CommandContext, UserCommand};
-
-pub struct ConcatenateCommand;
-
-impl UserCommand for ConcatenateCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_concatenate(context, options).await
-    }
-}
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    argument: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(argument);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
-}
+use super::{CommandContext, paths::join_path};
 
 async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) -> Result<()> {
     let virtual_file_system = &context.executable_context().virtual_file_system;
@@ -69,14 +35,10 @@ async fn read_file_and_write<C: CommandContext>(context: &mut C, path: &Path) ->
     Ok(())
 }
 
-async fn execute_concatenate<'a, I, C>(
-    context: &mut C,
-    options: &mut Options<&'a str, I>,
-) -> Result<()>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
     check_no_more_options(options)?;
 
     let mut supplied = false;
@@ -85,7 +47,7 @@ where
         if argument == "-" {
             copy_input(context).await?;
         } else {
-            let path = resolve_path(context, argument)?;
+            let path = join_path(context.current_directory(), argument);
             read_file_and_write(context, &path).await?;
         }
     }

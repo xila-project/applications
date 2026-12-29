@@ -12,13 +12,11 @@ use xila::file_system::{AccessFlags, Path};
 use xila::log::{Level, LevelFilter};
 use xila::virtual_file_system::File;
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result};
 
 /// The time between two reads of the node with `--follow`.
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-
-pub struct LogCommand;
 
 #[derive(GetArgs)]
 #[command(name = "log", about = "Print the recent log lines.")]
@@ -43,80 +41,72 @@ pub(super) struct LogArguments {
     clear: bool,
 }
 
-impl UserCommand for LogCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let arguments = LogArguments::parse(options)?;
-        let prints = arguments.follow || arguments.level.is_some();
-        let changes =
-            arguments.console_level.is_some() || arguments.ring_level.is_some() || arguments.clear;
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let arguments = LogArguments::parse(options)?;
+    let prints = arguments.follow || arguments.level.is_some();
+    let changes =
+        arguments.console_level.is_some() || arguments.ring_level.is_some() || arguments.clear;
 
-        if (changes || arguments.levels) && prints {
-            return Err(Error::InvalidOption);
-        }
+    if (changes || arguments.levels) && prints {
+        return Err(Error::InvalidOption);
+    }
 
-        // The node lets only its owner open it for writing.
-        let access = if changes {
-            AccessFlags::READ_WRITE
-        } else {
-            AccessFlags::Read
-        };
-        let mut file = open(context, access).await?;
-        if changes {
-            if let Some(level) = arguments.console_level {
-                file.control(SET_CONSOLE_LEVEL, &(level as u8))
-                    .await
-                    .map_err(Error::FailedToControlDevice)?;
-            }
-            if let Some(level) = arguments.ring_level {
-                file.control(SET_RING_LEVEL, &(level as u8))
-                    .await
-                    .map_err(Error::FailedToControlDevice)?;
-            }
-            if arguments.clear {
-                file.control(CLEAR, &())
-                    .await
-                    .map_err(Error::FailedToControlDevice)?;
-            }
-        }
-
-        if arguments.levels {
-            let levels = file
-                .control(GET_LEVELS, &())
+    // The node lets only its owner open it for writing.
+    let access = if changes {
+        AccessFlags::READ_WRITE
+    } else {
+        AccessFlags::Read
+    };
+    let mut file = open(context, access).await?;
+    if changes {
+        if let Some(level) = arguments.console_level {
+            file.control(SET_CONSOLE_LEVEL, &(level as u8))
                 .await
                 .map_err(Error::FailedToControlDevice)?;
-            let name = |level: u8| {
-                LevelFilter::ALL
-                    .get(usize::from(level))
-                    .map_or("?", |level| level.as_str())
-            };
-            context
-                .write_out_fmt(format_args!(
-                    "console: {}\nring: {}\n",
-                    name(levels.console),
-                    name(levels.ring)
-                ))
-                .await?;
         }
-
-        if changes || arguments.levels {
-            return Ok(());
+        if let Some(level) = arguments.ring_level {
+            file.control(SET_RING_LEVEL, &(level as u8))
+                .await
+                .map_err(Error::FailedToControlDevice)?;
         }
-
-        print_lines(context, &mut file, arguments.level).await?;
-        if arguments.follow {
-            follow(context, &mut file, arguments.level).await?;
+        if arguments.clear {
+            file.control(CLEAR, &())
+                .await
+                .map_err(Error::FailedToControlDevice)?;
         }
-        Ok(())
     }
+
+    if arguments.levels {
+        let levels = file
+            .control(GET_LEVELS, &())
+            .await
+            .map_err(Error::FailedToControlDevice)?;
+        let name = |level: u8| {
+            LevelFilter::ALL
+                .get(usize::from(level))
+                .map_or("?", |level| level.as_str())
+        };
+        context
+            .write_out_fmt(format_args!(
+                "console: {}\nring: {}\n",
+                name(levels.console),
+                name(levels.ring)
+            ))
+            .await?;
+    }
+
+    if changes || arguments.levels {
+        return Ok(());
+    }
+
+    print_lines(context, &mut file, arguments.level).await?;
+    if arguments.follow {
+        follow(context, &mut file, arguments.level).await?;
+    }
+    Ok(())
 }
 
 async fn open<C: CommandContext>(context: &C, access: AccessFlags) -> Result<File<'static>> {

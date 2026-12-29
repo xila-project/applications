@@ -6,8 +6,8 @@ const USER: UserIdentifier = UserIdentifier::new(1000);
 
 fn check_line(line: &str, user: UserIdentifier, granted: bool) -> Result<()> {
     let arguments: Vec<String> = line.split(' ').map(ToOwned::to_owned).collect();
-    let Some(crate::commands::UserCommandKind::Account(command)) =
-        crate::commands::resolve_user_command(&arguments[0])
+    let Some(crate::commands::Run::Account(command)) =
+        crate::commands::Builtin::find(&arguments[0]).map(|builtin| builtin.run)
     else {
         panic!("{line} is not an account command");
     };

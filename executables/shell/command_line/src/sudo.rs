@@ -23,7 +23,7 @@
 
 use crate::{
     Error, Result, Shell,
-    commands::{execute::start_executable, resolve_user_command},
+    commands::{Builtin, execute::start_executable},
     execution::write_all,
     resolver::{self, resolve},
 };
@@ -431,9 +431,9 @@ impl Shell {
 
         // Resolve external commands in the fixed directory before prompting.
         let name = &command[0];
-        let resolved = match resolve_user_command(name) {
+        let resolved = match Builtin::find(name) {
             #[cfg(feature = "time-zone-command")]
-            Some(crate::commands::UserCommandKind::TimeZone) => {
+            Some(_) if name == "time_zone" => {
                 if let Err(error) =
                     crate::commands::time_zone::validate_sudo_arguments(&command[1..], target)
                 {
@@ -443,15 +443,16 @@ impl Shell {
                 Command::TimeZone
             }
             #[cfg(feature = "account-commands")]
-            Some(crate::commands::UserCommandKind::Account(kind)) => {
-                match crate::accounts::check(kind, command, target, true) {
-                    Ok(arguments) => Command::Account(arguments),
-                    Err(error) => {
-                        audit(Outcome::InvalidUsage);
-                        return Err(error);
-                    }
+            Some(&Builtin {
+                run: crate::commands::Run::Account(kind),
+                ..
+            }) => match crate::accounts::check(kind, command, target, true) {
+                Ok(arguments) => Command::Account(arguments),
+                Err(error) => {
+                    audit(Outcome::InvalidUsage);
+                    return Err(error);
                 }
-            }
+            },
             Some(_) => {
                 audit(Outcome::BuiltIn);
                 return Err(Error::SudoBuiltIn(name.clone()));

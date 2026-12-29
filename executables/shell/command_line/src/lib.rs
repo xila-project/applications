@@ -38,7 +38,7 @@ mod sudo;
 mod tokenizer;
 #[cfg(all(test, feature = "wifi-command"))]
 mod wifi_tests;
-use commands::CommandContext;
+use commands::{CommandContext, paths::join_path};
 pub use error::*;
 pub use sudo::SUDO_USER_VARIABLE;
 
@@ -452,17 +452,7 @@ impl Shell {
 
     async fn run_script(&mut self, script_path: &str) -> usize {
         self.last_status = 0;
-        let requested_path = Path::from_str(script_path);
-        let path = if requested_path.is_absolute() {
-            requested_path.to_owned()
-        } else {
-            let Some(path) = self.current_directory.clone().join(requested_path) else {
-                self.script_diagnostic(script_path, None, Error::InvalidPath)
-                    .await;
-                return 1;
-            };
-            path
-        };
+        let path = join_path(&self.current_directory, script_path);
         let mut file = match File::open(
             self.context.virtual_file_system,
             self.task,

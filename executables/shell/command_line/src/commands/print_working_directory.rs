@@ -1,22 +1,12 @@
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 
-pub struct PrintWorkingDirectoryCommand;
-
-impl UserCommand for PrintWorkingDirectoryCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        _options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> crate::Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let current_directory = context.current_directory_owned();
-        context
-            .write_out_fmt(format_args!("{}\n", current_directory.as_str()))
-            .await?;
-        Ok(())
-    }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    _options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> crate::Result<(), crate::Error<'a>> {
+    let current_directory = context.current_directory_owned();
+    context
+        .write_out_fmt(format_args!("{}\n", current_directory.as_str()))
+        .await?;
+    Ok(())
 }

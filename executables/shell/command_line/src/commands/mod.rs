@@ -36,6 +36,7 @@ mod log;
 #[cfg(feature = "mqtt-command")]
 pub(crate) mod mqtt;
 mod mv;
+pub(crate) mod paths;
 #[cfg(feature = "network")]
 mod ping;
 mod power;
@@ -66,55 +67,22 @@ pub(crate) mod wifi;
 #[cfg(feature = "file-utilities")]
 mod word_count;
 
-use crate::Result;
 #[cfg(feature = "account-commands")]
 use crate::accounts;
-use alloc::{borrow::ToOwned, boxed::Box};
+use crate::{Error, Result, ShellCommandContext};
+use alloc::{borrow::ToOwned, boxed::Box, string::String};
 use core::{
     fmt,
     future::{Future, ready},
+    num::NonZeroUsize,
     pin::Pin,
+    slice,
 };
 use xila::file_system::Path;
 use xila::{
     executable::{ExecutableContext, Standard},
     file_system::PathOwned,
     task::TaskIdentifier,
-};
-
-#[cfg(feature = "wifi-command")]
-use self::wifi::WifiCommand;
-use self::{
-    change_directory::ChangeDirectoryCommand,
-    chmod::ChmodCommand,
-    clear::ClearCommand,
-    concatenate::ConcatenateCommand,
-    cp::CopyCommand,
-    directory::{CreateDirectoryCommand, RemoveDirectoryCommand, RemoveFileCommand},
-    echo::EchoCommand,
-    environment_variables::{
-        PrintEnvironmentVariableCommand, RemoveEnvironmentVariableCommand,
-        SetEnvironmentVariableCommand,
-    },
-    exit::ExitCommand,
-    list::ListCommand,
-    mv::MoveCommand,
-    print_working_directory::PrintWorkingDirectoryCommand,
-    sleep::SleepCommand,
-    statistics::StatisticsCommand,
-    touch::TouchCommand,
-    which::WhichCommand,
-};
-#[cfg(feature = "time-commands")]
-use self::{date::DateCommand, real_time_clock::RealTimeClockCommand, uptime::UptimeCommand};
-#[cfg(feature = "network")]
-use self::{
-    dns::DnsResolveCommand, ip::IpCommand, ping::PingCommand, web_request::WebRequestCommand,
-};
-#[cfg(feature = "file-utilities")]
-use self::{
-    find::FindCommand, grep::GrepCommand, head::HeadCommand, tail::TailCommand, tree::TreeCommand,
-    word_count::WordCountCommand,
 };
 
 pub(crate) use interrupt::STOPPED_STATUS;
@@ -138,463 +106,360 @@ pub trait CommandContext {
     }
 }
 
-pub trait UserCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext;
+pub(crate) type Options<'a> = getargs::Options<&'a str, Arguments<'a>>;
+
+/// The arguments after the name of a command. The type has a name, so that
+/// `Start` can use it.
+pub(crate) struct Arguments<'a>(pub slice::Iter<'a, String>);
+
+impl<'a> Iterator for Arguments<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        self.0.next().map(String::as_str)
+    }
 }
 
-#[derive(Clone, Copy)]
-pub enum UserCommandKind {
-    True,
-    False,
-    Exit,
-    Poweroff,
-    Reboot,
-    #[cfg(feature = "factory-reset")]
-    Reset,
-    ChangeDirectory,
-    Echo,
-    List,
-    Clear,
-    Chmod,
-    Concatenate,
-    #[cfg(feature = "crash-command")]
-    Crash,
-    #[cfg(feature = "gpio-command")]
-    Gpio,
-    #[cfg(feature = "file-utilities")]
-    Grep,
-    Statistics,
-    #[cfg(feature = "process-control")]
-    Processes,
-    #[cfg(feature = "process-control")]
-    Stop,
-    CreateDirectory,
-    SetEnvironmentVariable,
-    RemoveEnvironmentVariable,
-    RemoveFile,
-    RemoveDirectory,
-    #[cfg(feature = "network")]
-    WebRequest,
-    #[cfg(feature = "network")]
-    DnsResolve,
-    #[cfg(feature = "network")]
-    Ping,
-    #[cfg(feature = "network")]
-    Ip,
-    PrintWorkingDirectory,
-    Realpath,
-    PrintEnvironmentVariable,
-    Which,
-    #[cfg(feature = "file-utilities")]
-    WordCount,
-    #[cfg(feature = "file-utilities")]
-    Head,
-    #[cfg(feature = "file-utilities")]
-    Tail,
-    #[cfg(feature = "time-zone-command")]
-    TimeZone,
-    #[cfg(feature = "wifi-command")]
-    Wifi,
-    #[cfg(feature = "mqtt-command")]
-    Mqtt,
-    Touch,
-    Sleep,
-    Help,
-    #[cfg(feature = "file-utilities")]
-    Tree,
-    Move,
-    Copy,
-    Link,
-    ReadLink,
-    #[cfg(feature = "file-utilities")]
-    Find,
-    #[cfg(feature = "log-command")]
-    Log,
-    #[cfg(feature = "time-commands")]
-    Date,
-    #[cfg(feature = "time-commands")]
-    Uptime,
-    #[cfg(feature = "time-commands")]
-    RealTimeClock,
-    /// Handled by `Shell::run_arguments` before built-ins; listed for `help`.
-    Sudo,
-    /// Handled by `Shell::run_arguments`, as `Sudo`.
-    #[cfg(feature = "account-commands")]
-    Account(accounts::Command),
-}
-
-/// Names and help text shared by command resolution and `help`.
-/// Register new built-ins here so they are discoverable in the shell.
-pub(super) const BUILTINS: &[(&str, UserCommandKind, &str)] = &[
-    (
-        "true",
-        UserCommandKind::True,
-        "Usage: true\nReturn success without output.",
-    ),
-    (
-        "false",
-        UserCommandKind::False,
-        "Usage: false\nReturn status 1 without output.",
-    ),
-    ("exit", UserCommandKind::Exit, exit::ExitArguments::HELP),
-    (
-        "poweroff",
-        UserCommandKind::Poweroff,
-        power::PoweroffArguments::HELP,
-    ),
-    (
-        "reboot",
-        UserCommandKind::Reboot,
-        power::RebootArguments::HELP,
-    ),
-    #[cfg(feature = "factory-reset")]
-    ("reset", UserCommandKind::Reset, reset::ResetArguments::HELP),
-    (
-        "cd",
-        UserCommandKind::ChangeDirectory,
-        change_directory::ChangeDirectoryArguments::HELP,
-    ),
-    (
-        "echo",
-        UserCommandKind::Echo,
-        "Usage: echo [TEXT]...\nPrint text and expand environment variables.",
-    ),
-    ("ls", UserCommandKind::List, list::ListArguments::HELP),
-    (
-        "ln",
-        UserCommandKind::Link,
-        "Usage: ln TARGET LINK\nCreate a symbolic link.",
-    ),
-    (
-        "readlink",
-        UserCommandKind::ReadLink,
-        "Usage: readlink LINK\nPrint a symbolic link target.",
-    ),
-    ("clear", UserCommandKind::Clear, clear::ClearArguments::HELP),
-    #[cfg(feature = "crash-command")]
-    ("crash", UserCommandKind::Crash, crash::CrashArguments::HELP),
-    (
-        "cat",
-        UserCommandKind::Concatenate,
-        "Usage: cat [FILE]...\nPrint file contents.",
-    ),
-    #[cfg(feature = "gpio-command")]
-    ("gpio", UserCommandKind::Gpio, gpio::GpioArguments::HELP),
-    #[cfg(feature = "file-utilities")]
-    (
-        "grep",
-        UserCommandKind::Grep,
-        "Usage: grep PATTERN [FILE]...\nPrint lines containing the literal pattern; read standard input when no file is given or FILE is -.",
-    ),
-    (
-        "stat",
-        UserCommandKind::Statistics,
-        statistics::StatisticsArguments::HELP,
-    ),
-    #[cfg(feature = "process-control")]
-    (
-        "processes",
-        UserCommandKind::Processes,
-        processes::ListArguments::HELP,
-    ),
-    #[cfg(feature = "process-control")]
-    (
-        "stop",
-        UserCommandKind::Stop,
-        processes::StopArguments::HELP,
-    ),
-    (
-        "mkdir",
-        UserCommandKind::CreateDirectory,
-        directory::DirectoryCreateArguments::HELP,
-    ),
-    (
-        "export",
-        UserCommandKind::SetEnvironmentVariable,
-        environment_variables::SetEnvironmentVariableArguments::HELP,
-    ),
-    (
-        "unset",
-        UserCommandKind::RemoveEnvironmentVariable,
-        environment_variables::RemoveEnvironmentVariableArguments::HELP,
-    ),
-    (
-        "rm",
-        UserCommandKind::RemoveFile,
-        directory::FileRemoveArguments::HELP,
-    ),
-    (
-        "rmdir",
-        UserCommandKind::RemoveDirectory,
-        directory::DirectoryRemoveArguments::HELP,
-    ),
-    #[cfg(feature = "network")]
-    (
-        "web_request",
-        UserCommandKind::WebRequest,
-        "Usage: web_request [-h HEADER] [-m METHOD] [-b BODY] [-f BODY_FILE] URL\nSend an HTTP request.",
-    ),
-    #[cfg(feature = "network")]
-    (
-        "dns_resolve",
-        UserCommandKind::DnsResolve,
-        dns::DnsResolveArguments::HELP,
-    ),
-    #[cfg(feature = "network")]
-    ("ping", UserCommandKind::Ping, ping::PingArguments::HELP),
-    #[cfg(feature = "network")]
-    ("ip", UserCommandKind::Ip, ip::IpArguments::HELP),
-    (
-        "pwd",
-        UserCommandKind::PrintWorkingDirectory,
-        "Usage: pwd\nPrint the current directory.",
-    ),
-    (
-        "realpath",
-        UserCommandKind::Realpath,
-        realpath::RealpathArguments::HELP,
-    ),
-    (
-        "printenv",
-        UserCommandKind::PrintEnvironmentVariable,
-        environment_variables::GetEnvironmentVariableArguments::HELP,
-    ),
-    ("which", UserCommandKind::Which, which::WhichArguments::HELP),
-    #[cfg(feature = "file-utilities")]
-    (
-        "wc",
-        UserCommandKind::WordCount,
-        word_count::WordCountArguments::HELP,
-    ),
-    #[cfg(feature = "file-utilities")]
-    ("head", UserCommandKind::Head, head::HeadArguments::HELP),
-    #[cfg(feature = "file-utilities")]
-    ("tail", UserCommandKind::Tail, tail::TailArguments::HELP),
-    #[cfg(feature = "time-zone-command")]
-    (
-        "time_zone",
-        UserCommandKind::TimeZone,
-        time_zone::TimeZoneArguments::HELP,
-    ),
-    #[cfg(feature = "wifi-command")]
-    ("wifi", UserCommandKind::Wifi, wifi::WifiArguments::HELP),
-    #[cfg(feature = "mqtt-command")]
-    ("mqtt", UserCommandKind::Mqtt, mqtt::MqttArguments::HELP),
-    ("help", UserCommandKind::Help, help::HelpArguments::HELP),
-    #[cfg(feature = "file-utilities")]
-    ("tree", UserCommandKind::Tree, tree::TreeArguments::HELP),
-    #[cfg(feature = "file-utilities")]
-    ("find", UserCommandKind::Find, find::FindArguments::HELP),
-    ("mv", UserCommandKind::Move, mv::MoveArguments::HELP),
-    ("cp", UserCommandKind::Copy, cp::CopyArguments::HELP),
-    ("sleep", UserCommandKind::Sleep, sleep::SleepArguments::HELP),
-    ("chmod", UserCommandKind::Chmod, chmod::ChmodArguments::HELP),
-    #[cfg(feature = "log-command")]
-    ("log", UserCommandKind::Log, log::LogArguments::HELP),
-    (
-        "touch",
-        UserCommandKind::Touch,
-        "Usage: touch FILE...\nCreate missing files and update access and modification times.",
-    ),
-    #[cfg(feature = "time-commands")]
-    ("date", UserCommandKind::Date, date::DateArguments::HELP),
-    #[cfg(feature = "time-commands")]
-    (
-        "real_time_clock",
-        UserCommandKind::RealTimeClock,
-        real_time_clock::RealTimeClockArguments::HELP,
-    ),
-    #[cfg(feature = "time-commands")]
-    (
-        "uptime",
-        UserCommandKind::Uptime,
-        uptime::UptimeArguments::HELP,
-    ),
-    #[cfg(feature = "account-commands")]
-    (
-        "passwd",
-        UserCommandKind::Account(accounts::Command::Password),
-        accounts::PASSWORD.help,
-    ),
-    #[cfg(feature = "account-commands")]
-    (
-        "id",
-        UserCommandKind::Account(accounts::Command::Identity),
-        accounts::IDENTITY.help,
-    ),
-    #[cfg(feature = "account-commands")]
-    (
-        "groups",
-        UserCommandKind::Account(accounts::Command::Groups),
-        accounts::GROUPS.help,
-    ),
-    (
-        "sudo",
-        UserCommandKind::Sudo,
-        "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone and account built-ins are supported when enabled. WebAssembly guests do not run under sudo.",
-    ),
-];
-
-pub fn resolve_user_command(name: &str) -> Option<UserCommandKind> {
-    BUILTINS
-        .iter()
-        .find(|entry| entry.0 == name)
-        .map(|entry| entry.1)
-}
-
-/// Create the future of one built-in command in a heap block of its own size.
+/// Creates the future of a command in a heap block of its own size. The last
+/// argument is the search path.
 ///
 /// One future for all commands would reserve the space of the largest one in
-/// each command line. This function is not async and not inlined, so that no
-/// poll function keeps stack space for the command futures.
-#[inline(never)]
-fn start_user_command<'b, 'a: 'b, I, C>(
-    kind: UserCommandKind,
-    context: &'b mut C,
-    options: &'b mut getargs::Options<&'a str, I>,
-    paths: &'b str,
-) -> Pin<Box<dyn Future<Output = Result<(), crate::Error<'a>>> + 'b>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
-    match kind {
-        UserCommandKind::True => Box::pin(ready(Ok(()))),
-        UserCommandKind::False => Box::pin(ready(Err(crate::Error::ExitStatus(
-            core::num::NonZeroUsize::MIN,
-        )))),
-        UserCommandKind::Poweroff => Box::pin(power::execute(
-            context,
-            options,
-            xila::lifecycle::Action::PowerOff,
-        )),
-        UserCommandKind::Reboot => Box::pin(power::execute(
-            context,
-            options,
-            xila::lifecycle::Action::Restart,
-        )),
-        #[cfg(feature = "factory-reset")]
-        UserCommandKind::Reset => Box::pin(reset::execute(context, options)),
-        UserCommandKind::Exit => Box::pin(ExitCommand.execute(context, options, paths)),
-        UserCommandKind::ChangeDirectory => {
-            Box::pin(ChangeDirectoryCommand.execute(context, options, paths))
-        }
-        UserCommandKind::Echo => Box::pin(EchoCommand.execute(context, options, paths)),
-        UserCommandKind::List => Box::pin(ListCommand.execute(context, options, paths)),
-        UserCommandKind::Clear => Box::pin(ClearCommand.execute(context, options, paths)),
-        #[cfg(feature = "crash-command")]
-        UserCommandKind::Crash => Box::pin(crash::CrashCommand.execute(context, options, paths)),
-        UserCommandKind::Chmod => Box::pin(ChmodCommand.execute(context, options, paths)),
-        UserCommandKind::Concatenate => {
-            Box::pin(ConcatenateCommand.execute(context, options, paths))
-        }
-        #[cfg(feature = "gpio-command")]
-        UserCommandKind::Gpio => Box::pin(gpio::GpioCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::Grep => Box::pin(GrepCommand.execute(context, options, paths)),
-        UserCommandKind::Statistics => Box::pin(StatisticsCommand.execute(context, options, paths)),
-        #[cfg(feature = "process-control")]
-        UserCommandKind::Processes => Box::pin(processes::list(context, options)),
-        #[cfg(feature = "process-control")]
-        UserCommandKind::Stop => Box::pin(processes::stop(context, options)),
-        UserCommandKind::CreateDirectory => {
-            Box::pin(CreateDirectoryCommand.execute(context, options, paths))
-        }
-        UserCommandKind::SetEnvironmentVariable => {
-            Box::pin(SetEnvironmentVariableCommand.execute(context, options, paths))
-        }
-        UserCommandKind::RemoveEnvironmentVariable => {
-            Box::pin(RemoveEnvironmentVariableCommand.execute(context, options, paths))
-        }
-        UserCommandKind::RemoveFile => Box::pin(RemoveFileCommand.execute(context, options, paths)),
-        UserCommandKind::RemoveDirectory => {
-            Box::pin(RemoveDirectoryCommand.execute(context, options, paths))
-        }
-        #[cfg(feature = "network")]
-        UserCommandKind::WebRequest => Box::pin(WebRequestCommand.execute(context, options, paths)),
-        #[cfg(feature = "network")]
-        UserCommandKind::DnsResolve => Box::pin(DnsResolveCommand.execute(context, options, paths)),
-        #[cfg(feature = "network")]
-        UserCommandKind::Ping => Box::pin(PingCommand.execute(context, options, paths)),
-        #[cfg(feature = "network")]
-        UserCommandKind::Ip => Box::pin(IpCommand.execute(context, options, paths)),
-        UserCommandKind::PrintWorkingDirectory => {
-            Box::pin(PrintWorkingDirectoryCommand.execute(context, options, paths))
-        }
-        UserCommandKind::Realpath => {
-            Box::pin(realpath::RealpathCommand.execute(context, options, paths))
-        }
-        UserCommandKind::PrintEnvironmentVariable => {
-            Box::pin(PrintEnvironmentVariableCommand.execute(context, options, paths))
-        }
-        UserCommandKind::Which => Box::pin(WhichCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::WordCount => Box::pin(WordCountCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::Head => Box::pin(HeadCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::Tail => Box::pin(TailCommand.execute(context, options, paths)),
-        #[cfg(feature = "time-zone-command")]
-        UserCommandKind::TimeZone => {
-            Box::pin(time_zone::TimeZoneCommand.execute(context, options, paths))
-        }
-        #[cfg(feature = "wifi-command")]
-        UserCommandKind::Wifi => Box::pin(WifiCommand.execute(context, options, paths)),
-        #[cfg(feature = "mqtt-command")]
-        UserCommandKind::Mqtt => Box::pin(mqtt::MqttCommand.execute(context, options, paths)),
-        UserCommandKind::Touch => Box::pin(TouchCommand.execute(context, options, paths)),
-        UserCommandKind::Sleep => Box::pin(SleepCommand.execute(context, options, paths)),
-        UserCommandKind::Help => Box::pin(help::HelpCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::Tree => Box::pin(TreeCommand.execute(context, options, paths)),
-        #[cfg(feature = "file-utilities")]
-        UserCommandKind::Find => Box::pin(FindCommand.execute(context, options, paths)),
-        UserCommandKind::Move => Box::pin(MoveCommand.execute(context, options, paths)),
-        UserCommandKind::Copy => Box::pin(CopyCommand.execute(context, options, paths)),
-        UserCommandKind::Link => Box::pin(ln::LinkCommand.execute(context, options, paths)),
-        UserCommandKind::ReadLink => Box::pin(ln::ReadLinkCommand.execute(context, options, paths)),
-        #[cfg(feature = "log-command")]
-        UserCommandKind::Log => Box::pin(log::LogCommand.execute(context, options, paths)),
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::Date => Box::pin(DateCommand.execute(context, options, paths)),
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::Uptime => Box::pin(UptimeCommand.execute(context, options, paths)),
-        #[cfg(feature = "time-commands")]
-        UserCommandKind::RealTimeClock => {
-            Box::pin(RealTimeClockCommand.execute(context, options, paths))
-        }
-        // `sudo` reads a password from the Shell's own input, so the Shell runs
-        // it before resolving built-ins and it never reaches this dispatch.
-        UserCommandKind::Sudo => Box::pin(ready(Err(crate::Error::SudoUsage))),
-        #[cfg(feature = "account-commands")]
-        UserCommandKind::Account(_) => Box::pin(ready(Err(crate::Error::CommandNotFound))),
+/// each command line (decision records 0074 and 0108).
+type Start = for<'b, 'a, 's> fn(
+    &'b mut ShellCommandContext<'s>,
+    &'b mut Options<'a>,
+    &'b str,
+) -> Pin<Box<dyn Future<Output = Result<(), Error<'a>>> + 'b>>;
+
+/// How the shell runs a built-in command.
+#[derive(Clone, Copy)]
+pub(crate) enum Run {
+    /// `dispatch` runs the command, and drops it when the task must stop. A
+    /// command that must not be dropped at each await point handles the stop
+    /// request itself.
+    Command {
+        start: Start,
+        handles_stop_request: bool,
+    },
+    /// `Shell::account_command` runs the command, without `dispatch`.
+    #[cfg(feature = "account-commands")]
+    Account(accounts::Command),
+    /// `Shell::sudo` runs the command, without `dispatch`.
+    Sudo,
+}
+
+pub(crate) struct Builtin {
+    pub name: &'static str,
+    pub help: &'static str,
+    pub run: Run,
+}
+
+impl Builtin {
+    const fn new(name: &'static str, help: &'static str, start: Start) -> Self {
+        let run = Run::Command {
+            start,
+            handles_stop_request: false,
+        };
+        Self { name, help, run }
+    }
+
+    /// A command that handles the stop request itself. The entry gives the reason.
+    #[cfg(any(
+        feature = "factory-reset",
+        feature = "mqtt-command",
+        feature = "wifi-command"
+    ))]
+    const fn handling_stop_request(name: &'static str, help: &'static str, start: Start) -> Self {
+        let run = Run::Command {
+            start,
+            handles_stop_request: true,
+        };
+        Self { name, help, run }
+    }
+
+    pub(crate) fn find(name: &str) -> Option<&'static Self> {
+        BUILTINS.iter().find(|builtin| builtin.name == name)
     }
 }
 
-/// Whether a command must see a stop request itself, because it must not be
-/// dropped at each await point.
-fn handles_stop_request(kind: UserCommandKind) -> bool {
-    match kind {
-        // Turns the terminal echo on again after the password input.
-        #[cfg(feature = "wifi-command")]
-        UserCommandKind::Wifi => true,
-        // Erases the password from the memory.
-        #[cfg(feature = "mqtt-command")]
-        UserCommandKind::Mqtt => true,
-        // An erase that started runs to its end and restarts the device.
-        #[cfg(feature = "factory-reset")]
-        UserCommandKind::Reset => true,
-        _ => false,
-    }
-}
+/// The built-in commands, in the order of `help`. A new command needs its
+/// module and one entry here.
+pub(crate) static BUILTINS: &[Builtin] = &[
+    Builtin::new(
+        "true",
+        "Usage: true\nReturn success without output.",
+        |_, _, _| Box::pin(ready(Ok(()))),
+    ),
+    Builtin::new(
+        "false",
+        "Usage: false\nReturn status 1 without output.",
+        |_, _, _| Box::pin(ready(Err(Error::ExitStatus(NonZeroUsize::MIN)))),
+    ),
+    Builtin::new("exit", exit::ExitArguments::HELP, |context, options, _| {
+        Box::pin(exit::execute(context, options))
+    }),
+    Builtin::new(
+        "poweroff",
+        power::PoweroffArguments::HELP,
+        |context, options, _| {
+            Box::pin(power::execute(
+                context,
+                options,
+                xila::lifecycle::Action::PowerOff,
+            ))
+        },
+    ),
+    Builtin::new(
+        "reboot",
+        power::RebootArguments::HELP,
+        |context, options, _| {
+            Box::pin(power::execute(
+                context,
+                options,
+                xila::lifecycle::Action::Restart,
+            ))
+        },
+    ),
+    // An erase that started runs to its end and restarts the device.
+    #[cfg(feature = "factory-reset")]
+    Builtin::handling_stop_request(
+        "reset",
+        reset::ResetArguments::HELP,
+        |context, options, _| Box::pin(reset::execute(context, options)),
+    ),
+    Builtin::new(
+        "cd",
+        change_directory::ChangeDirectoryArguments::HELP,
+        |context, options, _| Box::pin(change_directory::execute(context, options)),
+    ),
+    Builtin::new(
+        "echo",
+        "Usage: echo [TEXT]...\nPrint text and expand environment variables.",
+        |context, options, _| Box::pin(echo::execute(context, options)),
+    ),
+    Builtin::new("ls", list::ListArguments::HELP, |context, options, _| {
+        Box::pin(list::execute(context, options))
+    }),
+    Builtin::new("ln", ln::LINK_HELP, |context, options, _| {
+        Box::pin(ln::link(context, options))
+    }),
+    Builtin::new("readlink", ln::READ_LINK_HELP, |context, options, _| {
+        Box::pin(ln::read_link(context, options))
+    }),
+    Builtin::new(
+        "clear",
+        clear::ClearArguments::HELP,
+        |context, options, _| Box::pin(clear::execute(context, options)),
+    ),
+    #[cfg(feature = "crash-command")]
+    Builtin::new(
+        "crash",
+        crash::CrashArguments::HELP,
+        |context, options, _| Box::pin(crash::execute(context, options)),
+    ),
+    Builtin::new(
+        "cat",
+        "Usage: cat [FILE]...\nPrint file contents.",
+        |context, options, _| Box::pin(concatenate::execute(context, options)),
+    ),
+    #[cfg(feature = "gpio-command")]
+    Builtin::new("gpio", gpio::GpioArguments::HELP, |context, options, _| {
+        Box::pin(gpio::execute(context, options))
+    }),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new(
+        "grep",
+        "Usage: grep PATTERN [FILE]...\nPrint lines containing the literal pattern; read standard input when no file is given or FILE is -.",
+        |context, options, _| Box::pin(grep::execute(context, options)),
+    ),
+    Builtin::new(
+        "stat",
+        statistics::StatisticsArguments::HELP,
+        |context, options, _| Box::pin(statistics::execute(context, options)),
+    ),
+    #[cfg(feature = "process-control")]
+    Builtin::new(
+        "processes",
+        processes::ListArguments::HELP,
+        |context, options, _| Box::pin(processes::list(context, options)),
+    ),
+    #[cfg(feature = "process-control")]
+    Builtin::new(
+        "stop",
+        processes::StopArguments::HELP,
+        |context, options, _| Box::pin(processes::stop(context, options)),
+    ),
+    Builtin::new(
+        "mkdir",
+        directory::DirectoryCreateArguments::HELP,
+        |context, options, _| Box::pin(directory::create(context, options)),
+    ),
+    Builtin::new(
+        "export",
+        environment_variables::SetEnvironmentVariableArguments::HELP,
+        |context, options, _| Box::pin(environment_variables::set(context, options)),
+    ),
+    Builtin::new(
+        "unset",
+        environment_variables::RemoveEnvironmentVariableArguments::HELP,
+        |context, options, _| Box::pin(environment_variables::remove(context, options)),
+    ),
+    Builtin::new(
+        "rm",
+        directory::FileRemoveArguments::HELP,
+        |context, options, _| Box::pin(directory::remove_file(context, options)),
+    ),
+    Builtin::new(
+        "rmdir",
+        directory::DirectoryRemoveArguments::HELP,
+        |context, options, _| Box::pin(directory::remove(context, options)),
+    ),
+    #[cfg(feature = "network")]
+    Builtin::new(
+        "web_request",
+        "Usage: web_request [-h HEADER] [-m METHOD] [-b BODY] [-f BODY_FILE] URL\nSend an HTTP request.",
+        |context, options, _| Box::pin(web_request::execute(context, options)),
+    ),
+    #[cfg(feature = "network")]
+    Builtin::new(
+        "dns_resolve",
+        dns::DnsResolveArguments::HELP,
+        |context, options, _| Box::pin(dns::execute(context, options)),
+    ),
+    #[cfg(feature = "network")]
+    Builtin::new("ping", ping::PingArguments::HELP, |context, options, _| {
+        Box::pin(ping::execute(context, options))
+    }),
+    #[cfg(feature = "network")]
+    Builtin::new("ip", ip::IpArguments::HELP, |context, options, _| {
+        Box::pin(ip::execute(context, options))
+    }),
+    Builtin::new(
+        "pwd",
+        "Usage: pwd\nPrint the current directory.",
+        |context, options, _| Box::pin(print_working_directory::execute(context, options)),
+    ),
+    Builtin::new(
+        "realpath",
+        realpath::RealpathArguments::HELP,
+        |context, options, _| Box::pin(realpath::execute(context, options)),
+    ),
+    Builtin::new(
+        "printenv",
+        environment_variables::GetEnvironmentVariableArguments::HELP,
+        |context, options, _| Box::pin(environment_variables::print(context, options)),
+    ),
+    Builtin::new(
+        "which",
+        which::WhichArguments::HELP,
+        |context, options, paths| Box::pin(which::execute(context, options, paths)),
+    ),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new(
+        "wc",
+        word_count::WordCountArguments::HELP,
+        |context, options, _| Box::pin(word_count::execute(context, options)),
+    ),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new("head", head::HeadArguments::HELP, |context, options, _| {
+        Box::pin(head::execute(context, options))
+    }),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new("tail", tail::TailArguments::HELP, |context, options, _| {
+        Box::pin(tail::execute(context, options))
+    }),
+    #[cfg(feature = "time-zone-command")]
+    Builtin::new(
+        "time_zone",
+        time_zone::TimeZoneArguments::HELP,
+        |context, options, _| Box::pin(time_zone::execute(context, options)),
+    ),
+    // It turns the terminal echo on again after the password input.
+    #[cfg(feature = "wifi-command")]
+    Builtin::handling_stop_request("wifi", wifi::WifiArguments::HELP, |context, options, _| {
+        Box::pin(wifi::execute(context, options))
+    }),
+    // It erases the password from the memory.
+    #[cfg(feature = "mqtt-command")]
+    Builtin::handling_stop_request("mqtt", mqtt::MqttArguments::HELP, |context, options, _| {
+        Box::pin(mqtt::execute(context, options))
+    }),
+    Builtin::new(
+        "help",
+        help::HelpArguments::HELP,
+        |context, options, paths| Box::pin(help::execute(context, options, paths)),
+    ),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new("tree", tree::TreeArguments::HELP, |context, options, _| {
+        Box::pin(tree::execute(context, options))
+    }),
+    #[cfg(feature = "file-utilities")]
+    Builtin::new("find", find::FindArguments::HELP, |context, options, _| {
+        Box::pin(find::execute(context, options))
+    }),
+    Builtin::new("mv", mv::MoveArguments::HELP, |context, options, _| {
+        Box::pin(mv::execute(context, options))
+    }),
+    Builtin::new("cp", cp::CopyArguments::HELP, |context, options, _| {
+        Box::pin(cp::execute(context, options))
+    }),
+    Builtin::new(
+        "sleep",
+        sleep::SleepArguments::HELP,
+        |context, options, _| Box::pin(sleep::execute(context, options)),
+    ),
+    Builtin::new(
+        "chmod",
+        chmod::ChmodArguments::HELP,
+        |context, options, _| Box::pin(chmod::execute(context, options)),
+    ),
+    #[cfg(feature = "log-command")]
+    Builtin::new("log", log::LogArguments::HELP, |context, options, _| {
+        Box::pin(log::execute(context, options))
+    }),
+    Builtin::new("touch", touch::HELP, |context, options, _| {
+        Box::pin(touch::execute(context, options))
+    }),
+    #[cfg(feature = "time-commands")]
+    Builtin::new("date", date::DateArguments::HELP, |context, options, _| {
+        Box::pin(date::execute(context, options))
+    }),
+    #[cfg(feature = "time-commands")]
+    Builtin::new(
+        "real_time_clock",
+        real_time_clock::RealTimeClockArguments::HELP,
+        |context, options, _| Box::pin(real_time_clock::execute(context, options)),
+    ),
+    #[cfg(feature = "time-commands")]
+    Builtin::new(
+        "uptime",
+        uptime::UptimeArguments::HELP,
+        |context, options, _| Box::pin(uptime::execute(context, options)),
+    ),
+    #[cfg(feature = "account-commands")]
+    Builtin {
+        name: "passwd",
+        help: accounts::PASSWORD.help,
+        run: Run::Account(accounts::Command::Password),
+    },
+    #[cfg(feature = "account-commands")]
+    Builtin {
+        name: "id",
+        help: accounts::IDENTITY.help,
+        run: Run::Account(accounts::Command::Identity),
+    },
+    #[cfg(feature = "account-commands")]
+    Builtin {
+        name: "groups",
+        help: accounts::GROUPS.help,
+        run: Run::Account(accounts::Command::Groups),
+    },
+    Builtin {
+        name: "sudo",
+        help: "Usage: sudo [-u USER] COMMAND [ARGUMENT]...\nRun a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone and account built-ins are supported when enabled. WebAssembly guests do not run under sudo.",
+        run: Run::Sudo,
+    },
+];
 
 /// Run one built-in command until it ends or until its task must stop.
 ///
@@ -602,35 +467,28 @@ fn handles_stop_request(kind: UserCommandKind) -> bool {
 /// sockets and device nodes, and a closed device node cancels its request. The
 /// file system keeps what the command wrote before, for example the first part
 /// of a copy.
-pub async fn dispatch_user_command<'a, I, C>(
-    kind: UserCommandKind,
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
+pub(crate) async fn dispatch<'a>(
+    start: Start,
+    handles_stop_request: bool,
+    context: &mut ShellCommandContext<'_>,
+    options: &mut Options<'a>,
     paths: &str,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
-    let stop = if handles_stop_request(kind) {
+) -> Result<(), Error<'a>> {
+    let stop = if handles_stop_request {
         StopRequest::default()
     } else {
         context.stop_request()
     };
     let result = {
-        let mut command = start_user_command(kind, context, options, paths);
+        let mut command = start(context, options, paths);
         stop.unless(command.as_mut()).await
     }
-    .unwrap_or(Err(crate::Error::ExitStatus(STOPPED_STATUS)));
+    .unwrap_or(Err(Error::ExitStatus(STOPPED_STATUS)));
 
     match result {
-        Err(crate::Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {
+        Err(Error::ArgumentParsing(error)) if error.is_help() || error.is_version() => {
             context.write_out_fmt(format_args!("{error}\n")).await?;
             Ok(())
-        }
-        #[cfg(feature = "wifi-command")]
-        Err(crate::Error::ArgumentParsing(_)) if matches!(kind, UserCommandKind::Wifi) => {
-            Err(crate::Error::Wifi(wifi::WifiError::Usage))
         }
         result => result,
     }
@@ -649,10 +507,11 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{UserCommandKind, resolve_user_command};
+    use super::Builtin;
     use xila::task;
 
     const FILE_UTILITIES: [&str; 6] = ["find", "grep", "head", "tail", "tree", "wc"];
+    const NETWORK_COMMANDS: [&str; 4] = ["web_request", "dns_resolve", "ping", "ip"];
 
     #[derive(Default)]
     pub(super) struct HelpContext {
@@ -701,79 +560,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn builtin_help_is_successful_output_without_side_effects() {
-        use core::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-
-        for (name, kind) in [
-            #[cfg(feature = "file-utilities")]
-            ("head", UserCommandKind::Head),
-            (
-                "sleep",
-                resolve_user_command("sleep").expect("sleep builtin"),
-            ),
-            #[cfg(feature = "file-utilities")]
-            ("tree", UserCommandKind::Tree),
-            #[cfg(feature = "file-utilities")]
-            ("find", UserCommandKind::Find),
-            ("mv", UserCommandKind::Move),
-            ("exit", UserCommandKind::Exit),
-            #[cfg(feature = "network")]
-            ("ping", UserCommandKind::Ping),
-            ("ls", UserCommandKind::List),
-            #[cfg(feature = "file-utilities")]
-            ("tail", UserCommandKind::Tail),
-            #[cfg(feature = "file-utilities")]
-            ("wc", UserCommandKind::WordCount),
-            ("cd", UserCommandKind::ChangeDirectory),
-            ("clear", UserCommandKind::Clear),
-            ("chmod", UserCommandKind::Chmod),
-            ("realpath", UserCommandKind::Realpath),
-            ("touch", UserCommandKind::Touch),
-            ("mkdir", UserCommandKind::CreateDirectory),
-            ("rm", UserCommandKind::RemoveFile),
-            ("rmdir", UserCommandKind::RemoveDirectory),
-            ("stat", UserCommandKind::Statistics),
-            ("export", UserCommandKind::SetEnvironmentVariable),
-            ("unset", UserCommandKind::RemoveEnvironmentVariable),
-            ("printenv", UserCommandKind::PrintEnvironmentVariable),
-            ("which", UserCommandKind::Which),
-            #[cfg(feature = "network")]
-            ("dns_resolve", UserCommandKind::DnsResolve),
-            #[cfg(feature = "network")]
-            ("ip", UserCommandKind::Ip),
-            #[cfg(feature = "wifi-command")]
-            ("wifi", UserCommandKind::Wifi),
-            #[cfg(feature = "gpio-command")]
-            ("gpio", UserCommandKind::Gpio),
-            #[cfg(feature = "mqtt-command")]
-            ("mqtt", UserCommandKind::Mqtt),
-        ] {
-            let mut context = HelpContext {
-                output: alloc::string::String::new(),
-                ..Default::default()
-            };
-            let mut options = getargs::Options::new(["--help"].into_iter());
-            {
-                let mut future = core::pin::pin!(super::dispatch_user_command(
-                    kind,
-                    &mut context,
-                    &mut options,
-                    ""
-                ));
-                let mut task_context = Context::from_waker(Waker::noop());
-                assert!(matches!(
-                    future.as_mut().poll(&mut task_context),
-                    Poll::Ready(Ok(()))
-                ));
-            }
-            assert!(context.output.contains(&alloc::format!("Usage: {name}")));
-        }
-    }
-
     #[cfg(all(
         feature = "network",
         any(target_os = "linux", target_os = "macos", target_os = "windows")
@@ -790,14 +576,12 @@ mod tests {
 
         for name in ["dns_resolve", "ping"] {
             let mut options = getargs::Options::new(["example.org"].into_iter());
-            let error = super::dispatch_user_command(
-                resolve_user_command(name).unwrap(),
-                &mut context,
-                &mut options,
-                "",
-            )
-            .await
-            .unwrap_err();
+            let result = if name == "ping" {
+                super::ping::execute(&mut context, &mut options).await
+            } else {
+                super::dns::execute(&mut context, &mut options).await
+            };
+            let error = result.unwrap_err();
 
             assert!(matches!(error, crate::Error::NetworkUnavailable));
             assert_eq!(
@@ -820,7 +604,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["-a", "example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::DnsResolve, &mut context, &mut options, "")
+        super::dns::execute(&mut context, &mut options)
             .await
             .unwrap();
 
@@ -849,7 +633,7 @@ mod tests {
         };
         let mut options = getargs::Options::new(["example.org"].into_iter());
 
-        super::dispatch_user_command(UserCommandKind::Ping, &mut context, &mut options, "")
+        super::ping::execute(&mut context, &mut options)
             .await
             .unwrap();
 
@@ -876,12 +660,7 @@ mod tests {
             ..Default::default()
         };
         let mut options = getargs::Options::new(["5ms"].into_iter());
-        let mut future = core::pin::pin!(super::dispatch_user_command(
-            resolve_user_command("sleep").unwrap(),
-            &mut context,
-            &mut options,
-            ""
-        ));
+        let mut future = core::pin::pin!(super::sleep::execute(&mut context, &mut options));
         let start = std::time::Instant::now();
         poll_fn(|task_context| {
             assert!(matches!(future.as_mut().poll(task_context), Poll::Pending));
@@ -900,14 +679,9 @@ mod tests {
             ..Default::default()
         };
         let mut options = getargs::Options::new(["0"].into_iter());
-        super::dispatch_user_command(
-            resolve_user_command("sleep").unwrap(),
-            &mut context,
-            &mut options,
-            "",
-        )
-        .await
-        .unwrap();
+        super::sleep::execute(&mut context, &mut options)
+            .await
+            .unwrap();
         assert!(context.output.is_empty());
     }
 
@@ -922,79 +696,12 @@ mod tests {
             ..Default::default()
         };
         let mut options = getargs::Options::new(["1.5s"].into_iter());
-        let mut future = core::pin::pin!(super::dispatch_user_command(
-            resolve_user_command("sleep").unwrap(),
-            &mut context,
-            &mut options,
-            ""
-        ));
+        let mut future = core::pin::pin!(super::sleep::execute(&mut context, &mut options));
         let mut task_context = Context::from_waker(Waker::noop());
         assert!(matches!(
             future.as_mut().poll(&mut task_context),
             Poll::Ready(Err(crate::Error::InvalidSleepDuration))
         ));
-    }
-
-    #[test]
-    fn help_lists_builtins_and_shows_usage_without_running_commands() {
-        use core::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-        for (arguments, expected) in [
-            (
-                alloc::vec![],
-                xila::internationalization::t!("help.built_in_commands_title"),
-            ),
-            (alloc::vec!["exit"], "Usage: exit"),
-            (alloc::vec!["cat"], "Usage: cat"),
-            (alloc::vec!["echo"], "Usage: echo"),
-            (alloc::vec!["pwd"], "Usage: pwd"),
-            #[cfg(feature = "network")]
-            (alloc::vec!["web_request"], "Usage: web_request"),
-            (alloc::vec!["help"], "Usage: help"),
-            (alloc::vec!["--help"], "Usage: help"),
-        ] {
-            let mut context = HelpContext {
-                output: alloc::string::String::new(),
-                ..Default::default()
-            };
-            let mut options = getargs::Options::new(arguments.into_iter());
-            {
-                let mut future = core::pin::pin!(super::dispatch_user_command(
-                    resolve_user_command("help").expect("help must be registered"),
-                    &mut context,
-                    &mut options,
-                    ""
-                ));
-                assert!(matches!(
-                    future
-                        .as_mut()
-                        .poll(&mut Context::from_waker(Waker::noop())),
-                    Poll::Ready(Ok(()))
-                ));
-            }
-            assert!(context.output.contains(expected), "{}", context.output);
-            if expected == xila::internationalization::t!("help.built_in_commands_title") {
-                for name in ["help", "exit", "ls"] {
-                    assert!(context.output.lines().any(|line| line == name));
-                }
-                for name in FILE_UTILITIES {
-                    assert_eq!(
-                        context.output.lines().any(|line| line == name),
-                        cfg!(feature = "file-utilities")
-                    );
-                }
-                #[cfg(feature = "network")]
-                for name in ["web_request", "dns_resolve", "ping", "ip"] {
-                    assert!(context.output.lines().any(|line| line == name));
-                }
-                #[cfg(not(feature = "network"))]
-                for name in ["web_request", "dns_resolve", "ping", "ip"] {
-                    assert!(!context.output.lines().any(|line| line == name));
-                }
-            }
-        }
     }
 
     #[test]
@@ -1012,12 +719,7 @@ mod tests {
                 .into_iter()
                 .filter(|argument| !argument.is_empty());
             let mut options = getargs::Options::new(arguments);
-            let mut future = core::pin::pin!(super::dispatch_user_command(
-                resolve_user_command("help").expect("help must be registered"),
-                &mut context,
-                &mut options,
-                ""
-            ));
+            let mut future = core::pin::pin!(super::help::execute(&mut context, &mut options, ""));
             assert!(matches!(
                 future
                     .as_mut()
@@ -1070,14 +772,9 @@ mod tests {
         };
         let paths = "/help_missing:/help_test";
         let mut options = getargs::Options::new([].into_iter());
-        super::dispatch_user_command(
-            resolve_user_command("help").unwrap(),
-            &mut context,
-            &mut options,
-            paths,
-        )
-        .await
-        .unwrap();
+        super::help::execute(&mut context, &mut options, paths)
+            .await
+            .unwrap();
         assert!(
             context.output.lines().any(|line| line == "tool"),
             "{}",
@@ -1087,182 +784,30 @@ mod tests {
         assert!(!context.output.contains("subdirectory"));
         context.output.clear();
         let mut options = getargs::Options::new(["tool"].into_iter());
-        super::dispatch_user_command(
-            resolve_user_command("help").unwrap(),
-            &mut context,
-            &mut options,
-            paths,
-        )
-        .await
-        .unwrap();
+        super::help::execute(&mut context, &mut options, paths)
+            .await
+            .unwrap();
         assert!(context.output.contains(xila::internationalization::t!(
             "help.external_executable_description"
         )));
         for (command, status) in [("missing", 127), ("plain_file", 126), ("subdirectory", 127)] {
             let mut options = getargs::Options::new([command].into_iter());
-            let error = super::dispatch_user_command(
-                resolve_user_command("help").unwrap(),
-                &mut context,
-                &mut options,
-                paths,
-            )
-            .await
-            .unwrap_err();
+            let error = super::help::execute(&mut context, &mut options, paths)
+                .await
+                .unwrap_err();
             assert_eq!(error.command_status(), status);
         }
     }
 
     #[test]
-    fn boolean_commands_resolve_without_os_services_or_output() {
-        use core::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-
-        for (name, succeeds) in [("true", true), ("false", false)] {
-            let kind = resolve_user_command(name).expect("boolean command must be a builtin");
-            let mut context = HelpContext {
-                output: alloc::string::String::new(),
-                ..Default::default()
-            };
-            // Both commands ignore operands and options, as POSIX specifies.
-            let mut options = getargs::Options::new(["--ignored", "operand"].into_iter());
-            {
-                let mut future = core::pin::pin!(super::dispatch_user_command(
-                    kind,
-                    &mut context,
-                    &mut options,
-                    ""
-                ));
-                let mut task_context = Context::from_waker(Waker::noop());
-                let Poll::Ready(result) = future.as_mut().poll(&mut task_context) else {
-                    panic!("boolean commands must complete immediately");
-                };
-                assert_eq!(result.is_ok(), succeeds);
-                if let Err(error) = result {
-                    assert_eq!(core::num::NonZeroUsize::from(error).get(), 1);
-                }
+    fn optional_commands_follow_their_feature() {
+        for (names, enabled) in [
+            (&FILE_UTILITIES[..], cfg!(feature = "file-utilities")),
+            (&NETWORK_COMMANDS[..], cfg!(feature = "network")),
+        ] {
+            for name in names {
+                assert_eq!(Builtin::find(name).is_some(), enabled, "{name}");
             }
-            assert!(context.output.is_empty());
-        }
-    }
-
-    #[test]
-    fn resolves_all_supported_user_commands() {
-        assert!(matches!(
-            resolve_user_command("exit"),
-            Some(UserCommandKind::Exit)
-        ));
-        assert!(matches!(
-            resolve_user_command("cd"),
-            Some(UserCommandKind::ChangeDirectory)
-        ));
-        assert!(matches!(
-            resolve_user_command("echo"),
-            Some(UserCommandKind::Echo)
-        ));
-        assert!(matches!(
-            resolve_user_command("ls"),
-            Some(UserCommandKind::List)
-        ));
-        assert!(matches!(
-            resolve_user_command("clear"),
-            Some(UserCommandKind::Clear)
-        ));
-        assert!(matches!(
-            resolve_user_command("cat"),
-            Some(UserCommandKind::Concatenate)
-        ));
-        assert!(matches!(
-            resolve_user_command("stat"),
-            Some(UserCommandKind::Statistics)
-        ));
-        assert!(matches!(
-            resolve_user_command("mkdir"),
-            Some(UserCommandKind::CreateDirectory)
-        ));
-        assert!(matches!(
-            resolve_user_command("export"),
-            Some(UserCommandKind::SetEnvironmentVariable)
-        ));
-        assert!(matches!(
-            resolve_user_command("unset"),
-            Some(UserCommandKind::RemoveEnvironmentVariable)
-        ));
-        assert!(matches!(
-            resolve_user_command("rm"),
-            Some(UserCommandKind::RemoveFile)
-        ));
-        assert!(matches!(
-            resolve_user_command("rmdir"),
-            Some(UserCommandKind::RemoveDirectory)
-        ));
-        #[cfg(feature = "network")]
-        assert!(matches!(
-            resolve_user_command("web_request"),
-            Some(UserCommandKind::WebRequest)
-        ));
-        #[cfg(feature = "network")]
-        assert!(matches!(
-            resolve_user_command("dns_resolve"),
-            Some(UserCommandKind::DnsResolve)
-        ));
-        #[cfg(feature = "network")]
-        assert!(matches!(
-            resolve_user_command("ping"),
-            Some(UserCommandKind::Ping)
-        ));
-        #[cfg(feature = "network")]
-        assert!(matches!(
-            resolve_user_command("ip"),
-            Some(UserCommandKind::Ip)
-        ));
-        #[cfg(not(feature = "network"))]
-        {
-            assert!(resolve_user_command("web_request").is_none());
-            assert!(resolve_user_command("dns_resolve").is_none());
-            assert!(resolve_user_command("ping").is_none());
-            assert!(resolve_user_command("ip").is_none());
-        }
-        assert!(matches!(
-            resolve_user_command("pwd"),
-            Some(UserCommandKind::PrintWorkingDirectory)
-        ));
-        assert!(matches!(
-            resolve_user_command("printenv"),
-            Some(UserCommandKind::PrintEnvironmentVariable)
-        ));
-        assert!(matches!(
-            resolve_user_command("which"),
-            Some(UserCommandKind::Which)
-        ));
-        assert!(matches!(
-            resolve_user_command("chmod"),
-            Some(UserCommandKind::Chmod)
-        ));
-        assert!(matches!(
-            resolve_user_command("touch"),
-            Some(UserCommandKind::Touch)
-        ));
-        assert!(matches!(
-            resolve_user_command("realpath"),
-            Some(UserCommandKind::Realpath)
-        ));
-        assert!(matches!(
-            resolve_user_command("mv"),
-            Some(UserCommandKind::Move)
-        ));
-        assert!(resolve_user_command("unknown").is_none());
-    }
-
-    #[test]
-    fn file_utilities_follow_their_feature() {
-        for name in FILE_UTILITIES {
-            assert_eq!(
-                resolve_user_command(name).is_some(),
-                cfg!(feature = "file-utilities"),
-                "{name}"
-            );
         }
     }
 }

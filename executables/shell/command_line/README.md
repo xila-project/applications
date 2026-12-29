@@ -548,6 +548,7 @@ Use `crash export latest` to copy a Base64 report from the terminal. Use `crash 
 - [0065. Share the MQTT frames between the guest API and the shell](../../../documentation/decisions/0065-share-the-mqtt-frames-between-guests-and-the-shell.md)
 - [0104. Sign in at the login prompt with frames](../../../documentation/decisions/0104-sign-in-at-the-login-prompt-with-frames.md)
 - [0105. Stop each shell command at one place](../../../documentation/decisions/0105-stop-each-shell-command-at-one-place.md)
+- [0108. Describe each shell command in one table entry](../../../documentation/decisions/0108-describe-each-shell-command-in-one-table-entry.md)
 
 ## Interrupting a command
 

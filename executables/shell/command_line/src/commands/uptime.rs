@@ -3,30 +3,20 @@
 
 use getargs_derive::GetArgs;
 
-use super::{CommandContext, UserCommand};
+use super::CommandContext;
 use crate::{Error, Result};
-
-pub struct UptimeCommand;
 
 #[derive(GetArgs)]
 #[command(name = "uptime", about = "Show how long the system has been up.")]
 pub(super) struct UptimeArguments {}
 
-impl UserCommand for UptimeCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        let _ = UptimeArguments::parse(options)?;
-        let uptime = context.executable_context().time_manager.uptime();
-        show_uptime(context, uptime).await
-    }
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), Error<'a>> {
+    let _ = UptimeArguments::parse(options)?;
+    let uptime = context.executable_context().time_manager.uptime();
+    show_uptime(context, uptime).await
 }
 
 async fn show_uptime<C: CommandContext>(

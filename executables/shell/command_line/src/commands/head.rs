@@ -1,29 +1,9 @@
 use crate::{Error, Result};
-use alloc::{borrow::ToOwned, vec::Vec};
+use alloc::vec::Vec;
 use getargs_derive::GetArgs;
-use xila::{
-    file_system::{AccessFlags, Path},
-    virtual_file_system::File,
-};
+use xila::{file_system::AccessFlags, virtual_file_system::File};
 
-use super::{CommandContext, UserCommand};
-
-pub struct HeadCommand;
-
-impl UserCommand for HeadCommand {
-    async fn execute<'a, I, C>(
-        &self,
-        context: &mut C,
-        options: &mut getargs::Options<&'a str, I>,
-        _paths: &str,
-    ) -> Result<(), crate::Error<'a>>
-    where
-        I: Iterator<Item = &'a str>,
-        C: CommandContext,
-    {
-        execute_head(context, options).await
-    }
-}
+use super::{CommandContext, paths::join_path};
 
 #[derive(GetArgs)]
 #[command(name = "head", about = "Print the first lines of a file.")]
@@ -31,22 +11,6 @@ pub(super) struct HeadArguments<'a> {
     path: &'a str,
     #[arg(short = 'n', long = "lines", default_value_t = 10)]
     lines: usize,
-}
-
-fn resolve_path<C: CommandContext>(
-    context: &C,
-    path: &str,
-) -> Result<xila::file_system::PathOwned> {
-    let path = Path::from_str(path);
-
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        context
-            .current_directory_owned()
-            .join(path)
-            .ok_or(Error::FailedToJoinPath)
-    }
 }
 
 async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec<u8>> {
@@ -83,16 +47,12 @@ async fn read_head_bytes(mut file: File<'_>, lines_to_keep: usize) -> Result<Vec
     Ok(output)
 }
 
-async fn execute_head<'a, I, C>(
-    context: &mut C,
-    options: &mut getargs::Options<&'a str, I>,
-) -> Result<(), crate::Error<'a>>
-where
-    I: Iterator<Item = &'a str>,
-    C: CommandContext,
-{
+pub(super) async fn execute<'a>(
+    context: &mut impl CommandContext,
+    options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
+) -> Result<(), crate::Error<'a>> {
     let HeadArguments { path, lines } = HeadArguments::parse(options)?;
-    let path = resolve_path(context, path)?;
+    let path = join_path(context.current_directory(), path);
 
     let file = File::open(
         context.executable_context().virtual_file_system,
