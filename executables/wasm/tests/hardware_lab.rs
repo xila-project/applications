@@ -51,23 +51,9 @@ fn text(key: &str) -> String {
     localization::text("hardware_lab", key)
 }
 
-unsafe fn find(root: Object, matches: &impl Fn(Object) -> bool) -> Option<Object> {
-    unsafe {
-        if matches(root) {
-            return Some(root);
-        }
-        (0..lvgl::lv_obj_get_child_count(root) as i32)
-            .find_map(|index| find(lvgl::lv_obj_get_child(root, index), matches))
-    }
-}
-
 unsafe fn find_label(root: Object, expected: &str) -> Option<Object> {
-    unsafe {
-        find(root, &|object| {
-            lvgl::lv_obj_has_class(object, &lvgl::lv_label_class)
-                && CStr::from_ptr(lvgl::lv_label_get_text(object)).to_bytes() == expected.as_bytes()
-        })
-    }
+    let label = unsafe { support::find_label(root, expected) };
+    (!label.is_null()).then_some(label)
 }
 
 /// The drop-down lists in creation order: line, mode, pull and drive.

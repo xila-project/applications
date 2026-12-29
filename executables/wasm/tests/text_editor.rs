@@ -58,25 +58,13 @@ unsafe fn find(
 }
 
 async fn wait_label(manager: &Manager, expected: &str) {
-    for _ in 0..400 {
-        let shown = manager
-            .with_lvgl(|access| {
-                if manager.get_window_count(access)? == 0 {
-                    return Ok(false);
-                }
-                let root = manager.get_window_identifier(access, 0)? as *mut lvgl::lv_obj_t;
-                // SAFETY: this session holds the graphics lock from the lookup
-                // to the last use of the window.
-                Ok(unsafe { !find(root, &lvgl::lv_label_class, expected, false).is_null() })
-            })
-            .await
-            .unwrap();
-        if shown {
-            return;
-        }
-        xila::task::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("Text Editor did not show {expected:?}");
+    let found = support::try_wait_label_matching(manager, 400, Duration::from_millis(5), |label| {
+        label
+            .windows(expected.len())
+            .any(|window| window == expected.as_bytes())
+    })
+    .await;
+    assert!(found, "Text Editor did not show {expected:?}");
 }
 
 async fn action(manager: &Manager, key: &str) {

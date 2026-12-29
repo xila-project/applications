@@ -4,84 +4,13 @@
 //! Heap use of the guest directory listing call (`fd_readdir`) for a large
 //! directory read through a small guest buffer.
 
-use core::{
-    alloc::GlobalAlloc,
-    ptr::NonNull,
-    sync::atomic::{AtomicIsize, AtomicUsize, Ordering},
-};
-use std::alloc::System;
+#[path = "support/heap.rs"]
+mod heap;
 
+use heap::TRACKING_MEMORY_MANAGER;
 use portable_atomic_util::Arc;
 use xila::task;
-use xila::{
-    memory::{CapabilityFlags, Layout, ManagerTrait},
-    virtual_file_system::File,
-};
-
-struct TrackingMemoryManager {
-    live_bytes: AtomicIsize,
-    peak_bytes: AtomicUsize,
-}
-
-impl TrackingMemoryManager {
-    const fn new() -> Self {
-        Self {
-            live_bytes: AtomicIsize::new(0),
-            peak_bytes: AtomicUsize::new(0),
-        }
-    }
-
-    fn current_live_bytes(&self) -> usize {
-        self.live_bytes.load(Ordering::Acquire).max(0) as usize
-    }
-
-    fn reset_peak_to_current(&self) -> usize {
-        let current = self.current_live_bytes();
-        self.peak_bytes.store(current, Ordering::Release);
-        current
-    }
-
-    fn peak_bytes(&self) -> usize {
-        self.peak_bytes.load(Ordering::Acquire)
-    }
-}
-
-unsafe impl Send for TrackingMemoryManager {}
-unsafe impl Sync for TrackingMemoryManager {}
-
-impl ManagerTrait for TrackingMemoryManager {
-    unsafe fn allocate(
-        &self,
-        _capabilities: CapabilityFlags,
-        layout: Layout,
-    ) -> Option<NonNull<u8>> {
-        let pointer = unsafe { System.alloc(layout) };
-        let non_null = NonNull::new(pointer)?;
-        let size = layout.size() as isize;
-        let next = self.live_bytes.fetch_add(size, Ordering::Relaxed) + size;
-        if next > 0 {
-            self.peak_bytes.fetch_max(next as usize, Ordering::Relaxed);
-        }
-        Some(non_null)
-    }
-
-    unsafe fn deallocate(&self, pointer: NonNull<u8>, layout: Layout) {
-        self.live_bytes
-            .fetch_sub(layout.size() as isize, Ordering::Relaxed);
-        unsafe { System.dealloc(pointer.as_ptr(), layout) };
-    }
-
-    fn get_used(&self) -> usize {
-        self.current_live_bytes()
-    }
-
-    fn get_free(&self) -> usize {
-        0
-    }
-}
-
-static TRACKING_MEMORY_MANAGER: TrackingMemoryManager = TrackingMemoryManager::new();
-xila::memory::instantiate_global_allocator!(&TRACKING_MEMORY_MANAGER);
+use xila::virtual_file_system::File;
 
 const ENTRY_COUNT: usize = 300;
 const BUFFER_LENGTH: usize = 64;

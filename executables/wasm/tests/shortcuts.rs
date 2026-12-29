@@ -24,7 +24,6 @@ mod support;
 
 use core::{
     ffi::CStr,
-    future::poll_fn,
     task::{Context, Poll},
     time::Duration,
 };
@@ -160,50 +159,11 @@ impl DirectBaseOperations for ScriptedHumanInterface {
     }
 }
 
-unsafe fn find_label(root: *mut lvgl::lv_obj_t, text: &str) -> bool {
-    unsafe { !find_label_object(root, text).is_null() }
-}
+use support::find_button;
 
 /// First label object whose text is `text`.
 unsafe fn find_label_object(root: *mut lvgl::lv_obj_t, text: &str) -> *mut lvgl::lv_obj_t {
-    unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_label_class)
-            && CStr::from_ptr(lvgl::lv_label_get_text(root)).to_bytes() == text.as_bytes()
-        {
-            return root;
-        }
-        for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = find_label_object(lvgl::lv_obj_get_child(root, index as i32), text);
-            if !found.is_null() {
-                return found;
-            }
-        }
-        core::ptr::null_mut()
-    }
-}
-
-/// First button whose caption label holds `caption`.
-unsafe fn find_button(root: *mut lvgl::lv_obj_t, caption: &str) -> *mut lvgl::lv_obj_t {
-    unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_button_class) {
-            for index in 0..lvgl::lv_obj_get_child_count(root) {
-                let child = lvgl::lv_obj_get_child(root, index as i32);
-                if lvgl::lv_obj_has_class(child, &lvgl::lv_label_class)
-                    && CStr::from_ptr(lvgl::lv_label_get_text(child)).to_bytes()
-                        == caption.as_bytes()
-                {
-                    return root;
-                }
-            }
-        }
-        for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = find_button(lvgl::lv_obj_get_child(root, index as i32), caption);
-            if !found.is_null() {
-                return found;
-            }
-        }
-        core::ptr::null_mut()
-    }
+    unsafe { support::find_label(root, text) }
 }
 
 unsafe fn find_class(
@@ -240,26 +200,12 @@ unsafe fn dump_labels(root: *mut lvgl::lv_obj_t, out: &mut Vec<String>) {
 }
 
 async fn wait_label(manager: &Manager, text: &str) {
-    for _ in 0..1000 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            != 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let found = {
-                let _lock = manager.synchronous_lock();
-                unsafe { find_label(root, text) }
-            };
-            if found {
-                return;
-            }
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
+    if support::try_wait_label_matching(manager, 1000, Duration::from_millis(10), |label| {
+        label == text.as_bytes()
+    })
+    .await
+    {
+        return;
     }
     let root = manager
         .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
@@ -431,36 +377,17 @@ async fn assert_media_glyphs(manager: &Manager) {
     }
 }
 
-async fn send_close(manager: &Manager) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap();
-    manager
-        .with_lvgl(|lvgl| manager.send_window_close_request(lvgl, root))
-        .await
-        .unwrap();
-}
+use support::send_close;
 
 async fn wait_join(manager: &Manager, handle: xila::task::JoinHandle<isize>) {
-    let mut join = core::pin::pin!(handle.join());
-    for _ in 0..1000 {
-        if let Poll::Ready(status) =
-            poll_fn(|context| Poll::Ready(join.as_mut().poll(context))).await
-        {
-            assert_eq!(status, 0);
-            assert_eq!(
-                manager
-                    .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-                    .await
-                    .unwrap(),
-                0
-            );
-            return;
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("Shortcuts did not exit");
+    support::wait_join(
+        manager,
+        handle,
+        1000,
+        Duration::from_millis(10),
+        "Shortcuts",
+    )
+    .await;
 }
 
 async fn close_and_join(manager: &Manager, handle: xila::task::JoinHandle<isize>) {

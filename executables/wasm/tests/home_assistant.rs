@@ -18,7 +18,6 @@ mod support;
 
 use core::{
     ffi::CStr,
-    future::poll_fn,
     task::{Context, Poll, Waker},
     time::Duration,
 };
@@ -245,40 +244,10 @@ impl DirectBaseOperations for ScriptedHomeAssistant {
     }
 }
 
-unsafe fn find_label(root: *mut lvgl::lv_obj_t, text: &str) -> bool {
-    unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_label_class)
-            && CStr::from_ptr(lvgl::lv_label_get_text(root)).to_bytes() == text.as_bytes()
-        {
-            return true;
-        }
-        (0..lvgl::lv_obj_get_child_count(root))
-            .any(|index| find_label(lvgl::lv_obj_get_child(root, index as i32), text))
-    }
-}
+use support::find_button;
 
-/// First button whose caption label holds `caption`.
-unsafe fn find_button(root: *mut lvgl::lv_obj_t, caption: &str) -> *mut lvgl::lv_obj_t {
-    unsafe {
-        if lvgl::lv_obj_has_class(root, &lvgl::lv_button_class) {
-            for index in 0..lvgl::lv_obj_get_child_count(root) {
-                let child = lvgl::lv_obj_get_child(root, index as i32);
-                if lvgl::lv_obj_has_class(child, &lvgl::lv_label_class)
-                    && CStr::from_ptr(lvgl::lv_label_get_text(child)).to_bytes()
-                        == caption.as_bytes()
-                {
-                    return root;
-                }
-            }
-        }
-        for index in 0..lvgl::lv_obj_get_child_count(root) {
-            let found = find_button(lvgl::lv_obj_get_child(root, index as i32), caption);
-            if !found.is_null() {
-                return found;
-            }
-        }
-        core::ptr::null_mut()
-    }
+unsafe fn find_label(root: *mut lvgl::lv_obj_t, text: &str) -> bool {
+    unsafe { !support::find_label(root, text).is_null() }
 }
 
 /// First visible switch in the subtree of `object`.
@@ -427,28 +396,12 @@ async fn set_switch(manager: &Manager, row_text: &str, checked: bool) {
 }
 
 async fn wait_label(manager: &Manager, text: &str) {
-    for _ in 0..1000 {
-        if manager
-            .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-            .await
-            .unwrap()
-            != 0
-        {
-            let root = manager
-                .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-                .await
-                .unwrap() as *mut lvgl::lv_obj_t;
-            let found = {
-                let _lock = manager.synchronous_lock();
-                unsafe { find_label(root, text) }
-            };
-            if found {
-                return;
-            }
-        }
-        xila::task::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("Home Assistant did not display {text:?}");
+    let found =
+        support::try_wait_label_matching(manager, 1000, Duration::from_millis(10), |label| {
+            label == text.as_bytes()
+        })
+        .await;
+    assert!(found, "Home Assistant did not display {text:?}");
 }
 
 /// Waits until no label of the window shows `text`.
@@ -669,38 +622,19 @@ async fn assert_media_glyphs(manager: &Manager) {
     }
 }
 
-async fn send_close(manager: &Manager) {
-    let root = manager
-        .with_lvgl(|lvgl| manager.get_window_identifier(lvgl, 0))
-        .await
-        .unwrap();
-    manager
-        .with_lvgl(|lvgl| manager.send_window_close_request(lvgl, root))
-        .await
-        .unwrap();
-}
+use support::send_close;
 
 /// Waits for the guest to exit. The host sends the close request only once,
 /// so no resend here: a dropped one would be a bug.
 async fn wait_join(manager: &Manager, handle: xila::task::JoinHandle<isize>) {
-    let mut join = core::pin::pin!(handle.join());
-    for _ in 0..100 {
-        if let Poll::Ready(status) =
-            poll_fn(|context| Poll::Ready(join.as_mut().poll(context))).await
-        {
-            assert_eq!(status, 0);
-            assert_eq!(
-                manager
-                    .with_lvgl(|lvgl| manager.get_window_count(lvgl))
-                    .await
-                    .unwrap(),
-                0
-            );
-            return;
-        }
-        xila::task::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("Home Assistant did not exit");
+    support::wait_join(
+        manager,
+        handle,
+        100,
+        Duration::from_millis(100),
+        "Home Assistant",
+    )
+    .await;
 }
 
 /// Sends one close request and waits for the exit.
