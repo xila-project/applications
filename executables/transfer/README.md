@@ -130,9 +130,22 @@ pass, Core replaces the destination in one rename. When root replaces the file
 of another user, the responder keeps the owner. Every directory of the path
 must then belong to root and allow writes only by root or the root group,
 without a symbolic link. The responder refuses the upload before the data when
-this is not true. If a reset leaves a staging entry behind, verify that no
-session is writing to that destination. Remove the entry with `rm
-/path/to/file.transfer` in the device shell, then retry the upload.
+this is not true.
+
+If a reset leaves a staging entry behind, the responder refuses the next upload
+to that path. Verify that no session is writing to that destination. Remove the
+entry with `xila device remove /path/to/file.transfer`, then retry the upload.
+The session must have all rights. If another session is writing to the entry, its
+upload fails at the end with `NotFound` and does not change the destination. A
+new upload to the same path can start before this end, and it succeeds.
+
+The responder compares the inode of its file with the inode of the name, and then
+renames or removes the name. These are two steps. If another session replaces
+the entry between them, the older upload can remove the new entry, or put the
+new file in place when that file is already complete and checked. On LittleFS, an
+incomplete file is not put in place, unless the storage also has an error between
+the two steps. When the older upload puts the new file in place, it reports
+success and the newer one gets `NotFound`.
 
 `xila device push` sends the bits of the local file only for a new destination,
 or with `--mode`. An existing file therefore keeps its bits, and a program that

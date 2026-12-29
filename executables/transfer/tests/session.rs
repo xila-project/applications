@@ -16,8 +16,8 @@ use std::{
 
 use console_protocol::{
     EntryKind, Event, FailureCode, HashAlgorithm, INTERRUPT, LineDecoder, MAXIMUM_DATA,
-    MAXIMUM_LINE, MAXIMUM_PATH, MAXIMUM_TEXT, Message, Services, SessionState, VERSION,
-    debugging::Request, encode_frame, property,
+    MAXIMUM_LINE, MAXIMUM_TEXT, Message, Services, SessionState, VERSION, debugging::Request,
+    encode_frame, property,
 };
 use drivers_shared::devices::TerminalInputDevice;
 use executable::{
@@ -427,11 +427,32 @@ async fn a_session_writes_lists_reads_and_removes_a_file() {
         assert_eq!(status, 0);
         let answers = responses(&output);
         assert!(
-            matches!(&answers[1], Response::Failure(FailureCode::Failed, text) if text.contains("rm /transfer-test/file.bin.transfer"))
+            matches!(&answers[1], Response::Failure(FailureCode::Failed, text) if text.contains(".transfer"))
         );
         assert!(matches!(answers[2], Response::FileStatistics(found, _) if found == kind));
         assert_eq!(answers[3], Response::Data(b"original".to_vec()));
-        file_system.remove(task, staged).await.unwrap();
+
+        // Only a session with all rights can remove the entry.
+        let path = staged.as_str();
+        let input = frames(&[
+            Message::Remove { path },
+            Message::Statistics { path },
+            Message::End,
+        ]);
+        let (_, output) = transfer_as(context, task, guest, &["serve"], &input).await;
+        let answers = responses(&output);
+        assert!(matches!(
+            answers[1],
+            Response::Failure(FailureCode::PermissionDenied, _)
+        ));
+        assert!(matches!(answers[2], Response::FileStatistics(found, _) if found == kind));
+        let (_, output) = transfer(context, task, &["serve"], &input).await;
+        let answers = responses(&output);
+        assert_eq!(answers[1], Response::Done);
+        assert!(matches!(
+            answers[2],
+            Response::Failure(FailureCode::NotFound, _)
+        ));
     }
 
     let content: Vec<u8> = (0..1300u32).map(|value| value as u8).collect();
@@ -1285,20 +1306,25 @@ async fn read_rejects_devices_pipes_and_directories() {
     assert_eq!(answers[4], Response::Done);
 }
 
-#[task::test]
-async fn a_full_storage_has_its_own_failure_code() {
-    let (context, task) = initialize().await;
-    let file_system = context.virtual_file_system;
-    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+/// Mount a LittleFS volume of 32 KiB.
+async fn mount_small(context: &'static ExecutableContext, task: TaskIdentifier, path: &str) {
     let small = little_fs::FileSystem::new_format(
         MemoryDevice::<512>::new_static(1024 * 32),
         little_fs::Options::new(256),
     )
     .unwrap();
-    file_system
-        .mount_file_system(small, "/transfer-test", task)
+    context
+        .virtual_file_system
+        .mount_file_system(small, path, task)
         .await
         .unwrap();
+}
+
+#[task::test]
+async fn a_full_storage_has_its_own_failure_code() {
+    let (context, task) = initialize().await;
+    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
+    mount_small(context, task, "/transfer-test").await;
     let data = [7; MAXIMUM_DATA];
     let blocks = 128;
     let mut messages = vec![Message::WriteBegin {
@@ -1381,49 +1407,6 @@ async fn list_marks_long_names_and_continues() {
             Response::Done,
         ]
     );
-}
-
-#[task::test]
-async fn long_staging_recovery_commands_fit_in_console_output() {
-    let (context, task) = initialize().await;
-    let file_system = context.virtual_file_system;
-    assert_eq!(transfer(context, task, &["enable"], b"").await.0, 0);
-    let prefix = "/transfer-test/";
-    let path = format!(
-        "{prefix}{}'$name",
-        "a".repeat(MAXIMUM_PATH - prefix.len() - 6)
-    );
-    let staged = format!("{path}.transfer");
-    let flags = Flags::new(
-        AccessFlags::Write,
-        Some(CreateFlags::CREATE_EXCLUSIVE),
-        None,
-    );
-    let file = File::open(file_system, task, staged.as_str(), flags)
-        .await
-        .unwrap();
-    file.close(file_system).await.unwrap();
-    let input = frames(&[
-        Message::WriteBegin {
-            path: &path,
-            size: 0,
-            mode: None,
-        },
-        Message::End,
-    ]);
-    let (status, output) = transfer(context, task, &["serve"], &input).await;
-    assert_eq!(status, 0);
-    let command = format!(
-        "rm {prefix}{}\\'\\$name.transfer",
-        "a".repeat(MAXIMUM_PATH - prefix.len() - 6)
-    );
-    assert!(String::from_utf8_lossy(&output).contains(&command));
-    let answers = responses(&output);
-    assert!(matches!(
-        answers[1],
-        Response::Failure(FailureCode::Failed, _)
-    ));
-    assert_eq!(answers[2], Response::Done);
 }
 
 #[derive(Default)]

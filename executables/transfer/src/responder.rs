@@ -25,7 +25,7 @@ use embassy_time::with_deadline;
 use embedded_i18n::t;
 use executable::{Launch, Standard};
 use file_system::{
-    AccessFlags, CreateFlags, Flags, Kind, Path, Permissions, StateFlags, Statistics,
+    AccessFlags, CreateFlags, Flags, Inode, Kind, Path, Permissions, StateFlags, Statistics,
     character_device::{GET_TERMINAL_ATTRIBUTES, SET_TERMINAL_ATTRIBUTES, TerminalAttributes},
 };
 use sha2::{Digest, Sha256};
@@ -145,6 +145,8 @@ struct Write {
     directory: DirectoryCapability<'static>,
     target: String,
     temporary: String,
+    /// The inode of `file`, or 0 when it is not known.
+    inode: Inode,
     ownership: Option<(String, UserIdentifier, GroupIdentifier)>,
     expected: u64,
     written: u64,
@@ -306,7 +308,11 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
             let locked = session.is_locked();
             let answer = match frame {
                 Some(frame) => Some(match session.handle(frame).await {
-                    Err(Stop::Refuse(code, text)) => session.send_failure(code, &text).await,
+                    Err(Stop::Refuse(code, text)) => {
+                        // A refusal also ends the write.
+                        session.abort_write().await;
+                        session.send_failure(code, &text).await
+                    }
                     answer => answer,
                 }),
                 None => None,
@@ -495,19 +501,6 @@ fn list_entry_name(name: &str) -> alloc::borrow::Cow<'_, str> {
     }
     let end = name.floor_char_boundary(MAXIMUM_TEXT - 3);
     format!("{}...", &name[..end]).into()
-}
-
-fn removal_command(path: &str) -> String {
-    let mut command = String::from("rm ");
-    // Quote the shell metacharacters that are valid in a transfer path.
-    for character in path.chars() {
-        if matches!(character, '\'' | '`' | '$' | '&' | ';') {
-            command.push('\\');
-        }
-        command.push(character);
-    }
-    command.push_str(TEMPORARY_SUFFIX);
-    command
 }
 
 impl Session<'_> {
@@ -800,7 +793,7 @@ impl Session<'_> {
             Err(error) => return Err(failure(t!("errors.statistics"), error)),
         };
         let temporary = format!("{name}{TEMPORARY_SUFFIX}");
-        let file = match directory
+        let file = directory
             .open_file(
                 self.task,
                 Path::from_str(&temporary),
@@ -812,34 +805,19 @@ impl Session<'_> {
                 false,
             )
             .await
-        {
-            Ok(file) => file,
-            Err(io_error::Kind::AlreadyExists | io_error::Kind::SymlinkLoop) => {
-                let command = removal_command(path);
-                let mut text = t!("errors.temporary_exists", command = command).to_string();
-                if text.len() > MAXIMUM_TEXT {
-                    text.push('\n');
-                    write_console(self.standard.out(), text.as_bytes()).await?;
-                    text = String::from(t!("errors.temporary_exists_console"));
-                }
-                return Err(Stop::Refuse(FailureCode::Failed, text));
-            }
-            Err(error) => return Err(failure(t!("errors.create_temporary"), error)),
-        };
+            .map_err(|error| failure(t!("errors.create_temporary"), error))?;
         self.write = Some(Write {
             file,
             directory,
             target: name.to_string(),
             temporary,
+            inode: 0,
             ownership: None,
             expected: size,
             written: 0,
             hasher: Sha256::new(),
         });
-        if let Err(failure) = self.prepare_staging_file(mode, target, path).await {
-            self.abort_write().await;
-            return Err(failure);
-        }
+        self.prepare_staging_file(mode, target, path).await?;
         self.send(&Message::Done).await
     }
 
@@ -851,6 +829,8 @@ impl Session<'_> {
     ) -> Answer {
         let metadata = |error| failure(t!("errors.temporary_metadata"), error);
         let write = self.write.as_mut().unwrap();
+        let staged = write.file.get_statistics().await.map_err(metadata)?;
+        write.inode = staged.inode;
         // Without a mode from the host, a replacement keeps the bits of the target.
         let mode = mode
             .or_else(|| target.as_ref().map(|target| target.permissions.as_u16()))
@@ -867,7 +847,6 @@ impl Session<'_> {
         if user.map_err(|error| metadata(error.into()))? != UserIdentifier::ROOT {
             return Ok(());
         }
-        let staged = write.file.get_statistics().await.map_err(metadata)?;
         if (target.user, target.group) != (staged.user, staged.group) {
             let staged_path = format!("{path}{TEMPORARY_SUFFIX}");
             // Refuse before the data. `write_end` checks again.
@@ -882,7 +861,6 @@ impl Session<'_> {
             return Err(invalid(t!("errors.no_write")));
         };
         if data.len() as u64 > write.expected - write.written {
-            self.abort_write().await;
             return Err(refuse(
                 FailureCode::SizeMismatch,
                 t!("errors.too_many_bytes"),
@@ -890,17 +868,11 @@ impl Session<'_> {
         }
         let mut offset = 0;
         while offset < data.len() {
-            match write.file.write(&data[offset..]).await {
-                Ok(0) => {
-                    self.abort_write().await;
-                    return Err(failure(t!("errors.write_file"), io_error::Kind::WriteZero));
-                }
-                Ok(count) => offset += count,
-                Err(error) => {
-                    self.abort_write().await;
-                    return Err(failure(t!("errors.write_file"), error));
-                }
+            offset += match write.file.write(&data[offset..]).await {
+                Ok(0) => Err(io_error::Kind::WriteZero),
+                count => count,
             }
+            .map_err(|error| failure(t!("errors.write_file"), error))?;
         }
         write.hasher.update(data);
         write.written += data.len() as u64;
@@ -909,58 +881,47 @@ impl Session<'_> {
 
     async fn write_end(&mut self, algorithm: HashAlgorithm, digest: [u8; 32]) -> Answer {
         let HashAlgorithm::Sha256 = algorithm;
-        let Some(write) = self.write.take() else {
+        let Some(write) = self.write.as_mut() else {
             return Err(invalid(t!("errors.no_write")));
         };
-        let virtual_file_system = self.virtual_file_system();
-        let Write {
-            file,
-            directory,
-            target,
-            temporary,
-            ownership,
-            expected,
-            written,
-            hasher,
-        } = write;
-        let closed = file.close(virtual_file_system).await;
-        let check = if written != expected {
-            Err(Stop::Refuse(
-                FailureCode::SizeMismatch,
-                t!(
-                    "errors.size_mismatch",
-                    written = written,
-                    expected = expected
-                )
-                .to_string(),
-            ))
-        } else if <[u8; 32]>::from(hasher.finalize()) != digest {
-            Err(refuse(
+        // Another session can rename a file that is not open, so these checks are
+        // before the close.
+        if write.written != write.expected {
+            let text = t!(
+                "errors.size_mismatch",
+                written = write.written,
+                expected = write.expected
+            );
+            return Err(refuse(FailureCode::SizeMismatch, &text.to_string()));
+        }
+        if <[u8; 32]>::from(core::mem::take(&mut write.hasher).finalize()) != digest {
+            return Err(refuse(
                 FailureCode::DigestMismatch,
                 t!("errors.digest_mismatch"),
-            ))
-        } else {
-            closed.map_err(|error| failure(t!("errors.close_file"), error))
+            ));
+        }
+        let Some(write) = self.take_write().await else {
+            return Err(failure(t!("errors.commit_write"), io_error::Kind::NotFound));
         };
-        let temporary = Path::from_str(&temporary);
-        let check = match (check, ownership) {
-            (Ok(()), Some((path, user, group))) => {
-                self.preserve_ownership(&path, user, group).await
+        let directory = write.directory;
+        let name = Path::from_str(&write.temporary);
+        let result = async {
+            let closed = write.file.into_synchronous_file().close_owned();
+            closed.map_err(|error| failure(t!("errors.close_file"), error))?;
+            if let Some((path, user, group)) = write.ownership {
+                self.preserve_ownership(&path, user, group).await?;
             }
-            (result, _) => result,
-        };
-        let result = match check {
-            Ok(()) => directory
-                .rename(self.task, temporary, &directory, Path::from_str(&target))
+            directory
+                .rename(self.task, name, &directory, Path::from_str(&write.target))
                 .await
-                .map_err(|error| failure(t!("errors.commit_write"), error)),
-            Err(error) => Err(error),
-        };
-        if let Err(error) = result {
+                .map_err(|error| failure(t!("errors.commit_write"), error))
+        }
+        .await;
+        if result.is_err() {
             let _ = directory
-                .remove(self.task, temporary, RemovalMode::NonDirectory)
+                .remove(self.task, name, RemovalMode::NonDirectory)
                 .await;
-            return Err(error);
+            return result;
         }
         self.send(&Message::Done).await
     }
@@ -1012,11 +973,26 @@ impl Session<'_> {
         }
     }
 
-    /// Close and remove the temporary file of an unfinished write.
+    /// End the write. [`None`] when its temporary file has no name any more, or the
+    /// name has the file of another session: that session can remove the file, and
+    /// start a write to the same path.
+    async fn take_write(&mut self) -> Option<Write> {
+        let write = self.write.take()?;
+        let name = Path::from_str(&write.temporary);
+        let entry = write.directory.get_statistics(self.task, name, false).await;
+        match entry {
+            Err(io_error::Kind::NotFound) => None,
+            // The open file gives no statistics after an error of the storage.
+            Ok(entry) if write.inode != 0 && entry.inode != write.inode => None,
+            _ => Some(write),
+        }
+    }
+
+    /// Remove the temporary file of an unfinished write.
     async fn abort_write(&mut self) {
-        if let Some(write) = self.write.take() {
-            let virtual_file_system = self.virtual_file_system();
-            let _ = write.file.close(virtual_file_system).await;
+        if let Some(write) = self.take_write().await {
+            // Before the close: another session could rename the incomplete file
+            // after it.
             let _ = write
                 .directory
                 .remove(
@@ -1025,15 +1001,14 @@ impl Session<'_> {
                     RemovalMode::NonDirectory,
                 )
                 .await;
+            // Without this, the drop writes each error to the log.
+            let _ = write.file.into_synchronous_file().close_owned();
         }
     }
 
     async fn remove(&mut self, path: &str) -> Answer {
         self.require_privilege()?;
         let path = absolute(path)?;
-        if path.as_str().ends_with(TEMPORARY_SUFFIX) {
-            return Err(invalid(t!("errors.reserved_suffix")));
-        }
         self.virtual_file_system()
             .remove(self.task, path)
             .await
