@@ -2,32 +2,32 @@
   "app": {
     "sources": "Reloj, registro de tareas, dispositivos y asignador de Xila"
   },
+  "cards": {
+    "busiest_tasks": "Tareas más activas",
+    "devices": "Dispositivos: {arg0}",
+    "history": "Historial de memoria",
+    "memory": "Memoria",
+    "memory_share": "{arg0} % de {arg1}",
+    "processor_executor": "Ejecutor {arg0}: {arg1}",
+    "processor_load": "Carga de CPU",
+    "tasks": "Tareas",
+    "tasks_idle": "Ninguna tarea usa el procesador",
+    "uptime": "Tiempo activo"
+  },
+  "heap": {
+    "region": "Región {arg0}: {arg1} B libres, mayor bloque libre {arg2} B, bloques libres {arg3}",
+    "regions": "Regiones del montón"
+  },
   "metrics": {
     "capacity_unavailable": "Capacidad del asignador: no disponible",
     "unsupported": "No disponible"
   },
-  "cards": {
-    "uptime": "Tiempo activo",
-    "processor_load": "Carga de CPU",
-    "processor_executor": "Ejecutor {arg0}: {arg1}",
-    "tasks": "Tareas",
-    "busiest_tasks": "Tareas más activas",
-    "tasks_idle": "Ninguna tarea usa el procesador",
-    "devices": "Dispositivos: {arg0}",
-    "memory": "Memoria",
-    "memory_share": "{arg0} % de {arg1}",
-    "history": "Historial de memoria"
-  },
-  "heap": {
-    "regions": "Regiones del montón",
-    "region": "Región {arg0}: {arg1} B libres, mayor bloque libre {arg2} B, bloques libres {arg3}"
-  },
   "task_control": {
-    "select": "Selecciona una tarea",
-    "next": "Tarea siguiente",
-    "stop": "Detener",
-    "stopping": "Deteniendo la tarea {arg0}",
     "exited": "La tarea {arg0} terminó",
-    "kill_requested": "Se envió Kill a la tarea {arg0}. No se ha confirmado su cierre. Una tarea que no comprueba las señales solo se detiene cuando termina."
+    "kill_requested": "Se envió Kill a la tarea {arg0}. No se ha confirmado su cierre. Una tarea que no comprueba las señales solo se detiene cuando termina.",
+    "next": "Tarea siguiente",
+    "select": "Selecciona una tarea",
+    "stop": "Detener",
+    "stopping": "Deteniendo la tarea {arg0}"
   }
 }

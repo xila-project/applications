@@ -3,11 +3,11 @@
     "password_changed": "パスワードを変更しました。",
     "prompts": {
       "confirm_password": "新しいパスワードの確認: ",
+      "create_account": "アカウントがありません。アカウントを作成してください。",
       "current_password": "現在のパスワード: ",
       "new_password": "新しいパスワード: ",
       "password": "パスワード: ",
-      "username": "ユーザー名: ",
-      "create_account": "アカウントがありません。アカウントを作成してください。"
+      "username": "ユーザー名: "
     }
   },
   "completion": {
@@ -37,10 +37,9 @@
   "errors": {
     "account_name_required": "アカウント名を指定してください: passwd NAME",
     "account_root_required": "{arg0} には root 権限が必要です。sudo {arg0} を使用してください。",
-    "authentication_wait": "しばらく待ってから再試行してください。",
     "argument_parsing_error": "引数の解析に失敗しました: {arg0}",
     "authentication_failed": "認証に失敗しました: {arg0}",
-    "wrong_name_or_password": "名前またはパスワードが違います",
+    "authentication_wait": "しばらく待ってから再試行してください。",
     "before_build_date": "時刻がファームウェアのビルド日より前です。",
     "crash_reports": "クラッシュレポートにアクセスできません: {arg0}",
     "failed_to_control_device": "制御コマンドを送信できませんでした: {arg0}",
@@ -92,12 +91,13 @@
     "not_root": "このコマンドは root ユーザー専用です。",
     "option_does_not_require_a_value": "このオプションに値は必要ありません",
     "option_requires_a_value": "このオプションには値が必要です",
-    "permission_denied": "権限がありません",
     "passwords_do_not_match": "パスワードが一致しません",
+    "permission_denied": "権限がありません",
     "real_time_clock_not_valid": "リアルタイムクロックに有効な時刻がありません。",
     "syntax_error_at_byte": "バイト {arg0} の構文エラー: {arg1}",
     "too_many_background_jobs": "バックグラウンドジョブが多すぎます",
-    "with_details": "エラー: {arg0}"
+    "with_details": "エラー: {arg0}",
+    "wrong_name_or_password": "名前またはパスワードが違います"
   },
   "execution": {
     "errors": {
@@ -106,12 +106,33 @@
       "missing_command": "コマンドが指定されていません"
     }
   },
+  "factory_reset": {
+    "cancelled": "リセットをキャンセルしました。",
+    "confirm": "確認するには yes と入力して Enter キーを押してください：",
+    "failed": "リセットが中断されました。もう一度実行して完了してください。",
+    "restart_manually": "データを消去しました。デバイスを手動で再起動してください。",
+    "restart_unavailable": "再起動できません。リセットは開始していません。",
+    "terminal_required": "初期化を確認するには端末が必要です。",
+    "usage": "使い方：reset --factory",
+    "warning": "アカウント、個人データ、保存済みのクラッシュレポート、Wi-Fi設定を消去します。マウント済みのファイルシステムとインストール済みのアプリは保持します。デバイスが再起動します。"
+  },
   "help": {
     "available_executables_title": "パス内の実行ファイル:",
     "built_in_commands_title": "組み込みコマンド:",
     "execute_command_usage": "使用方法: shell -c COMMAND",
     "external_executable_description": "外部実行ファイルです。使用方法は実行ファイル側で提供されます。",
     "run_script_usage": "使用方法: shell -s PATH"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "値を適用できません。インターフェースは DHCP に戻ります。再起動すると起動時の設定に戻ります。",
+      "gateway_outside": "ゲートウェイがアドレスのネットワーク内にありません。",
+      "invalid_address": "アドレスとプレフィックスを入力してください。例: 192.168.1.10/24",
+      "invalid_gateway": "ゲートウェイが無効です。",
+      "invalid_server": "DNS サーバーが無効です。",
+      "not_saved": "これらの値は保存されません。再起動すると起動時の設定に戻ります。",
+      "save_failed": "値は有効ですが、保存に失敗しました。再起動すると以前の設定に戻ります。"
+    }
   },
   "listing": {
     "columns": {
@@ -126,6 +147,15 @@
       "size": "サイズ",
       "status": "状態",
       "user": "ユーザー"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "MQTT デバイスを開けません: {arg0}",
+      "password_file": "パスワードファイルを読み取れません: {arg0}",
+      "session": "MQTT セッションが失敗しました: {arg0}",
+      "subscription": "ブローカーが購読を拒否しました。ユーザーの権限を確認してください",
+      "usage": "使い方: mqtt publish ホスト トピック [メッセージ]、mqtt subscribe ホスト フィルター。品質は 0 から 2 です"
     }
   },
   "ping": {
@@ -143,6 +173,10 @@
         "other": "データバイト"
       }
     }
+  },
+  "processes": {
+    "exited": "タスク {arg0} は終了しました。",
+    "kill_requested": "タスク {arg0} に Kill を送信しました。終了は未確認です。シグナルを確認しないタスクは、終了したときにだけ停止します。"
   },
   "sleep": {
     "errors": {
@@ -168,48 +202,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "TZ 文字列",
-      "local": "現地時刻"
-    },
-    "unsynchronized": "未設定 (時計が同期されていません)",
-    "no_names": "このビルドにはゾーン名がありません。POSIX TZ 文字列を指定してください。",
-    "saved": "タイムゾーンを保存しました。今後起動するプログラムに適用されます。",
     "errors": {
+      "failed_to_set": "タイムゾーンを保存できません: {arg0}",
       "invalid": "無効なタイムゾーンです。POSIX TZ 文字列 (例: CET-1CEST,M3.5.0,M10.5.0/3) か、time_zone -l に表示されるゾーン名を指定してください。",
       "root_required": "システムのタイムゾーンを変更できるのは root だけです。sudo time_zone を使用してください。",
-      "target_not_root": "対象ユーザーは root ではありません。システムのタイムゾーンを変更できるのは root だけです。sudo -u root time_zone 値 を使用してください。",
-      "failed_to_set": "タイムゾーンを保存できません: {arg0}"
-    }
+      "target_not_root": "対象ユーザーは root ではありません。システムのタイムゾーンを変更できるのは root だけです。sudo -u root time_zone 値 を使用してください。"
+    },
+    "labels": {
+      "local": "現地時刻",
+      "string": "TZ 文字列"
+    },
+    "no_names": "このビルドにはゾーン名がありません。POSIX TZ 文字列を指定してください。",
+    "saved": "タイムゾーンを保存しました。今後起動するプログラムに適用されます。",
+    "unsynchronized": "未設定 (時計が同期されていません)"
   },
   "which": {
     "built_in": "{arg0}: シェル組み込みコマンド"
-  },
-  "factory_reset": {
-    "usage": "使い方：reset --factory",
-    "confirm": "確認するには yes と入力して Enter キーを押してください：",
-    "cancelled": "リセットをキャンセルしました。",
-    "warning": "アカウント、個人データ、保存済みのクラッシュレポート、Wi-Fi設定を消去します。マウント済みのファイルシステムとインストール済みのアプリは保持します。デバイスが再起動します。",
-    "terminal_required": "初期化を確認するには端末が必要です。",
-    "restart_unavailable": "再起動できません。リセットは開始していません。",
-    "failed": "リセットが中断されました。もう一度実行して完了してください。",
-    "restart_manually": "データを消去しました。デバイスを手動で再起動してください。"
-  },
-  "mqtt": {
-    "errors": {
-      "device": "MQTT デバイスを開けません: {arg0}",
-      "password_file": "パスワードファイルを読み取れません: {arg0}",
-      "session": "MQTT セッションが失敗しました: {arg0}",
-      "subscription": "ブローカーが購読を拒否しました。ユーザーの権限を確認してください",
-      "usage": "使い方: mqtt publish ホスト トピック [メッセージ]、mqtt subscribe ホスト フィルター。品質は 0 から 2 です"
-    }
   },
   "wifi": {
     "channel": "チャンネル",
     "connected": "{arg0} に接続しました。",
     "connecting_to": "{arg0} に接続しています...",
-    "forgotten": "保存されたネットワーク {arg0} を削除しました。",
-    "no_networks": "ネットワークが見つかりません。",
     "errors": {
       "connection_failed": "{arg0} に接続できません: {arg1}。",
       "control": "Wi-Fi の制御に失敗しました: {arg0}",
@@ -225,6 +238,8 @@
       "unsupported_security": "この無線機はネットワークのセキュリティに対応していません。",
       "usage": "使い方: wifi scan、wifi status、wifi connect 名前、wifi forget 名前"
     },
+    "forgotten": "保存されたネットワーク {arg0} を削除しました。",
+    "no_networks": "ネットワークが見つかりません。",
     "prompts": {
       "password": "{arg0} のパスワード: "
     },
@@ -247,21 +262,6 @@
       "disconnecting": "切断しています。",
       "last_error": "直前のエラー: {arg0}。",
       "radio_off": "Wi-Fi はオフです。"
-    }
-  },
-  "processes": {
-    "exited": "タスク {arg0} は終了しました。",
-    "kill_requested": "タスク {arg0} に Kill を送信しました。終了は未確認です。シグナルを確認しないタスクは、終了したときにだけ停止します。"
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "アドレスとプレフィックスを入力してください。例: 192.168.1.10/24",
-      "invalid_gateway": "ゲートウェイが無効です。",
-      "gateway_outside": "ゲートウェイがアドレスのネットワーク内にありません。",
-      "invalid_server": "DNS サーバーが無効です。",
-      "not_saved": "これらの値は保存されません。再起動すると起動時の設定に戻ります。",
-      "apply_failed": "値を適用できません。インターフェースは DHCP に戻ります。再起動すると起動時の設定に戻ります。",
-      "save_failed": "値は有効ですが、保存に失敗しました。再起動すると以前の設定に戻ります。"
     }
   }
 }

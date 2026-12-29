@@ -2,9 +2,6 @@
   "actions": {
     "stop": "停止"
   },
-  "input": {
-    "command_placeholder": "コマンドを入力してください..."
-  },
   "errors": {
     "failed_to_create_object": "オブジェクトを作成できませんでした",
     "failed_to_execute": "実行に失敗しました: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "グラフィックス: {arg0}",
     "resource_busy": "リソースが使用中です",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "コマンドを入力してください..."
   }
 }

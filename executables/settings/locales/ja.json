@@ -1,100 +1,4 @@
 {
-  "tabs": {
-    "about": "情報",
-    "appearance": "外観",
-    "general": "一般",
-    "network": "ネットワーク"
-  },
-  "network": {
-    "fields": {
-      "address": "アドレス",
-      "dns_servers": "DNS サーバー",
-      "mac_address": "MAC アドレス",
-      "routes": "ルート",
-      "gateway": "ゲートウェイ",
-      "dns_server": "DNS サーバー"
-    },
-    "status": {
-      "no_interfaces": "ネットワークインターフェースがありません",
-      "read_only": "このインターフェースを変更できるのは管理者だけです。"
-    },
-    "address": {
-      "mode_dhcp": "DHCP のアドレス",
-      "mode_static": "固定アドレス",
-      "use_dhcp": "DHCP を使用",
-      "not_saved": "これらの値は保存されません。再起動すると起動時の設定に戻ります。",
-      "applied": "次の再起動まで適用されます。",
-      "saved": "適用して保存しました。",
-      "save_failed": "値は有効ですが、保存に失敗しました。再起動すると以前の設定に戻ります。",
-      "failed": "値を適用できません。",
-      "failed_dhcp": "値を適用できません。DHCP を使用します。",
-      "invalid_address": "アドレスとプレフィックスを入力してください。例: 192.168.1.10/24",
-      "invalid_gateway": "ゲートウェイが無効です。",
-      "gateway_outside": "ゲートウェイがアドレスのネットワーク内にありません。",
-      "invalid_server": "DNS サーバーが無効です。"
-    }
-  },
-  "appearance": {
-    "status": {
-      "applied_not_saved": "外観を適用しましたが、保存できませんでした。",
-      "lock_needs_password": "先にこのアカウントのパスワードを設定してください。",
-      "lock_not_saved": "セッションのロック設定を保存できませんでした。",
-      "saved": "外観を保存しました。"
-    },
-    "colors": {
-      "blue": "青",
-      "green": "緑",
-      "orange": "オレンジ",
-      "rose": "ローズ",
-      "violet": "紫",
-      "zinc_auto": "ジンク（自動）"
-    },
-    "fields": {
-      "brightness": "明るさ",
-      "dark_mode": "ダークモード",
-      "high_contrast": "ハイコントラスト",
-      "keyboard_layout": "キーボード配列",
-      "primary_color": "メインカラー",
-      "screen_dim": "画面を暗くするまでの時間",
-      "screen_off": "画面を消すまでの時間",
-      "secondary_color": "サブカラー",
-      "session_lock": "画面が消えたらロックする"
-    },
-    "keyboard": {
-      "automatic": "自動"
-    },
-    "idle": {
-      "minutes_1": "1分",
-      "minutes_10": "10分",
-      "minutes_2": "2分",
-      "minutes_30": "30分",
-      "minutes_5": "5分",
-      "never": "しない",
-      "seconds_30": "30秒"
-    }
-  },
-  "actions": {
-    "apply": "適用",
-    "cancel": "キャンセル"
-  },
-  "errors": {
-    "authentication_failed": "認証に失敗しました: {arg0}",
-    "could_not_apply_appearance": "外観を適用できませんでした。",
-    "could_not_load_appearance_choose_settings_to_save_a_replacement": "外観を読み込めませんでした。設定を選択して保存してください。",
-    "failed_to_create_ui_element": "UI 要素を作成できませんでした",
-    "failed_to_create_object": "オブジェクトを作成できませんでした",
-    "failed_to_get_child_object": "子オブジェクトを取得できませんでした",
-    "failed_to_get_current_task_identifier": "現在のタスク識別子を取得できませんでした: {arg0}",
-    "failed_to_open_standard_file": "標準ファイルを開けませんでした: {arg0}",
-    "failed_to_read_directory": "ディレクトリを読み取れませんでした: {arg0}",
-    "failed_to_set_environment_variable": "環境変数を設定できませんでした: {arg0}",
-    "failed_to_set_task_user": "タスクユーザーを設定できませんでした: {arg0}",
-    "formatting_error": "書式エラー",
-    "graphics_error": "グラフィックスエラー: {arg0}",
-    "invalid_utf_8_string": "無効な UTF-8 文字列: {arg0}",
-    "null_character_in_string": "文字列にヌル文字があります: {arg0}",
-    "virtual_file_system_error": "仮想ファイルシステムエラー: {arg0}"
-  },
   "about": {
     "fields": {
       "build_date": "ビルド日：",
@@ -115,111 +19,207 @@
       "none": "なし"
     }
   },
+  "actions": {
+    "apply": "適用",
+    "cancel": "キャンセル"
+  },
+  "app": {
+    "title": "設定"
+  },
+  "appearance": {
+    "colors": {
+      "blue": "青",
+      "green": "緑",
+      "orange": "オレンジ",
+      "rose": "ローズ",
+      "violet": "紫",
+      "zinc_auto": "ジンク（自動）"
+    },
+    "fields": {
+      "brightness": "明るさ",
+      "dark_mode": "ダークモード",
+      "high_contrast": "ハイコントラスト",
+      "keyboard_layout": "キーボード配列",
+      "primary_color": "メインカラー",
+      "screen_dim": "画面を暗くするまでの時間",
+      "screen_off": "画面を消すまでの時間",
+      "secondary_color": "サブカラー",
+      "session_lock": "画面が消えたらロックする"
+    },
+    "idle": {
+      "minutes_1": "1分",
+      "minutes_10": "10分",
+      "minutes_2": "2分",
+      "minutes_30": "30分",
+      "minutes_5": "5分",
+      "never": "しない",
+      "seconds_30": "30秒"
+    },
+    "keyboard": {
+      "automatic": "自動"
+    },
+    "status": {
+      "applied_not_saved": "外観を適用しましたが、保存できませんでした。",
+      "lock_needs_password": "先にこのアカウントのパスワードを設定してください。",
+      "lock_not_saved": "セッションのロック設定を保存できませんでした。",
+      "saved": "外観を保存しました。"
+    }
+  },
+  "common": {
+    "unknown": "不明"
+  },
+  "errors": {
+    "authentication_failed": "認証に失敗しました: {arg0}",
+    "could_not_apply_appearance": "外観を適用できませんでした。",
+    "could_not_load_appearance_choose_settings_to_save_a_replacement": "外観を読み込めませんでした。設定を選択して保存してください。",
+    "failed_to_create_object": "オブジェクトを作成できませんでした",
+    "failed_to_create_ui_element": "UI 要素を作成できませんでした",
+    "failed_to_get_child_object": "子オブジェクトを取得できませんでした",
+    "failed_to_get_current_task_identifier": "現在のタスク識別子を取得できませんでした: {arg0}",
+    "failed_to_open_standard_file": "標準ファイルを開けませんでした: {arg0}",
+    "failed_to_read_directory": "ディレクトリを読み取れませんでした: {arg0}",
+    "failed_to_set_environment_variable": "環境変数を設定できませんでした: {arg0}",
+    "failed_to_set_task_user": "タスクユーザーを設定できませんでした: {arg0}",
+    "formatting_error": "書式エラー",
+    "graphics_error": "グラフィックスエラー: {arg0}",
+    "invalid_utf_8_string": "無効な UTF-8 文字列: {arg0}",
+    "null_character_in_string": "文字列にヌル文字があります: {arg0}",
+    "virtual_file_system_error": "仮想ファイルシステムエラー: {arg0}"
+  },
+  "factory_reset": {
+    "cancel": "キャンセル",
+    "confirm": "消去して再起動",
+    "failed": "リセットが中断されました。もう一度実行して完了してください。",
+    "progress": "データを消去しています…",
+    "restart_manually": "データを消去しました。デバイスを手動で再起動してください。",
+    "restart_unavailable": "再起動できません。リセットは開始していません。",
+    "title": "出荷時設定にリセット",
+    "warning": "アカウント、個人データ、保存済みのクラッシュレポート、Wi-Fi設定を消去します。マウント済みのファイルシステムとインストール済みのアプリは保持します。デバイスが再起動します。"
+  },
+  "first_boot": {
+    "finish": "完了",
+    "next": "次へ",
+    "skip": "スキップ",
+    "title": "デバイスの設定"
+  },
+  "general": {
+    "fields": {
+      "language": "言語",
+      "locale": "言語:"
+    },
+    "time_zone": {
+      "apply_custom": "この TZ 文字列を使用",
+      "apply_zone": "このゾーンを使用",
+      "custom": "カスタム TZ 文字列",
+      "custom_hint": "POSIX TZ 形式。例: パリは CET-1CEST,M3.5.0,M10.5.0/3。",
+      "custom_name": "カスタム",
+      "editor": "選択方法",
+      "editors": {
+        "offset": "UTC オフセット",
+        "string": "TZ 文字列 (詳細)",
+        "zone": "ゾーン名"
+      },
+      "errors": {
+        "invalid": "有効な POSIX TZ 文字列ではありません。",
+        "save_failed": "タイムゾーンを保存できませんでした。",
+        "too_long": "TZ 文字列が長すぎます。"
+      },
+      "form": {
+        "apply": "このオフセットを使用",
+        "daylight_saving": "夏時間",
+        "generated": "生成された TZ 文字列",
+        "minutes": "分",
+        "offset": "UTC オフセット",
+        "presets": {
+          "european_union": "欧州連合",
+          "united_states": "アメリカ合衆国"
+        },
+        "rules": "規則"
+      },
+      "other_region": "その他",
+      "preview": "現地時刻",
+      "region": "地域",
+      "root_required": "システムのタイムゾーンを変更できるのは root だけです。シェルで sudo time_zone を使用してください。",
+      "saved": "タイムゾーンを保存しました。今後起動するアプリに適用されます。",
+      "title": "タイムゾーン",
+      "unsynchronized": "時計が設定されていません。",
+      "zone": "ゾーン"
+    }
+  },
+  "network": {
+    "address": {
+      "applied": "次の再起動まで適用されます。",
+      "failed": "値を適用できません。",
+      "failed_dhcp": "値を適用できません。DHCP を使用します。",
+      "gateway_outside": "ゲートウェイがアドレスのネットワーク内にありません。",
+      "invalid_address": "アドレスとプレフィックスを入力してください。例: 192.168.1.10/24",
+      "invalid_gateway": "ゲートウェイが無効です。",
+      "invalid_server": "DNS サーバーが無効です。",
+      "mode_dhcp": "DHCP のアドレス",
+      "mode_static": "固定アドレス",
+      "not_saved": "これらの値は保存されません。再起動すると起動時の設定に戻ります。",
+      "save_failed": "値は有効ですが、保存に失敗しました。再起動すると以前の設定に戻ります。",
+      "saved": "適用して保存しました。",
+      "use_dhcp": "DHCP を使用"
+    },
+    "fields": {
+      "address": "アドレス",
+      "dns_server": "DNS サーバー",
+      "dns_servers": "DNS サーバー",
+      "gateway": "ゲートウェイ",
+      "mac_address": "MAC アドレス",
+      "routes": "ルート"
+    },
+    "status": {
+      "no_interfaces": "ネットワークインターフェースがありません",
+      "read_only": "このインターフェースを変更できるのは管理者だけです。"
+    }
+  },
   "password": {
     "actions": {
       "change": "パスワードの変更"
+    },
+    "errors": {
+      "incorrect": "現在のパスワードが正しくありません。",
+      "system": "システムエラー: パスワードは変更されていません。",
+      "wait": "しばらく待ってから再試行してください。"
     },
     "fields": {
       "confirm": "パスワードの確認",
       "current": "現在のパスワード",
       "new": "新しいパスワード",
       "password": "パスワード"
-    },
-    "errors": {
-      "incorrect": "現在のパスワードが正しくありません。",
-      "system": "システムエラー: パスワードは変更されていません。",
-      "wait": "しばらく待ってから再試行してください。"
     }
   },
-  "general": {
-    "fields": {
-      "locale": "言語:",
-      "language": "言語"
-    },
-    "time_zone": {
-      "title": "タイムゾーン",
-      "preview": "現地時刻",
-      "custom": "カスタム TZ 文字列",
-      "custom_hint": "POSIX TZ 形式。例: パリは CET-1CEST,M3.5.0,M10.5.0/3。",
-      "custom_name": "カスタム",
-      "apply_custom": "この TZ 文字列を使用",
-      "apply_zone": "このゾーンを使用",
-      "region": "地域",
-      "zone": "ゾーン",
-      "other_region": "その他",
-      "saved": "タイムゾーンを保存しました。今後起動するアプリに適用されます。",
-      "unsynchronized": "時計が設定されていません。",
-      "root_required": "システムのタイムゾーンを変更できるのは root だけです。シェルで sudo time_zone を使用してください。",
-      "errors": {
-        "invalid": "有効な POSIX TZ 文字列ではありません。",
-        "too_long": "TZ 文字列が長すぎます。",
-        "save_failed": "タイムゾーンを保存できませんでした。"
-      },
-      "editor": "選択方法",
-      "editors": {
-        "zone": "ゾーン名",
-        "offset": "UTC オフセット",
-        "string": "TZ 文字列 (詳細)"
-      },
-      "form": {
-        "offset": "UTC オフセット",
-        "minutes": "分",
-        "daylight_saving": "夏時間",
-        "rules": "規則",
-        "presets": {
-          "european_union": "欧州連合",
-          "united_states": "アメリカ合衆国"
-        },
-        "generated": "生成された TZ 文字列",
-        "apply": "このオフセットを使用"
-      }
-    }
-  },
-  "common": {
-    "unknown": "不明"
-  },
-  "app": {
-    "title": "設定"
+  "tabs": {
+    "about": "情報",
+    "appearance": "外観",
+    "general": "一般",
+    "network": "ネットワーク"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "Wi-Fi無線",
-    "scan": "検索",
+    "authentication_failed": "認証に失敗しました。パスワードを確認してください。",
+    "busy": "Wi-Fiは使用中です。しばらくしてから再試行してください。",
+    "channel": "チャンネル",
+    "command_failed": "操作を開始できません。選択内容とパスワードを確認してください。",
+    "connect": "接続",
+    "connected": "接続済み",
+    "connecting": "接続中…",
+    "connection_failed": "接続に失敗しました",
+    "disconnect": "切断",
     "disconnected": "未接続",
+    "disconnecting": "切断中…",
     "networks": "利用可能なネットワーク",
     "no_networks": "ネットワークがありません。検索を選択してください。",
-    "connect": "接続",
-    "disconnect": "切断",
-    "unavailable": "Wi-Fiは一時的に利用できません",
-    "radio_off": "Wi-Fiはオフです",
-    "scanning": "検索中…",
-    "connecting": "接続中…",
-    "disconnecting": "切断中…",
-    "connected": "接続済み",
-    "channel": "チャンネル",
-    "busy": "Wi-Fiは使用中です。しばらくしてから再試行してください。",
-    "command_failed": "操作を開始できません。選択内容とパスワードを確認してください。",
-    "open": "オープン",
-    "unsupported": "対応していないセキュリティ",
-    "authentication_failed": "認証に失敗しました。パスワードを確認してください。",
     "not_found": "ネットワークが見つかりません",
+    "open": "オープン",
+    "radio": "Wi-Fi無線",
+    "radio_off": "Wi-Fiはオフです",
+    "scan": "検索",
+    "scanning": "検索中…",
     "timeout": "接続がタイムアウトしました",
-    "connection_failed": "接続に失敗しました"
-  },
-  "factory_reset": {
-    "title": "出荷時設定にリセット",
-    "cancel": "キャンセル",
-    "confirm": "消去して再起動",
-    "warning": "アカウント、個人データ、保存済みのクラッシュレポート、Wi-Fi設定を消去します。マウント済みのファイルシステムとインストール済みのアプリは保持します。デバイスが再起動します。",
-    "progress": "データを消去しています…",
-    "restart_unavailable": "再起動できません。リセットは開始していません。",
-    "failed": "リセットが中断されました。もう一度実行して完了してください。",
-    "restart_manually": "データを消去しました。デバイスを手動で再起動してください。"
-  },
-  "first_boot": {
-    "title": "デバイスの設定",
-    "skip": "スキップ",
-    "next": "次へ",
-    "finish": "完了"
+    "title": "Wi-Fi",
+    "unavailable": "Wi-Fiは一時的に利用できません",
+    "unsupported": "対応していないセキュリティ"
   }
 }

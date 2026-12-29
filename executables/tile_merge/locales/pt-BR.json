@@ -1,14 +1,14 @@
 {
-  "scores": {
-    "current": "Pontos",
-    "best": "Recorde"
-  },
   "controls": {
     "restart": "Reiniciar"
   },
+  "scores": {
+    "best": "Recorde",
+    "current": "Pontos"
+  },
   "status": {
-    "ready": "Deslize ou use as setas.",
     "confirm_restart": "Pressione Reiniciar de novo para confirmar.",
-    "game_over": "Sem jogadas. Pressione Reiniciar."
+    "game_over": "Sem jogadas. Pressione Reiniciar.",
+    "ready": "Deslize ou use as setas."
   }
 }

@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "Wait before trying again.",
     "authentication_failed": "Authentication failed: {arg0}",
-    "wrong_name_or_password": "Wrong name or password",
+    "authentication_wait": "Wait before trying again.",
     "exit_status": "Exit status: {status}",
     "failed_to_add_shortcut": "Failed to add shortcut: {arg0}",
     "failed_to_create_object": "Failed to create object",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "Invalid UTF-8: {arg0}",
     "missing_arguments": "Missing arguments",
     "null_character_in_string": "Null character in string: {arg0}",
-    "passwords_do_not_match": "The passwords do not match"
+    "passwords_do_not_match": "The passwords do not match",
+    "wrong_name_or_password": "Wrong name or password"
   },
   "login": {
     "actions": {
+      "create_account": "Create account",
       "set_password": "Set password",
       "submit": "Login",
-      "unlock": "Unlock",
-      "create_account": "Create account"
+      "unlock": "Unlock"
     },
     "fields": {
       "confirm_password": "Confirm the new password",
@@ -42,7 +42,7 @@
     "not_verified": "Not verified: {source}"
   },
   "overview": {
-    "title": "Open applications",
-    "application": "Application"
+    "application": "Application",
+    "title": "Open applications"
   }
 }

@@ -1,26 +1,26 @@
 {
   "controls": {
-    "undo": "Annuler",
+    "brush": "Pinceau",
     "clear": "Effacer",
-    "save_as": "Enregistrer sous",
+    "file": "Fichier",
     "open": "Ouvrir",
     "paint": "Peindre",
+    "save_as": "Enregistrer sous",
     "tools": "Outils",
-    "file": "Fichier",
-    "brush": "Pinceau"
-  },
-  "status": {
-    "ready_white_erases": "Prêt – le blanc efface",
-    "opened": "Ouvert",
-    "saved": "Enregistré"
-  },
-  "warnings": {
-    "unsaved_close_again": "Dessin non enregistré – fermer à nouveau pour abandonner",
-    "unsaved_open_again": "Dessin non enregistré – ouvrir à nouveau pour abandonner"
+    "undo": "Annuler"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Fichier Pixel Painter invalide – dessin conservé",
     "open_failed": "Échec de lecture – vérifier le chemin et le stockage",
     "save_failed_drawing_preserved": "Échec de sauvegarde – dessin conservé ; vérifier le chemin et le stockage"
+  },
+  "status": {
+    "opened": "Ouvert",
+    "ready_white_erases": "Prêt – le blanc efface",
+    "saved": "Enregistré"
+  },
+  "warnings": {
+    "unsaved_close_again": "Dessin non enregistré – fermer à nouveau pour abandonner",
+    "unsaved_open_again": "Dessin non enregistré – ouvrir à nouveau pour abandonner"
   }
 }

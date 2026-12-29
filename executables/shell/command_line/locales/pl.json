@@ -3,11 +3,11 @@
     "password_changed": "Hasło zostało zmienione.",
     "prompts": {
       "confirm_password": "Potwierdź nowe hasło: ",
+      "create_account": "Brak konta. Utwórz konto.",
       "current_password": "Obecne hasło: ",
       "new_password": "Nowe hasło: ",
       "password": "Hasło: ",
-      "username": "Nazwa użytkownika: ",
-      "create_account": "Brak konta. Utwórz konto."
+      "username": "Nazwa użytkownika: "
     }
   },
   "completion": {
@@ -40,10 +40,9 @@
   "errors": {
     "account_name_required": "Podaj nazwę konta: passwd NAME.",
     "account_root_required": "{arg0} wymaga uprawnień roota. Użyj sudo {arg0}.",
-    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "argument_parsing_error": "Błąd parsowania argumentów: {arg0}",
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
-    "wrong_name_or_password": "Zła nazwa lub hasło",
+    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "before_build_date": "Czas jest wcześniejszy niż data kompilacji oprogramowania.",
     "crash_reports": "Nie można uzyskać dostępu do raportów o awariach: {arg0}",
     "failed_to_control_device": "Nie udało się wysłać polecenia sterującego: {arg0}",
@@ -95,12 +94,13 @@
     "not_root": "To polecenie jest zarezerwowane dla użytkownika root.",
     "option_does_not_require_a_value": "Opcja nie wymaga wartości",
     "option_requires_a_value": "Opcja wymaga wartości",
-    "permission_denied": "Odmowa dostępu",
     "passwords_do_not_match": "Hasła nie są zgodne",
+    "permission_denied": "Odmowa dostępu",
     "real_time_clock_not_valid": "Zegar czasu rzeczywistego nie zawiera prawidłowego czasu.",
     "syntax_error_at_byte": "Błąd składni przy bajcie {arg0}: {arg1}",
     "too_many_background_jobs": "Za dużo zadań w tle",
-    "with_details": "Błąd: {arg0}"
+    "with_details": "Błąd: {arg0}",
+    "wrong_name_or_password": "Zła nazwa lub hasło"
   },
   "execution": {
     "errors": {
@@ -109,12 +109,33 @@
       "missing_command": "Brak polecenia"
     }
   },
+  "factory_reset": {
+    "cancelled": "Anulowano reset.",
+    "confirm": "Wpisz yes i naciśnij Enter, aby potwierdzić: ",
+    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
+    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie.",
+    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
+    "terminal_required": "Do potwierdzenia przywrócenia ustawień fabrycznych potrzebny jest terminal.",
+    "usage": "Użycie: reset --factory",
+    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie."
+  },
   "help": {
     "available_executables_title": "Programy w ścieżkach:",
     "built_in_commands_title": "Polecenia wbudowane:",
     "execute_command_usage": "Użycie: shell -c COMMAND",
     "external_executable_description": "Program zewnętrzny; pomoc udostępnia program.",
     "run_script_usage": "Użycie: shell -s ŚCIEŻKA"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "Nie można zastosować wartości. Interfejs wraca do DHCP. Ponowne uruchomienie przywraca konfigurację startową.",
+      "gateway_outside": "Brama nie należy do sieci adresu.",
+      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
+      "invalid_gateway": "Brama jest nieprawidłowa.",
+      "invalid_server": "Serwer DNS jest nieprawidłowy.",
+      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
+      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację."
+    }
   },
   "listing": {
     "columns": {
@@ -129,6 +150,15 @@
       "size": "Rozmiar",
       "status": "Stan",
       "user": "Użytkownik"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "Nie można otworzyć urządzenia MQTT: {arg0}",
+      "password_file": "Nie można odczytać pliku hasła: {arg0}",
+      "session": "Sesja MQTT nie powiodła się: {arg0}",
+      "subscription": "Broker odrzucił subskrypcję. Sprawdź uprawnienia użytkownika.",
+      "usage": "Użycie: mqtt publish HOST TEMAT [WIADOMOŚĆ] lub mqtt subscribe HOST FILTR. Jakość to od 0 do 2."
     }
   },
   "ping": {
@@ -152,6 +182,10 @@
         "other": "bajtów danych"
       }
     }
+  },
+  "processes": {
+    "exited": "Zadanie {arg0} zakończyło się.",
+    "kill_requested": "Wysłano sygnał Kill do zadania {arg0}. Zakończenie nie zostało potwierdzone. Zadanie, które nie sprawdza sygnałów, zatrzymuje się tylko po zakończeniu."
   },
   "sleep": {
     "errors": {
@@ -177,48 +211,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "Ciąg TZ",
-      "local": "Czas lokalny"
-    },
-    "unsynchronized": "nieustawiony (zegar nie jest zsynchronizowany)",
-    "no_names": "Ta wersja nie ma nazw stref; podaj ciąg TZ POSIX.",
-    "saved": "Zapisano strefę czasową. Programy uruchamiane od teraz będą jej używać.",
     "errors": {
+      "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}",
       "invalid": "Nieprawidłowa strefa czasowa: podaj ciąg TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3, lub nazwę strefy z time_zone -l.",
       "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone.",
-      "target_not_root": "Użytkownik docelowy nie jest rootem, a tylko root może zmienić strefę czasową systemu. Użyj sudo -u root time_zone WARTOŚĆ.",
-      "failed_to_set": "Nie można zapisać strefy czasowej: {arg0}"
-    }
+      "target_not_root": "Użytkownik docelowy nie jest rootem, a tylko root może zmienić strefę czasową systemu. Użyj sudo -u root time_zone WARTOŚĆ."
+    },
+    "labels": {
+      "local": "Czas lokalny",
+      "string": "Ciąg TZ"
+    },
+    "no_names": "Ta wersja nie ma nazw stref; podaj ciąg TZ POSIX.",
+    "saved": "Zapisano strefę czasową. Programy uruchamiane od teraz będą jej używać.",
+    "unsynchronized": "nieustawiony (zegar nie jest zsynchronizowany)"
   },
   "which": {
     "built_in": "{arg0}: polecenie wbudowane powłoki"
-  },
-  "factory_reset": {
-    "usage": "Użycie: reset --factory",
-    "confirm": "Wpisz yes i naciśnij Enter, aby potwierdzić: ",
-    "cancelled": "Anulowano reset.",
-    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie.",
-    "terminal_required": "Do potwierdzenia przywrócenia ustawień fabrycznych potrzebny jest terminal.",
-    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
-    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
-    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
-  },
-  "mqtt": {
-    "errors": {
-      "device": "Nie można otworzyć urządzenia MQTT: {arg0}",
-      "password_file": "Nie można odczytać pliku hasła: {arg0}",
-      "session": "Sesja MQTT nie powiodła się: {arg0}",
-      "subscription": "Broker odrzucił subskrypcję. Sprawdź uprawnienia użytkownika.",
-      "usage": "Użycie: mqtt publish HOST TEMAT [WIADOMOŚĆ] lub mqtt subscribe HOST FILTR. Jakość to od 0 do 2."
-    }
   },
   "wifi": {
     "channel": "kanał",
     "connected": "Połączono z siecią {arg0}.",
     "connecting_to": "Łączenie z siecią {arg0}...",
-    "forgotten": "Usunięto zapisaną sieć {arg0}.",
-    "no_networks": "Nie znaleziono sieci.",
     "errors": {
       "connection_failed": "Nie można połączyć z siecią {arg0}: {arg1}.",
       "control": "Sterowanie Wi-Fi nie powiodło się: {arg0}",
@@ -234,6 +247,8 @@
       "unsupported_security": "To radio nie obsługuje zabezpieczeń tej sieci.",
       "usage": "Użycie: wifi scan, wifi status, wifi connect NAZWA lub wifi forget NAZWA."
     },
+    "forgotten": "Usunięto zapisaną sieć {arg0}.",
+    "no_networks": "Nie znaleziono sieci.",
     "prompts": {
       "password": "Hasło do sieci {arg0}: "
     },
@@ -256,21 +271,6 @@
       "disconnecting": "Rozłączanie.",
       "last_error": "Ostatni błąd: {arg0}.",
       "radio_off": "Wi-Fi jest wyłączone."
-    }
-  },
-  "processes": {
-    "exited": "Zadanie {arg0} zakończyło się.",
-    "kill_requested": "Wysłano sygnał Kill do zadania {arg0}. Zakończenie nie zostało potwierdzone. Zadanie, które nie sprawdza sygnałów, zatrzymuje się tylko po zakończeniu."
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
-      "invalid_gateway": "Brama jest nieprawidłowa.",
-      "gateway_outside": "Brama nie należy do sieci adresu.",
-      "invalid_server": "Serwer DNS jest nieprawidłowy.",
-      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
-      "apply_failed": "Nie można zastosować wartości. Interfejs wraca do DHCP. Ponowne uruchomienie przywraca konfigurację startową.",
-      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację."
     }
   }
 }

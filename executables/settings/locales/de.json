@@ -1,100 +1,4 @@
 {
-  "tabs": {
-    "about": "Info",
-    "appearance": "Darstellung",
-    "general": "Allgemein",
-    "network": "Netzwerk"
-  },
-  "network": {
-    "fields": {
-      "address": "Adresse",
-      "dns_servers": "DNS-Server",
-      "mac_address": "MAC-Adresse",
-      "routes": "Routen",
-      "gateway": "Gateway",
-      "dns_server": "DNS-Server"
-    },
-    "status": {
-      "no_interfaces": "Keine Netzwerkschnittstelle",
-      "read_only": "Nur ein Administrator kann diese Schnittstelle ändern."
-    },
-    "address": {
-      "mode_dhcp": "Adresse von DHCP",
-      "mode_static": "Statische Adresse",
-      "use_dhcp": "DHCP verwenden",
-      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
-      "applied": "Bis zum nächsten Neustart angewendet.",
-      "saved": "Angewendet und gespeichert.",
-      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her.",
-      "failed": "Die Werte können nicht angewendet werden.",
-      "failed_dhcp": "Die Werte können nicht angewendet werden. DHCP wird verwendet.",
-      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
-      "invalid_gateway": "Das Gateway ist ungültig.",
-      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
-      "invalid_server": "Der DNS-Server ist ungültig."
-    }
-  },
-  "appearance": {
-    "status": {
-      "applied_not_saved": "Darstellung übernommen, konnte aber nicht gespeichert werden.",
-      "lock_needs_password": "Legen Sie zuerst ein Passwort für dieses Konto fest.",
-      "lock_not_saved": "Die Sitzungssperre konnte nicht gespeichert werden.",
-      "saved": "Darstellung gespeichert."
-    },
-    "colors": {
-      "blue": "Blau",
-      "green": "Grün",
-      "orange": "Orange",
-      "rose": "Rosa",
-      "violet": "Violett",
-      "zinc_auto": "Zinkgrau (automatisch)"
-    },
-    "fields": {
-      "brightness": "Helligkeit",
-      "dark_mode": "Dunkler Modus",
-      "high_contrast": "Hoher Kontrast",
-      "keyboard_layout": "Tastaturlayout",
-      "primary_color": "Primärfarbe",
-      "screen_dim": "Bildschirm abdunkeln nach",
-      "screen_off": "Bildschirm ausschalten nach",
-      "secondary_color": "Sekundärfarbe",
-      "session_lock": "Sperren, wenn der Bildschirm ausgeht"
-    },
-    "keyboard": {
-      "automatic": "Automatisch"
-    },
-    "idle": {
-      "minutes_1": "1 Minute",
-      "minutes_10": "10 Minuten",
-      "minutes_2": "2 Minuten",
-      "minutes_30": "30 Minuten",
-      "minutes_5": "5 Minuten",
-      "never": "Nie",
-      "seconds_30": "30 Sekunden"
-    }
-  },
-  "actions": {
-    "apply": "Anwenden",
-    "cancel": "Abbrechen"
-  },
-  "errors": {
-    "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
-    "could_not_apply_appearance": "Darstellung konnte nicht übernommen werden.",
-    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Darstellung konnte nicht geladen werden. Neue Einstellungen auswählen und speichern.",
-    "failed_to_create_ui_element": "Oberflächenelement konnte nicht erstellt werden",
-    "failed_to_create_object": "Objekt konnte nicht erstellt werden",
-    "failed_to_get_child_object": "Untergeordnetes Objekt konnte nicht abgerufen werden",
-    "failed_to_get_current_task_identifier": "Kennung der aktuellen Aufgabe konnte nicht abgerufen werden: {arg0}",
-    "failed_to_open_standard_file": "Standarddatei konnte nicht geöffnet werden: {arg0}",
-    "failed_to_read_directory": "Verzeichnis konnte nicht gelesen werden: {arg0}",
-    "failed_to_set_environment_variable": "Umgebungsvariable konnte nicht gesetzt werden: {arg0}",
-    "failed_to_set_task_user": "Aufgabenbenutzer konnte nicht festgelegt werden: {arg0}",
-    "formatting_error": "Formatierungsfehler",
-    "graphics_error": "Grafikfehler: {arg0}",
-    "invalid_utf_8_string": "Ungültige UTF-8-Zeichenfolge: {arg0}",
-    "null_character_in_string": "Nullzeichen in Zeichenfolge: {arg0}",
-    "virtual_file_system_error": "Fehler im virtuellen Dateisystem: {arg0}"
-  },
   "about": {
     "fields": {
       "build_date": "Build-Datum:",
@@ -115,111 +19,207 @@
       "none": "Keine"
     }
   },
+  "actions": {
+    "apply": "Anwenden",
+    "cancel": "Abbrechen"
+  },
+  "app": {
+    "title": "Einstellungen"
+  },
+  "appearance": {
+    "colors": {
+      "blue": "Blau",
+      "green": "Grün",
+      "orange": "Orange",
+      "rose": "Rosa",
+      "violet": "Violett",
+      "zinc_auto": "Zinkgrau (automatisch)"
+    },
+    "fields": {
+      "brightness": "Helligkeit",
+      "dark_mode": "Dunkler Modus",
+      "high_contrast": "Hoher Kontrast",
+      "keyboard_layout": "Tastaturlayout",
+      "primary_color": "Primärfarbe",
+      "screen_dim": "Bildschirm abdunkeln nach",
+      "screen_off": "Bildschirm ausschalten nach",
+      "secondary_color": "Sekundärfarbe",
+      "session_lock": "Sperren, wenn der Bildschirm ausgeht"
+    },
+    "idle": {
+      "minutes_1": "1 Minute",
+      "minutes_10": "10 Minuten",
+      "minutes_2": "2 Minuten",
+      "minutes_30": "30 Minuten",
+      "minutes_5": "5 Minuten",
+      "never": "Nie",
+      "seconds_30": "30 Sekunden"
+    },
+    "keyboard": {
+      "automatic": "Automatisch"
+    },
+    "status": {
+      "applied_not_saved": "Darstellung übernommen, konnte aber nicht gespeichert werden.",
+      "lock_needs_password": "Legen Sie zuerst ein Passwort für dieses Konto fest.",
+      "lock_not_saved": "Die Sitzungssperre konnte nicht gespeichert werden.",
+      "saved": "Darstellung gespeichert."
+    }
+  },
+  "common": {
+    "unknown": "unbekannt"
+  },
+  "errors": {
+    "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
+    "could_not_apply_appearance": "Darstellung konnte nicht übernommen werden.",
+    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Darstellung konnte nicht geladen werden. Neue Einstellungen auswählen und speichern.",
+    "failed_to_create_object": "Objekt konnte nicht erstellt werden",
+    "failed_to_create_ui_element": "Oberflächenelement konnte nicht erstellt werden",
+    "failed_to_get_child_object": "Untergeordnetes Objekt konnte nicht abgerufen werden",
+    "failed_to_get_current_task_identifier": "Kennung der aktuellen Aufgabe konnte nicht abgerufen werden: {arg0}",
+    "failed_to_open_standard_file": "Standarddatei konnte nicht geöffnet werden: {arg0}",
+    "failed_to_read_directory": "Verzeichnis konnte nicht gelesen werden: {arg0}",
+    "failed_to_set_environment_variable": "Umgebungsvariable konnte nicht gesetzt werden: {arg0}",
+    "failed_to_set_task_user": "Aufgabenbenutzer konnte nicht festgelegt werden: {arg0}",
+    "formatting_error": "Formatierungsfehler",
+    "graphics_error": "Grafikfehler: {arg0}",
+    "invalid_utf_8_string": "Ungültige UTF-8-Zeichenfolge: {arg0}",
+    "null_character_in_string": "Nullzeichen in Zeichenfolge: {arg0}",
+    "virtual_file_system_error": "Fehler im virtuellen Dateisystem: {arg0}"
+  },
+  "factory_reset": {
+    "cancel": "Abbrechen",
+    "confirm": "Löschen und neu starten",
+    "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
+    "progress": "Werkseinstellungen werden wiederhergestellt …",
+    "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu.",
+    "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
+    "title": "Auf Werkseinstellungen zurücksetzen",
+    "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu."
+  },
+  "first_boot": {
+    "finish": "Fertig",
+    "next": "Weiter",
+    "skip": "Überspringen",
+    "title": "Gerät einrichten"
+  },
+  "general": {
+    "fields": {
+      "language": "Sprache",
+      "locale": "Sprache:"
+    },
+    "time_zone": {
+      "apply_custom": "Diese TZ-Zeichenkette verwenden",
+      "apply_zone": "Diese Zone verwenden",
+      "custom": "Eigene TZ-Zeichenkette",
+      "custom_hint": "POSIX-TZ-Format, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3 für Paris.",
+      "custom_name": "Eigene",
+      "editor": "Auswahl nach",
+      "editors": {
+        "offset": "UTC-Versatz",
+        "string": "TZ-Zeichenkette (erweitert)",
+        "zone": "Zonenname"
+      },
+      "errors": {
+        "invalid": "Dies ist keine gültige POSIX-TZ-Zeichenkette.",
+        "save_failed": "Die Zeitzone konnte nicht gespeichert werden.",
+        "too_long": "Diese TZ-Zeichenkette ist zu lang."
+      },
+      "form": {
+        "apply": "Diesen Versatz verwenden",
+        "daylight_saving": "Sommerzeit",
+        "generated": "Erzeugte TZ-Zeichenkette",
+        "minutes": "Minuten",
+        "offset": "UTC-Versatz",
+        "presets": {
+          "european_union": "Europäische Union",
+          "united_states": "Vereinigte Staaten"
+        },
+        "rules": "Regeln"
+      },
+      "other_region": "Andere",
+      "preview": "Ortszeit",
+      "region": "Region",
+      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone in der Shell.",
+      "saved": "Zeitzone gespeichert. Ab jetzt gestartete Anwendungen verwenden sie.",
+      "title": "Zeitzone",
+      "unsynchronized": "Die Uhr ist nicht gestellt.",
+      "zone": "Zone"
+    }
+  },
+  "network": {
+    "address": {
+      "applied": "Bis zum nächsten Neustart angewendet.",
+      "failed": "Die Werte können nicht angewendet werden.",
+      "failed_dhcp": "Die Werte können nicht angewendet werden. DHCP wird verwendet.",
+      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
+      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
+      "invalid_gateway": "Das Gateway ist ungültig.",
+      "invalid_server": "Der DNS-Server ist ungültig.",
+      "mode_dhcp": "Adresse von DHCP",
+      "mode_static": "Statische Adresse",
+      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her.",
+      "saved": "Angewendet und gespeichert.",
+      "use_dhcp": "DHCP verwenden"
+    },
+    "fields": {
+      "address": "Adresse",
+      "dns_server": "DNS-Server",
+      "dns_servers": "DNS-Server",
+      "gateway": "Gateway",
+      "mac_address": "MAC-Adresse",
+      "routes": "Routen"
+    },
+    "status": {
+      "no_interfaces": "Keine Netzwerkschnittstelle",
+      "read_only": "Nur ein Administrator kann diese Schnittstelle ändern."
+    }
+  },
   "password": {
     "actions": {
       "change": "Passwort ändern"
+    },
+    "errors": {
+      "incorrect": "Das aktuelle Passwort ist falsch.",
+      "system": "Systemfehler: Das Passwort wurde nicht geändert.",
+      "wait": "Warten Sie, bevor Sie es erneut versuchen."
     },
     "fields": {
       "confirm": "Passwort bestätigen",
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
       "password": "Passwort"
-    },
-    "errors": {
-      "incorrect": "Das aktuelle Passwort ist falsch.",
-      "system": "Systemfehler: Das Passwort wurde nicht geändert.",
-      "wait": "Warten Sie, bevor Sie es erneut versuchen."
     }
   },
-  "general": {
-    "fields": {
-      "locale": "Sprache:",
-      "language": "Sprache"
-    },
-    "time_zone": {
-      "title": "Zeitzone",
-      "preview": "Ortszeit",
-      "custom": "Eigene TZ-Zeichenkette",
-      "custom_hint": "POSIX-TZ-Format, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3 für Paris.",
-      "custom_name": "Eigene",
-      "apply_custom": "Diese TZ-Zeichenkette verwenden",
-      "apply_zone": "Diese Zone verwenden",
-      "region": "Region",
-      "zone": "Zone",
-      "other_region": "Andere",
-      "saved": "Zeitzone gespeichert. Ab jetzt gestartete Anwendungen verwenden sie.",
-      "unsynchronized": "Die Uhr ist nicht gestellt.",
-      "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone in der Shell.",
-      "errors": {
-        "invalid": "Dies ist keine gültige POSIX-TZ-Zeichenkette.",
-        "too_long": "Diese TZ-Zeichenkette ist zu lang.",
-        "save_failed": "Die Zeitzone konnte nicht gespeichert werden."
-      },
-      "editor": "Auswahl nach",
-      "editors": {
-        "zone": "Zonenname",
-        "offset": "UTC-Versatz",
-        "string": "TZ-Zeichenkette (erweitert)"
-      },
-      "form": {
-        "offset": "UTC-Versatz",
-        "minutes": "Minuten",
-        "daylight_saving": "Sommerzeit",
-        "rules": "Regeln",
-        "presets": {
-          "european_union": "Europäische Union",
-          "united_states": "Vereinigte Staaten"
-        },
-        "generated": "Erzeugte TZ-Zeichenkette",
-        "apply": "Diesen Versatz verwenden"
-      }
-    }
-  },
-  "common": {
-    "unknown": "unbekannt"
-  },
-  "app": {
-    "title": "Einstellungen"
+  "tabs": {
+    "about": "Info",
+    "appearance": "Darstellung",
+    "general": "Allgemein",
+    "network": "Netzwerk"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "WLAN-Funk",
-    "scan": "Suchen",
+    "authentication_failed": "Authentifizierung fehlgeschlagen. Passwort prüfen.",
+    "busy": "WLAN ist beschäftigt. Gleich erneut versuchen.",
+    "channel": "Kanal",
+    "command_failed": "Vorgang konnte nicht gestartet werden. Netzwerk und Passwort prüfen.",
+    "connect": "Verbinden",
+    "connected": "Verbunden",
+    "connecting": "Verbindung wird hergestellt…",
+    "connection_failed": "Verbindung fehlgeschlagen",
+    "disconnect": "Trennen",
     "disconnected": "Getrennt",
+    "disconnecting": "Verbindung wird getrennt…",
     "networks": "Verfügbare Netzwerke",
     "no_networks": "Keine Netzwerke. Suche starten.",
-    "connect": "Verbinden",
-    "disconnect": "Trennen",
-    "unavailable": "WLAN vorübergehend nicht verfügbar",
-    "radio_off": "WLAN ist ausgeschaltet",
-    "scanning": "Suche…",
-    "connecting": "Verbindung wird hergestellt…",
-    "disconnecting": "Verbindung wird getrennt…",
-    "connected": "Verbunden",
-    "channel": "Kanal",
-    "busy": "WLAN ist beschäftigt. Gleich erneut versuchen.",
-    "command_failed": "Vorgang konnte nicht gestartet werden. Netzwerk und Passwort prüfen.",
-    "open": "Offen",
-    "unsupported": "Nicht unterstützte Sicherheit",
-    "authentication_failed": "Authentifizierung fehlgeschlagen. Passwort prüfen.",
     "not_found": "Netzwerk nicht gefunden",
+    "open": "Offen",
+    "radio": "WLAN-Funk",
+    "radio_off": "WLAN ist ausgeschaltet",
+    "scan": "Suchen",
+    "scanning": "Suche…",
     "timeout": "Zeitüberschreitung beim Verbinden",
-    "connection_failed": "Verbindung fehlgeschlagen"
-  },
-  "factory_reset": {
-    "title": "Auf Werkseinstellungen zurücksetzen",
-    "cancel": "Abbrechen",
-    "confirm": "Löschen und neu starten",
-    "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu.",
-    "progress": "Werkseinstellungen werden wiederhergestellt …",
-    "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
-    "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
-    "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu."
-  },
-  "first_boot": {
-    "title": "Gerät einrichten",
-    "skip": "Überspringen",
-    "next": "Weiter",
-    "finish": "Fertig"
+    "title": "Wi-Fi",
+    "unavailable": "WLAN vorübergehend nicht verfügbar",
+    "unsupported": "Nicht unterstützte Sicherheit"
   }
 }

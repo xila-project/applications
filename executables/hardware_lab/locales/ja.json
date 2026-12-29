@@ -1,46 +1,46 @@
 {
   "actions": {
-    "refresh": "更新",
     "apply": "適用",
-    "release": "解放",
-    "toggle": "反転",
     "blink": "点滅",
-    "stop": "停止"
+    "refresh": "更新",
+    "release": "解放",
+    "stop": "停止",
+    "toggle": "反転"
   },
   "capabilities": {
-    "title": "対応",
-    "output": "出力"
-  },
-  "mode": {
-    "input": "入力",
-    "output_low": "出力、Low",
-    "output_high": "出力、High"
-  },
-  "pull": {
-    "none": "プルなし",
-    "up": "プルアップ",
-    "down": "プルダウン"
+    "output": "出力",
+    "title": "対応"
   },
   "drive": {
-    "push_pull": "プッシュプル",
-    "open_drain": "オープンドレイン"
+    "open_drain": "オープンドレイン",
+    "push_pull": "プッシュプル"
   },
   "level": {
     "free": "未設定です。選択しただけでは変更されません。",
-    "input_low": "入力は Low",
     "input_high": "入力は High",
-    "output_low": "出力は Low",
-    "output_high": "出力は High"
+    "input_low": "入力は Low",
+    "output_high": "出力は High",
+    "output_low": "出力は Low"
+  },
+  "mode": {
+    "input": "入力",
+    "output_high": "出力、High",
+    "output_low": "出力、Low"
+  },
+  "pull": {
+    "down": "プルダウン",
+    "none": "プルなし",
+    "up": "プルアップ"
   },
   "status": {
-    "ready": "ラインを選択し、適用を押して設定します。",
-    "no_lines": "/devices/gpio に GPIO ラインがありません。",
-    "confirm_output": "ピンを駆動します。もう一度適用を押して確定します。",
-    "configured": "ラインを設定しました。",
     "busy": "別のプログラムがこのラインを使用中です。",
-    "permission": "このラインへのアクセスが拒否されました。",
-    "refused": "ラインがこの設定を拒否しました。",
+    "configured": "ラインを設定しました。",
+    "confirm_output": "ピンを駆動します。もう一度適用を押して確定します。",
+    "failed": "デバイスがエラーを報告しました。",
     "missing": "ラインがなくなりました。更新を押してください。",
-    "failed": "デバイスがエラーを報告しました。"
+    "no_lines": "/devices/gpio に GPIO ラインがありません。",
+    "permission": "このラインへのアクセスが拒否されました。",
+    "ready": "ラインを選択し、適用を押して設定します。",
+    "refused": "ラインがこの設定を拒否しました。"
   }
 }

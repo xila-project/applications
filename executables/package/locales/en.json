@@ -1,6 +1,6 @@
 {
   "errors": {
-    "root_required": "Changing packages or repositories requires root. Use sudo package.",
-    "no_network_time": "The device has no network time yet. Try again in a minute."
+    "no_network_time": "The device has no network time yet. Try again in a minute.",
+    "root_required": "Changing packages or repositories requires root. Use sudo package."
   }
 }

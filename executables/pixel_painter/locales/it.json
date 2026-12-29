@@ -1,26 +1,26 @@
 {
   "controls": {
-    "undo": "Annulla",
+    "brush": "Pennello",
     "clear": "Cancella",
-    "save_as": "Salva come",
+    "file": "File",
     "open": "Apri",
     "paint": "Dipingi",
+    "save_as": "Salva come",
     "tools": "Strumenti",
-    "file": "File",
-    "brush": "Pennello"
-  },
-  "status": {
-    "ready_white_erases": "Pronto - il bianco cancella",
-    "opened": "Aperto",
-    "saved": "Salvato"
-  },
-  "warnings": {
-    "unsaved_close_again": "Disegno non salvato - chiudi di nuovo per scartarlo",
-    "unsaved_open_again": "Disegno non salvato - premi di nuovo Apri per scartarlo"
+    "undo": "Annulla"
   },
   "errors": {
     "invalid_file_drawing_preserved": "File dell'editor di pixel non valido - disegno conservato",
     "open_failed": "Apertura non riuscita - controlla percorso e memoria",
     "save_failed_drawing_preserved": "Salvataggio non riuscito - disegno conservato; controlla percorso e memoria"
+  },
+  "status": {
+    "opened": "Aperto",
+    "ready_white_erases": "Pronto - il bianco cancella",
+    "saved": "Salvato"
+  },
+  "warnings": {
+    "unsaved_close_again": "Disegno non salvato - chiudi di nuovo per scartarlo",
+    "unsaved_open_again": "Disegno non salvato - premi di nuovo Apri per scartarlo"
   }
 }

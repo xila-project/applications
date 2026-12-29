@@ -1,23 +1,23 @@
 {
   "controls": {
-    "write": "Schreiben",
-    "stop": "Stopp"
+    "stop": "Stopp",
+    "write": "Schreiben"
+  },
+  "errors": {
+    "files_missing": "Die Modell- oder Tokenizer-Datei fehlt",
+    "inference": "Schreiben fehlgeschlagen - erneut versuchen",
+    "load_failed": "Das Geschichtenmodell konnte nicht geladen werden",
+    "loader_missing": "Der Ladeknoten für neuronale Netze fehlt",
+    "out_of_memory": "Nicht genug Speicher für das Geschichtenmodell."
   },
   "prompt": {
     "default": "Once upon a time"
   },
   "status": {
+    "finished": "Fertig: {tokens} Token, {milliseconds} ms pro Token",
     "loading": "Geschichtenmodell wird geladen...",
     "ready": "Geben Sie den Anfang einer Geschichte auf Englisch ein und tippen Sie auf Schreiben",
-    "writing": "Schreibt...",
-    "finished": "Fertig: {tokens} Token, {milliseconds} ms pro Token",
-    "stopped": "Angehalten"
-  },
-  "errors": {
-    "loader_missing": "Der Ladeknoten für neuronale Netze fehlt",
-    "load_failed": "Das Geschichtenmodell konnte nicht geladen werden",
-    "out_of_memory": "Nicht genug Speicher für das Geschichtenmodell.",
-    "files_missing": "Die Modell- oder Tokenizer-Datei fehlt",
-    "inference": "Schreiben fehlgeschlagen - erneut versuchen"
+    "stopped": "Angehalten",
+    "writing": "Schreibt..."
   }
 }

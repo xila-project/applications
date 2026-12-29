@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "Attendi prima di riprovare.",
     "authentication_failed": "Autenticazione non riuscita: {arg0}",
-    "wrong_name_or_password": "Nome o password errati",
+    "authentication_wait": "Attendi prima di riprovare.",
     "exit_status": "Codice di uscita: {status}",
     "failed_to_add_shortcut": "Impossibile aggiungere il collegamento: {arg0}",
     "failed_to_create_object": "Impossibile creare l'oggetto",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "UTF-8 non valido: {arg0}",
     "missing_arguments": "Argomenti mancanti",
     "null_character_in_string": "Carattere nullo nella stringa: {arg0}",
-    "passwords_do_not_match": "Le password non corrispondono"
+    "passwords_do_not_match": "Le password non corrispondono",
+    "wrong_name_or_password": "Nome o password errati"
   },
   "login": {
     "actions": {
+      "create_account": "Crea account",
       "set_password": "Imposta la password",
       "submit": "Accedi",
-      "unlock": "Sblocca",
-      "create_account": "Crea account"
+      "unlock": "Sblocca"
     },
     "fields": {
       "confirm_password": "Conferma la nuova password",
@@ -42,7 +42,7 @@
     "not_verified": "Non verificato: {source}"
   },
   "overview": {
-    "title": "Applicazioni aperte",
-    "application": "Applicazione"
+    "application": "Applicazione",
+    "title": "Applicazioni aperte"
   }
 }

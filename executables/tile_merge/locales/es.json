@@ -1,14 +1,14 @@
 {
-  "scores": {
-    "current": "Puntos",
-    "best": "Récord"
-  },
   "controls": {
     "restart": "Reiniciar"
   },
+  "scores": {
+    "best": "Récord",
+    "current": "Puntos"
+  },
   "status": {
-    "ready": "Desliza o usa las flechas.",
     "confirm_restart": "Pulsa Reiniciar de nuevo para confirmar.",
-    "game_over": "No quedan jugadas. Pulsa Reiniciar."
+    "game_over": "No quedan jugadas. Pulsa Reiniciar.",
+    "ready": "Desliza o usa las flechas."
   }
 }

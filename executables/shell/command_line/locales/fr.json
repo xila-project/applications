@@ -3,11 +3,11 @@
     "password_changed": "Mot de passe modifié.",
     "prompts": {
       "confirm_password": "Confirmez le nouveau mot de passe : ",
+      "create_account": "Aucun compte n’existe. Créez un compte.",
       "current_password": "Mot de passe actuel : ",
       "new_password": "Nouveau mot de passe : ",
       "password": "Mot de passe : ",
-      "username": "Nom d’utilisateur : ",
-      "create_account": "Aucun compte n’existe. Créez un compte."
+      "username": "Nom d’utilisateur : "
     }
   },
   "completion": {
@@ -38,10 +38,9 @@
   "errors": {
     "account_name_required": "Indiquez le nom du compte : passwd NAME.",
     "account_root_required": "{arg0} nécessite les droits root. Utilisez sudo {arg0}.",
-    "authentication_wait": "Attendez avant de réessayer.",
     "argument_parsing_error": "Erreur d’analyse des arguments : {arg0}",
     "authentication_failed": "Échec de l’authentification : {arg0}",
-    "wrong_name_or_password": "Nom ou mot de passe incorrect",
+    "authentication_wait": "Attendez avant de réessayer.",
     "before_build_date": "L’heure est antérieure à la date de compilation du micrologiciel.",
     "crash_reports": "Impossible d’accéder aux rapports de plantage : {arg0}",
     "failed_to_control_device": "Échec de l’envoi de la commande de contrôle : {arg0}",
@@ -93,12 +92,13 @@
     "not_root": "Cette commande est réservée à l’utilisateur root.",
     "option_does_not_require_a_value": "L’option ne nécessite pas de valeur",
     "option_requires_a_value": "L’option nécessite une valeur",
-    "permission_denied": "Permission refusée",
     "passwords_do_not_match": "Les mots de passe ne correspondent pas",
+    "permission_denied": "Permission refusée",
     "real_time_clock_not_valid": "L’horloge temps réel ne contient aucune heure valide.",
     "syntax_error_at_byte": "Erreur de syntaxe à l’octet {arg0} : {arg1}",
     "too_many_background_jobs": "Trop de tâches en arrière-plan",
-    "with_details": "Erreur : {arg0}"
+    "with_details": "Erreur : {arg0}",
+    "wrong_name_or_password": "Nom ou mot de passe incorrect"
   },
   "execution": {
     "errors": {
@@ -107,12 +107,33 @@
       "missing_command": "Commande manquante"
     }
   },
+  "factory_reset": {
+    "cancelled": "Réinitialisation annulée.",
+    "confirm": "Saisissez yes et appuyez sur Entrée pour confirmer : ",
+    "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
+    "restart_manually": "Données effacées. Redémarrez l’appareil manuellement.",
+    "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
+    "terminal_required": "Un terminal est nécessaire pour confirmer la réinitialisation d’usine.",
+    "usage": "Utilisation : reset --factory",
+    "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera."
+  },
   "help": {
     "available_executables_title": "Exécutables présents dans PATH :",
     "built_in_commands_title": "Commandes intégrées :",
     "execute_command_usage": "Utilisation : shell -c COMMANDE",
     "external_executable_description": "exécutable externe ; l’aide est fournie par l’exécutable.",
     "run_script_usage": "Utilisation : shell -s CHEMIN"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "Impossible d’appliquer les valeurs. L’interface revient à DHCP. Un redémarrage rétablit la configuration de démarrage.",
+      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
+      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
+      "invalid_gateway": "La passerelle n’est pas valide.",
+      "invalid_server": "Le serveur DNS n’est pas valide.",
+      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
+      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration."
+    }
   },
   "listing": {
     "columns": {
@@ -127,6 +148,15 @@
       "size": "Taille",
       "status": "Statut",
       "user": "Utilisateur"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "Le périphérique MQTT ne s’ouvre pas : {arg0}",
+      "password_file": "Impossible de lire le fichier du mot de passe : {arg0}",
+      "session": "La session MQTT a échoué : {arg0}",
+      "subscription": "Le broker a refusé l’abonnement. Vérifiez les droits de l’utilisateur.",
+      "usage": "Usage : mqtt publish HÔTE SUJET [MESSAGE] ou mqtt subscribe HÔTE FILTRE. La qualité est de 0 à 2."
     }
   },
   "ping": {
@@ -146,6 +176,10 @@
         "other": "octets de données"
       }
     }
+  },
+  "processes": {
+    "exited": "La tâche {arg0} s’est terminée.",
+    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
   },
   "sleep": {
     "errors": {
@@ -171,48 +205,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "Chaîne TZ",
-      "local": "Heure locale"
-    },
-    "unsynchronized": "non réglée (l’horloge n’est pas synchronisée)",
-    "no_names": "Cette version n’a pas de noms de fuseaux ; donnez une chaîne TZ POSIX.",
-    "saved": "Fuseau horaire enregistré. Les programmes lancés à partir de maintenant l’utilisent.",
     "errors": {
+      "failed_to_set": "Impossible d’enregistrer le fuseau horaire : {arg0}",
       "invalid": "Fuseau horaire invalide : donnez une chaîne TZ POSIX, par exemple CET-1CEST,M3.5.0,M10.5.0/3, ou un nom de fuseau listé par time_zone -l.",
       "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone.",
-      "target_not_root": "L’utilisateur cible n’est pas root, et seul root peut modifier le fuseau horaire du système. Utilisez sudo -u root time_zone VALEUR.",
-      "failed_to_set": "Impossible d’enregistrer le fuseau horaire : {arg0}"
-    }
+      "target_not_root": "L’utilisateur cible n’est pas root, et seul root peut modifier le fuseau horaire du système. Utilisez sudo -u root time_zone VALEUR."
+    },
+    "labels": {
+      "local": "Heure locale",
+      "string": "Chaîne TZ"
+    },
+    "no_names": "Cette version n’a pas de noms de fuseaux ; donnez une chaîne TZ POSIX.",
+    "saved": "Fuseau horaire enregistré. Les programmes lancés à partir de maintenant l’utilisent.",
+    "unsynchronized": "non réglée (l’horloge n’est pas synchronisée)"
   },
   "which": {
     "built_in": "{arg0} : commande intégrée au shell"
-  },
-  "factory_reset": {
-    "usage": "Utilisation : reset --factory",
-    "confirm": "Saisissez yes et appuyez sur Entrée pour confirmer : ",
-    "cancelled": "Réinitialisation annulée.",
-    "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera.",
-    "terminal_required": "Un terminal est nécessaire pour confirmer la réinitialisation d’usine.",
-    "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
-    "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
-    "restart_manually": "Données effacées. Redémarrez l’appareil manuellement."
-  },
-  "mqtt": {
-    "errors": {
-      "device": "Le périphérique MQTT ne s’ouvre pas : {arg0}",
-      "password_file": "Impossible de lire le fichier du mot de passe : {arg0}",
-      "session": "La session MQTT a échoué : {arg0}",
-      "subscription": "Le broker a refusé l’abonnement. Vérifiez les droits de l’utilisateur.",
-      "usage": "Usage : mqtt publish HÔTE SUJET [MESSAGE] ou mqtt subscribe HÔTE FILTRE. La qualité est de 0 à 2."
-    }
   },
   "wifi": {
     "channel": "canal",
     "connected": "Connecté à {arg0}.",
     "connecting_to": "Connexion à {arg0}...",
-    "forgotten": "Réseau enregistré {arg0} supprimé.",
-    "no_networks": "Aucun réseau trouvé.",
     "errors": {
       "connection_failed": "Impossible de se connecter à {arg0} : {arg1}.",
       "control": "Échec du contrôle Wi-Fi : {arg0}",
@@ -228,6 +241,8 @@
       "unsupported_security": "Cette radio ne prend pas en charge la sécurité du réseau.",
       "usage": "Usage : wifi scan, wifi status, wifi connect NOM ou wifi forget NOM."
     },
+    "forgotten": "Réseau enregistré {arg0} supprimé.",
+    "no_networks": "Aucun réseau trouvé.",
     "prompts": {
       "password": "Mot de passe pour {arg0} : "
     },
@@ -250,21 +265,6 @@
       "disconnecting": "Déconnexion en cours.",
       "last_error": "Dernière erreur : {arg0}.",
       "radio_off": "Le Wi-Fi est désactivé."
-    }
-  },
-  "processes": {
-    "exited": "La tâche {arg0} s’est terminée.",
-    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
-      "invalid_gateway": "La passerelle n’est pas valide.",
-      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
-      "invalid_server": "Le serveur DNS n’est pas valide.",
-      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
-      "apply_failed": "Impossible d’appliquer les valeurs. L’interface revient à DHCP. Un redémarrage rétablit la configuration de démarrage.",
-      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration."
     }
   }
 }

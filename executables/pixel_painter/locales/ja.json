@@ -1,26 +1,26 @@
 {
   "controls": {
-    "undo": "元に戻す",
+    "brush": "ブラシ",
     "clear": "消去",
-    "save_as": "名前を付けて保存",
+    "file": "ファイル",
     "open": "開く",
     "paint": "描画",
+    "save_as": "名前を付けて保存",
     "tools": "ツール",
-    "file": "ファイル",
-    "brush": "ブラシ"
-  },
-  "status": {
-    "ready_white_erases": "準備完了 — 白で消去できます",
-    "opened": "開きました",
-    "saved": "保存しました"
-  },
-  "warnings": {
-    "unsaved_close_again": "未保存の絵があります。破棄するにはもう一度閉じてください",
-    "unsaved_open_again": "未保存の絵があります。破棄するにはもう一度「開く」を選択してください"
+    "undo": "元に戻す"
   },
   "errors": {
     "invalid_file_drawing_preserved": "無効なピクセルペインターファイルです。絵は保持されています",
     "open_failed": "開けませんでした。パスとストレージを確認してください",
     "save_failed_drawing_preserved": "保存に失敗しました。絵は保持されています。パスとストレージを確認してください"
+  },
+  "status": {
+    "opened": "開きました",
+    "ready_white_erases": "準備完了 — 白で消去できます",
+    "saved": "保存しました"
+  },
+  "warnings": {
+    "unsaved_close_again": "未保存の絵があります。破棄するにはもう一度閉じてください",
+    "unsaved_open_again": "未保存の絵があります。破棄するにはもう一度「開く」を選択してください"
   }
 }

@@ -3,11 +3,11 @@
     "password_changed": "密码已更改。",
     "prompts": {
       "confirm_password": "确认新密码：",
+      "create_account": "不存在账户。请创建账户。",
       "current_password": "当前密码：",
       "new_password": "新密码：",
       "password": "密码： ",
-      "username": "用户名： ",
-      "create_account": "不存在账户。请创建账户。"
+      "username": "用户名： "
     }
   },
   "completion": {
@@ -37,10 +37,9 @@
   "errors": {
     "account_name_required": "请提供账户名称：passwd NAME。",
     "account_root_required": "{arg0} 需要 root 权限。请使用 sudo {arg0}。",
-    "authentication_wait": "请稍等后再试。",
     "argument_parsing_error": "参数解析错误：{arg0}",
     "authentication_failed": "身份验证失败：{arg0}",
-    "wrong_name_or_password": "用户名或密码错误",
+    "authentication_wait": "请稍等后再试。",
     "before_build_date": "时间早于固件的构建日期。",
     "crash_reports": "无法访问崩溃报告：{arg0}",
     "failed_to_control_device": "无法发送控制命令：{arg0}",
@@ -92,12 +91,13 @@
     "not_root": "此命令仅限 root 用户使用。",
     "option_does_not_require_a_value": "此选项不需要值",
     "option_requires_a_value": "此选项需要值",
-    "permission_denied": "权限不足",
     "passwords_do_not_match": "两次输入的密码不一致",
+    "permission_denied": "权限不足",
     "real_time_clock_not_valid": "实时时钟没有有效的时间。",
     "syntax_error_at_byte": "第 {arg0} 字节处有语法错误：{arg1}",
     "too_many_background_jobs": "后台作业过多",
-    "with_details": "错误：{arg0}"
+    "with_details": "错误：{arg0}",
+    "wrong_name_or_password": "用户名或密码错误"
   },
   "execution": {
     "errors": {
@@ -106,12 +106,33 @@
       "missing_command": "缺少命令"
     }
   },
+  "factory_reset": {
+    "cancelled": "重置已取消。",
+    "confirm": "输入 yes 并按回车键确认：",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "restart_manually": "数据已清除。请手动重启设备。",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "terminal_required": "确认恢复出厂设置需要使用终端。",
+    "usage": "用法：reset --factory",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。"
+  },
   "help": {
     "available_executables_title": "搜索路径中的可执行程序：",
     "built_in_commands_title": "内置命令：",
     "execute_command_usage": "用法：shell -c COMMAND",
     "external_executable_description": "外部可执行程序；用法由该程序提供。",
     "run_script_usage": "用法：shell -s PATH"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "无法应用这些值。接口恢复使用 DHCP。重启后恢复启动配置。",
+      "gateway_outside": "网关不在该地址所在的网络中。",
+      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
+      "invalid_gateway": "网关无效。",
+      "invalid_server": "DNS 服务器无效。",
+      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
+      "save_failed": "这些值已生效，但保存失败。重启后恢复以前的配置。"
+    }
   },
   "listing": {
     "columns": {
@@ -126,6 +147,15 @@
       "size": "大小",
       "status": "状态",
       "user": "用户"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "无法打开 MQTT 设备：{arg0}",
+      "password_file": "无法读取密码文件：{arg0}",
+      "session": "MQTT 会话失败：{arg0}",
+      "subscription": "代理拒绝了订阅。请检查用户的权限。",
+      "usage": "用法：mqtt publish 主机 主题 [消息] 或 mqtt subscribe 主机 过滤器。服务质量为 0 到 2。"
     }
   },
   "ping": {
@@ -143,6 +173,10 @@
         "other": "字节数据"
       }
     }
+  },
+  "processes": {
+    "exited": "任务 {arg0} 已退出。",
+    "kill_requested": "已向任务 {arg0} 发送 Kill 信号。尚未确认任务退出。不检查信号的任务只会在退出时停止。"
   },
   "sleep": {
     "errors": {
@@ -168,48 +202,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "TZ 字符串",
-      "local": "本地时间"
-    },
-    "unsynchronized": "未设置（时钟未同步）",
-    "no_names": "此版本没有时区名称；请提供 POSIX TZ 字符串。",
-    "saved": "时区已保存。此后启动的程序将使用它。",
     "errors": {
+      "failed_to_set": "无法保存时区：{arg0}",
       "invalid": "无效的时区：请提供 POSIX TZ 字符串，例如 CET-1CEST,M3.5.0,M10.5.0/3，或 time_zone -l 列出的时区名称。",
       "root_required": "只有 root 可以更改系统时区。请使用 sudo time_zone。",
-      "target_not_root": "目标用户不是 root，只有 root 可以更改系统时区。请使用 sudo -u root time_zone 值。",
-      "failed_to_set": "无法保存时区：{arg0}"
-    }
+      "target_not_root": "目标用户不是 root，只有 root 可以更改系统时区。请使用 sudo -u root time_zone 值。"
+    },
+    "labels": {
+      "local": "本地时间",
+      "string": "TZ 字符串"
+    },
+    "no_names": "此版本没有时区名称；请提供 POSIX TZ 字符串。",
+    "saved": "时区已保存。此后启动的程序将使用它。",
+    "unsynchronized": "未设置（时钟未同步）"
   },
   "which": {
     "built_in": "{arg0}：Shell 内置命令"
-  },
-  "factory_reset": {
-    "usage": "用法：reset --factory",
-    "confirm": "输入 yes 并按回车键确认：",
-    "cancelled": "重置已取消。",
-    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
-    "terminal_required": "确认恢复出厂设置需要使用终端。",
-    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
-    "failed": "重置已中断。请再次运行以完成重置。",
-    "restart_manually": "数据已清除。请手动重启设备。"
-  },
-  "mqtt": {
-    "errors": {
-      "device": "无法打开 MQTT 设备：{arg0}",
-      "password_file": "无法读取密码文件：{arg0}",
-      "session": "MQTT 会话失败：{arg0}",
-      "subscription": "代理拒绝了订阅。请检查用户的权限。",
-      "usage": "用法：mqtt publish 主机 主题 [消息] 或 mqtt subscribe 主机 过滤器。服务质量为 0 到 2。"
-    }
   },
   "wifi": {
     "channel": "信道",
     "connected": "已连接到 {arg0}。",
     "connecting_to": "正在连接到 {arg0}...",
-    "forgotten": "已删除保存的网络 {arg0}。",
-    "no_networks": "未找到网络。",
     "errors": {
       "connection_failed": "无法连接到 {arg0}：{arg1}。",
       "control": "Wi-Fi 控制失败：{arg0}",
@@ -225,6 +238,8 @@
       "unsupported_security": "此无线电不支持该网络的安全类型。",
       "usage": "用法：wifi scan、wifi status、wifi connect 名称 或 wifi forget 名称。"
     },
+    "forgotten": "已删除保存的网络 {arg0}。",
+    "no_networks": "未找到网络。",
     "prompts": {
       "password": "{arg0} 的密码："
     },
@@ -247,21 +262,6 @@
       "disconnecting": "正在断开连接。",
       "last_error": "上一个错误：{arg0}。",
       "radio_off": "Wi-Fi 已关闭。"
-    }
-  },
-  "processes": {
-    "exited": "任务 {arg0} 已退出。",
-    "kill_requested": "已向任务 {arg0} 发送 Kill 信号。尚未确认任务退出。不检查信号的任务只会在退出时停止。"
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
-      "invalid_gateway": "网关无效。",
-      "gateway_outside": "网关不在该地址所在的网络中。",
-      "invalid_server": "DNS 服务器无效。",
-      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
-      "apply_failed": "无法应用这些值。接口恢复使用 DHCP。重启后恢复启动配置。",
-      "save_failed": "这些值已生效，但保存失败。重启后恢复以前的配置。"
     }
   }
 }

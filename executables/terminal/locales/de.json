@@ -2,9 +2,6 @@
   "actions": {
     "stop": "Stopp"
   },
-  "input": {
-    "command_placeholder": "Befehl eingeben ..."
-  },
   "errors": {
     "failed_to_create_object": "Objekt konnte nicht erstellt werden",
     "failed_to_execute": "Ausführung fehlgeschlagen: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "Grafik: {arg0}",
     "resource_busy": "Ressource belegt",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "Befehl eingeben ..."
   }
 }

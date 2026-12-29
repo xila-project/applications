@@ -1,46 +1,46 @@
 {
   "actions": {
-    "refresh": "Refresh",
     "apply": "Apply",
-    "release": "Release",
-    "toggle": "Toggle",
     "blink": "Blink",
-    "stop": "Stop"
+    "refresh": "Refresh",
+    "release": "Release",
+    "stop": "Stop",
+    "toggle": "Toggle"
   },
   "capabilities": {
-    "title": "Supports",
-    "output": "Output"
-  },
-  "mode": {
-    "input": "Input",
-    "output_low": "Output, low",
-    "output_high": "Output, high"
-  },
-  "pull": {
-    "none": "No pull",
-    "up": "Pull up",
-    "down": "Pull down"
+    "output": "Output",
+    "title": "Supports"
   },
   "drive": {
-    "push_pull": "Push-pull",
-    "open_drain": "Open drain"
+    "open_drain": "Open drain",
+    "push_pull": "Push-pull"
   },
   "level": {
     "free": "Not configured. Selecting a line does not change it.",
-    "input_low": "Input reads low",
     "input_high": "Input reads high",
-    "output_low": "Output set low",
-    "output_high": "Output set high"
+    "input_low": "Input reads low",
+    "output_high": "Output set high",
+    "output_low": "Output set low"
+  },
+  "mode": {
+    "input": "Input",
+    "output_high": "Output, high",
+    "output_low": "Output, low"
+  },
+  "pull": {
+    "down": "Pull down",
+    "none": "No pull",
+    "up": "Pull up"
   },
   "status": {
-    "ready": "Select a line, then press Apply to configure it.",
-    "no_lines": "No GPIO line in /devices/gpio.",
-    "confirm_output": "This drives the pin. Press Apply again to confirm.",
-    "configured": "Line configured.",
     "busy": "Another program uses this line.",
-    "permission": "Permission denied for this line.",
-    "refused": "The line refused this configuration.",
+    "configured": "Line configured.",
+    "confirm_output": "This drives the pin. Press Apply again to confirm.",
+    "failed": "The device reported an error.",
     "missing": "The line is gone. Press Refresh.",
-    "failed": "The device reported an error."
+    "no_lines": "No GPIO line in /devices/gpio.",
+    "permission": "Permission denied for this line.",
+    "ready": "Select a line, then press Apply to configure it.",
+    "refused": "The line refused this configuration."
   }
 }

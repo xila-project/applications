@@ -1,21 +1,21 @@
 {
   "controls": {
+    "clear": "Löschen",
     "recognize": "Erkennen",
-    "undo": "Rückgängig",
-    "clear": "Löschen"
-  },
-  "status": {
-    "ready": "Zeichne eine Ziffer, um das neuronale Netz auf diesem Gerät auszuführen.",
-    "drawing": "Zeichnen..."
+    "undo": "Rückgängig"
   },
   "errors": {
-    "unavailable": "Die Ziffernerkennung ist in dieser Laufzeitumgebung nicht verfügbar",
     "inference": "Erkennung fehlgeschlagen - erneut versuchen",
+    "load_failed": "Laden des Ziffernerkennungsmodells fehlgeschlagen",
     "loader_missing": "Der Neuronale-Netzwerk-Ladeknoten fehlt",
-    "load_failed": "Laden des Ziffernerkennungsmodells fehlgeschlagen"
+    "unavailable": "Die Ziffernerkennung ist in dieser Laufzeitumgebung nicht verfügbar"
   },
   "results": {
-    "inference": "Inferenz auf dem Gerät",
-    "backend": "Backend"
+    "backend": "Backend",
+    "inference": "Inferenz auf dem Gerät"
+  },
+  "status": {
+    "drawing": "Zeichnen...",
+    "ready": "Zeichne eine Ziffer, um das neuronale Netz auf diesem Gerät auszuführen."
   }
 }

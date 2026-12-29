@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
-    "wrong_name_or_password": "Zła nazwa lub hasło",
+    "authentication_wait": "Odczekaj przed ponowną próbą.",
     "exit_status": "Kod zakończenia: {status}",
     "failed_to_add_shortcut": "Nie udało się dodać skrótu: {arg0}",
     "failed_to_create_object": "Nie udało się utworzyć obiektu",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "Nieprawidłowe UTF-8: {arg0}",
     "missing_arguments": "Brak argumentów",
     "null_character_in_string": "Znak zerowy w ciągu: {arg0}",
-    "passwords_do_not_match": "Hasła nie są zgodne"
+    "passwords_do_not_match": "Hasła nie są zgodne",
+    "wrong_name_or_password": "Zła nazwa lub hasło"
   },
   "login": {
     "actions": {
+      "create_account": "Utwórz konto",
       "set_password": "Ustaw hasło",
       "submit": "Zaloguj się",
-      "unlock": "Odblokuj",
-      "create_account": "Utwórz konto"
+      "unlock": "Odblokuj"
     },
     "fields": {
       "confirm_password": "Potwierdź nowe hasło",
@@ -42,7 +42,7 @@
     "not_verified": "Niezweryfikowane: {source}"
   },
   "overview": {
-    "title": "Otwarte aplikacje",
-    "application": "Aplikacja"
+    "application": "Aplikacja",
+    "title": "Otwarte aplikacje"
   }
 }

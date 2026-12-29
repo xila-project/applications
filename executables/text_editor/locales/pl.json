@@ -2,40 +2,40 @@
   "app": {
     "title": "Edytor tekstu"
   },
-  "navigation": {
-    "previous_page": "Poprzednia",
-    "next_page": "Następna"
-  },
   "controls": {
+    "choose_folder": "Folder",
     "new_file": "Nowy",
     "open_file": "Otwórz",
-    "save_file": "Zapisz",
-    "choose_folder": "Folder",
-    "save_as": "Zapisz jako"
+    "save_as": "Zapisz jako",
+    "save_file": "Zapisz"
+  },
+  "errors": {
+    "edit_failed_close_again": "Edycja nie powiodła się - zamknij ponownie, aby odrzucić zmiany",
+    "edit_failed_reopen_source": "Edycja nie powiodła się - otwórz ponownie plik źródłowy",
+    "folder_path_too_long": "Ścieżka folderu nie pozostawia miejsca na nazwę pliku",
+    "not_text": "Nie otwarto - plik nie jest tekstem UTF-8",
+    "open_failed": "Nie udało się otworzyć - sprawdź dostęp i wolne miejsce",
+    "page_exceeds_byte_limit": "Tekst strony nie może przekraczać 4096 bajtów UTF-8",
+    "save_failed_working_copy_preserved": "Nie udało się zapisać - kopia robocza zachowana; sprawdź ścieżkę i pamięć",
+    "working_copy_creation_failed": "Nie udało się utworzyć kopii roboczej w tym katalogu"
   },
   "file_path": {
     "instructions": "Wybierz ścieżkę, a następnie utwórz lub otwórz plik tekstowy",
     "new_file_default_name": "Nowy plik tekstowy",
     "picker_instructions": "Wybierz Otwórz, Zapisz lub Folder, aby przeglądać pliki"
   },
+  "navigation": {
+    "next_page": "Następna",
+    "previous_page": "Poprzednia"
+  },
+  "status": {
+    "folder_selected": "Wybrano folder - wybierz Nowy, aby utworzyć w nim plik",
+    "open_or_create_first": "Najpierw otwórz lub utwórz plik",
+    "opened": "Otwarto",
+    "saved": "Zapisano"
+  },
   "warnings": {
     "unsaved_close_again": "Niezapisane zmiany - zamknij ponownie, aby odrzucić",
     "unsaved_new_or_open_again": "Niezapisane zmiany - ponownie wybierz Nowy lub Otwórz, aby odrzucić"
-  },
-  "status": {
-    "open_or_create_first": "Najpierw otwórz lub utwórz plik",
-    "opened": "Otwarto",
-    "saved": "Zapisano",
-    "folder_selected": "Wybrano folder - wybierz Nowy, aby utworzyć w nim plik"
-  },
-  "errors": {
-    "working_copy_creation_failed": "Nie udało się utworzyć kopii roboczej w tym katalogu",
-    "open_failed": "Nie udało się otworzyć - sprawdź dostęp i wolne miejsce",
-    "not_text": "Nie otwarto - plik nie jest tekstem UTF-8",
-    "save_failed_working_copy_preserved": "Nie udało się zapisać - kopia robocza zachowana; sprawdź ścieżkę i pamięć",
-    "page_exceeds_byte_limit": "Tekst strony nie może przekraczać 4096 bajtów UTF-8",
-    "edit_failed_close_again": "Edycja nie powiodła się - zamknij ponownie, aby odrzucić zmiany",
-    "edit_failed_reopen_source": "Edycja nie powiodła się - otwórz ponownie plik źródłowy",
-    "folder_path_too_long": "Ścieżka folderu nie pozostawia miejsca na nazwę pliku"
   }
 }

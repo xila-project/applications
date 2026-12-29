@@ -1,23 +1,23 @@
 {
   "controls": {
-    "write": "Escribir",
-    "stop": "Detener"
+    "stop": "Detener",
+    "write": "Escribir"
+  },
+  "errors": {
+    "files_missing": "Falta el archivo del modelo o del tokenizador",
+    "inference": "Error al escribir - inténtelo de nuevo",
+    "load_failed": "No se pudo cargar el modelo de historias",
+    "loader_missing": "Falta el nodo del cargador de redes neuronales",
+    "out_of_memory": "No hay memoria suficiente para el modelo de historias."
   },
   "prompt": {
     "default": "Once upon a time"
   },
   "status": {
+    "finished": "Terminado: {tokens} tokens, {milliseconds} ms por token",
     "loading": "Cargando el modelo de historias...",
     "ready": "Escriba el comienzo de una historia en inglés y pulse Escribir",
-    "writing": "Escribiendo...",
-    "finished": "Terminado: {tokens} tokens, {milliseconds} ms por token",
-    "stopped": "Detenido"
-  },
-  "errors": {
-    "loader_missing": "Falta el nodo del cargador de redes neuronales",
-    "load_failed": "No se pudo cargar el modelo de historias",
-    "out_of_memory": "No hay memoria suficiente para el modelo de historias.",
-    "files_missing": "Falta el archivo del modelo o del tokenizador",
-    "inference": "Error al escribir - inténtelo de nuevo"
+    "stopped": "Detenido",
+    "writing": "Escribiendo..."
   }
 }

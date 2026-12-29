@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
-    "wrong_name_or_password": "Falscher Name oder falsches Passwort",
+    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "exit_status": "Exit-Status: {status}",
     "failed_to_add_shortcut": "Verknüpfung konnte nicht hinzugefügt werden: {arg0}",
     "failed_to_create_object": "Objekt konnte nicht erstellt werden",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "Ungültiges UTF-8: {arg0}",
     "missing_arguments": "Argumente fehlen",
     "null_character_in_string": "Nullzeichen in Zeichenfolge: {arg0}",
-    "passwords_do_not_match": "Die Passwörter stimmen nicht überein"
+    "passwords_do_not_match": "Die Passwörter stimmen nicht überein",
+    "wrong_name_or_password": "Falscher Name oder falsches Passwort"
   },
   "login": {
     "actions": {
+      "create_account": "Konto erstellen",
       "set_password": "Passwort festlegen",
       "submit": "Anmelden",
-      "unlock": "Entsperren",
-      "create_account": "Konto erstellen"
+      "unlock": "Entsperren"
     },
     "fields": {
       "confirm_password": "Neues Passwort bestätigen",
@@ -42,7 +42,7 @@
     "not_verified": "Nicht verifiziert: {source}"
   },
   "overview": {
-    "title": "Geöffnete Anwendungen",
-    "application": "Anwendung"
+    "application": "Anwendung",
+    "title": "Geöffnete Anwendungen"
   }
 }

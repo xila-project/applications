@@ -2,32 +2,32 @@
   "app": {
     "sources": "Xila time, task registry, devices and allocator"
   },
+  "cards": {
+    "busiest_tasks": "Busiest tasks",
+    "devices": "Devices: {arg0}",
+    "history": "Memory history",
+    "memory": "Memory",
+    "memory_share": "{arg0} % of {arg1}",
+    "processor_executor": "Executor {arg0}: {arg1}",
+    "processor_load": "CPU load",
+    "tasks": "Tasks",
+    "tasks_idle": "No task is using the processor",
+    "uptime": "Uptime"
+  },
+  "heap": {
+    "region": "Region {arg0}: {arg1} B free, largest free block {arg2} B, free blocks {arg3}",
+    "regions": "Heap regions"
+  },
   "metrics": {
     "capacity_unavailable": "Allocator capacity: unavailable",
     "unsupported": "Unavailable"
   },
-  "cards": {
-    "uptime": "Uptime",
-    "processor_load": "CPU load",
-    "processor_executor": "Executor {arg0}: {arg1}",
-    "tasks": "Tasks",
-    "busiest_tasks": "Busiest tasks",
-    "tasks_idle": "No task is using the processor",
-    "devices": "Devices: {arg0}",
-    "memory": "Memory",
-    "memory_share": "{arg0} % of {arg1}",
-    "history": "Memory history"
-  },
-  "heap": {
-    "regions": "Heap regions",
-    "region": "Region {arg0}: {arg1} B free, largest free block {arg2} B, free blocks {arg3}"
-  },
   "task_control": {
-    "select": "Select a task",
-    "next": "Next task",
-    "stop": "Stop",
-    "stopping": "Stopping task {arg0}",
     "exited": "Task {arg0} exited",
-    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
+    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits.",
+    "next": "Next task",
+    "select": "Select a task",
+    "stop": "Stop",
+    "stopping": "Stopping task {arg0}"
   }
 }

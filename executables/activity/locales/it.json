@@ -2,32 +2,32 @@
   "app": {
     "sources": "Orologio, registro dei task, dispositivi e allocatore di Xila"
   },
+  "cards": {
+    "busiest_tasks": "Task più attivi",
+    "devices": "Dispositivi: {arg0}",
+    "history": "Cronologia della memoria",
+    "memory": "Memoria",
+    "memory_share": "{arg0} % di {arg1}",
+    "processor_executor": "Esecutore {arg0}: {arg1}",
+    "processor_load": "Carico della CPU",
+    "tasks": "Task",
+    "tasks_idle": "Nessun task usa il processore",
+    "uptime": "Tempo di attività"
+  },
+  "heap": {
+    "region": "Regione {arg0}: {arg1} B liberi, blocco libero più grande {arg2} B, blocchi liberi {arg3}",
+    "regions": "Regioni dello heap"
+  },
   "metrics": {
     "capacity_unavailable": "Capacità dell’allocatore: non disponibile",
     "unsupported": "Non disponibile"
   },
-  "cards": {
-    "uptime": "Tempo di attività",
-    "processor_load": "Carico della CPU",
-    "processor_executor": "Esecutore {arg0}: {arg1}",
-    "tasks": "Task",
-    "busiest_tasks": "Task più attivi",
-    "tasks_idle": "Nessun task usa il processore",
-    "devices": "Dispositivi: {arg0}",
-    "memory": "Memoria",
-    "memory_share": "{arg0} % di {arg1}",
-    "history": "Cronologia della memoria"
-  },
-  "heap": {
-    "regions": "Regioni dello heap",
-    "region": "Regione {arg0}: {arg1} B liberi, blocco libero più grande {arg2} B, blocchi liberi {arg3}"
-  },
   "task_control": {
-    "select": "Seleziona un'attività",
-    "next": "Attività successiva",
-    "stop": "Arresta",
-    "stopping": "Arresto dell'attività {arg0}",
     "exited": "L'attività {arg0} è terminata",
-    "kill_requested": "Segnale Kill inviato all'attività {arg0}. Arresto non confermato. Un'attività che non controlla i segnali si ferma solo quando termina."
+    "kill_requested": "Segnale Kill inviato all'attività {arg0}. Arresto non confermato. Un'attività che non controlla i segnali si ferma solo quando termina.",
+    "next": "Attività successiva",
+    "select": "Seleziona un'attività",
+    "stop": "Arresta",
+    "stopping": "Arresto dell'attività {arg0}"
   }
 }

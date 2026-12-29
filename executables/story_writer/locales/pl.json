@@ -1,23 +1,23 @@
 {
   "controls": {
-    "write": "Pisz",
-    "stop": "Zatrzymaj"
+    "stop": "Zatrzymaj",
+    "write": "Pisz"
+  },
+  "errors": {
+    "files_missing": "Brak pliku modelu lub tokenizera",
+    "inference": "Pisanie nie powiodło się - spróbuj ponownie",
+    "load_failed": "Nie udało się wczytać modelu opowiadań",
+    "loader_missing": "Brak węzła modułu ładującego sieci neuronowej",
+    "out_of_memory": "Za mało pamięci na model opowiadań."
   },
   "prompt": {
     "default": "Once upon a time"
   },
   "status": {
+    "finished": "Gotowe: tokeny: {tokens}, {milliseconds} ms na token",
     "loading": "Wczytywanie modelu opowiadań...",
     "ready": "Wpisz początek opowiadania po angielsku, a potem naciśnij Pisz",
-    "writing": "Pisanie...",
-    "finished": "Gotowe: tokeny: {tokens}, {milliseconds} ms na token",
-    "stopped": "Zatrzymano"
-  },
-  "errors": {
-    "loader_missing": "Brak węzła modułu ładującego sieci neuronowej",
-    "load_failed": "Nie udało się wczytać modelu opowiadań",
-    "out_of_memory": "Za mało pamięci na model opowiadań.",
-    "files_missing": "Brak pliku modelu lub tokenizera",
-    "inference": "Pisanie nie powiodło się - spróbuj ponownie"
+    "stopped": "Zatrzymano",
+    "writing": "Pisanie..."
   }
 }

@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "しばらく待ってから再試行してください。",
     "authentication_failed": "認証に失敗しました: {arg0}",
-    "wrong_name_or_password": "名前またはパスワードが違います",
+    "authentication_wait": "しばらく待ってから再試行してください。",
     "exit_status": "終了ステータス: {status}",
     "failed_to_add_shortcut": "ショートカットの追加に失敗しました: {arg0}",
     "failed_to_create_object": "オブジェクトの作成に失敗しました",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "無効な UTF-8: {arg0}",
     "missing_arguments": "引数が不足しています",
     "null_character_in_string": "文字列にヌル文字があります: {arg0}",
-    "passwords_do_not_match": "パスワードが一致しません"
+    "passwords_do_not_match": "パスワードが一致しません",
+    "wrong_name_or_password": "名前またはパスワードが違います"
   },
   "login": {
     "actions": {
+      "create_account": "アカウントを作成",
       "set_password": "パスワードを設定",
       "submit": "ログイン",
-      "unlock": "ロック解除",
-      "create_account": "アカウントを作成"
+      "unlock": "ロック解除"
     },
     "fields": {
       "confirm_password": "新しいパスワードの確認",
@@ -42,7 +42,7 @@
     "not_verified": "未検証: {source}"
   },
   "overview": {
-    "title": "開いているアプリケーション",
-    "application": "アプリケーション"
+    "application": "アプリケーション",
+    "title": "開いているアプリケーション"
   }
 }

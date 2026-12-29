@@ -3,11 +3,11 @@
     "password_changed": "Senha alterada.",
     "prompts": {
       "confirm_password": "Confirme a nova senha: ",
+      "create_account": "Nenhuma conta existe. Crie uma conta.",
       "current_password": "Senha atual: ",
       "new_password": "Nova senha: ",
       "password": "Senha: ",
-      "username": "Nome de usuário: ",
-      "create_account": "Nenhuma conta existe. Crie uma conta."
+      "username": "Nome de usuário: "
     }
   },
   "completion": {
@@ -38,10 +38,9 @@
   "errors": {
     "account_name_required": "Informe o nome da conta: passwd NAME.",
     "account_root_required": "{arg0} requer root. Use sudo {arg0}.",
-    "authentication_wait": "Aguarde antes de tentar novamente.",
     "argument_parsing_error": "Erro ao analisar argumentos: {arg0}",
     "authentication_failed": "Falha na autenticação: {arg0}",
-    "wrong_name_or_password": "Nome ou senha incorretos",
+    "authentication_wait": "Aguarde antes de tentar novamente.",
     "before_build_date": "O horário é anterior à data de compilação do firmware.",
     "crash_reports": "Não foi possível acessar os relatórios de falha: {arg0}",
     "failed_to_control_device": "Não foi possível enviar o comando de controle: {arg0}",
@@ -93,12 +92,13 @@
     "not_root": "Este comando é reservado ao usuário root.",
     "option_does_not_require_a_value": "A opção não requer valor",
     "option_requires_a_value": "A opção requer um valor",
-    "permission_denied": "Permissão negada",
     "passwords_do_not_match": "As senhas não coincidem",
+    "permission_denied": "Permissão negada",
     "real_time_clock_not_valid": "O relógio de tempo real não contém um horário válido.",
     "syntax_error_at_byte": "Erro de sintaxe no byte {arg0}: {arg1}",
     "too_many_background_jobs": "Tarefas em segundo plano demais",
-    "with_details": "Erro: {arg0}"
+    "with_details": "Erro: {arg0}",
+    "wrong_name_or_password": "Nome ou senha incorretos"
   },
   "execution": {
     "errors": {
@@ -107,12 +107,33 @@
       "missing_command": "Comando ausente"
     }
   },
+  "factory_reset": {
+    "cancelled": "Redefinição cancelada.",
+    "confirm": "Digite yes e pressione Enter para confirmar: ",
+    "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
+    "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente.",
+    "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
+    "terminal_required": "É necessário um terminal para confirmar a restauração de fábrica.",
+    "usage": "Uso: reset --factory",
+    "warning": "As contas, os dados pessoais, os relatórios de falhas salvos e as configurações de Wi-Fi serão apagados. Os sistemas de arquivos montados e os aplicativos instalados serão mantidos. O dispositivo será reiniciado."
+  },
   "help": {
     "available_executables_title": "Executáveis nos caminhos:",
     "built_in_commands_title": "Comandos internos:",
     "execute_command_usage": "Uso: shell -c COMMAND",
     "external_executable_description": "Executável externo; a ajuda é fornecida pelo próprio programa.",
     "run_script_usage": "Uso: shell -s CAMINHO"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "Não é possível aplicar os valores. A interface volta para DHCP. Uma reinicialização restaura a configuração inicial.",
+      "gateway_outside": "O gateway não está na rede do endereço.",
+      "invalid_address": "Informe um endereço e um prefixo, por exemplo 192.168.1.10/24.",
+      "invalid_gateway": "O gateway não é válido.",
+      "invalid_server": "O servidor DNS não é válido.",
+      "not_saved": "Estes valores não são salvos. Uma reinicialização restaura a configuração inicial.",
+      "save_failed": "Os valores estão ativos, mas não foi possível salvá-los. Uma reinicialização restaura a configuração anterior."
+    }
   },
   "listing": {
     "columns": {
@@ -127,6 +148,15 @@
       "size": "Tamanho",
       "status": "Status",
       "user": "Usuário"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "O dispositivo MQTT não abre: {arg0}",
+      "password_file": "Não é possível ler o arquivo de senha: {arg0}",
+      "session": "A sessão MQTT falhou: {arg0}",
+      "subscription": "O broker recusou a assinatura. Verifique as permissões do usuário.",
+      "usage": "Uso: mqtt publish HOST TÓPICO [MENSAGEM] ou mqtt subscribe HOST FILTRO. A qualidade é de 0 a 2."
     }
   },
   "ping": {
@@ -146,6 +176,10 @@
         "other": "bytes de dados"
       }
     }
+  },
+  "processes": {
+    "exited": "A tarefa {arg0} terminou.",
+    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado. Uma tarefa que não verifica os sinais só para quando termina."
   },
   "sleep": {
     "errors": {
@@ -171,48 +205,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "String TZ",
-      "local": "Hora local"
-    },
-    "unsynchronized": "não ajustada (o relógio não está sincronizado)",
-    "no_names": "Esta versão não tem nomes de fuso; informe uma string TZ POSIX.",
-    "saved": "Fuso horário salvo. Os programas iniciados a partir de agora o usam.",
     "errors": {
+      "failed_to_set": "Não é possível salvar o fuso horário: {arg0}",
       "invalid": "Fuso horário inválido: informe uma string TZ POSIX, por exemplo CET-1CEST,M3.5.0,M10.5.0/3, ou um nome de fuso listado por time_zone -l.",
       "root_required": "Somente root pode alterar o fuso horário do sistema. Use sudo time_zone.",
-      "target_not_root": "O usuário de destino não é root, e somente root pode alterar o fuso horário do sistema. Use sudo -u root time_zone VALOR.",
-      "failed_to_set": "Não é possível salvar o fuso horário: {arg0}"
-    }
+      "target_not_root": "O usuário de destino não é root, e somente root pode alterar o fuso horário do sistema. Use sudo -u root time_zone VALOR."
+    },
+    "labels": {
+      "local": "Hora local",
+      "string": "String TZ"
+    },
+    "no_names": "Esta versão não tem nomes de fuso; informe uma string TZ POSIX.",
+    "saved": "Fuso horário salvo. Os programas iniciados a partir de agora o usam.",
+    "unsynchronized": "não ajustada (o relógio não está sincronizado)"
   },
   "which": {
     "built_in": "{arg0}: comando interno do shell"
-  },
-  "factory_reset": {
-    "usage": "Uso: reset --factory",
-    "confirm": "Digite yes e pressione Enter para confirmar: ",
-    "cancelled": "Redefinição cancelada.",
-    "warning": "As contas, os dados pessoais, os relatórios de falhas salvos e as configurações de Wi-Fi serão apagados. Os sistemas de arquivos montados e os aplicativos instalados serão mantidos. O dispositivo será reiniciado.",
-    "terminal_required": "É necessário um terminal para confirmar a restauração de fábrica.",
-    "restart_unavailable": "Não é possível reiniciar o dispositivo. A redefinição não foi iniciada.",
-    "failed": "A redefinição foi interrompida. Execute-a novamente para concluir.",
-    "restart_manually": "Dados apagados. Reinicie o dispositivo manualmente."
-  },
-  "mqtt": {
-    "errors": {
-      "device": "O dispositivo MQTT não abre: {arg0}",
-      "password_file": "Não é possível ler o arquivo de senha: {arg0}",
-      "session": "A sessão MQTT falhou: {arg0}",
-      "subscription": "O broker recusou a assinatura. Verifique as permissões do usuário.",
-      "usage": "Uso: mqtt publish HOST TÓPICO [MENSAGEM] ou mqtt subscribe HOST FILTRO. A qualidade é de 0 a 2."
-    }
   },
   "wifi": {
     "channel": "canal",
     "connected": "Conectado a {arg0}.",
     "connecting_to": "Conectando a {arg0}...",
-    "forgotten": "A rede salva {arg0} foi removida.",
-    "no_networks": "Nenhuma rede encontrada.",
     "errors": {
       "connection_failed": "Não foi possível conectar a {arg0}: {arg1}.",
       "control": "O controle do Wi-Fi falhou: {arg0}",
@@ -228,6 +241,8 @@
       "unsupported_security": "Este rádio não oferece suporte à segurança da rede.",
       "usage": "Uso: wifi scan, wifi status, wifi connect NOME ou wifi forget NOME."
     },
+    "forgotten": "A rede salva {arg0} foi removida.",
+    "no_networks": "Nenhuma rede encontrada.",
     "prompts": {
       "password": "Senha de {arg0}: "
     },
@@ -250,21 +265,6 @@
       "disconnecting": "Desconectando.",
       "last_error": "Último erro: {arg0}.",
       "radio_off": "O Wi-Fi está desligado."
-    }
-  },
-  "processes": {
-    "exited": "A tarefa {arg0} terminou.",
-    "kill_requested": "Sinal Kill enviado à tarefa {arg0}. O encerramento não foi confirmado. Uma tarefa que não verifica os sinais só para quando termina."
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "Informe um endereço e um prefixo, por exemplo 192.168.1.10/24.",
-      "invalid_gateway": "O gateway não é válido.",
-      "gateway_outside": "O gateway não está na rede do endereço.",
-      "invalid_server": "O servidor DNS não é válido.",
-      "not_saved": "Estes valores não são salvos. Uma reinicialização restaura a configuração inicial.",
-      "apply_failed": "Não é possível aplicar os valores. A interface volta para DHCP. Uma reinicialização restaura a configuração inicial.",
-      "save_failed": "Os valores estão ativos, mas não foi possível salvá-los. Uma reinicialização restaura a configuração anterior."
     }
   }
 }

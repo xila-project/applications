@@ -2,9 +2,6 @@
   "actions": {
     "stop": "Zatrzymaj"
   },
-  "input": {
-    "command_placeholder": "Wpisz polecenie..."
-  },
   "errors": {
     "failed_to_create_object": "Nie udało się utworzyć obiektu",
     "failed_to_execute": "Nie udało się wykonać: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "Grafika: {arg0}",
     "resource_busy": "Zasób zajęty",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "Wpisz polecenie..."
   }
 }

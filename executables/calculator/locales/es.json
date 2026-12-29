@@ -1,14 +1,17 @@
 {
   "angle_mode": {
     "degrees_indicator": " [DEG]",
-    "radians_indicator": " [RAD]",
-    "radians": "RAD"
+    "radians": "RAD",
+    "radians_indicator": " [RAD]"
+  },
+  "controls": {
+    "clear": "Borrar"
   },
   "errors": {
     "calculation_error": "Error de cálculo",
     "calculation_overflow": "Desbordamiento en el cálculo",
-    "division_by_zero": "División por cero",
     "calculation_with_details": "Error: {arg0}",
+    "division_by_zero": "División por cero",
     "expression_nested_too_deeply": "Expresión demasiado anidada",
     "expression_too_long": "Expresión demasiado larga",
     "inexact_result": "Resultado inexacto",
@@ -24,8 +27,5 @@
     "unsupported_operation": "Operación no admitida",
     "value_outside_function_domain": "Valor fuera del dominio de la función",
     "wrong_number_of_arguments": "Número incorrecto de argumentos"
-  },
-  "controls": {
-    "clear": "Borrar"
   }
 }

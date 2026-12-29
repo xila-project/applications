@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "请稍等后再试。",
     "authentication_failed": "身份验证失败：{arg0}",
-    "wrong_name_or_password": "用户名或密码错误",
+    "authentication_wait": "请稍等后再试。",
     "exit_status": "退出状态：{status}",
     "failed_to_add_shortcut": "添加快捷方式失败：{arg0}",
     "failed_to_create_object": "创建对象失败",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "无效的 UTF-8：{arg0}",
     "missing_arguments": "缺少参数",
     "null_character_in_string": "字符串包含空字符：{arg0}",
-    "passwords_do_not_match": "两次输入的密码不一致"
+    "passwords_do_not_match": "两次输入的密码不一致",
+    "wrong_name_or_password": "用户名或密码错误"
   },
   "login": {
     "actions": {
+      "create_account": "创建账户",
       "set_password": "设置密码",
       "submit": "登录",
-      "unlock": "解锁",
-      "create_account": "创建账户"
+      "unlock": "解锁"
     },
     "fields": {
       "confirm_password": "确认新密码",
@@ -42,7 +42,7 @@
     "not_verified": "未验证：{source}"
   },
   "overview": {
-    "title": "已打开的应用程序",
-    "application": "应用程序"
+    "application": "应用程序",
+    "title": "已打开的应用程序"
   }
 }

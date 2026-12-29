@@ -1,100 +1,4 @@
 {
-  "tabs": {
-    "about": "Informacje",
-    "appearance": "Wygląd",
-    "general": "Ogólne",
-    "network": "Sieć"
-  },
-  "network": {
-    "fields": {
-      "address": "Adres",
-      "dns_servers": "Serwery DNS",
-      "mac_address": "Adres MAC",
-      "routes": "Trasy",
-      "gateway": "Brama",
-      "dns_server": "Serwer DNS"
-    },
-    "status": {
-      "no_interfaces": "Brak interfejsu sieciowego",
-      "read_only": "Tylko administrator może zmienić ten interfejs."
-    },
-    "address": {
-      "mode_dhcp": "Adres z DHCP",
-      "mode_static": "Adres statyczny",
-      "use_dhcp": "Użyj DHCP",
-      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
-      "applied": "Zastosowano do następnego uruchomienia.",
-      "saved": "Zastosowano i zapisano.",
-      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację.",
-      "failed": "Nie można zastosować wartości.",
-      "failed_dhcp": "Nie można zastosować wartości. Używany jest DHCP.",
-      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
-      "invalid_gateway": "Brama jest nieprawidłowa.",
-      "gateway_outside": "Brama nie należy do sieci adresu.",
-      "invalid_server": "Serwer DNS jest nieprawidłowy."
-    }
-  },
-  "appearance": {
-    "status": {
-      "applied_not_saved": "Zastosowano wygląd, ale nie udało się go zapisać.",
-      "lock_needs_password": "Najpierw ustaw hasło dla tego konta.",
-      "lock_not_saved": "Nie udało się zapisać blokady sesji.",
-      "saved": "Wygląd zapisany."
-    },
-    "colors": {
-      "blue": "Niebieski",
-      "green": "Zielony",
-      "orange": "Pomarańczowy",
-      "rose": "Różowy",
-      "violet": "Fioletowy",
-      "zinc_auto": "Szary cynkowy (automatycznie)"
-    },
-    "fields": {
-      "brightness": "Jasność",
-      "dark_mode": "Tryb ciemny",
-      "high_contrast": "Wysoki kontrast",
-      "keyboard_layout": "Układ klawiatury",
-      "primary_color": "Kolor podstawowy",
-      "screen_dim": "Przyciemnij ekran po",
-      "screen_off": "Wyłącz ekran po",
-      "secondary_color": "Kolor dodatkowy",
-      "session_lock": "Zablokuj po wyłączeniu ekranu"
-    },
-    "keyboard": {
-      "automatic": "Automatyczny"
-    },
-    "idle": {
-      "minutes_1": "1 minucie",
-      "minutes_10": "10 minutach",
-      "minutes_2": "2 minutach",
-      "minutes_30": "30 minutach",
-      "minutes_5": "5 minutach",
-      "never": "Nigdy",
-      "seconds_30": "30 sekundach"
-    }
-  },
-  "actions": {
-    "apply": "Zastosuj",
-    "cancel": "Anuluj"
-  },
-  "errors": {
-    "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
-    "could_not_apply_appearance": "Nie udało się zastosować wyglądu.",
-    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Nie udało się wczytać wyglądu. Wybierz ustawienia i zapisz nową konfigurację.",
-    "failed_to_create_ui_element": "Nie udało się utworzyć elementu interfejsu",
-    "failed_to_create_object": "Nie udało się utworzyć obiektu",
-    "failed_to_get_child_object": "Nie udało się pobrać obiektu podrzędnego",
-    "failed_to_get_current_task_identifier": "Nie udało się pobrać identyfikatora bieżącego zadania: {arg0}",
-    "failed_to_open_standard_file": "Nie udało się otworzyć pliku standardowego: {arg0}",
-    "failed_to_read_directory": "Nie udało się odczytać katalogu: {arg0}",
-    "failed_to_set_environment_variable": "Nie udało się ustawić zmiennej środowiskowej: {arg0}",
-    "failed_to_set_task_user": "Nie udało się ustawić użytkownika zadania: {arg0}",
-    "formatting_error": "Błąd formatowania",
-    "graphics_error": "Błąd grafiki: {arg0}",
-    "invalid_utf_8_string": "Nieprawidłowy ciąg UTF-8: {arg0}",
-    "null_character_in_string": "Znak zerowy w ciągu: {arg0}",
-    "virtual_file_system_error": "Błąd wirtualnego systemu plików: {arg0}"
-  },
   "about": {
     "fields": {
       "build_date": "Data kompilacji:",
@@ -115,111 +19,207 @@
       "none": "Brak"
     }
   },
+  "actions": {
+    "apply": "Zastosuj",
+    "cancel": "Anuluj"
+  },
+  "app": {
+    "title": "Ustawienia"
+  },
+  "appearance": {
+    "colors": {
+      "blue": "Niebieski",
+      "green": "Zielony",
+      "orange": "Pomarańczowy",
+      "rose": "Różowy",
+      "violet": "Fioletowy",
+      "zinc_auto": "Szary cynkowy (automatycznie)"
+    },
+    "fields": {
+      "brightness": "Jasność",
+      "dark_mode": "Tryb ciemny",
+      "high_contrast": "Wysoki kontrast",
+      "keyboard_layout": "Układ klawiatury",
+      "primary_color": "Kolor podstawowy",
+      "screen_dim": "Przyciemnij ekran po",
+      "screen_off": "Wyłącz ekran po",
+      "secondary_color": "Kolor dodatkowy",
+      "session_lock": "Zablokuj po wyłączeniu ekranu"
+    },
+    "idle": {
+      "minutes_1": "1 minucie",
+      "minutes_10": "10 minutach",
+      "minutes_2": "2 minutach",
+      "minutes_30": "30 minutach",
+      "minutes_5": "5 minutach",
+      "never": "Nigdy",
+      "seconds_30": "30 sekundach"
+    },
+    "keyboard": {
+      "automatic": "Automatyczny"
+    },
+    "status": {
+      "applied_not_saved": "Zastosowano wygląd, ale nie udało się go zapisać.",
+      "lock_needs_password": "Najpierw ustaw hasło dla tego konta.",
+      "lock_not_saved": "Nie udało się zapisać blokady sesji.",
+      "saved": "Wygląd zapisany."
+    }
+  },
+  "common": {
+    "unknown": "nieznany"
+  },
+  "errors": {
+    "authentication_failed": "Uwierzytelnianie nie powiodło się: {arg0}",
+    "could_not_apply_appearance": "Nie udało się zastosować wyglądu.",
+    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Nie udało się wczytać wyglądu. Wybierz ustawienia i zapisz nową konfigurację.",
+    "failed_to_create_object": "Nie udało się utworzyć obiektu",
+    "failed_to_create_ui_element": "Nie udało się utworzyć elementu interfejsu",
+    "failed_to_get_child_object": "Nie udało się pobrać obiektu podrzędnego",
+    "failed_to_get_current_task_identifier": "Nie udało się pobrać identyfikatora bieżącego zadania: {arg0}",
+    "failed_to_open_standard_file": "Nie udało się otworzyć pliku standardowego: {arg0}",
+    "failed_to_read_directory": "Nie udało się odczytać katalogu: {arg0}",
+    "failed_to_set_environment_variable": "Nie udało się ustawić zmiennej środowiskowej: {arg0}",
+    "failed_to_set_task_user": "Nie udało się ustawić użytkownika zadania: {arg0}",
+    "formatting_error": "Błąd formatowania",
+    "graphics_error": "Błąd grafiki: {arg0}",
+    "invalid_utf_8_string": "Nieprawidłowy ciąg UTF-8: {arg0}",
+    "null_character_in_string": "Znak zerowy w ciągu: {arg0}",
+    "virtual_file_system_error": "Błąd wirtualnego systemu plików: {arg0}"
+  },
+  "factory_reset": {
+    "cancel": "Anuluj",
+    "confirm": "Usuń dane i uruchom ponownie",
+    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
+    "progress": "Trwa usuwanie danych…",
+    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie.",
+    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
+    "title": "Reset do ustawień fabrycznych",
+    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie."
+  },
+  "first_boot": {
+    "finish": "Zakończ",
+    "next": "Dalej",
+    "skip": "Pomiń",
+    "title": "Skonfiguruj urządzenie"
+  },
+  "general": {
+    "fields": {
+      "language": "Język",
+      "locale": "Język:"
+    },
+    "time_zone": {
+      "apply_custom": "Użyj tego ciągu TZ",
+      "apply_zone": "Użyj tej strefy",
+      "custom": "Własny ciąg TZ",
+      "custom_hint": "Format TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3 dla Paryża.",
+      "custom_name": "Własna",
+      "editor": "Wybierz według",
+      "editors": {
+        "offset": "Przesunięcie UTC",
+        "string": "Ciąg TZ (zaawansowane)",
+        "zone": "Nazwa strefy"
+      },
+      "errors": {
+        "invalid": "To nie jest prawidłowy ciąg TZ POSIX.",
+        "save_failed": "Nie można zapisać strefy czasowej.",
+        "too_long": "Ten ciąg TZ jest za długi."
+      },
+      "form": {
+        "apply": "Użyj tego przesunięcia",
+        "daylight_saving": "Czas letni",
+        "generated": "Wygenerowany ciąg TZ",
+        "minutes": "Minuty",
+        "offset": "Przesunięcie UTC",
+        "presets": {
+          "european_union": "Unia Europejska",
+          "united_states": "Stany Zjednoczone"
+        },
+        "rules": "Reguły"
+      },
+      "other_region": "Inne",
+      "preview": "Czas lokalny",
+      "region": "Region",
+      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone w powłoce.",
+      "saved": "Zapisano strefę czasową. Aplikacje uruchamiane od teraz będą jej używać.",
+      "title": "Strefa czasowa",
+      "unsynchronized": "Zegar nie jest ustawiony.",
+      "zone": "Strefa"
+    }
+  },
+  "network": {
+    "address": {
+      "applied": "Zastosowano do następnego uruchomienia.",
+      "failed": "Nie można zastosować wartości.",
+      "failed_dhcp": "Nie można zastosować wartości. Używany jest DHCP.",
+      "gateway_outside": "Brama nie należy do sieci adresu.",
+      "invalid_address": "Wpisz adres i prefiks, na przykład 192.168.1.10/24.",
+      "invalid_gateway": "Brama jest nieprawidłowa.",
+      "invalid_server": "Serwer DNS jest nieprawidłowy.",
+      "mode_dhcp": "Adres z DHCP",
+      "mode_static": "Adres statyczny",
+      "not_saved": "Te wartości nie są zapisywane. Ponowne uruchomienie przywraca konfigurację startową.",
+      "save_failed": "Wartości są aktywne, ale zapis się nie powiódł. Ponowne uruchomienie przywraca poprzednią konfigurację.",
+      "saved": "Zastosowano i zapisano.",
+      "use_dhcp": "Użyj DHCP"
+    },
+    "fields": {
+      "address": "Adres",
+      "dns_server": "Serwer DNS",
+      "dns_servers": "Serwery DNS",
+      "gateway": "Brama",
+      "mac_address": "Adres MAC",
+      "routes": "Trasy"
+    },
+    "status": {
+      "no_interfaces": "Brak interfejsu sieciowego",
+      "read_only": "Tylko administrator może zmienić ten interfejs."
+    }
+  },
   "password": {
     "actions": {
       "change": "Zmień hasło"
+    },
+    "errors": {
+      "incorrect": "Obecne hasło jest nieprawidłowe.",
+      "system": "Błąd systemu: hasło nie zostało zmienione.",
+      "wait": "Odczekaj przed ponowną próbą."
     },
     "fields": {
       "confirm": "Potwierdź hasło",
       "current": "Obecne hasło",
       "new": "Nowe hasło",
       "password": "Hasło"
-    },
-    "errors": {
-      "incorrect": "Obecne hasło jest nieprawidłowe.",
-      "system": "Błąd systemu: hasło nie zostało zmienione.",
-      "wait": "Odczekaj przed ponowną próbą."
     }
   },
-  "general": {
-    "fields": {
-      "locale": "Język:",
-      "language": "Język"
-    },
-    "time_zone": {
-      "title": "Strefa czasowa",
-      "preview": "Czas lokalny",
-      "custom": "Własny ciąg TZ",
-      "custom_hint": "Format TZ POSIX, na przykład CET-1CEST,M3.5.0,M10.5.0/3 dla Paryża.",
-      "custom_name": "Własna",
-      "apply_custom": "Użyj tego ciągu TZ",
-      "apply_zone": "Użyj tej strefy",
-      "region": "Region",
-      "zone": "Strefa",
-      "other_region": "Inne",
-      "saved": "Zapisano strefę czasową. Aplikacje uruchamiane od teraz będą jej używać.",
-      "unsynchronized": "Zegar nie jest ustawiony.",
-      "root_required": "Tylko root może zmienić strefę czasową systemu. Użyj sudo time_zone w powłoce.",
-      "errors": {
-        "invalid": "To nie jest prawidłowy ciąg TZ POSIX.",
-        "too_long": "Ten ciąg TZ jest za długi.",
-        "save_failed": "Nie można zapisać strefy czasowej."
-      },
-      "editor": "Wybierz według",
-      "editors": {
-        "zone": "Nazwa strefy",
-        "offset": "Przesunięcie UTC",
-        "string": "Ciąg TZ (zaawansowane)"
-      },
-      "form": {
-        "offset": "Przesunięcie UTC",
-        "minutes": "Minuty",
-        "daylight_saving": "Czas letni",
-        "rules": "Reguły",
-        "presets": {
-          "european_union": "Unia Europejska",
-          "united_states": "Stany Zjednoczone"
-        },
-        "generated": "Wygenerowany ciąg TZ",
-        "apply": "Użyj tego przesunięcia"
-      }
-    }
-  },
-  "common": {
-    "unknown": "nieznany"
-  },
-  "app": {
-    "title": "Ustawienia"
+  "tabs": {
+    "about": "Informacje",
+    "appearance": "Wygląd",
+    "general": "Ogólne",
+    "network": "Sieć"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "Radio Wi-Fi",
-    "scan": "Szukaj",
+    "authentication_failed": "Uwierzytelnianie nie powiodło się. Sprawdź hasło.",
+    "busy": "Wi-Fi jest zajęte. Spróbuj ponownie za chwilę.",
+    "channel": "Kanał",
+    "command_failed": "Nie można rozpocząć operacji. Sprawdź sieć i hasło.",
+    "connect": "Połącz",
+    "connected": "Połączono",
+    "connecting": "Łączenie…",
+    "connection_failed": "Połączenie nie powiodło się",
+    "disconnect": "Rozłącz",
     "disconnected": "Rozłączono",
+    "disconnecting": "Rozłączanie…",
     "networks": "Dostępne sieci",
     "no_networks": "Brak sieci. Rozpocznij wyszukiwanie.",
-    "connect": "Połącz",
-    "disconnect": "Rozłącz",
-    "unavailable": "Wi-Fi jest chwilowo niedostępne",
-    "radio_off": "Wi-Fi jest wyłączone",
-    "scanning": "Wyszukiwanie…",
-    "connecting": "Łączenie…",
-    "disconnecting": "Rozłączanie…",
-    "connected": "Połączono",
-    "channel": "Kanał",
-    "busy": "Wi-Fi jest zajęte. Spróbuj ponownie za chwilę.",
-    "command_failed": "Nie można rozpocząć operacji. Sprawdź sieć i hasło.",
-    "open": "Otwarta",
-    "unsupported": "Nieobsługiwane zabezpieczenia",
-    "authentication_failed": "Uwierzytelnianie nie powiodło się. Sprawdź hasło.",
     "not_found": "Nie znaleziono sieci",
+    "open": "Otwarta",
+    "radio": "Radio Wi-Fi",
+    "radio_off": "Wi-Fi jest wyłączone",
+    "scan": "Szukaj",
+    "scanning": "Wyszukiwanie…",
     "timeout": "Przekroczono czas połączenia",
-    "connection_failed": "Połączenie nie powiodło się"
-  },
-  "factory_reset": {
-    "title": "Reset do ustawień fabrycznych",
-    "cancel": "Anuluj",
-    "confirm": "Usuń dane i uruchom ponownie",
-    "warning": "Konta, dane osobiste, zapisane raporty o awariach i ustawienia Wi-Fi zostaną usunięte. Zamontowane systemy plików i zainstalowane aplikacje zostaną zachowane. Urządzenie uruchomi się ponownie.",
-    "progress": "Trwa usuwanie danych…",
-    "restart_unavailable": "Ponowne uruchomienie jest niedostępne. Reset nie został rozpoczęty.",
-    "failed": "Reset został przerwany. Uruchom go ponownie, aby go zakończyć.",
-    "restart_manually": "Dane usunięte. Uruchom urządzenie ponownie ręcznie."
-  },
-  "first_boot": {
-    "title": "Skonfiguruj urządzenie",
-    "skip": "Pomiń",
-    "next": "Dalej",
-    "finish": "Zakończ"
+    "title": "Wi-Fi",
+    "unavailable": "Wi-Fi jest chwilowo niedostępne",
+    "unsupported": "Nieobsługiwane zabezpieczenia"
   }
 }

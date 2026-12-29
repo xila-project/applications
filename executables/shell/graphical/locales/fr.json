@@ -1,8 +1,7 @@
 {
   "errors": {
-    "authentication_wait": "Attendez avant de réessayer.",
     "authentication_failed": "Échec de l’authentification : {arg0}",
-    "wrong_name_or_password": "Nom ou mot de passe incorrect",
+    "authentication_wait": "Attendez avant de réessayer.",
     "exit_status": "Code de sortie : {status}",
     "failed_to_add_shortcut": "Échec de l’ajout du raccourci : {arg0}",
     "failed_to_create_object": "Échec de la création de l’objet",
@@ -21,14 +20,15 @@
     "invalid_utf_8": "UTF-8 invalide : {arg0}",
     "missing_arguments": "Arguments manquants",
     "null_character_in_string": "Caractère nul dans la chaîne : {arg0}",
-    "passwords_do_not_match": "Les mots de passe ne correspondent pas"
+    "passwords_do_not_match": "Les mots de passe ne correspondent pas",
+    "wrong_name_or_password": "Nom ou mot de passe incorrect"
   },
   "login": {
     "actions": {
+      "create_account": "Créer un compte",
       "set_password": "Définir le mot de passe",
       "submit": "Se connecter",
-      "unlock": "Déverrouiller",
-      "create_account": "Créer un compte"
+      "unlock": "Déverrouiller"
     },
     "fields": {
       "confirm_password": "Confirmez le nouveau mot de passe",
@@ -42,7 +42,7 @@
     "not_verified": "Non vérifié : {source}"
   },
   "overview": {
-    "title": "Applications ouvertes",
-    "application": "Application"
+    "application": "Application",
+    "title": "Applications ouvertes"
   }
 }

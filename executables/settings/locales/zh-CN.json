@@ -46,15 +46,6 @@
       "secondary_color": "辅助色",
       "session_lock": "屏幕关闭时锁定"
     },
-    "status": {
-      "applied_not_saved": "外观已应用，但无法保存。",
-      "lock_needs_password": "请先为此账户设置密码。",
-      "lock_not_saved": "无法保存会话锁定设置。",
-      "saved": "外观已保存。"
-    },
-    "keyboard": {
-      "automatic": "自动"
-    },
     "idle": {
       "minutes_1": "1 分钟",
       "minutes_10": "10 分钟",
@@ -63,6 +54,15 @@
       "minutes_5": "5 分钟",
       "never": "从不",
       "seconds_30": "30 秒"
+    },
+    "keyboard": {
+      "automatic": "自动"
+    },
+    "status": {
+      "applied_not_saved": "外观已应用，但无法保存。",
+      "lock_needs_password": "请先为此账户设置密码。",
+      "lock_not_saved": "无法保存会话锁定设置。",
+      "saved": "外观已保存。"
     }
   },
   "common": {
@@ -86,93 +86,109 @@
     "null_character_in_string": "字符串包含空字符：{arg0}",
     "virtual_file_system_error": "虚拟文件系统错误：{arg0}"
   },
+  "factory_reset": {
+    "cancel": "取消",
+    "confirm": "清除并重新启动",
+    "failed": "重置已中断。请再次运行以完成重置。",
+    "progress": "正在清除数据…",
+    "restart_manually": "数据已清除。请手动重启设备。",
+    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
+    "title": "恢复出厂设置",
+    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。"
+  },
+  "first_boot": {
+    "finish": "完成",
+    "next": "下一步",
+    "skip": "跳过",
+    "title": "设置您的设备"
+  },
   "general": {
     "fields": {
-      "locale": "区域设置：",
-      "language": "语言"
+      "language": "语言",
+      "locale": "区域设置："
     },
     "time_zone": {
-      "title": "时区",
-      "preview": "本地时间",
+      "apply_custom": "使用此 TZ 字符串",
+      "apply_zone": "使用此时区",
       "custom": "自定义 TZ 字符串",
       "custom_hint": "POSIX TZ 格式，例如巴黎为 CET-1CEST,M3.5.0,M10.5.0/3。",
       "custom_name": "自定义",
-      "apply_custom": "使用此 TZ 字符串",
-      "apply_zone": "使用此时区",
-      "region": "地区",
-      "zone": "时区",
-      "other_region": "其他",
-      "saved": "时区已保存。此后启动的应用将使用它。",
-      "unsynchronized": "时钟尚未设置。",
-      "root_required": "只有 root 可以更改系统时区。请在 Shell 中使用 sudo time_zone。",
-      "errors": {
-        "invalid": "这不是有效的 POSIX TZ 字符串。",
-        "too_long": "此 TZ 字符串过长。",
-        "save_failed": "无法保存时区。"
-      },
       "editor": "选择方式",
       "editors": {
-        "zone": "时区名称",
         "offset": "UTC 偏移",
-        "string": "TZ 字符串（高级）"
+        "string": "TZ 字符串（高级）",
+        "zone": "时区名称"
+      },
+      "errors": {
+        "invalid": "这不是有效的 POSIX TZ 字符串。",
+        "save_failed": "无法保存时区。",
+        "too_long": "此 TZ 字符串过长。"
       },
       "form": {
-        "offset": "UTC 偏移",
-        "minutes": "分钟",
+        "apply": "使用此偏移",
         "daylight_saving": "夏令时",
-        "rules": "规则",
+        "generated": "生成的 TZ 字符串",
+        "minutes": "分钟",
+        "offset": "UTC 偏移",
         "presets": {
           "european_union": "欧盟",
           "united_states": "美国"
         },
-        "generated": "生成的 TZ 字符串",
-        "apply": "使用此偏移"
-      }
+        "rules": "规则"
+      },
+      "other_region": "其他",
+      "preview": "本地时间",
+      "region": "地区",
+      "root_required": "只有 root 可以更改系统时区。请在 Shell 中使用 sudo time_zone。",
+      "saved": "时区已保存。此后启动的应用将使用它。",
+      "title": "时区",
+      "unsynchronized": "时钟尚未设置。",
+      "zone": "时区"
     }
   },
   "network": {
+    "address": {
+      "applied": "已应用，下次重启前有效。",
+      "failed": "无法应用这些值。",
+      "failed_dhcp": "无法应用这些值。将使用 DHCP。",
+      "gateway_outside": "网关不在该地址所在的网络中。",
+      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
+      "invalid_gateway": "网关无效。",
+      "invalid_server": "DNS 服务器无效。",
+      "mode_dhcp": "地址来自 DHCP",
+      "mode_static": "静态地址",
+      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
+      "save_failed": "这些值已生效，但保存失败。重启后恢复以前的配置。",
+      "saved": "已应用并保存。",
+      "use_dhcp": "使用 DHCP"
+    },
     "fields": {
       "address": "地址",
+      "dns_server": "DNS 服务器",
       "dns_servers": "DNS 服务器",
-      "mac_address": "MAC 地址",
-      "routes": "路由",
       "gateway": "网关",
-      "dns_server": "DNS 服务器"
+      "mac_address": "MAC 地址",
+      "routes": "路由"
     },
     "status": {
       "no_interfaces": "没有网络接口",
       "read_only": "只有管理员可以更改此接口。"
-    },
-    "address": {
-      "mode_dhcp": "地址来自 DHCP",
-      "mode_static": "静态地址",
-      "use_dhcp": "使用 DHCP",
-      "not_saved": "这些值不会保存。重启后恢复启动时的配置。",
-      "applied": "已应用，下次重启前有效。",
-      "saved": "已应用并保存。",
-      "save_failed": "这些值已生效，但保存失败。重启后恢复以前的配置。",
-      "failed": "无法应用这些值。",
-      "failed_dhcp": "无法应用这些值。将使用 DHCP。",
-      "invalid_address": "请输入地址和前缀，例如 192.168.1.10/24。",
-      "invalid_gateway": "网关无效。",
-      "gateway_outside": "网关不在该地址所在的网络中。",
-      "invalid_server": "DNS 服务器无效。"
     }
   },
   "password": {
     "actions": {
       "change": "修改密码"
     },
+    "errors": {
+      "incorrect": "当前密码不正确。",
+      "system": "系统错误：密码未更改。",
+      "wait": "请稍等后再试。"
+    },
     "fields": {
       "confirm": "确认密码",
       "current": "当前密码",
       "new": "新密码",
       "password": "密码"
-    },
-    "errors": {
-      "incorrect": "当前密码不正确。",
-      "system": "系统错误：密码未更改。",
-      "wait": "请稍等后再试。"
     }
   },
   "tabs": {
@@ -182,44 +198,28 @@
     "network": "网络"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "Wi-Fi 无线电",
-    "scan": "扫描",
+    "authentication_failed": "身份验证失败。请检查密码。",
+    "busy": "Wi-Fi 正忙，请稍后重试。",
+    "channel": "信道",
+    "command_failed": "无法启动操作。请检查网络和密码。",
+    "connect": "连接",
+    "connected": "已连接",
+    "connecting": "正在连接…",
+    "connection_failed": "连接失败",
+    "disconnect": "断开连接",
     "disconnected": "已断开",
+    "disconnecting": "正在断开…",
     "networks": "可用网络",
     "no_networks": "没有网络。请选择扫描。",
-    "connect": "连接",
-    "disconnect": "断开连接",
-    "unavailable": "Wi-Fi 暂时不可用",
-    "radio_off": "Wi-Fi 已关闭",
-    "scanning": "正在扫描…",
-    "connecting": "正在连接…",
-    "disconnecting": "正在断开…",
-    "connected": "已连接",
-    "channel": "信道",
-    "busy": "Wi-Fi 正忙，请稍后重试。",
-    "command_failed": "无法启动操作。请检查网络和密码。",
-    "open": "开放",
-    "unsupported": "不支持的安全类型",
-    "authentication_failed": "身份验证失败。请检查密码。",
     "not_found": "未找到网络",
+    "open": "开放",
+    "radio": "Wi-Fi 无线电",
+    "radio_off": "Wi-Fi 已关闭",
+    "scan": "扫描",
+    "scanning": "正在扫描…",
     "timeout": "连接超时",
-    "connection_failed": "连接失败"
-  },
-  "factory_reset": {
-    "title": "恢复出厂设置",
-    "cancel": "取消",
-    "confirm": "清除并重新启动",
-    "warning": "这将清除账户、个人数据、已保存的崩溃报告和 Wi-Fi 设置。已挂载的文件系统和已安装的应用将保留。设备将重新启动。",
-    "progress": "正在清除数据…",
-    "restart_unavailable": "无法重新启动设备。重置尚未开始。",
-    "failed": "重置已中断。请再次运行以完成重置。",
-    "restart_manually": "数据已清除。请手动重启设备。"
-  },
-  "first_boot": {
-    "title": "设置您的设备",
-    "skip": "跳过",
-    "next": "下一步",
-    "finish": "完成"
+    "title": "Wi-Fi",
+    "unavailable": "Wi-Fi 暂时不可用",
+    "unsupported": "不支持的安全类型"
   }
 }
