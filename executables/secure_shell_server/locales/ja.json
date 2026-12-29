@@ -9,6 +9,7 @@
   "status": {
     "disabled": "無効",
     "enabled": "有効",
+    "not_accepting": "有効ですが、現在は接続を受け付けていません",
     "not_running": "有効ですが、このデバイスでは実行されていません",
     "passwords": "パスワード: {state}",
     "server": "サーバー: {state}"

@@ -9,6 +9,7 @@
   "status": {
     "disabled": "wyłączone",
     "enabled": "włączone",
+    "not_accepting": "włączone, ale serwer teraz nie przyjmuje połączeń",
     "not_running": "włączone, ale serwer nie działa na tym urządzeniu",
     "passwords": "Hasła: {state}",
     "server": "Serwer: {state}"

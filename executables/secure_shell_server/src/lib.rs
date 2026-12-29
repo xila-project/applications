@@ -44,8 +44,9 @@ impl ExecutableTrait for SecureShellExecutable {
 
 async fn status(context: &ExecutableContext, task: TaskIdentifier) -> String {
     let server = match is_marked(context, task, MARKER_PATH).await {
-        true if server::is_running() => t!("status.enabled"),
-        true => t!("status.not_running"),
+        true if !server::is_running() => t!("status.not_running"),
+        true if !server::is_accepting() => t!("status.not_accepting"),
+        true => t!("status.enabled"),
         false => t!("status.disabled"),
     };
     let passwords = if is_marked(context, task, PASSWORDS_MARKER_PATH).await {

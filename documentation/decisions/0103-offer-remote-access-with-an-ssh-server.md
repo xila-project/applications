@@ -62,6 +62,11 @@ is the choice.
 - **Two listening sockets.** A handshake occupies its socket for a round trip.
   With one socket, 11 of 20 sign-ins of the owner failed during a test with two
   silent clients. With two sockets, none failed. The second one costs 2.4 KB.
+- **Wait for the network.** The server opens a listening socket only on an
+  interface with a link, and no event reports the link. The server thus tries again
+  each 2 seconds and writes one message for each change. The network task of an
+  interface without a link already wakes each second. A socket that listens
+  continues after a loss of the link and after a new address.
 - **Buffers.** Each socket has 1,024 bytes for each direction. With a delay of
   10 ms in the network, a session then sends 21 KB each second and receives 27 KB.
   Buffers of 1,536 bytes give about 40 KB each second, and cost 1 KB more for each

@@ -3301,6 +3301,8 @@ dependencies = [
  "xila-drivers-core",
  "xila-shell-authentication",
  "xila-task",
+ "xila-testing",
+ "xila-testing-support",
  "zeroize",
 ]
 

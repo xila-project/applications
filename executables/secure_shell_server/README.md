@@ -17,7 +17,9 @@ An account of the `sudo` group controls the server. Each command acts at once an
 | `sudo secure_shell disable passwords` | Accept keys only. This is the initial state. |
 | `sudo secure_shell fingerprint` | Show the fingerprint of the host key. |
 | `sudo secure_shell renew-host-key` | Replace the host key. Each client then reports a changed key. |
-| `secure_shell status` | Show the settings. |
+| `secure_shell status` | Show the settings, and whether the server accepts connections. |
+
+Without a network, the server waits and tries again each 2 seconds. It accepts connections after the network comes or comes back, without a command. After an error of the host key, for example a damaged file, it waits for the next command.
 
 Each user puts the public keys in `~/.ssh/authorized_keys`, one Ed25519 key on each line, without options, at most 4096 bytes. The user or root must own the file and its directories, and no other account can have write permission:
 
