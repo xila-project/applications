@@ -1,6 +1,6 @@
 # 0080. Cancel a long file action from its dialog
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Issue 551](https://github.com/xila-project/applications/issues/551))
 - Crates: xila-file-manager

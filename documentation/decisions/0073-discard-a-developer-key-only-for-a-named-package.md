@@ -1,6 +1,6 @@
 # 0073. Discard a pinned developer key only for a named package
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Source: Recorded ([Issue 500](https://github.com/xila-project/applications/issues/500))
 - Crates: xila-package-application

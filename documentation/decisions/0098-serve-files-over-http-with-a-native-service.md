@@ -1,6 +1,6 @@
 # 0098. Serve files over HTTP with a native service
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: [Core issue 1436](https://github.com/xila-project/core/issues/1436), option 2
 - Crates: `xila-web-server`

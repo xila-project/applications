@@ -1,6 +1,6 @@
 # 0097. List the file types of an application in its shortcut
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: [Issue 531](https://github.com/xila-project/applications/issues/531)
 - Crates: `xila-shell-shortcut`, `xila-graphical-shell`, `xila-file-manager`

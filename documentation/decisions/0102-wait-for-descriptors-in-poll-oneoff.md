@@ -1,6 +1,6 @@
 # 0102. Wait for descriptors in `poll_oneoff`
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Source: Recorded ([Applications issue 176](https://github.com/xila-project/applications/issues/176))
 - Crates: xila-wasm

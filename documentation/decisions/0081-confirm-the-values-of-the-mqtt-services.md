@@ -1,6 +1,6 @@
 # 0081. Confirm the values of the MQTT services
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Issue 730](https://github.com/xila-project/applications/issues/730))
 - Crates: xila-mqtt-frames, xila-mqtt-service, xila-modbus-mqtt, xila-wasm, xila-command-line-shell

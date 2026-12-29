@@ -1,6 +1,6 @@
 # 0101. Sign in to Home Assistant and store a refresh token
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: [Applications issue 793](https://github.com/xila-project/applications/issues/793), option 5
 - Crates: `xila-home-assistant`

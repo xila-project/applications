@@ -1,6 +1,6 @@
 # 0107. Give `package` fixed exit statuses
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Source: Recorded (https://github.com/xila-project/core/issues/1671)
 - Crates: `xila-package-application`

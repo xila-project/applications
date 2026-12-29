@@ -1,6 +1,6 @@
 # 0059. Wait for devices in WASI descriptor calls
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Source: Recorded ([Applications issue 526](https://github.com/xila-project/applications/issues/526))
 - Crates: xila-wasm

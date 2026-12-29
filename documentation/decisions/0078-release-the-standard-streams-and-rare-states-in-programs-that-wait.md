@@ -1,6 +1,6 @@
 # 0078. Release the standard streams and rare states in programs that wait
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core issue 1353](https://github.com/xila-project/core/issues/1353))
 - Crates: xila-activity, xila-file-manager, xila-settings, xila-terminal

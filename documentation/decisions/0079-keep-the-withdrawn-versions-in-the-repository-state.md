@@ -1,6 +1,6 @@
 # 0079. Keep the withdrawn versions in the repository state
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded (https://github.com/xila-project/package_manager/issues/169)
 - Crates: xila-package-application

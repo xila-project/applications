@@ -1,6 +1,6 @@
 # 0074. Keep rare shell states in blocks of their own
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core issue 1353](https://github.com/xila-project/core/issues/1353))
 - Crates: xila-command-line-shell

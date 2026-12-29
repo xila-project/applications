@@ -1,6 +1,6 @@
 # 0106. Share the interface code of three applications
 
-- Status: Proposed. It supersedes [0016](0016-shared-wasm-response-readers.md) for the validation of the server address.
+- Status: Accepted. It supersedes [0016](0016-shared-wasm-response-readers.md) for the validation of the server address.
 - Date: 2026-12-28
 - Source: Recorded ([workspace issue 21](https://github.com/xila-project/workspace/issues/21))
 - Crates: xila-guest-interface, xila-dashboard, xila-home-assistant, xila-shortcuts

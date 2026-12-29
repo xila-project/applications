@@ -1,6 +1,6 @@
 # 0100. Send the result of a fleet check to the owner
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Source: Recorded (https://github.com/xila-project/package_manager/issues/204)
 - Crates: `xila-package-application`

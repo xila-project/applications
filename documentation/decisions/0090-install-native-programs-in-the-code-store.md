@@ -1,6 +1,6 @@
 # 0090. Install native programs in the code store while the archive is read
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Source: Recorded ([Core #689](https://github.com/xila-project/core/issues/689))
 - Crates: `xila-package-application`
