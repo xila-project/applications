@@ -16,6 +16,7 @@ mod support;
 testing_support::instantiate_global_allocator!();
 
 use core::{ffi::CStr, time::Duration};
+use drivers_peripherals::{DeviceClass, gpio::GpioHandle};
 use peripherals::gpio::{
     GpioController, GpioMock, InputConfig, LineCapabilities, LineId, PinState,
 };
@@ -237,7 +238,8 @@ async fn configures_drives_reads_and_releases_lines_through_device_nodes() {
     let task = context.task_manager.get_current_task_identifier().await;
     let vfs = context.virtual_file_system;
     for (name, line) in [("pin0", 0), ("pin1", 1)] {
-        drivers_peripherals::gpio::mount_gpio(vfs, task, name, &CONTROLLER, LineId::new(line))
+        GpioHandle::new(&CONTROLLER, LineId::new(line))
+            .mount(vfs, task, name)
             .await
             .unwrap();
     }

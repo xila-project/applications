@@ -10,6 +10,7 @@ extern crate alloc;
 use alloc::string::String;
 use core::time::Duration;
 
+use drivers_peripherals::{DeviceClass, gpio::GpioHandle};
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -214,10 +215,12 @@ async fn gpio_reads_writes_validates_and_stops_on_interrupt() {
     let task = context.task_manager.get_current_task_identifier().await;
     let line0 = LineId::new(0);
 
-    drivers_peripherals::gpio::mount_gpio(filesystem, task, "pin0", &CONTROLLER, line0)
+    GpioHandle::new(&CONTROLLER, line0)
+        .mount(filesystem, task, "pin0")
         .await
         .unwrap();
-    drivers_peripherals::gpio::mount_gpio(filesystem, task, "pin1", &CONTROLLER, LineId::new(1))
+    GpioHandle::new(&CONTROLLER, LineId::new(1))
+        .mount(filesystem, task, "pin1")
         .await
         .unwrap();
 

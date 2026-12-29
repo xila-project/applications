@@ -14,7 +14,7 @@ use std::{sync::Mutex, time::Instant};
 
 use command_line_shell::Shell;
 use drivers_peripherals::{mount_peripheral, power::PowerHandle};
-use peripherals::power::{self, PowerController};
+use peripherals::power::PowerController;
 use xila::{
     executable::{ExecutableTrait, MainFuture, Standard, mount_executables},
     file_system::{
@@ -65,7 +65,7 @@ impl PowerController for RestartDevice {
         1 << 1
     }
 
-    fn restart(&mut self, _: u8) -> core::result::Result<(), power::Error> {
+    fn restart(&mut self, _: u8) -> Result<()> {
         Ok(())
     }
 }
@@ -255,6 +255,7 @@ async fn a_shutdown_keeps_the_text_that_a_command_wrote() {
         context.users_manager,
         context.time_manager,
         little_fs::FileSystem::new(storage, options()).unwrap(),
+        2,
     )
     .unwrap();
     let mut content = Vec::new();

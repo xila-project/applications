@@ -20,6 +20,7 @@ mod virtual_board;
 mod demonstration;
 
 use core::time::Duration;
+use drivers_peripherals::{DeviceClass, gpio::GpioHandle, one_wire::OneWireHandle};
 use mqtt_broker::{Broker, PUBLISH, RETAIN, publication};
 use peripherals::{
     gpio::LineId,
@@ -65,7 +66,8 @@ async fn environment<const SENSORS: usize>(
     let board: &'static Board = Box::leak(Box::default());
     for line in 0..LINES {
         let name = format!("pin{line}");
-        drivers_peripherals::gpio::mount_gpio(vfs, task, &name, board, LineId::new(line))
+        GpioHandle::new(board, LineId::new(line))
+            .mount(vfs, task, &name)
             .await
             .unwrap();
     }
@@ -75,10 +77,12 @@ async fn environment<const SENSORS: usize>(
         position: 0,
     };
     let others = [8, 9].map(|number| MockDevice::new(address(number), 0, false));
-    drivers_peripherals::one_wire::mount_one_wire(vfs, task, "one_wire0", sensors)
+    OneWireHandle::new(sensors)
+        .mount(vfs, task, "one_wire0")
         .await
         .unwrap();
-    drivers_peripherals::one_wire::mount_one_wire(vfs, task, "one_wire1", MockBus::new(others))
+    OneWireHandle::new(MockBus::new(others))
+        .mount(vfs, task, "one_wire1")
         .await
         .unwrap();
     mount_messages(context, task).await;

@@ -1002,7 +1002,7 @@ mod tests {
             xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
                 .unwrap();
         let vfs = Box::leak(Box::new(
-            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs, 1)
                 .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
@@ -1138,7 +1138,7 @@ mod tests {
             xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
                 .unwrap();
         let vfs = Box::leak(Box::new(
-            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs, 1)
                 .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
@@ -1451,7 +1451,7 @@ mod tests {
             xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
                 .unwrap();
         let vfs = Box::leak(Box::new(
-            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs, 1)
                 .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
@@ -1626,7 +1626,7 @@ mod tests {
             xila::little_fs::FileSystem::new_format(device, xila::little_fs::Options::new(256))
                 .unwrap();
         let vfs = Box::leak(Box::new(
-            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs)
+            xila::virtual_file_system::initialize(task_manager, users_manager, time_manager, fs, 1)
                 .unwrap(),
         ));
         let task = task_manager.get_current_task_identifier().await;
