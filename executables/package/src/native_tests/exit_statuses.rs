@@ -177,6 +177,72 @@ async fn a_file_of_a_later_version_has_the_status_of_an_update() {
     assert_eq!(device.installed_version().await, None);
 }
 
+/// A key of a later suite needs an update, and a damaged key does not.
+#[task::test]
+async fn a_key_of_a_later_suite_has_the_status_of_an_update() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    let release = Fixture::native("1.0.0", &developer);
+    let entry_path = xila_package_manager::trust::entry_path(NAME, "1.0.0");
+    let key = |signer: &SigningKey| xila_package_manifest::encode_public_key(&public_key(signer));
+    for (new, expected) in [("future-suite:AAAA", 6), ("ed25519:AAAA", 5)] {
+        for (path, domain, by, old) in [
+            (ROOT_PATH, ROOT_DOMAIN, 7, key(&signer(9))),
+            (&*entry_path, ENTRY_DOMAIN, 9, key(&developer)),
+        ] {
+            registry.publish(&[&release]);
+            {
+                let files = &mut registry.pages.lock().unwrap().files;
+                let mut put = |path: &str, document: String, domain: &[u8], by: u8| {
+                    let signature = sign(&signer(by), domain, document.as_bytes());
+                    let url = format!("{REGISTRY}/{path}");
+                    files.insert(format!("{url}{SIGNATURE_SUFFIX}"), signature);
+                    files.insert(url, document.into_bytes()).unwrap()
+                };
+                let document = String::from_utf8(put(path, String::new(), domain, by)).unwrap();
+                let changed = document.replacen(&old, new, 1);
+                assert_ne!(changed, document);
+                let listed = describe(path, changed.as_bytes());
+                put(path, changed, domain, by);
+                if path != ROOT_PATH {
+                    let index = put(INDEX_PATH, String::new(), INDEX_DOMAIN, 9);
+                    let mut index = xila_package_manifest::decode_index(&index).unwrap();
+                    let file = index.files.iter_mut().find(|file| file.path == path);
+                    let file = file.unwrap();
+                    (file.sha256, file.size) = (listed.sha256, listed.size);
+                    let index = xila_package_manifest::encode_index(&index).unwrap();
+                    put(INDEX_PATH, index, INDEX_DOMAIN, 9);
+                }
+            }
+            check(&device, expected, &["install", NAME]).await;
+            assert!(device.is_clean().await);
+        }
+    }
+}
+
+/// The device had a later firmware when it installed the package.
+#[task::test]
+async fn an_installed_key_of_a_later_suite_has_the_status_of_an_update() {
+    let device = Device::new().await;
+    let mut registry = Registry::mount(&device).await;
+    let developer = signer(1);
+    registry.publish(&[&Fixture::native("1.0.0", &developer)]);
+    check(&device, 0, &["install", NAME]).await;
+    registry.publish(&[&Fixture::native("2.0.0", &developer)]);
+    let path = LAYOUT.origin(NAME);
+    let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
+    let record = storage.read(&path, 8192).await.unwrap().unwrap();
+    let record = String::from_utf8(record).unwrap();
+    let key = xila_package_manifest::encode_public_key(&public_key(&developer));
+    for (new, expected) in [("future-suite:AAAA", 6), ("ed25519:AAAA", 1)] {
+        let changed = record.replacen(&key, new, 1);
+        assert_ne!(changed, record);
+        write(device.vfs, device.task, &path, changed.as_bytes()).await;
+        check(&device, expected, &["upgrade", NAME]).await;
+    }
+}
+
 #[task::test]
 async fn a_cut_or_damaged_archive_is_refused() {
     let device = Device::new().await;

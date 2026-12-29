@@ -40,5 +40,5 @@ A program on a computer installs a package over the console of a device ([Core r
 
 - A person who changes a message of the installer must keep its part, or change the table. The tests fail otherwise.
 - A damaged archive has one text for each kind of damage. The text does not name the wrong block.
-- A key of a later suite in a registry entry or in the root has the status 5. The package manager library gives the same error for this key and for a damaged one.
+- A key of a later suite in the root, in a registry entry or in the record of the installed package has the status 6, because an update of the firmware helps. A damaged key in a file of the registry has the status 5, and in the record the status 1.
 - `upgrade --all` ends with 1 if one package fails, because the packages can have different problems.

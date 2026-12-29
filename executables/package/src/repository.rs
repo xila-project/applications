@@ -1096,7 +1096,7 @@ pub async fn origin(
 /// Why an origin record is refused, with the command that deletes it.
 pub fn invalid_origin(package: &str, problem: installation::Error<String>) -> String {
     format!(
-        "invalid origin of {package}: {problem}; `package remove {package}` removes the package and this record"
+        "invalid origin of {package}: {problem}; update the firmware if the record is newer; `package remove {package}` removes the package and this record"
     )
 }
 
