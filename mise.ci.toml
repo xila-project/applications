@@ -65,16 +65,6 @@ extends = "ci:rust-wasi"
 [tasks."docs:host"]
 extends = "ci:rust-wasi"
 
-[tasks."ci:toolchain"]
-tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
-run = '''
-set -eu
-rustc --version
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "version={{ vars.rust_version }}" >> "$GITHUB_OUTPUT"
-fi
-'''
-
 [tasks."ci:lvgl-header"]
 description = "Check that the LVGL configuration header equals the header of the locked Core revision"
 extends = "ci:rust-wasi"

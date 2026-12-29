@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Activate mise"
-        uses: xila-project/workspace/.github/actions/setup-rust@3b8f009688cb47f14a85048f8174f4cc225a47c5
+        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
         with:
           cache-enabled: "false"
       - name: "Setup | Download WASI applications"
