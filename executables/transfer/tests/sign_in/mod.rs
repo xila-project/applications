@@ -106,6 +106,27 @@ impl Host {
         self.answer().await.pop().unwrap()
     }
 
+    /// Run a program, and return its output and its status.
+    async fn run(&mut self, message: Message<'_>) -> (String, i32) {
+        self.number += 1;
+        self.write(numbered_frames(&[(self.number, message)]));
+        let mut answers = self.answer().await;
+        while !matches!(answers.last(), Some(Response::Exited(..))) {
+            answers.extend(self.answer().await);
+        }
+        let Some(Response::Exited(status, output_size)) = answers.pop() else {
+            unreachable!()
+        };
+        assert_eq!(answers.remove(0), Response::Done);
+        let output = answers.into_iter().flat_map(|answer| match answer {
+            Response::Data(data) => data,
+            other => panic!("unexpected answer: {other:?}"),
+        });
+        let output = String::from_utf8(output.collect()).unwrap();
+        assert_eq!(output_size as usize, output.len());
+        (output, status)
+    }
+
     async fn sign_in(&mut self, user_name: &str, password: &str) -> Response {
         let password = Password(password);
         self.request(Message::Authenticate {
@@ -757,16 +778,144 @@ async fn a_program_has_the_variables_of_root() {
         path: "show-variables",
         arguments: "",
     };
-    let mut answer = host.request(run).await;
-    if answer == Response::Done {
-        answer = host.answer().await.pop().unwrap();
-    }
-    assert_eq!(answer, Response::Exited(0));
+    let output = host.run(run).await;
     let root = context.users_manager.get_user_home(UserIdentifier::ROOT);
     let expected = format!("User=root\nHOME={}\n", root.unwrap());
-    let output = host.console.0.lock().unwrap().output.clone();
-    let output = String::from_utf8(output).unwrap().replace('\r', "");
-    assert!(output.contains(&expected), "{output}");
+    assert_eq!(output, (expected, 0));
+    host.end().await;
+}
+
+const LINE: [u8; 100] = [b'x'; 100];
+
+/// Leaves a task that has the output open, and ends.
+struct Writer;
+
+impl ExecutableTrait for Writer {
+    fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            // A read of the console would wait for the host.
+            assert_eq!(standard.input().read(&mut [0; 8]).await, Ok(0));
+            let attributes = standard.out().control(GET_TERMINAL_ATTRIBUTES, &()).await;
+            assert!(attributes.is_err());
+            // More than the pipe can hold.
+            for _ in 0..13 {
+                assert_eq!(standard.out().write(&LINE).await, Ok(LINE.len()));
+            }
+            assert_eq!(standard.error().write(b"end").await, Ok(3));
+            let tasks = standard.context.task_manager;
+            let task = tasks.get_current_task_identifier().await;
+            tasks
+                .spawn(task, "Background", None, async move |_| {
+                    task::sleep(Duration::from_secs(60)).await;
+                    drop(standard);
+                })
+                .await
+                .unwrap();
+            Err(core::num::NonZeroUsize::new(3).unwrap())
+        })
+    }
+}
+
+/// Closes its streams a long time before its end.
+struct Closer;
+
+impl ExecutableTrait for Closer {
+    fn main(standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        drop(standard);
+        Box::pin(async {
+            task::sleep(Duration::from_millis(50)).await;
+            Ok(())
+        })
+    }
+}
+
+/// Writes until an error, and keeps it.
+struct Endless;
+
+static WRITE_ERROR: Mutex<Option<io_error::Kind>> = Mutex::new(None);
+
+impl ExecutableTrait for Endless {
+    fn main(mut standard: Standard<'static>, _: Vec<String>) -> MainFuture {
+        Box::pin(async move {
+            let error = loop {
+                if let Err(error) = standard.out().write(&LINE).await {
+                    break error;
+                }
+            };
+            *WRITE_ERROR.lock().unwrap() = Some(error);
+            Ok(())
+        })
+    }
+}
+
+/// The session does not wait for a program that nobody can stop any more.
+#[task::test]
+async fn a_console_error_ends_the_session_and_the_output_of_the_program() {
+    let (context, task) = initialize_accounts().await;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        task,
+        &[(&"/applications/executables/endless", Endless)]
+    )
+    .await
+    .unwrap();
+    let mut host = Host::connect(context, task).await;
+    host.answer().await;
+    let password = testing::administrator_password();
+    assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+    let run = Message::Run {
+        path: "endless",
+        arguments: "",
+    };
+    host.write(numbered_frames(&[(host.number + 1, run)]));
+    while host.console.0.lock().unwrap().output.len() < 10_000 {
+        task::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(*WRITE_ERROR.lock().unwrap(), None);
+    host.console.0.lock().unwrap().is_broken = true;
+    assert_ne!(host.handle.join().await, 0);
+    let start = Instant::now();
+    while WRITE_ERROR.lock().unwrap().is_none() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the program continues"
+        );
+        task::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(
+        *WRITE_ERROR.lock().unwrap(),
+        Some(io_error::Kind::BrokenPipe)
+    );
+}
+
+/// The host must separate the output from the log, and a program must not read the
+/// next request by accident.
+#[task::test]
+async fn a_program_has_a_pipe_and_not_the_console() {
+    let (context, task) = initialize_accounts().await;
+    mount_executables!(
+        context,
+        context.virtual_file_system,
+        task,
+        &[
+            (&"/applications/executables/writer", Writer),
+            (&"/applications/executables/closer", Closer)
+        ]
+    )
+    .await
+    .unwrap();
+    let mut host = Host::connect(context, task).await;
+    host.answer().await;
+    let password = testing::administrator_password();
+    assert_eq!(host.sign_in("administrator", password).await, PRIVILEGED);
+    let run = |path| Message::Run {
+        path,
+        arguments: "",
+    };
+    let expected = String::from_utf8(LINE.repeat(13)).unwrap() + "end";
+    assert_eq!(host.run(run("writer")).await, (expected, -3));
+    assert_eq!(host.run(run("closer")).await, (String::new(), 0));
     host.end().await;
 }
 

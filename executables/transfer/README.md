@@ -91,6 +91,17 @@ and run also require both the responder task and the invoking task to be root
 or members of the `sudo` group. Use absolute device paths for file operations.
 The run command also accepts a name from `/applications/executables`.
 
+A program that `xila device run` starts has the null device as input, and one
+pipe of 512 bytes for its output and its error output. The responder sends the
+bytes of the pipe in frames with the number of the request, and then the exit
+status and the number of these bytes. The host can thus separate the output from
+the log, and detect a gap in the output. The program does not
+get the console as input. A program of root, and thus each program that `run`
+starts after a sign-in, can still open it. Each program can also open the output
+of the console and write false frames. The program is not at a terminal. When it
+ends, the session does not wait for a background task that has the pipe open, and
+the next write of this task fails.
+
 During `xila device pull`, the responder checks for Control+C between data
 frames. When it sees Control+C, it closes the source file and returns control
 to the shell. The host discards the incomplete download. During a directory
