@@ -1,81 +1,63 @@
 //! `random_get`: fills the guest buffer from `/devices/random/source`.
 //!
-//! The device opens asynchronously. The call gives the open to the engine as
-//! a path operation ([`Pending::Path`]), so the engines wait for it as for the
-//! other path calls. The completion fills the buffer.
+//! The device opens asynchronously, and a large request must let the other
+//! tasks run. The call thus gives its buffer to the engine as
+//! [`Pending::Random`], and [`complete`] does all the work.
 
-use alloc::boxed::Box;
 use xila::{
     file_system::{AccessFlags, Path},
-    task::TaskIdentifier,
-    virtual_file_system::{SynchronousFile, VirtualFileSystem},
+    virtual_file_system::SynchronousFile,
 };
 
 use crate::{
     define_wasi_module,
     host::{
-        translation::{GuestMemory, GuestSlice, WasmUsize},
-        wasi::{
-            Error, Pending, WasiContext,
-            error::wrap_function,
-            limits::RANDOM_CHUNK_BYTES,
-            path::{Completion, Finish, PendingPathCall},
-        },
+        error::Result,
+        translation::{GuestSlice, WasmUsize},
+        wasi::{Error, Pending, WasiCaller, error::wrap_function, limits::RANDOM_CHUNK_BYTES},
     },
 };
 
-/// Opens the random device for the buffer at `pointer`. The buffer keeps
-/// guest offsets: the memory can move during the wait.
-async fn open(
-    file_system: &'static VirtualFileSystem,
-    task: TaskIdentifier,
-    pointer: WasmUsize,
-    length: WasmUsize,
-) -> Result<Completion, Error> {
+/// Fills `buffer` and returns the errno of the call. The other tasks run after
+/// each [`RANDOM_CHUNK_BYTES`]. Returns an error if the guest is stopped.
+pub(super) async fn complete(caller: &mut impl WasiCaller, buffer: GuestSlice<u8>) -> Result<i32> {
     let path = Path::from_str("/devices/random/source");
-    let file = file_system
-        .open(&path, AccessFlags::Read.into(), task)
-        .await
-        .map_err(|_| Error::Io)?;
+    let task = caller.wasi().task;
+    let file_system = caller.context().virtual_file_system;
+    // A stop does not end the open, which waits only for the file system. A
+    // wait that a stop ends costs about 700 bytes of flash memory here.
+    let open = file_system.open(&path, AccessFlags::Read.into(), task);
+    let Ok(file) = open.await else {
+        return Ok(Error::Io.into());
+    };
     let mut file = file.into_synchronous_file();
-    // Fill the guest buffer from the open device, then close it.
-    let finish: Finish = Box::new(move |_: &mut WasiContext, bytes: &mut [u8]| {
-        let filled = fill(&mut GuestMemory::new(bytes), &mut file, pointer, length);
-        let closed = file.close(file_system).map_err(|_| Error::Io);
-        filled.and(closed)
-    });
-    Ok(Completion::Finish(finish))
+    for offset in (0..buffer.len()).step_by(RANDOM_CHUNK_BYTES) {
+        if offset != 0 {
+            xila::task::yield_now().await;
+        }
+        caller.stop().check()?;
+        let length = (buffer.len() - offset).min(RANDOM_CHUNK_BYTES as WasmUsize);
+        let part = GuestSlice::new(buffer.offset() + offset, length);
+        if let Err(error) = fill(caller, &mut file, part) {
+            return Ok(error.into());
+        }
+    }
+    Ok(0)
 }
 
-/// Reads the device in chunks of [`RANDOM_CHUNK_BYTES`] into the guest buffer.
+/// Fills `part`. A device can give fewer bytes than a read asks for.
 fn fill(
-    memory: &mut GuestMemory<'_>,
-    file: &mut SynchronousFile<'static>,
-    pointer: WasmUsize,
-    length: WasmUsize,
-) -> Result<(), Error> {
-    let length = usize::try_from(length).map_err(|_| Error::Fault)?;
-    let mut chunk = [0u8; RANDOM_CHUNK_BYTES];
-    let mut offset = 0usize;
-    while offset < length {
-        let chunk_length = core::cmp::min(RANDOM_CHUNK_BYTES, length - offset);
-        let read = file
-            .read(&mut chunk[..chunk_length])
-            .map_err(|_| Error::Io)?;
-        if read != chunk_length {
-            return Err(Error::Io);
+    caller: &mut impl WasiCaller,
+    file: &mut SynchronousFile<'_>,
+    part: GuestSlice<u8>,
+) -> core::result::Result<(), Error> {
+    let mut memory = caller.memory()?;
+    let mut rest = memory.bytes_mut(part).ok_or(Error::Fault)?;
+    while !rest.is_empty() {
+        match file.read(rest) {
+            Ok(count @ 1..) => rest = &mut rest[count..],
+            _ => return Err(Error::Io),
         }
-        let guest_offset = pointer
-            .checked_add(WasmUsize::try_from(offset).map_err(|_| Error::Overflow)?)
-            .ok_or(Error::Overflow)?;
-        memory
-            .bytes_mut(GuestSlice::new(
-                guest_offset,
-                WasmUsize::try_from(chunk_length).map_err(|_| Error::Overflow)?,
-            ))
-            .ok_or(Error::Fault)?
-            .copy_from_slice(&chunk[..chunk_length]);
-        offset += chunk_length;
     }
     Ok(())
 }
@@ -85,12 +67,9 @@ define_wasi_module! {
 
     fn random_get(caller, buf_ptr: WasmUsize, buf_len: WasmUsize) -> i32 {
         wrap_function!({
-            caller.memory()?
-                .validate_slice(GuestSlice::<u8>::new(buf_ptr, buf_len)).ok_or(Error::Fault)?;
-            let file_system = caller.context().virtual_file_system;
-            let task = caller.wasi().task;
-            let operation = Box::pin(open(file_system, task, buf_ptr, buf_len));
-            Err(caller.suspend(Pending::Path(PendingPathCall(operation))).into())
+            let buffer = GuestSlice::new(buf_ptr, buf_len);
+            caller.memory()?.validate_slice(buffer).ok_or(Error::Fault)?;
+            Err(caller.suspend(Pending::Random(buffer)).into())
         })
     }
 }

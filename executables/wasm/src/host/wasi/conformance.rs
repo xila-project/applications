@@ -116,6 +116,11 @@ impl Guest {
     /// A guest whose preopen is `preopen`, resolved once after the host
     /// created each `(target, link)` symbolic link.
     async fn with_preopen(links: &[(&str, &str)], preopen: &str) -> Self {
+        Self::with_memory(links, preopen, 1).await
+    }
+
+    /// The same guest, with `pages` pages of memory.
+    async fn with_memory(links: &[(&str, &str)], preopen: &str, pages: usize) -> Self {
         let task_manager = xila::task::test_manager();
         let users_manager = Box::leak(Box::new(xila::users::Manager::new()));
         let clock = Box::leak(Box::new(
@@ -190,7 +195,10 @@ impl Guest {
             .into(),
         );
 
-        let backend = Backend::new(context, wasi, &guest_with_control());
+        let memory = r#"(memory (export "memory") "#;
+        let source =
+            guest_with_control().replace(&format!("{memory}1)"), &format!("{memory}{pages})"));
+        let backend = Backend::new(context, wasi, &source);
         Self {
             backend,
             vfs,
@@ -3684,8 +3692,17 @@ async fn poll_oneoff_waits_for_the_notification_of_a_device() {
     assert_eq!(guest.events(), [Event::ready(3, TAG_READ, 0)]);
 }
 
-/// A random source whose byte `i` is `i % 256`. It counts the reads.
-struct RandomDevice(&'static std::sync::Mutex<(usize, usize)>);
+/// What [`RandomDevice`] gave, and the largest number of bytes of one read.
+#[derive(Clone, Copy)]
+struct RandomState {
+    given: usize,
+    reads: usize,
+    maximum: usize,
+}
+
+/// A random source whose byte `i` is `i % 251`, a period that no part of a
+/// request has.
+struct RandomDevice(&'static std::sync::Mutex<RandomState>);
 
 impl xila::file_system::MountOperations for RandomDevice {}
 impl xila::file_system::DirectCharacterDevice for RandomDevice {}
@@ -3699,12 +3716,13 @@ impl xila::file_system::DirectBaseOperations for RandomDevice {
     ) -> core::task::Poll<xila::io_error::Result<usize>> {
         xila::file_system::ready(|| {
             let mut state = self.0.lock().unwrap();
-            state.1 += 1;
-            for (index, byte) in buffer.iter_mut().enumerate() {
-                *byte = (state.0 + index) as u8;
+            state.reads += 1;
+            let count = buffer.len().min(state.maximum);
+            for (index, byte) in buffer[..count].iter_mut().enumerate() {
+                *byte = ((state.given + index) % 251) as u8;
             }
-            state.0 += buffer.len();
-            Ok(buffer.len())
+            state.given += count;
+            Ok(count)
         })
     }
 
@@ -3735,54 +3753,127 @@ async fn clocks_return_efault_for_an_output_outside_memory() {
     assert_eq!(guest.get(0x1_0000 - 4, 4), [0; 4]);
 }
 
-#[task::test]
-async fn random_get_fills_the_guest_buffer_in_fixed_chunks() {
-    use super::limits::RANDOM_CHUNK_BYTES;
-    const BUFFER: usize = 8000;
+/// Start of the buffer of `random_get`: after the arguments and the result of
+/// the WAMR backend.
+const RANDOM_BUFFER: usize = 61_000;
+const LARGE_REQUEST: usize = 100_000;
 
-    let mut guest = Guest::new().await;
-    // No device: the call fails after its suspension.
-    assert_eq!(
-        guest
-            .call_waiting("random_get", &[i(BUFFER as i32), i(16)])
-            .await,
-        errno(Error::Io)
-    );
+/// A guest with memory for [`LARGE_REQUEST`] and a random device that gives
+/// `maximum` bytes at most for each read.
+async fn guest_with_random_device(
+    maximum: usize,
+) -> (Guest, &'static std::sync::Mutex<RandomState>) {
+    let guest = Guest::with_memory(&[], "/sandbox", 3).await;
     for path in ["/devices", "/devices/random"] {
         guest.vfs.create_directory(guest.task, &path).await.unwrap();
     }
-    let state: &'static std::sync::Mutex<(usize, usize)> =
-        Box::leak(Box::new(std::sync::Mutex::new((0, 0))));
+    let state = &*Box::leak(Box::new(std::sync::Mutex::new(RandomState {
+        given: 0,
+        reads: 0,
+        maximum,
+    })));
+    let path = xila::file_system::Path::from_str("/devices/random/source");
     guest
         .vfs
-        .mount_character_device(
-            guest.task,
-            xila::file_system::Path::from_str("/devices/random/source"),
-            RandomDevice(state),
-        )
+        .mount_character_device(guest.task, path, RandomDevice(state))
         .await
         .unwrap();
+    (guest, state)
+}
 
-    // Larger than one chunk, exactly one chunk, one byte more, and nothing.
-    for length in [1000, RANDOM_CHUNK_BYTES, RANDOM_CHUNK_BYTES + 1, 0] {
-        *state.lock().unwrap() = (0, 0);
-        guest.put(BUFFER, &[0; 1024]);
-        let status = guest
-            .call_waiting("random_get", &[i(BUFFER as i32), i(length as i32)])
-            .await;
-        assert_eq!(status, 0, "{length}");
-        assert_eq!(state.lock().unwrap().1, length.div_ceil(RANDOM_CHUNK_BYTES));
-        let expected: Vec<u8> = (0..length).map(|index| index as u8).collect();
-        assert_eq!(guest.get(BUFFER, length), expected, "{length}");
-        assert_eq!(guest.get(BUFFER + length, 1), [0], "{length}");
+fn random_request(length: usize) -> [Val; 2] {
+    [i(RANDOM_BUFFER as i32), i(length as i32)]
+}
+
+#[task::test]
+async fn random_get_fills_the_guest_buffer_also_with_short_reads() {
+    use super::limits::RANDOM_CHUNK_BYTES;
+
+    for maximum in [32, usize::MAX] {
+        let (mut guest, state) = guest_with_random_device(maximum).await;
+        let (part, next) = (RANDOM_CHUNK_BYTES, RANDOM_CHUNK_BYTES + 1);
+        for length in [0, 1, 32, 33, part, next, 1000, LARGE_REQUEST] {
+            *state.lock().unwrap() = RandomState {
+                given: 0,
+                reads: 0,
+                maximum,
+            };
+            guest.put(RANDOM_BUFFER, &std::vec![0xee; LARGE_REQUEST + 1]);
+            let status = guest
+                .call_waiting("random_get", &random_request(length))
+                .await;
+            assert_eq!(status, 0, "{length} bytes, {maximum} for each read");
+            let reads = state.lock().unwrap().reads;
+            assert_eq!(reads, length.div_ceil(maximum.min(RANDOM_CHUNK_BYTES)));
+            let mut expected: Vec<u8> = (0..length).map(|index| (index % 251) as u8).collect();
+            // The byte after the buffer does not change.
+            expected.push(0xee);
+            assert!(
+                guest.get(RANDOM_BUFFER, length + 1) == expected,
+                "{length} bytes, {maximum} for each read"
+            );
+        }
     }
+}
+
+#[task::test]
+async fn random_get_fails_without_random_bytes_or_with_an_invalid_buffer() {
+    // No device: the call fails after its suspension.
+    let mut guest = Guest::new().await;
+    let status = guest.call_waiting("random_get", &random_request(16)).await;
+    assert_eq!(status, errno(Error::Io));
+
+    // A device that gives nothing.
+    let (mut guest, state) = guest_with_random_device(0).await;
+    let status = guest.call_waiting("random_get", &random_request(16)).await;
+    assert_eq!(status, errno(Error::Io));
+    assert_eq!(state.lock().unwrap().reads, 1);
+
     // An invalid buffer fails before the suspension.
     let suspensions = guest.backend.suspensions();
-    assert_eq!(
-        guest.call("random_get", &[i(-16), i(32)]),
-        errno(Error::Fault)
-    );
+    let status = guest.call("random_get", &[i(-16), i(32)]);
+    assert_eq!(status, errno(Error::Fault));
     assert_eq!(guest.backend.suspensions(), suspensions);
+}
+
+#[task::test]
+async fn a_large_random_get_gives_turns_to_another_task() {
+    let (mut guest, state) = guest_with_random_device(32).await;
+    let (observer, _) = task::test_manager()
+        .spawn(guest.task, "Observer", None, move |_| async move {
+            // The reads between two turns of this task.
+            let (mut previous, mut largest) = (0, 0);
+            while previous < LARGE_REQUEST.div_ceil(32) {
+                let reads = state.lock().unwrap().reads;
+                largest = largest.max(reads - previous);
+                previous = reads;
+                task::yield_now().await;
+            }
+            largest
+        })
+        .await
+        .unwrap();
+    let request = random_request(LARGE_REQUEST);
+    assert_eq!(guest.call_waiting("random_get", &request).await, 0);
+    // One part has 256 bytes.
+    assert!(observer.join().await <= 2 * 256 / 32);
+}
+
+#[task::test]
+async fn a_stop_ends_a_large_random_get() {
+    let (mut guest, state) = guest_with_random_device(32).await;
+    let control = guest.backend.control();
+    let request = random_request(LARGE_REQUEST);
+    let call = guest.backend.run("random_get", &request, false);
+    let (result, ()) = embassy_futures::join::join(call, async {
+        while state.lock().unwrap().reads == 0 {
+            task::yield_now().await;
+        }
+        control.request_stop();
+    })
+    .await;
+    assert!(result.is_err());
+    assert!(state.lock().unwrap().reads <= 2 * 256 / 32);
 }
 
 #[task::test]

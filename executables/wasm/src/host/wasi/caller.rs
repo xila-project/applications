@@ -17,7 +17,11 @@
 use xila::executable::ExecutableContext;
 
 use super::{Error, WasiContext, path::PendingPathCall, poll_memory::PollRequest};
-use crate::host::{error::Result, operations::Stop, translation::GuestMemory};
+use crate::host::{
+    error::Result,
+    operations::Stop,
+    translation::{GuestMemory, GuestSlice},
+};
 
 /// The guest of a WASI call, as an engine gives it.
 pub(crate) trait WasiCaller {
@@ -59,10 +63,11 @@ pub enum Pending {
     Yield,
     /// `poll_oneoff`: wait for a clock or a descriptor.
     Poll(PollRequest),
-    /// An operation on the virtual file system: a path call, the open of the
-    /// random device for `random_get`, or a device operation that waits
-    /// (`device_wait`).
+    /// An operation on the virtual file system: a path call, or a device
+    /// operation that waits (`device_wait`).
     Path(PendingPathCall),
+    /// `random_get`: fill the buffer in parts.
+    Random(GuestSlice<u8>),
 }
 
 /// Why a WASI function did not return an errno.
@@ -97,6 +102,10 @@ pub(crate) async fn complete<C: WasiCaller>(caller: &mut C, pending: Pending) ->
             let result =
                 crate::host::operations::wait_for_operation(caller.stop(), operation.0).await?;
             Ok(super::path::complete(caller, result))
+        }
+        // The box keeps this operation out of the future of the guest.
+        Pending::Random(buffer) => {
+            alloc::boxed::Box::pin(super::random::complete(caller, buffer)).await
         }
     }
 }

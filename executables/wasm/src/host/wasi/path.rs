@@ -154,8 +154,7 @@ pub(crate) enum Completion {
         pointer: GuestPointer<i32>,
         descriptor: Descriptor,
     },
-    /// `random_get`, or a device operation that waited: the function writes
-    /// the outputs.
+    /// A device operation that waited: the function writes the outputs.
     Finish(Finish),
 }
 
