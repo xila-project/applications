@@ -122,7 +122,22 @@ mod sign_in;
 ))]
 mod tests;
 
-type Failure = (FailureCode, String);
+/// Why a request has no normal answer.
+enum Stop {
+    /// The host gets a failure, and the session continues.
+    Refuse(FailureCode, String),
+    /// The session ends: the host closed it, or the console has an error.
+    End(Result<(), String>),
+}
+
+/// An error of the console ends the session.
+impl From<String> for Stop {
+    fn from(error: String) -> Self {
+        Self::End(Err(error))
+    }
+}
+
+type Answer<T = ()> = Result<T, Stop>;
 
 /// A write between `WriteBegin` and `WriteEnd`.
 struct Write {
@@ -134,13 +149,6 @@ struct Write {
     expected: u64,
     written: u64,
     hasher: Sha256,
-}
-
-enum Flow {
-    Continue,
-    /// The line was not a request.
-    Ignore,
-    End,
 }
 
 // The buffers of a session can have a password or private data. `Zeroizing`
@@ -271,8 +279,8 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
             minimum_version: VERSION,
             maximum_version: VERSION,
         };
-        if let Ok(result) = session.change_state(hello).await {
-            result?;
+        if let Err(Stop::End(result)) = session.change_state(hello).await {
+            return result;
         }
     }
     let mut decoder = LineDecoder::new();
@@ -296,18 +304,32 @@ async fn serve_requests(session: &mut Session<'_>) -> Result<(), String> {
                     .filter(|frame| frame.message.map_or(true, |message| message.is_request())),
             };
             let locked = session.is_locked();
-            let flow = match frame {
-                Some(frame) => session.handle(frame).await,
-                None => Ok(Flow::Ignore),
+            let answer = match frame {
+                Some(frame) => Some(match session.handle(frame).await {
+                    Err(Stop::Refuse(code, text)) => session.send_failure(code, &text).await,
+                    answer => answer,
+                }),
+                None => None,
             };
             if locked {
                 erase_line(&mut decoder, &mut session.input);
             }
-            match flow {
-                Ok(Flow::Continue) => (deadline, expired) = (session.deadline(), false),
-                Ok(Flow::Ignore) => {}
-                Ok(Flow::End) => break 'session Ok(()),
-                Err(error) => break 'session Err(error),
+            match answer {
+                Some(Err(Stop::End(result))) => break 'session result,
+                // The terminal gives Control+C to the program and to this task. The
+                // host sends it one time only, so it must also end the session.
+                #[cfg(feature = "terminal-interrupt")]
+                Some(_)
+                    if session
+                        .standard
+                        .context
+                        .task_manager
+                        .termination_requested(session.task) =>
+                {
+                    break 'session Ok(());
+                }
+                Some(_) => (deadline, expired) = (session.deadline(), false),
+                None => {}
             }
         }
         // A ready read can win over an expired deadline when input is continuous.
@@ -405,21 +427,22 @@ fn failure_code(error: io_error::Kind) -> FailureCode {
     }
 }
 
-fn failure(context: &str, error: io_error::Kind) -> Failure {
-    (
+fn failure(context: &str, error: io_error::Kind) -> Stop {
+    Stop::Refuse(
         failure_code(error),
         t!("errors.detail", operation = context, error = error).to_string(),
     )
 }
 
-fn unexpected_message() -> Failure {
-    (
-        FailureCode::InvalidRequest,
-        String::from(t!("errors.unexpected_message")),
-    )
+fn refuse(code: FailureCode, text: &str) -> Stop {
+    Stop::Refuse(code, text.into())
 }
 
-fn absolute(path: &str) -> Result<&Path, Failure> {
+fn invalid(text: &str) -> Stop {
+    refuse(FailureCode::InvalidRequest, text)
+}
+
+fn absolute(path: &str) -> Answer<&Path> {
     let parsed = Path::from_str(path);
     if !parsed.is_absolute()
         || !parsed.is_valid()
@@ -431,10 +454,7 @@ fn absolute(path: &str) -> Result<&Path, Failure> {
                 .split('/')
                 .any(|part| matches!(part, "" | "." | "..")))
     {
-        return Err((
-            FailureCode::InvalidRequest,
-            String::from(t!("errors.absolute_path")),
-        ));
+        return Err(invalid(t!("errors.absolute_path")));
     }
     Ok(parsed)
 }
@@ -513,60 +533,61 @@ impl Session<'_> {
         Ok(())
     }
 
-    async fn send(&mut self, message: &Message<'_>) -> Result<(), String> {
+    async fn send(&mut self, message: &Message<'_>) -> Answer {
         self.length = encode_frame(self.number, message, &mut self.line)
             .map_err(|error| t!("errors.encode", error = error).to_string())?;
         self.send_line().await
     }
 
-    async fn send_line(&mut self) -> Result<(), String> {
-        write_console(self.standard.out(), &self.line[..self.length]).await
+    async fn send_line(&mut self) -> Answer {
+        Ok(write_console(self.standard.out(), &self.line[..self.length]).await?)
     }
 
-    async fn send_failure(&mut self, (code, text): Failure) -> Result<(), String> {
-        let end = text.floor_char_boundary(MAXIMUM_TEXT);
-        self.send(&Message::Failure {
-            code,
-            text: &text[..end],
-        })
-        .await
+    async fn send_failure(&mut self, code: FailureCode, text: &str) -> Answer {
+        let text = &text[..text.floor_char_boundary(MAXIMUM_TEXT)];
+        self.send(&Message::Failure { code, text }).await
     }
 
-    /// Whether the host sent Control+C to stop the current answer.
-    fn interrupted(&mut self) -> Result<bool, String> {
-        self.input
-            .interrupt_pending(self.standard.input())
-            .map_err(|error| t!("errors.console_read", error = error).to_string())
+    /// End the session when the host sent Control+C to stop the current answer.
+    // The compiler keeps this function separate without the attribute, which costs more
+    // than 200 bytes of flash memory.
+    #[inline(always)]
+    fn check_interrupt(&mut self) -> Answer {
+        match self.input.interrupt_pending(self.standard.input()) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(Stop::End(Ok(()))),
+            Err(error) => Err(t!("errors.console_read", error = error).to_string().into()),
+        }
     }
 
-    fn require_privilege(&self) -> Result<(), Failure> {
+    fn require_privilege(&self) -> Answer {
         if self.state == SessionState::Privileged {
             Ok(())
         } else {
-            Err((
+            Err(refuse(
                 FailureCode::PermissionDenied,
-                String::from(t!("errors.privilege")),
+                t!("errors.privilege"),
             ))
         }
     }
 
-    /// Answer one request. A failure of the request is sent to the host; an
-    /// error of the console ends the session.
-    async fn handle(&mut self, Frame { number, message }: Frame<'_>) -> Result<Flow, String> {
+    /// Answer one request. The caller sends the refusal.
+    async fn handle(&mut self, Frame { number, message }: Frame<'_>) -> Answer {
         if number == NO_REQUEST {
             // Only an answer has this number. The number of the last request
             // stays, so that a repeat of that request still does nothing.
             let last = core::mem::replace(&mut self.number, NO_REQUEST);
-            let result = self.send_failure(unexpected_message()).await;
+            let text = t!("errors.unexpected_message");
+            let result = self.send_failure(FailureCode::InvalidRequest, text).await;
             self.number = last;
-            return result.map(|()| Flow::Continue);
+            return result;
         }
         // The number of the last request again means that the host did not get
         // the answer: send its last frame, and do nothing else. `Hello` can come
         // from a new host, which starts to count again.
         let repeated = number == self.number;
         if repeated && !matches!(message, Ok(Message::Hello { .. })) {
-            return self.send_line().await.map(|()| Flow::Continue);
+            return self.send_line().await;
         }
         self.number = number;
         if !matches!(
@@ -577,41 +598,35 @@ impl Session<'_> {
         }
         let Ok(message) = message else {
             // This version does not have the request.
-            self.send_failure(unexpected_message()).await?;
-            return Ok(Flow::Continue);
+            return Err(invalid(t!("errors.unexpected_message")));
         };
-        let result = match message {
-            _ if !self.permits(&message) => Err((
+        match message {
+            _ if !self.permits(&message) => Err(refuse(
                 FailureCode::PermissionDenied,
-                String::from(t!("errors.session_state")),
+                t!("errors.session_state"),
             )),
             Message::Hello {
                 minimum_version,
                 maximum_version,
-            } if !(minimum_version..=maximum_version).contains(&VERSION) => Ok(self
-                .send(&Message::UnsupportedVersion {
+            } if !(minimum_version..=maximum_version).contains(&VERSION) => {
+                self.send(&Message::UnsupportedVersion {
                     minimum_version: VERSION,
                     maximum_version: VERSION,
                 })
-                .await),
+                .await
+            }
             Message::Hello { .. }
             | Message::Authenticate { .. }
             | Message::CreateFirstAccount { .. }
             | Message::Enable => self.change_state(message).await,
             Message::End => {
                 self.send(&Message::Done).await?;
-                return Ok(Flow::End);
+                Err(Stop::End(Ok(())))
             }
-            Message::Describe => Ok(self.describe().await),
+            Message::Describe => self.describe().await,
             Message::Statistics { path } => self.statistics(path).await,
-            Message::List { path } => match self.list(path).await {
-                Ok(result) => return result,
-                Err(failure) => Err(failure),
-            },
-            Message::Read { path } => match self.read(path).await {
-                Ok(result) => return result,
-                Err(failure) => Err(failure),
-            },
+            Message::List { path } => self.list(path).await,
+            Message::Read { path } => self.read(path).await,
             Message::WriteBegin { path, size, mode } => self.write_begin(path, size, mode).await,
             Message::WriteData { data } => self.write_data(data).await,
             Message::WriteEnd { algorithm, digest } => self.write_end(algorithm, digest).await,
@@ -619,30 +634,13 @@ impl Session<'_> {
             Message::Run { path, arguments } => self.run(path, arguments).await,
             #[cfg(feature = "development_debugging")]
             Message::DebugRequest(request) => self.debug(request).await,
-            _ => Err(unexpected_message()),
-        };
-        match result {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(error),
-            Err(failure) => self.send_failure(failure).await?,
+            _ => Err(invalid(t!("errors.unexpected_message"))),
         }
-        // The terminal gives Control+C to the program and to this task. The host
-        // sends it one time only, so it must also end the session.
-        #[cfg(feature = "terminal-interrupt")]
-        if self
-            .standard
-            .context
-            .task_manager
-            .termination_requested(self.task)
-        {
-            return Ok(Flow::End);
-        }
-        Ok(Flow::Continue)
     }
 
     /// Send the values that name the board and its firmware, then `Done`. Each
     /// session gets them. Only a session with rights gets the other values.
-    async fn describe(&mut self) -> Result<(), String> {
+    async fn describe(&mut self) -> Answer {
         for (identifier, value) in IDENTITY {
             if let Some(value) = value {
                 self.send(&Message::Property { identifier, value }).await?;
@@ -674,67 +672,54 @@ impl Session<'_> {
         self.send(&Message::Done).await
     }
 
-    async fn statistics(&mut self, path: &str) -> Result<Result<(), String>, Failure> {
+    async fn statistics(&mut self, path: &str) -> Answer {
         let path = absolute(path)?;
         let statistics = self
             .virtual_file_system()
             .get_link_statistics_for_task(self.task, &path)
             .await
             .map_err(|error| failure(t!("errors.statistics"), error))?;
-        Ok(self
-            .send(&Message::FileStatistics {
-                kind: entry_kind(statistics.kind),
-                size: statistics.size,
-            })
-            .await)
+        self.send(&Message::FileStatistics {
+            kind: entry_kind(statistics.kind),
+            size: statistics.size,
+        })
+        .await
     }
 
-    async fn list(&mut self, path: &str) -> Result<Result<Flow, String>, Failure> {
+    async fn list(&mut self, path: &str) -> Answer {
         let path = absolute(path)?;
         let virtual_file_system = self.virtual_file_system();
         let mut directory = Directory::open(virtual_file_system, self.task, path)
             .await
             .map_err(|error| failure(t!("errors.open_directory"), error))?;
-        let result = loop {
-            let entry = match directory.read().await {
-                Ok(Some(entry)) => entry,
-                Ok(None) => break self.send(&Message::Done).await.map(|()| Flow::Continue),
-                Err(error) => {
-                    let _ = directory.close(virtual_file_system).await;
-                    return Err(failure(t!("errors.read_directory"), error));
+        let result = async {
+            while let Some(entry) = directory
+                .read()
+                .await
+                .map_err(|error| failure(t!("errors.read_directory"), error))?
+            {
+                if entry.name == "." || entry.name == ".." {
+                    continue;
                 }
-            };
-            if entry.name == "." || entry.name == ".." {
-                continue;
+                self.check_interrupt()?;
+                self.send(&Message::Entry {
+                    kind: entry_kind(entry.kind),
+                    size: entry.size,
+                    name: &list_entry_name(&entry.name),
+                })
+                .await?;
             }
-            match self.interrupted() {
-                Ok(false) => {}
-                Ok(true) => break Ok(Flow::End),
-                Err(error) => break Err(error),
-            }
-            let name = list_entry_name(&entry.name);
-            let message = Message::Entry {
-                kind: entry_kind(entry.kind),
-                size: entry.size,
-                name: &name,
-            };
-            if let Err(error) = self.send(&message).await {
-                break Err(error);
-            }
-        };
+            self.send(&Message::Done).await
+        }
+        .await;
         let _ = directory.close(virtual_file_system).await;
-        Ok(result)
+        result
     }
 
-    async fn read(&mut self, path: &str) -> Result<Result<Flow, String>, Failure> {
+    async fn read(&mut self, path: &str) -> Answer {
         let path = absolute(path)?;
         let virtual_file_system = self.virtual_file_system();
-        let not_regular = || {
-            (
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.regular_file_required")),
-            )
-        };
+        let not_regular = || invalid(t!("errors.regular_file_required"));
         let statistics = virtual_file_system
             .get_statistics_for_task(self.task, &path)
             .await
@@ -750,74 +735,50 @@ impl Session<'_> {
         )
         .await
         .map_err(|error| failure(t!("errors.open_file"), error))?;
-        // The name can change between the metadata lookup and the open.
-        if !file
-            .get_statistics()
-            .await
-            .is_ok_and(|statistics| statistics.kind == Kind::File)
-        {
-            let _ = file.close(virtual_file_system).await;
-            return Err(not_regular());
-        }
-        let mut hasher = Sha256::new();
-        let mut buffer = Zeroizing::new([0; MAXIMUM_DATA]);
-        let result = loop {
-            let count = match file.read(&mut *buffer).await {
-                Ok(count) => count,
-                Err(error) => {
-                    // The host already received data: it sees the failure
-                    // instead of the end of the file.
-                    break Err(failure(t!("errors.read_file"), error));
-                }
-            };
-            match self.interrupted() {
-                Ok(false) => {}
-                Ok(true) => break Ok(Ok(Flow::End)),
-                Err(error) => break Ok(Err(error)),
-            }
-            if count == 0 {
-                let digest: [u8; 32] = hasher.finalize().into();
-                break Ok(self
-                    .send(&Message::DataEnd {
-                        algorithm: HashAlgorithm::Sha256,
-                        digest,
-                    })
-                    .await
-                    .map(|()| Flow::Continue));
-            }
-            hasher.update(&buffer[..count]);
-            if let Err(error) = self
-                .send(&Message::Data {
-                    data: &buffer[..count],
-                })
+        let result = async {
+            // The name can change between the metadata lookup and the open.
+            if !file
+                .get_statistics()
                 .await
+                .is_ok_and(|statistics| statistics.kind == Kind::File)
             {
-                break Ok(Err(error));
+                return Err(not_regular());
             }
-        };
+            let mut hasher = Sha256::new();
+            let mut buffer = Zeroizing::new([0; MAXIMUM_DATA]);
+            loop {
+                // The host can already have data: it sees the failure instead of
+                // the end of the file.
+                let count = file
+                    .read(&mut *buffer)
+                    .await
+                    .map_err(|error| failure(t!("errors.read_file"), error))?;
+                self.check_interrupt()?;
+                if count == 0 {
+                    let message = Message::DataEnd {
+                        algorithm: HashAlgorithm::Sha256,
+                        digest: hasher.finalize().into(),
+                    };
+                    return self.send(&message).await;
+                }
+                let data = &buffer[..count];
+                hasher.update(data);
+                self.send(&Message::Data { data }).await?;
+            }
+        }
+        .await;
         let _ = file.close(virtual_file_system).await;
         result
     }
 
-    async fn write_begin(
-        &mut self,
-        path: &str,
-        size: u64,
-        mode: Option<u16>,
-    ) -> Result<Result<(), String>, Failure> {
+    async fn write_begin(&mut self, path: &str, size: u64, mode: Option<u16>) -> Answer {
         self.require_privilege()?;
         let target = absolute(path)?;
         let Some(name) = target.get_file_name() else {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.file_name")),
-            ));
+            return Err(invalid(t!("errors.file_name")));
         };
         if name.ends_with(TEMPORARY_SUFFIX) {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.reserved_suffix")),
-            ));
+            return Err(invalid(t!("errors.reserved_suffix")));
         }
         let parent = &path[..path.len() - name.len()];
         let parent = if parent == "/" {
@@ -858,12 +819,10 @@ impl Session<'_> {
                 let mut text = t!("errors.temporary_exists", command = command).to_string();
                 if text.len() > MAXIMUM_TEXT {
                     text.push('\n');
-                    if let Err(error) = write_console(self.standard.out(), text.as_bytes()).await {
-                        return Ok(Err(error));
-                    }
+                    write_console(self.standard.out(), text.as_bytes()).await?;
                     text = String::from(t!("errors.temporary_exists_console"));
                 }
-                return Err((FailureCode::Failed, text));
+                return Err(Stop::Refuse(FailureCode::Failed, text));
             }
             Err(error) => return Err(failure(t!("errors.create_temporary"), error)),
         };
@@ -881,7 +840,7 @@ impl Session<'_> {
             self.abort_write().await;
             return Err(failure);
         }
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
     async fn prepare_staging_file(
@@ -889,7 +848,7 @@ impl Session<'_> {
         mode: Option<u16>,
         target: Option<Statistics>,
         path: &str,
-    ) -> Result<(), Failure> {
+    ) -> Answer {
         let metadata = |error| failure(t!("errors.temporary_metadata"), error);
         let write = self.write.as_mut().unwrap();
         // Without a mode from the host, a replacement keeps the bits of the target.
@@ -918,18 +877,15 @@ impl Session<'_> {
         Ok(())
     }
 
-    async fn write_data(&mut self, data: &[u8]) -> Result<Result<(), String>, Failure> {
+    async fn write_data(&mut self, data: &[u8]) -> Answer {
         let Some(write) = self.write.as_mut() else {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.no_write")),
-            ));
+            return Err(invalid(t!("errors.no_write")));
         };
         if data.len() as u64 > write.expected - write.written {
             self.abort_write().await;
-            return Err((
+            return Err(refuse(
                 FailureCode::SizeMismatch,
-                String::from(t!("errors.too_many_bytes")),
+                t!("errors.too_many_bytes"),
             ));
         }
         let mut offset = 0;
@@ -948,20 +904,13 @@ impl Session<'_> {
         }
         write.hasher.update(data);
         write.written += data.len() as u64;
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
-    async fn write_end(
-        &mut self,
-        algorithm: HashAlgorithm,
-        digest: [u8; 32],
-    ) -> Result<Result<(), String>, Failure> {
+    async fn write_end(&mut self, algorithm: HashAlgorithm, digest: [u8; 32]) -> Answer {
         let HashAlgorithm::Sha256 = algorithm;
         let Some(write) = self.write.take() else {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.no_write")),
-            ));
+            return Err(invalid(t!("errors.no_write")));
         };
         let virtual_file_system = self.virtual_file_system();
         let Write {
@@ -976,7 +925,7 @@ impl Session<'_> {
         } = write;
         let closed = file.close(virtual_file_system).await;
         let check = if written != expected {
-            Err((
+            Err(Stop::Refuse(
                 FailureCode::SizeMismatch,
                 t!(
                     "errors.size_mismatch",
@@ -986,9 +935,9 @@ impl Session<'_> {
                 .to_string(),
             ))
         } else if <[u8; 32]>::from(hasher.finalize()) != digest {
-            Err((
+            Err(refuse(
                 FailureCode::DigestMismatch,
-                String::from(t!("errors.digest_mismatch")),
+                t!("errors.digest_mismatch"),
             ))
         } else {
             closed.map_err(|error| failure(t!("errors.close_file"), error))
@@ -1013,7 +962,7 @@ impl Session<'_> {
                 .await;
             return Err(error);
         }
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
     async fn preserve_ownership(
@@ -1021,7 +970,7 @@ impl Session<'_> {
         path: &str,
         user: UserIdentifier,
         group: GroupIdentifier,
-    ) -> Result<(), Failure> {
+    ) -> Answer {
         self.check_ownership_path(path).await?;
         self.virtual_file_system()
             .set_ownership(self.task, path, Some(user), Some(group))
@@ -1031,7 +980,7 @@ impl Session<'_> {
 
     /// Core only supports changing ownership by path. Each component must be a
     /// directory controlled by root to protect the lookup.
-    async fn check_ownership_path(&self, path: &str) -> Result<(), Failure> {
+    async fn check_ownership_path(&self, path: &str) -> Answer {
         let (parent, _) = path.rsplit_once('/').unwrap();
         let check = async {
             self.check_root_directory("/").await?;
@@ -1044,10 +993,9 @@ impl Session<'_> {
             Ok(())
         };
         check.await.map_err(|error| match error {
-            io_error::Kind::PermissionDenied => (
-                FailureCode::PermissionDenied,
-                String::from(t!("errors.ownership_path")),
-            ),
+            io_error::Kind::PermissionDenied => {
+                refuse(FailureCode::PermissionDenied, t!("errors.ownership_path"))
+            }
             error => failure(t!("errors.temporary_metadata"), error),
         })
     }
@@ -1080,33 +1028,27 @@ impl Session<'_> {
         }
     }
 
-    async fn remove(&mut self, path: &str) -> Result<Result<(), String>, Failure> {
+    async fn remove(&mut self, path: &str) -> Answer {
         self.require_privilege()?;
         let path = absolute(path)?;
         if path.as_str().ends_with(TEMPORARY_SUFFIX) {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.reserved_suffix")),
-            ));
+            return Err(invalid(t!("errors.reserved_suffix")));
         }
         self.virtual_file_system()
             .remove(self.task, path)
             .await
             .map_err(|error| failure(t!("errors.remove"), error))?;
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
-    async fn run(&mut self, path: &str, arguments: &str) -> Result<Result<(), String>, Failure> {
+    async fn run(&mut self, path: &str, arguments: &str) -> Answer {
         self.require_privilege()?;
         let path = if path.starts_with('/') {
             String::from(path)
         } else if !path.is_empty() && !path.contains('/') {
             format!("{EXECUTABLES_DIRECTORY}{path}")
         } else {
-            return Err((
-                FailureCode::InvalidRequest,
-                String::from(t!("errors.run_path")),
-            ));
+            return Err(invalid(t!("errors.run_path")));
         };
         let path = absolute(&path)?;
         let arguments: Vec<String> = if arguments.is_empty() {
@@ -1135,9 +1077,7 @@ impl Session<'_> {
         let (output, standard) = streams
             .await
             .map_err(|error| failure(t!("errors.open_streams"), error))?;
-        if let Err(error) = self.restore_terminal().await {
-            return Ok(Err(error));
-        }
+        self.restore_terminal().await?;
         let launch = Launch::default();
         #[cfg(feature = "terminal-interrupt")]
         let launch = launch.with_parent_interrupts();
@@ -1151,10 +1091,7 @@ impl Session<'_> {
         )
         .await;
         let result = match started {
-            Ok(program) => match self.forward(output, program).await {
-                Ok(result) => Ok(result),
-                Err(error) => return Ok(Err(error)),
-            },
+            Ok(program) => Ok(self.forward(output, program).await?),
             Err(error) => {
                 let code = match &error {
                     executable::Error::FileSystem(error) => failure_code(*error),
@@ -1162,19 +1099,17 @@ impl Session<'_> {
                     _ => FailureCode::Failed,
                 };
                 let text = t!("errors.start", path = path.as_str(), error = error).to_string();
-                Err((code, text))
+                Err(Stop::Refuse(code, text))
             }
         };
-        if let Err(error) = self.set_terminal(TerminalAttributes::RAW).await {
-            return Ok(Err(error));
-        }
+        self.set_terminal(TerminalAttributes::RAW).await?;
         let (status, output_size) = result?;
         let status = i32::try_from(status).unwrap_or(i32::MIN);
         let message = Message::Exited {
             status,
             output_size,
         };
-        Ok(self.send(&message).await)
+        self.send(&message).await
     }
 
     /// Confirm the start of a program, send its output, and return its status and
@@ -1185,7 +1120,7 @@ impl Session<'_> {
         &mut self,
         mut output: File<'static>,
         mut program: JoinHandle<isize>,
-    ) -> Result<(isize, u32), String> {
+    ) -> Answer<(isize, u32)> {
         let mut buffer = Zeroizing::new([0; MAXIMUM_DATA]);
         let (mut count, mut status) = (None, None);
         let mut output_size = 0_u32;

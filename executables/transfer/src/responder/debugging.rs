@@ -4,10 +4,7 @@
 //! running session. A screenshot checks it also between bands. It holds one
 //! band of rows at a time, never a frame.
 
-use alloc::{
-    format,
-    string::{String, ToString},
-};
+use alloc::{format, string::ToString};
 use console_protocol::{
     FailureCode, MAXIMUM_DATA, Message, SessionState,
     debugging::{InputState, PixelFormat, Request, Response, Screenshot},
@@ -20,14 +17,11 @@ use graphics::{
     screenshot::{DEFAULT_SCREEN_CAPTURE_BAND_ROWS, ScreenCaptureFormat},
 };
 
-use super::{Failure, Session, session_is_privileged};
+use super::{Answer, Session, Stop, invalid, refuse, session_is_privileged};
 
 /// A screenshot checks its access again after this number of bands: about
 /// every 5 seconds for a 320 pixel wide screen at 115200 baud.
 const BANDS_PER_ACCESS_CHECK: u16 = 8;
-
-/// The result of a request: an error of the console ends the session.
-type Answer = Result<Result<(), String>, Failure>;
 
 impl Session<'_> {
     /// Whether the session user and the parent user are privileged and
@@ -54,13 +48,13 @@ impl Session<'_> {
                     resolution.get_x(),
                     resolution.get_y()
                 );
-                return Ok(self.send_result(&result).await);
+                return self.send_result(&result).await;
             }
             Request::Text { text } => {
                 // The input queue can accept a prefix only. The host sends the rest.
                 let queued = manager.inject_text_chunk(text).await.map_err(failure)?;
                 let result = format!("{{\"queued_bytes\":{queued}}}");
-                return Ok(self.send_result(&result).await);
+                return self.send_result(&result).await;
             }
             Request::PointerClick { x, y } => manager.inject_pointer_click(point(x, y)?).await,
             Request::PointerMove { x, y } => manager.inject_pointer_move(point(x, y)?).await,
@@ -76,14 +70,11 @@ impl Session<'_> {
             | Request::Capabilities
             | Request::UserInterfaceTree { .. }
             | Request::Click(_) => {
-                return Err((
-                    FailureCode::InvalidRequest,
-                    String::from(t!("errors.unsupported_operation")),
-                ));
+                return Err(invalid(t!("errors.unsupported_operation")));
             }
         }
         .map_err(failure)?;
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
     /// Send the dimensions, then the RGB565 pixels band by band.
@@ -101,64 +92,53 @@ impl Session<'_> {
             height: metadata.height,
             format: PixelFormat::Rgb565,
         });
-        if let Err(error) = self.send(&Message::DebugResponse(header)).await {
-            return Ok(Err(error));
-        }
+        self.send(&Message::DebugResponse(header)).await?;
         let mut bands = 0u16;
         while let Some(band) = capture.next_band().await.map_err(failure)? {
             for data in band.chunks(MAXIMUM_DATA) {
-                if let Err(error) = self
-                    .send(&Message::DebugResponse(Response::Data(data)))
-                    .await
-                {
-                    return Ok(Err(error));
-                }
+                self.send(&Message::DebugResponse(Response::Data(data)))
+                    .await?;
             }
             bands += 1;
             if bands.is_multiple_of(BANDS_PER_ACCESS_CHECK) && !self.debugging_allowed().await {
                 return Err(denied());
             }
         }
-        Ok(self.send(&Message::Done).await)
+        self.send(&Message::Done).await
     }
 
     /// Send a JSON result that fits in one frame, then `Done`.
-    async fn send_result(&mut self, result: &str) -> Result<(), String> {
+    async fn send_result(&mut self, result: &str) -> Answer {
         self.send(&Message::DebugResponse(Response::Data(result.as_bytes())))
             .await?;
         self.send(&Message::Done).await
     }
 }
 
-fn denied() -> Failure {
-    (
+fn denied() -> Stop {
+    refuse(
         FailureCode::PermissionDenied,
-        String::from(t!("errors.debugging_unavailable")),
+        t!("errors.debugging_unavailable"),
     )
 }
 
-fn failure(error: graphics::Error) -> Failure {
+fn failure(error: graphics::Error) -> Stop {
     let code = match error {
         graphics::Error::InvalidParameter => FailureCode::InvalidRequest,
         _ => FailureCode::Failed,
     };
-    (code, error.to_string())
+    Stop::Refuse(code, error.to_string())
 }
 
-fn point(x: u16, y: u16) -> Result<Point, Failure> {
+fn point(x: u16, y: u16) -> Answer<Point> {
     match (i16::try_from(x), i16::try_from(y)) {
         (Ok(x), Ok(y)) => Ok(Point::new(x, y)),
         _ => Err(failure(graphics::Error::InvalidParameter)),
     }
 }
 
-fn key(name: &str) -> Result<Key, Failure> {
-    key_names::parse_key(name).ok_or_else(|| {
-        (
-            FailureCode::InvalidRequest,
-            String::from(t!("errors.unsupported_key")),
-        )
-    })
+fn key(name: &str) -> Answer<Key> {
+    key_names::parse_key(name).ok_or_else(|| invalid(t!("errors.unsupported_key")))
 }
 
 fn input_state(state: InputState) -> State {
