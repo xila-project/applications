@@ -95,7 +95,7 @@ impl Session<'_> {
                 if !password.is_valid_for_new_account() {
                     return Err((
                         FailureCode::InvalidRequest,
-                        String::from(t!("errors.password_characters")),
+                        String::from(t!("errors.password_refused")),
                     ));
                 }
                 // Core refuses this when an account exists, also when two

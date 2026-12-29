@@ -45,7 +45,7 @@ out.
 | Flash layout | The `XILA_FLASH_LAYOUT` environment variable of the build |
 | Language | The `EMBEDDED_I18N_LOCALE` environment variable of the build, or `en` |
 | Number of the storage formats | `xila_version::STORAGE_FORMAT`. It belongs to the firmware and not to the volume |
-| Name of the user of the session, after the sign-in | The user of the task. A member of the group `sudo` who signed in with frames has a session of `root` |
+| Name of the user of the session, in the states `Unprivileged` and `Privileged` | The user of the task. A member of the group `sudo` who signed in with frames has a session of `root` |
 | Size and free space of the system volume | The file system, with the `volume_statistics` Cargo feature |
 
 The `volume_statistics` Cargo feature is off by default. It enables the feature
@@ -74,7 +74,7 @@ Before the sign-in, a session has no right. It gives an answer to `Hello`,
 - `CreateFirstAccount` works only when the board has no account. The new account
   is a member of the group `sudo`, and the session is signed in with it. Only a
   success writes a line to the system log. An invalid name, or a password that
-  the login prompt cannot read, gets `InvalidRequest`.
+  is empty or not readable for the login prompt, gets `InvalidRequest`.
 - A member of the group `sudo` has a session of root, as with
   `sudo transfer serve`. Another user has a session with their own identity.
 - `Enable` creates the marker file. Only a member of the group `sudo` can do

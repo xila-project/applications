@@ -20,7 +20,7 @@
     "open_file": "No se puede abrir el archivo",
     "open_streams": "No se pueden abrir los flujos del programa",
     "ownership_path": "No se puede conservar el propietario del archivo: la ruta tiene un enlace o un directorio que root no controla",
-    "password_characters": "El inicio de sesión no puede leer esta contraseña. Use otros caracteres",
+    "password_refused": "La contraseña está vacía, o el inicio de sesión no puede leerla. Use otra contraseña",
     "privilege": "Esta operación requiere ser root o pertenecer al grupo sudo",
     "read_directory": "No se puede leer el directorio",
     "read_file": "No se puede leer el archivo",

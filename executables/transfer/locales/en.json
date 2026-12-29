@@ -20,7 +20,7 @@
     "open_file": "Cannot open the file",
     "open_streams": "Cannot open the streams of the program",
     "ownership_path": "Cannot keep the file owner: the path has a link or a directory that root does not control",
-    "password_characters": "The login prompt cannot read this password. Use other characters",
+    "password_refused": "The password is empty, or the login prompt cannot read it. Use another password",
     "privilege": "This operation requires root or membership in the sudo group",
     "read_directory": "Cannot read the directory",
     "read_file": "Cannot read the file",

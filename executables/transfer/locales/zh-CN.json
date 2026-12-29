@@ -20,7 +20,7 @@
     "open_file": "无法打开文件",
     "open_streams": "无法打开程序的流",
     "ownership_path": "无法保留文件所有者：路径中包含链接或不受 root 控制的目录",
-    "password_characters": "登录提示无法读取此密码。请使用其他字符",
+    "password_refused": "密码为空，或登录提示无法读取。请使用其他密码",
     "privilege": "此操作需要使用 root 账户或加入 sudo 组",
     "read_directory": "无法读取目录",
     "read_file": "无法读取文件",
