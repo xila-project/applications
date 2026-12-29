@@ -1,0 +1,1261 @@
+=== true
+$ help true
+Usage: true
+Return success without output.
+[0]
+$ true --help
+[0]
+$ true --unknown
+[0]
+=== false
+$ help false
+Usage: false
+Return status 1 without output.
+[0]
+$ false --help
+[1]
+$ false --unknown
+[1]
+=== exit
+$ help exit
+Exit the shell.
+
+Usage: exit [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ exit --help
+Exit the shell.
+
+Usage: exit [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ exit --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== poweroff
+$ help poweroff
+Shut Xila down and power off.
+
+Usage: poweroff [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ poweroff --help
+Shut Xila down and power off.
+
+Usage: poweroff [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ poweroff --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== reboot
+$ help reboot
+Shut Xila down and restart.
+
+Usage: reboot [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ reboot --help
+Shut Xila down and restart.
+
+Usage: reboot [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ reboot --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== reset factory-reset
+$ help reset
+Usage: reset --factory
+Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.
+[0]
+$ reset --help
+Usage: reset --factory
+Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.
+[0]
+$ reset --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== cd
+$ help cd
+Change the current directory.
+
+Usage: cd [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ cd --help
+Change the current directory.
+
+Usage: cd [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ cd --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== echo
+$ help echo
+Usage: echo [TEXT]...
+Print text and expand environment variables.
+[0]
+$ echo --help
+--help
+[0]
+$ echo --unknown
+--unknown
+[0]
+=== ls
+$ help ls
+List a directory.
+
+Usage: ls [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -l, --long
+  -h, --help  Print help
+[0]
+$ ls --help
+List a directory.
+
+Usage: ls [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -l, --long
+  -h, --help  Print help
+[0]
+$ ls --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== ln
+$ help ln
+Usage: ln TARGET LINK
+Create a symbolic link.
+[0]
+$ ln --help
+Usage: ln TARGET LINK
+Create a symbolic link.
+[0]
+$ ln --unknown
+Invalid option
+[1]
+=== readlink
+$ help readlink
+Usage: readlink LINK
+Print a symbolic link target.
+[0]
+$ readlink --help
+Usage: readlink LINK
+Print a symbolic link target.
+[0]
+$ readlink --unknown
+Invalid option
+[1]
+=== clear
+$ help clear
+Clear the terminal.
+
+Usage: clear [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ clear --help
+Clear the terminal.
+
+Usage: clear [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ clear --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== crash crash-command
+$ help crash
+List crash reports, show one, export one, or clear reports as an administrator. Show and export select the latest report unless you give a report name.
+
+Usage: crash [OPTIONS] [OPERATION] [REPORT]
+
+Arguments:
+  [OPERATION]  [default: list] [possible values: list, show, export, clear]
+  [REPORT]     Report name or latest
+
+Options:
+      --raw   Export binary bytes. The default export is Base64
+  -h, --help  Print help
+[0]
+$ crash --help
+List crash reports, show one, export one, or clear reports as an administrator. Show and export select the latest report unless you give a report name.
+
+Usage: crash [OPTIONS] [OPERATION] [REPORT]
+
+Arguments:
+  [OPERATION]  [default: list] [possible values: list, show, export, clear]
+  [REPORT]     Report name or latest
+
+Options:
+      --raw   Export binary bytes. The default export is Base64
+  -h, --help  Print help
+[0]
+$ crash --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== cat
+$ help cat
+Usage: cat [FILE]...
+Print file contents.
+[0]
+$ cat --help
+Invalid option
+[1]
+$ cat --unknown
+Invalid option
+[1]
+=== gpio gpio-command
+$ help gpio
+Read or drive a GPIO line under /devices/gpio. ACTION is read (with optional --pull up|down) or write (with LEVEL 0 or 1, held until Control+C or, without terminal-interrupt, until a line of input).
+
+Usage: gpio [OPTIONS] <ACTION> <LINE> [LEVEL]
+
+Arguments:
+  <ACTION>  Action: `read` or `write`
+  <LINE>    Name of the line node in `/devices/gpio`, for example `pin4`
+  [LEVEL]   Output level for `write`: `0` or `1`
+
+Options:
+      --pull <PULL>  Internal pull resistor for `read`: `up` or `down`
+  -h, --help         Print help
+[0]
+$ gpio --help
+Read or drive a GPIO line under /devices/gpio. ACTION is read (with optional --pull up|down) or write (with LEVEL 0 or 1, held until Control+C or, without terminal-interrupt, until a line of input).
+
+Usage: gpio [OPTIONS] <ACTION> <LINE> [LEVEL]
+
+Arguments:
+  <ACTION>  Action: `read` or `write`
+  <LINE>    Name of the line node in `/devices/gpio`, for example `pin4`
+  [LEVEL]   Output level for `write`: `0` or `1`
+
+Options:
+      --pull <PULL>  Internal pull resistor for `read`: `up` or `down`
+  -h, --help         Print help
+[0]
+$ gpio --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== grep file-utilities
+$ help grep
+Usage: grep PATTERN [FILE]...
+Print lines containing the literal pattern; read standard input when no file is given or FILE is -.
+[0]
+$ grep --help
+[1]
+$ grep --unknown
+[1]
+=== stat
+$ help stat
+Show file metadata.
+
+Usage: stat [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ stat --help
+Show file metadata.
+
+Usage: stat [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ stat --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== processes process-control
+$ help processes
+List registered tasks by identifier, user and name. Memory is shown as - because Xila does not track it by task.
+
+Usage: processes [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ processes --help
+List registered tasks by identifier, user and name. Memory is shown as - because Xila does not track it by task.
+
+Usage: processes [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ processes --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== stop process-control
+$ help stop
+Ask a task to terminate, then send Kill after one second if it is still running. Only the owner or root can stop it. A task that never checks for signals cannot stop this way.
+
+Usage: stop [OPTIONS] <IDENTIFIER>
+
+Arguments:
+  <IDENTIFIER>
+
+Options:
+  -h, --help  Print help
+[0]
+$ stop --help
+Ask a task to terminate, then send Kill after one second if it is still running. Only the owner or root can stop it. A task that never checks for signals cannot stop this way.
+
+Usage: stop [OPTIONS] <IDENTIFIER>
+
+Arguments:
+  <IDENTIFIER>
+
+Options:
+  -h, --help  Print help
+[0]
+$ stop --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== mkdir
+$ help mkdir
+Create a directory.
+
+Usage: mkdir [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ mkdir --help
+Create a directory.
+
+Usage: mkdir [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ mkdir --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== export
+$ help export
+Set an environment variable using NAME=VALUE.
+
+Usage: export [OPTIONS] <ARGUMENT>
+
+Arguments:
+  <ARGUMENT>
+
+Options:
+  -h, --help  Print help
+[0]
+$ export --help
+Set an environment variable using NAME=VALUE.
+
+Usage: export [OPTIONS] <ARGUMENT>
+
+Arguments:
+  <ARGUMENT>
+
+Options:
+  -h, --help  Print help
+[0]
+$ export --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== unset
+$ help unset
+Remove an environment variable.
+
+Usage: unset [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+[0]
+$ unset --help
+Remove an environment variable.
+
+Usage: unset [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+[0]
+$ unset --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== rm
+$ help rm
+Remove a file.
+
+Usage: rm [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ rm --help
+Remove a file.
+
+Usage: rm [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ rm --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== rmdir
+$ help rmdir
+Remove a directory.
+
+Usage: rmdir [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ rmdir --help
+Remove a directory.
+
+Usage: rmdir [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ rmdir --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== web_request network
+$ help web_request
+Usage: web_request [-h HEADER] [-m METHOD] [-b BODY] [-f BODY_FILE] URL
+Send an HTTP request.
+[0]
+$ web_request --help
+Invalid option
+[1]
+$ web_request --unknown
+Invalid option
+[1]
+=== dns_resolve network
+$ help dns_resolve
+Resolve a DNS name.
+
+Usage: dns_resolve [OPTIONS] <DOMAIN>
+
+Arguments:
+  <DOMAIN>
+
+Options:
+  -a, --a
+  -A, --aaaa
+  -c, --cname
+  -n, --ns
+  -s, --soa
+  -h, --help   Print help
+[0]
+$ dns_resolve --help
+Resolve a DNS name.
+
+Usage: dns_resolve [OPTIONS] <DOMAIN>
+
+Arguments:
+  <DOMAIN>
+
+Options:
+  -a, --a
+  -A, --aaaa
+  -c, --cname
+  -n, --ns
+  -s, --soa
+  -h, --help   Print help
+[0]
+$ dns_resolve --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== ping network
+$ help ping
+Send ICMP echo requests.
+
+Usage: ping [OPTIONS] <TARGET>
+
+Arguments:
+  <TARGET>
+
+Options:
+  -c, --count <COUNT>      [default: 4]
+  -t, --timeout <TIMEOUT>  [default: 5]
+  -s, --size <SIZE>        [default: 56]
+  -h, --help               Print help
+[0]
+$ ping --help
+Send ICMP echo requests.
+
+Usage: ping [OPTIONS] <TARGET>
+
+Arguments:
+  <TARGET>
+
+Options:
+  -c, --count <COUNT>      [default: 4]
+  -t, --timeout <TIMEOUT>  [default: 5]
+  -s, --size <SIZE>        [default: 56]
+  -h, --help               Print help
+[0]
+$ ping --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== ip static-address
+$ help ip
+Show network addresses or routes. Root can change an interface with address set INTERFACE ADDRESS/PREFIX [gateway ADDRESS] [dns ADDRESS], or address dhcp INTERFACE. Then use address to see the address and route to see the gateway. No command shows the name server or the DHCP state.
+
+Usage: ip [OPTIONS] <COMMAND> [ARGUMENTS]...
+
+Arguments:
+  <COMMAND>
+  [ARGUMENTS]...  The change of an interface, after `address`
+
+Options:
+  -h, --help  Print help
+[0]
+$ ip --help
+Show network addresses or routes. Root can change an interface with address set INTERFACE ADDRESS/PREFIX [gateway ADDRESS] [dns ADDRESS], or address dhcp INTERFACE. Then use address to see the address and route to see the gateway. No command shows the name server or the DHCP state.
+
+Usage: ip [OPTIONS] <COMMAND> [ARGUMENTS]...
+
+Arguments:
+  <COMMAND>
+  [ARGUMENTS]...  The change of an interface, after `address`
+
+Options:
+  -h, --help  Print help
+[0]
+$ ip --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== ip network without static-address
+$ help ip
+Show network addresses or routes.
+
+Usage: ip [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>
+
+Options:
+  -h, --help  Print help
+[0]
+$ ip --help
+Show network addresses or routes.
+
+Usage: ip [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>
+
+Options:
+  -h, --help  Print help
+[0]
+$ ip --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== pwd
+$ help pwd
+Usage: pwd
+Print the current directory.
+[0]
+$ pwd --help
+/
+[0]
+$ pwd --unknown
+/
+[0]
+=== realpath
+$ help realpath
+Usage: realpath PATH...
+Print canonical paths for existing files and directories.
+[0]
+$ realpath --help
+Usage: realpath PATH...
+Print canonical paths for existing files and directories.
+[0]
+$ realpath --unknown
+Invalid option
+[1]
+=== printenv
+$ help printenv
+Print one or all environment variables.
+
+Usage: printenv [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ printenv --help
+Print one or all environment variables.
+
+Usage: printenv [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ printenv --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== which
+$ help which
+Find an executable.
+
+Usage: which [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>
+
+Options:
+  -h, --help  Print help
+[0]
+$ which --help
+Find an executable.
+
+Usage: which [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>
+
+Options:
+  -h, --help  Print help
+[0]
+$ which --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== wc file-utilities
+$ help wc
+Count characters, words and lines.
+
+Usage: wc [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -c, --characters
+  -w, --words
+  -l, --lines
+  -L, --longest-line
+  -h, --help          Print help
+[0]
+$ wc --help
+Count characters, words and lines.
+
+Usage: wc [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -c, --characters
+  -w, --words
+  -l, --lines
+  -L, --longest-line
+  -h, --help          Print help
+[0]
+$ wc --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== head file-utilities
+$ help head
+Print the first lines of a file.
+
+Usage: head [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -n, --lines <LINES>  [default: 10]
+  -h, --help           Print help
+[0]
+$ head --help
+Print the first lines of a file.
+
+Usage: head [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -n, --lines <LINES>  [default: 10]
+  -h, --help           Print help
+[0]
+$ head --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== tail file-utilities
+$ help tail
+Print the last lines of a file.
+
+Usage: tail [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -n, --lines <LINES>  [default: 10]
+  -h, --help           Print help
+[0]
+$ tail --help
+Print the last lines of a file.
+
+Usage: tail [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -n, --lines <LINES>  [default: 10]
+  -h, --help           Print help
+[0]
+$ tail --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== time_zone time-zone-command
+$ help time_zone
+Show the time zone, or set it to a POSIX TZ string (for example CET-1CEST,M3.5.0,M10.5.0/3) or to a zone name that this build has (see -l). Changing the system time zone requires root. Use sudo time_zone VALUE.
+
+Usage: time_zone [OPTIONS] [VALUE]
+
+Arguments:
+  [VALUE]  [default: ""]
+
+Options:
+  -l, --list  List the zone names of this build
+  -h, --help  Print help
+[0]
+$ time_zone --help
+Show the time zone, or set it to a POSIX TZ string (for example CET-1CEST,M3.5.0,M10.5.0/3) or to a zone name that this build has (see -l). Changing the system time zone requires root. Use sudo time_zone VALUE.
+
+Usage: time_zone [OPTIONS] [VALUE]
+
+Arguments:
+  [VALUE]  [default: ""]
+
+Options:
+  -l, --list  List the zone names of this build
+  -h, --help  Print help
+[0]
+$ time_zone --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== wifi wifi-command
+$ help wifi
+Set up Wi-Fi. ACTION is scan (list the networks in range), status (show the connection), connect (join the network NAME and save it) or forget (remove the saved network NAME). connect reads the password from standard input with echo off. For connect and forget, open a root shell with sudo /applications/executables/command_line_shell.
+
+Usage: wifi [OPTIONS] <ACTION> [NAME]
+
+Arguments:
+  <ACTION>
+  [NAME]    The network name, for connect and forget [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ wifi --help
+Set up Wi-Fi. ACTION is scan (list the networks in range), status (show the connection), connect (join the network NAME and save it) or forget (remove the saved network NAME). connect reads the password from standard input with echo off. For connect and forget, open a root shell with sudo /applications/executables/command_line_shell.
+
+Usage: wifi [OPTIONS] <ACTION> [NAME]
+
+Arguments:
+  <ACTION>
+  [NAME]    The network name, for connect and forget [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ wifi --unknown
+Usage: wifi scan, wifi status, wifi connect NAME or wifi forget NAME.
+[1]
+=== mqtt mqtt-command
+$ help mqtt
+Exchange messages with an MQTT broker. ACTION is publish (send MESSAGE to TOPIC) or subscribe (print the messages of the filter TOPIC until you press Enter).
+
+Usage: mqtt [OPTIONS] <ACTION> <HOST> <TOPIC> [MESSAGE]
+
+Arguments:
+  <ACTION>
+  <HOST>
+  <TOPIC>
+  [MESSAGE]  The payload, for publish. Without it, the payload is empty
+
+Options:
+  -p, --port <PORT>                    The port of the broker. The default is 1883, or 8883 with --tls
+  -s, --tls                            Connect with Transport Layer Security
+  -q, --quality <QUALITY>              The quality of service: 0 to 2 [default: 0]
+  -r, --retain                         Ask the broker to keep the message for later subscribers, for publish
+  -c, --count <COUNT>                  Stop after this number of messages, for subscribe
+  -i, --identifier <IDENTIFIER>        The client identifier. By default, the broker selects one [default: ""]
+  -u, --user <USER>                    [default: ""]
+      --password-file <PASSWORD_FILE>  Read the password of the user from the first line of this file
+  -h, --help                           Print help
+[0]
+$ mqtt --help
+Exchange messages with an MQTT broker. ACTION is publish (send MESSAGE to TOPIC) or subscribe (print the messages of the filter TOPIC until you press Enter).
+
+Usage: mqtt [OPTIONS] <ACTION> <HOST> <TOPIC> [MESSAGE]
+
+Arguments:
+  <ACTION>
+  <HOST>
+  <TOPIC>
+  [MESSAGE]  The payload, for publish. Without it, the payload is empty
+
+Options:
+  -p, --port <PORT>                    The port of the broker. The default is 1883, or 8883 with --tls
+  -s, --tls                            Connect with Transport Layer Security
+  -q, --quality <QUALITY>              The quality of service: 0 to 2 [default: 0]
+  -r, --retain                         Ask the broker to keep the message for later subscribers, for publish
+  -c, --count <COUNT>                  Stop after this number of messages, for subscribe
+  -i, --identifier <IDENTIFIER>        The client identifier. By default, the broker selects one [default: ""]
+  -u, --user <USER>                    [default: ""]
+      --password-file <PASSWORD_FILE>  Read the password of the user from the first line of this file
+  -h, --help                           Print help
+[0]
+$ mqtt --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== help
+$ help help
+List commands or show help for a command.
+
+Usage: help [OPTIONS] [COMMAND]
+
+Arguments:
+  [COMMAND]  [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ help --help
+List commands or show help for a command.
+
+Usage: help [OPTIONS] [COMMAND]
+
+Arguments:
+  [COMMAND]  [default: ""]
+
+Options:
+  -h, --help  Print help
+[0]
+$ help --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== tree file-utilities
+$ help tree
+Print a directory tree, including hidden entries. Maximum depth is 32 (the default); -L 0 prints only the root. Paths are limited to 1024 bytes.
+
+Usage: tree [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -L, --level <DEPTH>  [default: 32]
+  -h, --help           Print help
+[0]
+$ tree --help
+Print a directory tree, including hidden entries. Maximum depth is 32 (the default); -L 0 prints only the root. Paths are limited to 1024 bytes.
+
+Usage: tree [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -L, --level <DEPTH>  [default: 32]
+  -h, --help           Print help
+[0]
+$ tree --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== find file-utilities
+$ help find
+Find paths by name or entry kind. Traversal depth is limited to 32 and paths to 1024 bytes.
+
+Usage: find [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -n, --name <NAME>
+  -t, --type <KIND>
+  -d, --max-depth <MAX_DEPTH>  [default: 32]
+  -h, --help                   Print help
+[0]
+$ find --help
+Find paths by name or entry kind. Traversal depth is limited to 32 and paths to 1024 bytes.
+
+Usage: find [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  [default: ""]
+
+Options:
+  -n, --name <NAME>
+  -t, --type <KIND>
+  -d, --max-depth <MAX_DEPTH>  [default: 32]
+  -h, --help                   Print help
+[0]
+$ find --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== mv
+$ help mv
+Rename a file or directory to the destination path. Both paths must be on the same mounted filesystem.
+
+Usage: mv [OPTIONS] <SOURCE> <DESTINATION>
+
+Arguments:
+  <SOURCE>
+  <DESTINATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ mv --help
+Rename a file or directory to the destination path. Both paths must be on the same mounted filesystem.
+
+Usage: mv [OPTIONS] <SOURCE> <DESTINATION>
+
+Arguments:
+  <SOURCE>
+  <DESTINATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ mv --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== cp
+$ help cp
+Copy a file to a destination path or directory.
+
+Usage: cp [OPTIONS] <SOURCE> <DESTINATION>
+
+Arguments:
+  <SOURCE>
+  <DESTINATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ cp --help
+Copy a file to a destination path or directory.
+
+Usage: cp [OPTIONS] <SOURCE> <DESTINATION>
+
+Arguments:
+  <SOURCE>
+  <DESTINATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ cp --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== sleep
+$ help sleep
+Pause for a nonnegative integer duration. Suffixes: ms, s (default), m, h. Fractions and multiple durations are not supported.
+
+Usage: sleep [OPTIONS] <DURATION>
+
+Arguments:
+  <DURATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ sleep --help
+Pause for a nonnegative integer duration. Suffixes: ms, s (default), m, h. Fractions and multiple durations are not supported.
+
+Usage: sleep [OPTIONS] <DURATION>
+
+Arguments:
+  <DURATION>
+
+Options:
+  -h, --help  Print help
+[0]
+$ sleep --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== chmod
+$ help chmod
+Change file or directory permissions. MODE is octal 000-777 (an optional leading zero is accepted). Symbolic modes, special bits and recursion are unsupported.
+
+Usage: chmod [OPTIONS] <MODE> <PATH>
+
+Arguments:
+  <MODE>
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ chmod --help
+Change file or directory permissions. MODE is octal 000-777 (an optional leading zero is accepted). Symbolic modes, special bits and recursion are unsupported.
+
+Usage: chmod [OPTIONS] <MODE> <PATH>
+
+Arguments:
+  <MODE>
+  <PATH>
+
+Options:
+  -h, --help  Print help
+[0]
+$ chmod --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== log log-command
+$ help log
+Print the recent log lines.
+
+Usage: log [OPTIONS]
+
+Options:
+  -f, --follow                         Continue to print new lines until you press Enter
+  -l, --level <LEVEL>                  Print only this level and more severe ones: error, warning, information, debug or trace
+      --levels                         Print the console level and the ring level
+      --console-level <CONSOLE_LEVEL>  Set the console level, as root: off, error, warning, information, debug or trace
+      --ring-level <RING_LEVEL>        Set the ring level, as root. It takes the same values
+      --clear                          Remove the kept lines, as root
+  -h, --help                           Print help
+[0]
+$ log --help
+Print the recent log lines.
+
+Usage: log [OPTIONS]
+
+Options:
+  -f, --follow                         Continue to print new lines until you press Enter
+  -l, --level <LEVEL>                  Print only this level and more severe ones: error, warning, information, debug or trace
+      --levels                         Print the console level and the ring level
+      --console-level <CONSOLE_LEVEL>  Set the console level, as root: off, error, warning, information, debug or trace
+      --ring-level <RING_LEVEL>        Set the ring level, as root. It takes the same values
+      --clear                          Remove the kept lines, as root
+  -h, --help                           Print help
+[0]
+$ log --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== touch
+$ help touch
+Usage: touch FILE...
+Create missing files and update access and modification times.
+[0]
+$ touch --help
+Usage: touch FILE...
+Create missing files and update access and modification times.
+[0]
+$ touch --unknown
+Invalid option
+[1]
+=== date time-commands
+$ help date
+Show the current UTC time, the local time when TZ is set, and the UTC synchronization status; or set UTC as root with --set TIME (ISO 8601 UTC, written back to the real-time clock). Setting the time needs a root login: sudo runs external commands only.
+
+Usage: date [OPTIONS]
+
+Options:
+      --set <SET>  Set UTC from an ISO 8601 UTC time, for example 2026-11-26T12:34:56Z (root only, not earlier than the build date)
+  -h, --help       Print help
+[0]
+$ date --help
+Show the current UTC time, the local time when TZ is set, and the UTC synchronization status; or set UTC as root with --set TIME (ISO 8601 UTC, written back to the real-time clock). Setting the time needs a root login: sudo runs external commands only.
+
+Usage: date [OPTIONS]
+
+Options:
+      --set <SET>  Set UTC from an ISO 8601 UTC time, for example 2026-11-26T12:34:56Z (root only, not earlier than the build date)
+  -h, --help       Print help
+[0]
+$ date --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== real_time_clock time-commands
+$ help real_time_clock
+Show or set the real-time clock (RTC) that stores UTC across resets: show | system_to_clock | clock_to_system (the two set subcommands are root only and need a root login: sudo runs external commands only).
+
+Usage: real_time_clock [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>  The subcommand: `show` prints the UTC time the real-time clock holds; `system_to_clock` sets the clock from the system UTC time (root only); `clock_to_system` sets the system UTC time from the clock (root only)
+
+Options:
+  -h, --help  Print help
+[0]
+$ real_time_clock --help
+Show or set the real-time clock (RTC) that stores UTC across resets: show | system_to_clock | clock_to_system (the two set subcommands are root only and need a root login: sudo runs external commands only).
+
+Usage: real_time_clock [OPTIONS] <COMMAND>
+
+Arguments:
+  <COMMAND>  The subcommand: `show` prints the UTC time the real-time clock holds; `system_to_clock` sets the clock from the system UTC time (root only); `clock_to_system` sets the system UTC time from the clock (root only)
+
+Options:
+  -h, --help  Print help
+[0]
+$ real_time_clock --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== uptime time-commands
+$ help uptime
+Show how long the system has been up.
+
+Usage: uptime [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ uptime --help
+Show how long the system has been up.
+
+Usage: uptime [OPTIONS]
+
+Options:
+  -h, --help  Print help
+[0]
+$ uptime --unknown
+Argument parsing error: unexpected argument '--unknown' found
+[1]
+=== passwd account-commands
+$ help passwd
+Usage: passwd [-l | -S] [NAME]
+Change your password, or with sudo the password of the account NAME.
+-l, --lock    Disable the login and discard the password.
+-S, --status  Print P (password), NP (no password) or L (login disabled).
+[0]
+$ passwd --help
+Usage: passwd [-l | -S] [NAME]
+Change your password, or with sudo the password of the account NAME.
+-l, --lock    Disable the login and discard the password.
+-S, --status  Print P (password), NP (no password) or L (login disabled).
+[0]
+$ passwd --unknown
+Usage: passwd [-l | -S] [NAME]
+Change your password, or with sudo the password of the account NAME.
+-l, --lock    Disable the login and discard the password.
+-S, --status  Print P (password), NP (no password) or L (login disabled).
+[1]
+=== id account-commands
+$ help id
+Usage: id [-u | -g | -G] [-n] [NAME]
+Print the identifiers of the account NAME, or yours.
+-u, --user    Print only the user identifier.
+-g, --group   Print only the identifier of the primary group.
+-G, --groups  Print only the identifiers of all groups.
+-n, --name    With -u, -g or -G, print names.
+[0]
+$ id --help
+Usage: id [-u | -g | -G] [-n] [NAME]
+Print the identifiers of the account NAME, or yours.
+-u, --user    Print only the user identifier.
+-g, --group   Print only the identifier of the primary group.
+-G, --groups  Print only the identifiers of all groups.
+-n, --name    With -u, -g or -G, print names.
+[0]
+$ id --unknown
+Usage: id [-u | -g | -G] [-n] [NAME]
+Print the identifiers of the account NAME, or yours.
+-u, --user    Print only the user identifier.
+-g, --group   Print only the identifier of the primary group.
+-G, --groups  Print only the identifiers of all groups.
+-n, --name    With -u, -g or -G, print names.
+[1]
+=== groups account-commands
+$ help groups
+Usage: groups [NAME]
+Print the groups of the account NAME, or yours.
+[0]
+$ groups --help
+Usage: groups [NAME]
+Print the groups of the account NAME, or yours.
+[0]
+$ groups --unknown
+Usage: groups [NAME]
+Print the groups of the account NAME, or yours.
+[1]
+=== sudo
+$ help sudo
+Usage: sudo [-u USER] COMMAND [ARGUMENT]...
+Run a command as root, or as USER, after entering your password. Only members of the sudo group may use it, from a terminal that can hide the password. External commands must be in /applications/executables. Commands run with a fixed, minimal environment. The time_zone and account built-ins are supported when enabled. WebAssembly guests do not run under sudo.
+[0]
+$ sudo --help
+Usage: sudo [-u USER] COMMAND [ARGUMENT]...
+[1]
+$ sudo --unknown
+Usage: sudo [-u USER] COMMAND [ARGUMENT]...
+[1]

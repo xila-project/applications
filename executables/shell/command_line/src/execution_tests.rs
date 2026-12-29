@@ -4681,6 +4681,79 @@ async fn interrupt_nested_shell(command: &str, marker: &str) {
     assert!(terminal.foreground.lock().unwrap().is_none());
 }
 
+/// Whether the build has the Cargo feature that `listing.txt` names.
+fn is_enabled(feature: &str) -> bool {
+    match feature {
+        "account-commands" => cfg!(feature = "account-commands"),
+        "crash-command" => cfg!(feature = "crash-command"),
+        "factory-reset" => cfg!(feature = "factory-reset"),
+        "file-utilities" => cfg!(feature = "file-utilities"),
+        "gpio-command" => cfg!(feature = "gpio-command"),
+        "log-command" => cfg!(feature = "log-command"),
+        "mqtt-command" => cfg!(feature = "mqtt-command"),
+        "network" => cfg!(feature = "network"),
+        "network without static-address" => {
+            cfg!(all(feature = "network", not(feature = "static-address")))
+        }
+        "process-control" => cfg!(feature = "process-control"),
+        "static-address" => cfg!(feature = "static-address"),
+        "time-commands" => cfg!(feature = "time-commands"),
+        "time-zone-command" => cfg!(feature = "time-zone-command"),
+        "wifi-command" => cfg!(feature = "wifi-command"),
+        _ => panic!("unknown feature {feature}"),
+    }
+}
+
+/// `listing.txt` has the built-in commands in the order of `help`. Each title
+/// has the name and the Cargo feature. The output and the status of three lines
+/// follow.
+#[task::test]
+async fn built_in_commands_match_their_listing() {
+    async fn run(shell: &mut Shell, line: &str) -> String {
+        let mut result = format!("$ {line}\n");
+        let paths = ["/shell-output", "/shell-errors"];
+        let mut lengths = Vec::new();
+        for path in paths {
+            lengths.push(contents(shell, path).await.len());
+        }
+        let status = shell.execute_line(line).await.unwrap();
+        for (path, length) in paths.into_iter().zip(lengths) {
+            result.push_str(&contents(shell, path).await[length..]);
+        }
+        result.push_str(&format!("[{status}]\n"));
+        result
+    }
+
+    let mut shell = shell().await;
+    let help = run(&mut shell, "help").await;
+    let mut names = help.lines().skip(2);
+    for expected in include_str!("listing.txt").split("=== ").skip(1) {
+        let title = expected.lines().next().unwrap();
+        let (name, feature) = title.split_once(' ').unwrap_or((title, ""));
+        if !feature.is_empty() && !is_enabled(feature) {
+            continue;
+        }
+        assert_eq!(names.next(), Some(name));
+        let mut actual = format!("{title}\n");
+        for line in [
+            format!("help {name}"),
+            format!("{name} --help"),
+            format!("{name} --unknown"),
+        ] {
+            actual.push_str(&run(&mut shell, &line).await);
+        }
+        assert_eq!(actual, expected);
+        #[cfg(feature = "completion")]
+        {
+            let completion = shell.complete(name, name.len()).await.unwrap();
+            let matches = completion.matches.visible();
+            assert!(matches.iter().any(|found| found == name), "{name}");
+        }
+    }
+    let end = xila::internationalization::t!("help.available_executables_title");
+    assert_eq!(names.next(), Some(end));
+}
+
 #[cfg(feature = "console-management")]
 #[path = "console_management_tests.rs"]
 mod console_management;
