@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "テキストエディター"
-  },
   "controls": {
     "choose_folder": "フォルダー",
     "new_file": "新規",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "このディレクトリに作業用コピーを作成できませんでした"
   },
   "file_path": {
-    "instructions": "パスを選択して、テキストファイルを作成または開いてください",
     "new_file_default_name": "新しいテキストファイル",
     "picker_instructions": "開く、保存、またはフォルダーを選択してください"
   },

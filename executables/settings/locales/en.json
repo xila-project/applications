@@ -23,9 +23,6 @@
     "apply": "Apply",
     "cancel": "Cancel"
   },
-  "app": {
-    "title": "Settings"
-  },
   "appearance": {
     "colors": {
       "blue": "Blue",

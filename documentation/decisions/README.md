@@ -107,5 +107,6 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0106](0106-share-the-interface-code-of-the-applications.md) | Share the interface code of three applications | Accepted. It supersedes [0016](0016-shared-wasm-response-readers.md) for the validation of the server address. | 2026-12-28 |
 | [0107](0107-give-package-fixed-exit-statuses.md) | Give `package` fixed exit statuses | Accepted | 2026-12-28 |
 | [0108](0108-describe-each-shell-command-in-one-table-entry.md) | Describe each shell command in one table entry | Accepted | 2026-12-29 |
-| [0109](0109-run-the-localization-tools-of-core.md) | Run the localization tools of the locked Core revision | Accepted | 2026-12-29 |
+| [0109](0109-run-the-localization-tools-of-core.md) | Run the localization tools of the locked Core revision | Superseded by 0110 | 2026-12-29 |
+| [0110](0110-check-the-catalogs-with-the-library-command.md) | Check the catalogs with the command of the localization library | Accepted | 2026-12-30 |
 | [0111](0111-give-c-guests-a-header-with-inline-functions.md) | Give C guests a header with inline functions | Accepted | 2026-12-30 |

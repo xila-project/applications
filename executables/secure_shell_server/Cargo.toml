@@ -39,3 +39,9 @@ testing_support = { workspace = true }
 
 [lib]
 name = "secure_shell_server"
+
+[package.metadata.i18n]
+load-path = "locales"
+default-locale = "en"
+fallback = ["en"]
+strict = true

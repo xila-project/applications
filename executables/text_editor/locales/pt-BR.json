@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Editor de texto"
-  },
   "controls": {
     "choose_folder": "Pasta",
     "new_file": "Novo",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "Não foi possível criar uma cópia de trabalho neste diretório"
   },
   "file_path": {
-    "instructions": "Escolha um caminho e crie ou abra um arquivo de texto",
     "new_file_default_name": "Novo arquivo de texto",
     "picker_instructions": "Escolha Abrir, Salvar ou Pasta para procurar arquivos"
   },

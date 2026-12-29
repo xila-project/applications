@@ -283,8 +283,8 @@ run = "bash .ci-core-fonts/tools/localization/fetch-japanese-font.sh"
 
 [tasks."localization:lint"]
 tools.node = "{{ vars.node_version }}"
-# The task reads the tools of Core from the checkout that Cargo makes.
 tools.rust = { version = "{{ vars.rust_version }}", profile = "minimal" }
+tools."cargo:embedded-i18n-cli" = "{{ vars.embedded_i18n_version }}"
 
 [tasks."ci:lint-workflows"]
 tools."aqua:rhysd/actionlint" = "{{ vars.actionlint_version }}"

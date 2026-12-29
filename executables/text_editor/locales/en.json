@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Text Editor"
-  },
   "controls": {
     "choose_folder": "Folder",
     "new_file": "New",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "Could not create a working copy in this directory"
   },
   "file_path": {
-    "instructions": "Choose a path, then create or open a text file",
     "new_file_default_name": "New text file",
     "picker_instructions": "Choose Open, Save, or Folder to browse files"
   },

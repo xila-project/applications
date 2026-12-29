@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Editor di testo"
-  },
   "controls": {
     "choose_folder": "Cartella",
     "new_file": "Nuovo",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "Impossibile creare una copia di lavoro in questa directory"
   },
   "file_path": {
-    "instructions": "Scegli un percorso, quindi crea o apri un file di testo",
     "new_file_default_name": "Nuovo file di testo",
     "picker_instructions": "Scegli Apri, Salva o Cartella per esplorare i file"
   },

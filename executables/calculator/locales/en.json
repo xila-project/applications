@@ -1,8 +1,6 @@
 {
   "angle_mode": {
-    "degrees_indicator": " [DEG]",
-    "radians": "RAD",
-    "radians_indicator": " [RAD]"
+    "degrees_indicator": " [DEG]"
   },
   "controls": {
     "clear": "Clear"

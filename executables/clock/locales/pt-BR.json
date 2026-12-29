@@ -1,12 +1,8 @@
 {
   "alarm": {
     "controls": {
-      "decrement_hour": "Hora -",
-      "decrement_minute": "Minuto -",
       "delete": "Excluir",
       "disable": "Desativar",
-      "increment_hour": "Hora +",
-      "increment_minute": "Minuto +",
       "save_and_enable": "Salvar e ativar"
     },
     "instructions": {
@@ -74,10 +70,6 @@
   "timer": {
     "controls": {
       "cancel": "Cancelar",
-      "decrement_minute": "Minuto -",
-      "decrement_second": "Segundo -",
-      "increment_minute": "Minuto +",
-      "increment_second": "Segundo +",
       "restart": "Reiniciar",
       "start": "Iniciar",
       "toggle_pause": "Pausar / retomar"

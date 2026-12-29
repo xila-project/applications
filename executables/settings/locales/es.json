@@ -23,9 +23,6 @@
     "apply": "Aplicar",
     "cancel": "Cancelar"
   },
-  "app": {
-    "title": "Configuración"
-  },
   "appearance": {
     "colors": {
       "blue": "Azul",

@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "Éditeur de texte"
-  },
   "controls": {
     "choose_folder": "Dossier",
     "new_file": "Nouveau",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "Impossible de créer une copie de travail dans ce dossier"
   },
   "file_path": {
-    "instructions": "Choisissez un chemin, puis créez ou ouvrez un fichier texte",
     "new_file_default_name": "Nouveau fichier texte",
     "picker_instructions": "Choisissez Ouvrir, Enregistrer ou Dossier pour parcourir les fichiers"
   },

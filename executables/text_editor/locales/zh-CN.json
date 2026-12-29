@@ -1,7 +1,4 @@
 {
-  "app": {
-    "title": "文本编辑器"
-  },
   "controls": {
     "choose_folder": "文件夹",
     "new_file": "新建",
@@ -20,7 +17,6 @@
     "working_copy_creation_failed": "无法在此目录中创建工作副本"
   },
   "file_path": {
-    "instructions": "请选择路径，然后新建或打开文本文件",
     "new_file_default_name": "新建文本文件",
     "picker_instructions": "选择打开、保存或文件夹来浏览文件"
   },

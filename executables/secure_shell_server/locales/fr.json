@@ -4,14 +4,14 @@
     "root_required": "Exécutez cette commande en tant que root"
   },
   "help": {
-    "usage": "Utilisation : secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Accepter les connexions (root uniquement).\nenable passwords   Accepter aussi les mots de passe (root uniquement).\ndisable            Refuser les nouvelles connexions (root uniquement).\ndisable --now      Fermer aussi les sessions ouvertes (root uniquement).\ndisable passwords  Accepter seulement les clés (root uniquement).\nstatus             Afficher les réglages.\nfingerprint        Afficher l’empreinte de la clé d’hôte (root uniquement).\nrenew-host-key     Remplacer la clé d’hôte (root uniquement)."
+    "usage": "Utilisation : secure_shell enable [passwords] | disable [passwords | --now] | status | fingerprint | renew-host-key\nenable             Accepter les connexions (root uniquement).\nenable passwords   Accepter aussi les mots de passe (root uniquement).\ndisable            Refuser les nouvelles connexions (root uniquement).\ndisable --now      Fermer aussi les sessions ouvertes (root uniquement).\ndisable passwords  Accepter seulement les clés (root uniquement).\nstatus             Afficher les réglages.\nfingerprint        Afficher l’empreinte de la clé d’hôte (root uniquement).\nrenew-host-key     Remplacer la clé d’hôte (root uniquement)."
   },
   "status": {
     "disabled": "désactivé",
     "enabled": "activé",
     "not_accepting": "activé, mais il n’accepte aucune connexion pour le moment",
     "not_running": "activé, mais il ne fonctionne pas sur cet appareil",
-    "passwords": "Mots de passe : {state}",
-    "server": "Serveur : {state}"
+    "passwords": "Mots de passe : {state}",
+    "server": "Serveur : {state}"
   }
 }
