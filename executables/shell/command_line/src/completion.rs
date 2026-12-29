@@ -8,7 +8,7 @@ use xila::{
 
 use crate::{
     Shell,
-    commands::BUILTINS,
+    commands::{BUILTINS, paths::join_path},
     resolver::{self, check_executable},
     tokenizer::{self, Kind as TokenKind, Segment, Segments},
 };
@@ -299,14 +299,9 @@ impl Shell {
                 }
             }
         } else {
-            let path = Path::from_str(parent);
-            if path.is_absolute() {
-                search.scan(path, true).await;
-            } else if parent.is_empty() {
-                search.scan(&self.current_directory, true).await;
-            } else if let Some(path) = self.current_directory.clone().join(path) {
-                search.scan(&path, true).await;
-            }
+            search
+                .scan(&join_path(&self.current_directory, parent), true)
+                .await;
         }
     }
 }

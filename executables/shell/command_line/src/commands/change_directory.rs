@@ -16,7 +16,7 @@ pub(super) async fn execute<'a>(
 ) -> Result<(), crate::Error<'a>> {
     let ChangeDirectoryArguments { path } = ChangeDirectoryArguments::parse(options)?;
 
-    let current_directory = join_canonical_path(context.current_directory(), path)?;
+    let current_directory = join_canonical_path(context.current_directory(), path);
 
     ensure_directory_exists(context, &current_directory).await?;
 

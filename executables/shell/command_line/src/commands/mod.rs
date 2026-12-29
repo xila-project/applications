@@ -36,7 +36,7 @@ mod log;
 #[cfg(feature = "mqtt-command")]
 pub(crate) mod mqtt;
 mod mv;
-mod paths;
+pub(crate) mod paths;
 #[cfg(feature = "network")]
 mod ping;
 mod power;
@@ -511,6 +511,7 @@ mod tests {
     use xila::task;
 
     const FILE_UTILITIES: [&str; 6] = ["find", "grep", "head", "tail", "tree", "wc"];
+    const NETWORK_COMMANDS: [&str; 4] = ["web_request", "dns_resolve", "ping", "ip"];
 
     #[derive(Default)]
     pub(super) struct HelpContext {
@@ -799,13 +800,14 @@ mod tests {
     }
 
     #[test]
-    fn file_utilities_follow_their_feature() {
-        for name in FILE_UTILITIES {
-            assert_eq!(
-                Builtin::find(name).is_some(),
-                cfg!(feature = "file-utilities"),
-                "{name}"
-            );
+    fn optional_commands_follow_their_feature() {
+        for (names, enabled) in [
+            (&FILE_UTILITIES[..], cfg!(feature = "file-utilities")),
+            (&NETWORK_COMMANDS[..], cfg!(feature = "network")),
+        ] {
+            for name in names {
+                assert_eq!(Builtin::find(name).is_some(), enabled, "{name}");
+            }
         }
     }
 }

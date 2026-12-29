@@ -52,7 +52,7 @@ pub(super) async fn execute<'a>(
     options: &mut getargs::Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), crate::Error<'a>> {
     let HeadArguments { path, lines } = HeadArguments::parse(options)?;
-    let path = join_path(context.current_directory(), path)?;
+    let path = join_path(context.current_directory(), path);
 
     let file = File::open(
         context.executable_context().virtual_file_system,

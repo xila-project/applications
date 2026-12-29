@@ -90,7 +90,7 @@ pub(super) async fn execute<'a>(
     options: &mut Options<&'a str, impl Iterator<Item = &'a str>>,
 ) -> Result<(), crate::Error<'a>> {
     let StatisticsArguments { path } = StatisticsArguments::parse(options)?;
-    let path = join_path(context.current_directory(), path)?;
+    let path = join_path(context.current_directory(), path);
 
     let statistics = context
         .executable_context()

@@ -102,7 +102,7 @@ pub(super) async fn execute<'a>(
                 .map_err(Error::FailedToReadFile)?;
             search_reader(context, pattern.as_bytes(), &mut input, &mut matched).await?;
         } else {
-            let path = join_path(context.current_directory(), argument)?;
+            let path = join_path(context.current_directory(), argument);
             search_file(context, &path, pattern.as_bytes(), &mut matched).await?;
         }
     }

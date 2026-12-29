@@ -142,7 +142,7 @@ pub(super) async fn execute<'a>(
     let counts = if arguments.path.is_empty() || arguments.path == "-" {
         count_file(context.standard().input()).await?
     } else {
-        let path = join_path(context.current_directory(), arguments.path)?;
+        let path = join_path(context.current_directory(), arguments.path);
         let mut file = File::open(
             context.executable_context().virtual_file_system,
             context.task_id(),

@@ -47,7 +47,7 @@ pub(super) async fn execute<'a>(
         if argument == "-" {
             copy_input(context).await?;
         } else {
-            let path = join_path(context.current_directory(), argument)?;
+            let path = join_path(context.current_directory(), argument);
             read_file_and_write(context, &path).await?;
         }
     }

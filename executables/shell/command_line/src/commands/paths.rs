@@ -10,22 +10,19 @@ use crate::{Error, Result};
 pub(super) const MAX_PATH_BYTES: usize = 1024;
 
 /// Join a relative path to `base`. An absolute path stays as it is.
-pub(super) fn join_path(base: &Path, path: &str) -> Result<PathOwned> {
+pub(crate) fn join_path(base: &Path, path: &str) -> PathOwned {
+    // `Path::join` refuses only an absolute path.
     let path = Path::from_str(path);
-    if path.is_absolute() {
-        Ok(path.to_owned())
-    } else {
-        base.join(path).ok_or(Error::FailedToJoinPath)
-    }
+    base.join(path).unwrap_or_else(|| path.to_owned())
 }
 
 /// `join_path`, then remove `.` and `..` from a path that was relative.
-pub(super) fn join_canonical_path(base: &Path, path: &str) -> Result<PathOwned> {
-    let joined = join_path(base, path)?;
+pub(super) fn join_canonical_path(base: &Path, path: &str) -> PathOwned {
+    let joined = join_path(base, path);
     if Path::from_str(path).is_absolute() {
-        Ok(joined)
+        joined
     } else {
-        Ok(joined.canonicalize())
+        joined.canonicalize()
     }
 }
 
@@ -34,7 +31,7 @@ pub(super) fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {
     if !Path::from_str(path).is_valid() {
         return Err(Error::InvalidPath);
     }
-    join_canonical_path(base, path)
+    Ok(join_canonical_path(base, path))
 }
 
 /// `resolve_path` that also removes `.` and `..` from an absolute path, and
@@ -66,8 +63,8 @@ mod tests {
             ("docs", "/home/user/docs", "/home/user/docs"),
             ("../a/./b", "/home/user/../a/./b", "/home/a/b"),
         ] {
-            assert_eq!(join_path(BASE, path).unwrap().as_str(), joined);
-            assert_eq!(join_canonical_path(BASE, path).unwrap().as_str(), canonical);
+            assert_eq!(join_path(BASE, path).as_str(), joined);
+            assert_eq!(join_canonical_path(BASE, path).as_str(), canonical);
             assert_eq!(resolve_path(BASE, path).unwrap().as_str(), canonical);
         }
     }
@@ -75,15 +72,18 @@ mod tests {
     #[test]
     fn an_absolute_path_stays_as_it_is() {
         for path in ["/tmp", "/tmp/../var"] {
-            assert_eq!(join_path(BASE, path).unwrap().as_str(), path);
-            assert_eq!(join_canonical_path(BASE, path).unwrap().as_str(), path);
+            assert_eq!(join_path(BASE, path).as_str(), path);
+            assert_eq!(join_canonical_path(BASE, path).as_str(), path);
             assert_eq!(resolve_path(BASE, path).unwrap().as_str(), path);
         }
     }
 
     #[test]
     fn only_resolve_path_refuses_a_character() {
-        assert!(join_canonical_path(BASE, "bad path").is_ok());
+        assert_eq!(
+            join_canonical_path(BASE, "bad path").as_str(),
+            "/home/user/bad path"
+        );
         assert!(matches!(
             resolve_path(BASE, "bad path"),
             Err(Error::InvalidPath)

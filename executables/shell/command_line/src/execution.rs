@@ -1,6 +1,6 @@
 use crate::{
     Error, Result, Shell, ShellCommandContext,
-    commands::{Arguments, Builtin, Options, Run, dispatch},
+    commands::{Arguments, Builtin, Options, Run, dispatch, paths::join_path},
     parser, resolver,
     tokenizer::{Kind, Segment, Segments, SyntaxError, Token},
 };
@@ -12,7 +12,7 @@ use alloc::{
 };
 use xila::{
     executable::Standard,
-    file_system::{AccessFlags, CreateFlags, Flags, Path, StateFlags},
+    file_system::{AccessFlags, CreateFlags, Flags, StateFlags},
     virtual_file_system::File,
 };
 
@@ -434,14 +434,7 @@ impl Shell {
             if path.is_empty() {
                 return Err(Error::InvalidPath);
             }
-            let path = if Path::from_str(&path).is_absolute() {
-                Path::from_str(&path).to_owned()
-            } else {
-                self.current_directory
-                    .clone()
-                    .join(Path::from_str(&path))
-                    .ok_or(Error::InvalidPath)?
-            };
+            let path = join_path(&self.current_directory, &path);
             let flags = match token.kind {
                 Kind::Input => AccessFlags::Read.into(),
                 Kind::Append | Kind::ErrorAppend => Flags::new(

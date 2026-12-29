@@ -456,7 +456,7 @@ async fn wrong_arguments_print_the_usage() {
         assert_ne!(shell.execute_line(line).await.unwrap(), 0, "{line}");
     }
     let errors = contents(&shell, "/shell-errors").await;
-    assert!(errors.matches("Usage: wifi scan").count() >= 2, "{errors}");
+    assert_eq!(errors.matches("Usage: wifi scan").count(), 4, "{errors}");
     // A password never comes from an argument.
     assert_ne!(shell.execute_line("wifi connect x y").await.unwrap(), 0);
 }

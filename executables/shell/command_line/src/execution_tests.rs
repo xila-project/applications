@@ -2480,7 +2480,7 @@ async fn sudo_shell_with(
             .set_environment_variable(task, variable, value)
             .unwrap();
     }
-    shell.current_directory = Path::from_str("/sudo_paths").to_owned();
+    shell.current_directory = xila::file_system::Path::from_str("/sudo_paths").to_owned();
     manager.set_user(task, user).unwrap();
     manager.set_group(task, group).unwrap();
     (shell, state, user, group)
@@ -4723,7 +4723,7 @@ async fn each_built_in_command_has_a_help_and_a_completion() {
         }
         for line in lines {
             let help = output(&mut shell, &line).await;
-            assert!(help.starts_with("Usage: ") || help.contains("\n\nUsage: "));
+            assert!(help.contains(&format!("Usage: {name}")), "{line}");
             // `reset` has a translated help.
             assert!(
                 name == "reset" || help == format!("{}\n", builtin.help),
