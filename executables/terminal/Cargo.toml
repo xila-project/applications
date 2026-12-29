@@ -14,7 +14,7 @@ embassy-sync = { workspace = true }
 embedded-i18n = { workspace = true }
 portable-atomic = { workspace = true }
 portable-atomic-util = { workspace = true }
-xila = { workspace = true, default-features = true, features = ["graphics"] }
+xila = { workspace = true, default-features = false, features = ["graphics"] }
 
 [features]
 # A Stop button in the window interrupts the command that runs, as Control+C
