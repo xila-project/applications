@@ -51,53 +51,29 @@ pub(super) fn resolution_failure<'a>(
 ) -> impl Display + 'a {
     fmt::from_fn(move |formatter| match error {
         ResolveError::NameTooLong => {
-            write!(
-                formatter,
-                "{}",
-                t!("dns.errors.domain_name_too_long", arg0 = domain)
-            )
+            t!("dns.errors.domain_name_too_long", arg0 = domain).fmt(formatter)
         }
         ResolveError::InvalidName => {
-            write!(
-                formatter,
-                "{}",
-                t!("dns.errors.invalid_domain_name", arg0 = domain)
-            )
+            t!("dns.errors.invalid_domain_name", arg0 = domain).fmt(formatter)
         }
         ResolveError::NoQuerySlots => {
-            write!(
-                formatter,
-                "{}",
-                t!("dns.errors.no_free_query_slot", arg0 = domain)
-            )
+            t!("dns.errors.no_free_query_slot", arg0 = domain).fmt(formatter)
         }
         ResolveError::NoInterface | ResolveError::NetworkDown => {
-            write!(
-                formatter,
-                "{}",
-                t!("dns.errors.no_network_interface", arg0 = domain)
-            )
+            t!("dns.errors.no_network_interface", arg0 = domain).fmt(formatter)
         }
-        ResolveError::NoAnswer => {
-            write!(
-                formatter,
-                "{}",
-                t!(
-                    "dns.status.no_records_found",
-                    arg0 = record_kind,
-                    arg1 = domain
-                )
-            )
-        }
-        _ => write!(
-            formatter,
-            "{}",
-            t!(
-                "dns.errors.resolution_failed",
-                arg0 = record_kind,
-                arg1 = domain
-            )
-        ),
+        ResolveError::NoAnswer => t!(
+            "dns.status.no_records_found",
+            arg0 = record_kind,
+            arg1 = domain
+        )
+        .fmt(formatter),
+        _ => t!(
+            "dns.errors.resolution_failed",
+            arg0 = record_kind,
+            arg1 = domain
+        )
+        .fmt(formatter),
     })
 }
 

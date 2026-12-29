@@ -55,41 +55,19 @@ impl From<graphics::Error> for Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Self::Graphics(error) => {
-                write!(formatter, "{}", t!("errors.graphics", arg0 = error))
-            }
-            Self::FailedToCreateObject => {
-                write!(formatter, "{}", t!("errors.failed_to_create_object"))
-            }
-            Self::Utf8(error) => {
-                write!(formatter, "{}", t!("errors.utf_8", arg0 = error))
-            }
+            Self::Graphics(error) => t!("errors.graphics", arg0 = error).fmt(f),
+            Self::FailedToCreateObject => f.write_str(t!("errors.failed_to_create_object")),
+            Self::Utf8(error) => t!("errors.utf_8", arg0 = error).fmt(f),
             Self::FailedToMountDevice(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_mount_device", arg0 = error)
-                )
+                t!("errors.failed_to_mount_device", arg0 = error).fmt(f)
             }
             Self::FailedToGetTaskIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_task_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_task_identifier", arg0 = error).fmt(f)
             }
-            Self::FailedToExecute(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_execute", arg0 = error)
-                )
-            }
-            Self::WouldBlock => {
-                write!(formatter, "{}", t!("errors.resource_busy"))
-            }
+            Self::FailedToExecute(error) => t!("errors.failed_to_execute", arg0 = error).fmt(f),
+            Self::WouldBlock => f.write_str(t!("errors.resource_busy")),
         }
     }
 }

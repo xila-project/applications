@@ -82,86 +82,36 @@ impl From<WriteFmtError<Infallible>> for Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Error::Graphics(error) => {
-                write!(formatter, "{}", t!("errors.graphics_error", arg0 = error))
-            }
+            Error::Graphics(error) => t!("errors.graphics_error", arg0 = error).fmt(f),
             Error::VirtualFileSystem(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.virtual_file_system_error", arg0 = error)
-                )
+                t!("errors.virtual_file_system_error", arg0 = error).fmt(f)
             }
-            Error::FailedToCreateObject => {
-                write!(formatter, "{}", t!("errors.failed_to_create_object"))
-            }
-            Error::FailedToGetChild => {
-                write!(formatter, "{}", t!("errors.failed_to_get_child_object"))
-            }
+            Error::FailedToCreateObject => f.write_str(t!("errors.failed_to_create_object")),
+            Error::FailedToGetChild => f.write_str(t!("errors.failed_to_get_child_object")),
             Error::FailedToSetEnvironmentVariable(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_environment_variable", arg0 = error)
-                )
+                t!("errors.failed_to_set_environment_variable", arg0 = error).fmt(f)
             }
-            Error::InvalidUtf8(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.invalid_utf_8_string", arg0 = error)
-                )
-            }
+            Error::InvalidUtf8(error) => t!("errors.invalid_utf_8_string", arg0 = error).fmt(f),
             Error::FailedToSetTaskUser(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_set_task_user", arg0 = error)
-                )
+                t!("errors.failed_to_set_task_user", arg0 = error).fmt(f)
             }
             Error::FailedToGetCurrentTaskIdentifier(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_get_current_task_identifier", arg0 = error)
-                )
+                t!("errors.failed_to_get_current_task_identifier", arg0 = error).fmt(f)
             }
             Error::FailedToReadDirectory(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_read_directory", arg0 = error)
-                )
+                t!("errors.failed_to_read_directory", arg0 = error).fmt(f)
             }
             Error::FailedToOpenStandardFile(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.failed_to_open_standard_file", arg0 = error)
-                )
+                t!("errors.failed_to_open_standard_file", arg0 = error).fmt(f)
             }
             Error::NullCharacterInString(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.null_character_in_string", arg0 = error)
-                )
+                t!("errors.null_character_in_string", arg0 = error).fmt(f)
             }
-            Error::FailedToCreateUiElement => {
-                write!(formatter, "{}", t!("errors.failed_to_create_ui_element"))
-            }
-            Error::Authentication(error) => {
-                write!(
-                    formatter,
-                    "{}",
-                    t!("errors.authentication_failed", arg0 = error)
-                )
-            }
-            Error::FormattingError => {
-                write!(formatter, "{}", t!("errors.formatting_error"))
-            }
+            Error::FailedToCreateUiElement => f.write_str(t!("errors.failed_to_create_ui_element")),
+            Error::Authentication(error) => t!("errors.authentication_failed", arg0 = error).fmt(f),
+            Error::FormattingError => f.write_str(t!("errors.formatting_error")),
         }
     }
 }
