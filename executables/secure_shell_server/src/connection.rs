@@ -599,17 +599,23 @@ async fn serve_request(
 /// End the connection after a limit of time.
 ///
 /// It counts seconds: when other work stops the device for a longer time, the
-/// server reads the bytes that wait before the limit ends.
-async fn limit(allowance: &Allowance, active: &Cell<bool>) {
-    for second in 0..SIGN_IN_LIMIT {
-        let late = second >= KEY_EXCHANGE_LIMIT && !allowance.has_exchanged();
+/// server reads the bytes that wait before the limit ends. The tests have a
+/// shorter `second`.
+async fn limit(allowance: &Allowance, active: &Cell<bool>, second: Duration) {
+    for count in 0..SIGN_IN_LIMIT {
+        let late = count >= KEY_EXCHANGE_LIMIT && !allowance.has_exchanged();
         if allowance.is_signed_in() || late {
             break;
         }
-        Manager::sleep(Duration::from_secs(1)).await;
+        Manager::sleep(second).await;
     }
     if !allowance.is_signed_in() {
-        log::warning!("SSH: no sign-in in time");
+        let missing = if allowance.has_exchanged() {
+            "sign-in"
+        } else {
+            "key exchange"
+        };
+        log::warning!("SSH: no {missing} in time");
         return;
     }
     loop {
@@ -683,7 +689,7 @@ pub(crate) async fn serve(
             protocol.run(&mut reader, &mut writer),
             answers,
             session,
-            limit(&allowance, &active),
+            limit(&allowance, &active, Duration::from_secs(1)),
         )
         .await;
     })
@@ -771,16 +777,36 @@ mod tests {
 
     #[task::test]
     async fn a_stall_of_the_device_does_not_end_a_sign_in() {
+        let second = Duration::from_millis(20);
         let (allowance, active) = (Allowance::new(), Cell::new(false));
         let stall = async {
-            Manager::sleep(Duration::from_millis(100)).await;
-            std::thread::sleep(Duration::from_secs(u64::from(KEY_EXCHANGE_LIMIT)));
+            Manager::sleep(second / 10).await;
+            std::thread::sleep(second * u32::from(KEY_EXCHANGE_LIMIT));
             // The server needs some time to read the bytes that waited.
-            Manager::sleep(Duration::from_millis(200)).await;
+            Manager::sleep(second / 5).await;
             allowance.exchange_keys().unwrap();
-            Manager::sleep(Duration::from_millis(1500)).await;
+            Manager::sleep(second * u32::from(KEY_EXCHANGE_LIMIT)).await;
         };
-        let first = select(limit(&allowance, &active), stall).await;
+        let first = select(limit(&allowance, &active, second), stall).await;
         assert!(matches!(first, Either::Second(())));
+    }
+
+    #[task::test]
+    async fn each_step_of_the_sign_in_has_its_limit() {
+        let second = Duration::from_millis(5);
+        let active = Cell::new(false);
+        let (silent, exchanged, signed_in) = (Allowance::new(), Allowance::new(), Allowance::new());
+        exchanged.exchange_keys().unwrap();
+        signed_in.sign_in();
+        let start = std::time::Instant::now();
+        let mut others = core::pin::pin!(select(
+            limit(&exchanged, &active, second),
+            limit(&signed_in, &active, second),
+        ));
+        let first = select(limit(&silent, &active, second), others.as_mut()).await;
+        assert!(matches!(first, Either::First(())));
+        assert!(start.elapsed() >= second * u32::from(KEY_EXCHANGE_LIMIT));
+        assert!(matches!(others.await, Either::First(())));
+        assert!(start.elapsed() >= second * u32::from(SIGN_IN_LIMIT));
     }
 }

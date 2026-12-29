@@ -71,9 +71,16 @@ is the choice.
   10 ms in the network, a session then sends 21 KB each second and receives 27 KB.
   Buffers of 1,536 bytes give about 40 KB each second, and cost 1 KB more for each
   socket. `SOCKET_CAPACITY` in `server.rs` is the only value to change.
-- **Time.** 5 seconds to the key proposal of the client, 30 seconds to the
+- **Time.** 15 seconds to the key proposal of the client, 60 seconds to the
   sign-in. The first limit does not include the answer to the key of the host,
-  because OpenSSH asks its user about an unknown key at that point. The server reads
+  because OpenSSH asks its user about an unknown key at that point. The device
+  sends a lost packet again after 1, 2 and 4 seconds. With a limit of 5 seconds
+  and about 7 % of lost packets, the WT32-SC01 Plus ended 1 of 10 connections after
+  5.3 seconds; a key exchange without a loss takes 0.07 to 0.17 seconds. A client
+  that waits gives way to a new one, except in two cases, which end after 60
+  seconds at the latest: a client from a known address keeps its place, and a
+  second client with the same address is refused. The 120 seconds of the OpenSSH
+  server would make an owner who lost the link wait too long. The server reads
   the bytes that wait before it ends a sign-in, so that a stall of the device does
   not refuse a client. A client that
   signed in has 30 seconds to ask for a shell or a command.
