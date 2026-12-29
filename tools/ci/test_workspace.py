@@ -65,7 +65,8 @@ class ApplicationPolicy(unittest.TestCase):
             cargo = manifest(f'executables/{app}/Cargo.toml')
             wasm = cargo['target']['cfg(target_arch = "wasm32")']['dependencies']['wasm']
             self.assertFalse(wasm['default-features'])
-            self.assertTrue({'guest', 'graphics', 'memory_32'} <= set(wasm['features']))
+            self.assertTrue({'graphics', 'memory_32'} <= set(wasm['features']))
+            self.assertFalse({'guest', 'control'}.isdisjoint(wasm['features']))
             self.assertTrue({'engine_wasmi', 'engine_wamr'}.isdisjoint(wasm['features']))
 
     def test_xila_git_sources_track_main_and_platforms_are_dev_only(self):

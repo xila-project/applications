@@ -38,11 +38,14 @@ wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "
 ] }
 
 [features]
-guest = ["dep:file_system"]
+guest = []
+# `wasm::control`: the control commands of the device nodes. It is a feature of
+# its own because the contracts of the commands are in Core crates.
+control = ["guest", "dep:file_system"]
 # The MQTT client of the guest API (`wasm::mqtt`).
 mqtt = ["guest", "dep:mqtt_frames"]
 # The TCP client of the guest API (`wasm::tcp`).
-tcp = ["guest", "dep:device"]
+tcp = ["control", "dep:device"]
 c_bindings = [
   "guest",
   "graphics",

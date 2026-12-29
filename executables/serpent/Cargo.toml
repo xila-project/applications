@@ -18,7 +18,7 @@ embedded-i18n = { workspace = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 device = { workspace = true }
 wasm = { workspace = true, default-features = false, features = [
-  "guest",
+  "control",
   "graphics",
   "memory_32",
 ] }
