@@ -254,6 +254,9 @@ impl Display for Error<'_> {
             #[cfg(feature = "console-management")]
             Error::ConsoleManagement(_) => Ok(()),
             Error::AuthenticationWait => f.write_str(t!("errors.authentication_wait")),
+            Error::AuthenticationFailed(authentication::Error::InvalidPassword) => {
+                f.write_str(t!("errors.wrong_name_or_password"))
+            }
             Error::AuthenticationFailed(error) => {
                 t!("errors.authentication_failed", arg0 = error).fmt(f)
             }

@@ -321,7 +321,27 @@ async fn authenticate(
     if clears_failures(sets_password, &result) {
         attempt.record_success();
     }
-    result.map_err(LoginError::Authentication)
+    result.map_err(|error| LoginError::Authentication(refusal(error)))
+}
+
+/// The error to show for a sign-in that Core refused with `error`.
+///
+/// Each cause that depends on the name, the password or the account gives
+/// [`authentication::Error::InvalidPassword`], and the shells show one message for it. The other
+/// causes stay: another password does not repair the storage or a damaged record, and the user of an
+/// account without a password must set one.
+pub fn refusal(error: authentication::Error) -> authentication::Error {
+    use authentication::Error;
+    match error {
+        Error::InvalidPassword
+        | Error::LoginDisabled
+        | Error::FailedToGetUserFilePath
+        | Error::FailedToOpenUserFile(io_error::Kind::NotFound)
+        | Error::FailedToGetUserIdentifier(users::Error::InvalidUserIdentifier) => {
+            Error::InvalidPassword
+        }
+        error => error,
+    }
 }
 
 fn clears_failures(sets_password: bool, result: &authentication::Result<UserIdentifier>) -> bool {

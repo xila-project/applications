@@ -3176,6 +3176,51 @@ async fn sudo_aborts_when_input_ends_during_the_prompt() {
     );
 }
 
+#[cfg(feature = "account-commands")]
+#[task::test]
+async fn a_failed_sign_in_has_one_message_and_one_status() {
+    let input = b"absent\nwrong\none_message\nwrong\none_message\nsecret\nsecret\n";
+    let (mut shell, _, user, group) = sudo_shell("one_message", false, input).await;
+    let context = shell.context;
+    become_root(&shell);
+
+    let mut failures = Vec::new();
+    // An absent account, a wrong password, then an account that cannot log in.
+    for is_disabled in [false, false, true] {
+        if is_disabled {
+            let authentication_context = xila::authentication::Context {
+                virtual_file_system: context.virtual_file_system,
+                task_manager: context.task_manager,
+                users_manager: context.users_manager,
+                task: shell.task,
+            };
+            xila::authentication::management::disable_login(&authentication_context, "one_message")
+                .await
+                .unwrap();
+        }
+        let Err(error) = shell.authenticate().await else {
+            panic!("the login must fail");
+        };
+        failures.push((error.to_string(), error.get_discriminant()));
+    }
+    assert!(failures.iter().all(|failure| *failure == failures[0]));
+
+    // `sudo` shows the same message to a caller that cannot log in.
+    let users = context.users_manager;
+    let sudo_group = users
+        .get_group_identifier(xila::users::names::SUDO_GROUP_NAME)
+        .unwrap();
+    users.add_to_group(user, sudo_group).unwrap();
+    context.task_manager.set_user(shell.task, user).unwrap();
+    context.task_manager.set_group(shell.task, group).unwrap();
+    let status = shell.execute_line("sudo identify one_message").await;
+    assert_eq!(status.unwrap(), 1);
+    assert_eq!(
+        sudo_errors(&mut shell).await,
+        format!("{}\n", failures[0].0)
+    );
+}
+
 #[task::test]
 async fn sudo_and_login_share_failed_password_attempts() {
     let (mut shell, state, _, _) = sudo_shell(

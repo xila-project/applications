@@ -2,6 +2,7 @@
   "errors": {
     "authentication_wait": "Attendez avant de réessayer.",
     "authentication_failed": "Échec de l’authentification : {arg0}",
+    "wrong_name_or_password": "Nom ou mot de passe incorrect",
     "exit_status": "Code de sortie : {status}",
     "failed_to_add_shortcut": "Échec de l’ajout du raccourci : {arg0}",
     "failed_to_create_object": "Échec de la création de l’objet",

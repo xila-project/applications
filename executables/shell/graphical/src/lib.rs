@@ -2146,6 +2146,25 @@ mod tests {
         }
 
         #[task::test]
+        async fn a_failed_login_has_one_message() {
+            shell_authentication::reset_for_tests();
+            let standard = testing::initialize(false, false).await;
+            let _manager = headless_graphics_manager().await;
+            let mut login = Login::new(standard.context).await.unwrap();
+            let wrong =
+                alloc::ffi::CString::new(alloc::format!("{}0", testing::administrator_password()))
+                    .unwrap();
+            let mut messages = Vec::new();
+            for name in [c"absent", c"administrator"] {
+                login.set_fields(name, &wrong, c"").await;
+                let error = login.authenticate().await.unwrap_err();
+                messages.push(alloc::format!("{error}"));
+            }
+            assert_eq!(messages[0], messages[1]);
+            shell_authentication::reset_for_tests();
+        }
+
+        #[task::test]
         async fn login_shows_that_the_user_must_wait_after_failed_passwords() {
             shell_authentication::reset_for_tests();
             let standard = testing::initialize(false, false).await;

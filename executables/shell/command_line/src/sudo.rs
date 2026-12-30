@@ -600,7 +600,7 @@ impl Shell {
             }
             Some(Err(error)) => Err((
                 Outcome::AuthenticationError,
-                Error::AuthenticationFailed(error),
+                Error::AuthenticationFailed(shell_authentication::refusal(error)),
             )),
             Some(Ok(_)) | None => {
                 Err((Outcome::AuthenticationError, Error::FailedToExecuteCommand))

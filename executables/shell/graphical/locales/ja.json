@@ -2,6 +2,7 @@
   "errors": {
     "authentication_wait": "しばらく待ってから再試行してください。",
     "authentication_failed": "認証に失敗しました: {arg0}",
+    "wrong_name_or_password": "名前またはパスワードが違います",
     "exit_status": "終了ステータス: {status}",
     "failed_to_add_shortcut": "ショートカットの追加に失敗しました: {arg0}",
     "failed_to_create_object": "オブジェクトの作成に失敗しました",
