@@ -46,14 +46,7 @@ control = ["guest", "dep:file_system"]
 mqtt = ["guest", "dep:mqtt_frames"]
 # The TCP client of the guest API (`wasm::tcp`).
 tcp = ["control", "dep:device"]
-c_bindings = [
-  "guest",
-  "graphics",
-  "dep:cbindgen",
-  "dep:syn",
-  "dep:xila_task_metrics",
-]
-default_guest = ["guest", "graphics", "c_bindings", "memory_32"]
+default_guest = ["guest", "graphics", "memory_32"]
 engine_wasmi = ["host_common", "dep:leb128fmt", "dep:wasmi", "memory_32"]
 engine_wamr = ["dep:wamr-rust-sdk", "host_common", "memory_32"]
 code_store = [
@@ -104,17 +97,18 @@ graphics = [
 vendored_lvgl_configuration = ["graphics", "lvgl_rust_sys/use-vendored-config"]
 
 [build-dependencies]
-xila_task_metrics = { workspace = true, optional = true, features = [
-  "c_bindings",
-] }
 graphics_bindgen = { package = "xila-graphics-bindgen", git = "https://github.com/xila-project/core", branch = "main", optional = true }
 lvgl_rust_sys = { workspace = true, optional = true }
 quote = { workspace = true, optional = true }
-syn = { workspace = true, features = ["full", "extra-traits"], optional = true }
-cbindgen = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 drivers_core = { workspace = true }
+# The test of the C headers generates them.
+cbindgen = { workspace = true }
+graphics_bindgen = { package = "xila-graphics-bindgen", git = "https://github.com/xila-project/core", branch = "main" }
+lvgl_rust_sys = { workspace = true }
+quote = { workspace = true }
+xila_task_metrics = { workspace = true, features = ["c_bindings"] }
 embassy-futures = { workspace = true }
 command_line_shell = { workspace = true }
 executable = { workspace = true, features = ["building"] }

@@ -20,8 +20,7 @@
 extern crate alloc;
 
 // Only the guest API and the hosts read the task metrics records and status
-// codes. The dependency cannot be optional: the build dependency has the same
-// name, so a `dep:` feature would enable both.
+// codes.
 #[cfg(not(any(
     feature = "guest",
     feature = "engine_wasmi",

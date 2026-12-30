@@ -549,9 +549,38 @@ ships. `DEP_LV_CONFIG_PATH` takes precedence. A guest outside this repository
 that has no configuration of its own needs the feature, and no dependency on
 `lvgl-rust-sys`.
 
-`default_guest` enables C wrappers and emits `xila_graphics.h` and
-`xila_task_metrics.h` in the build output directory. Include
-`xila_task_metrics.h` for the C metrics import, record limits and layouts.
+### C, C++ and Zig guests
+
+[`include/xila/graphics.h`](include/xila/graphics.h) is the complete interface of
+a guest with a window. A C or C++ program needs this one file, Clang and a WASI
+sysroot. It needs no Rust and no Xila library: each function is `static inline`
+and calls the import `xila_v1.graphics_call`, so an unused function adds no bytes.
+The names and types are those of `xila/graphics.h` in the native SDK of Core.
+[`include/xila/task_metrics.h`](include/xila/task_metrics.h) has the metrics
+import, its records and their layouts.
+
+The call identifiers are frozen (Core record 0345), so a guest also runs on a
+later host with the same major version of the interface. The test `c_headers`
+generates the headers from the declaration that also generates the call table of the
+host, and fails when a file differs. After an update of Core, write them again:
+
+```sh
+XILA_UPDATE_HEADER=1 cargo test --locked -p xila-wasm --test c_headers
+```
+
+[`examples/window`](../../examples/window) has the same small window in C, C++
+and Zig. `make -C examples/window` builds the three modules with Zig 0.17.1. The
+test `window_examples` runs them and clicks the button.
+
+- C++: compile with `-fno-exceptions -fno-rtti`. The example uses no C++ library.
+- Zig: `zig translate-c` converts the header, but drops the import module. The
+  program defines `xila_graphics_import`, as the example does. It also exports the
+  C function `__main_void`. `pub fn main() u8` adds 1.4 KB and needs the linker option
+  `--max-memory=262144`, because its startup code reads the arguments and the environment.
+  `pub fn main() !void` adds 49 KB.
+
+See [record 0111](../../documentation/decisions/0111-give-c-guests-a-header-with-inline-functions.md).
+
 Weather's guest and host-test wiring compile against this crate, but graphical
 execution still requires APIs beyond the Calculator subset listed below.
 
