@@ -70,11 +70,7 @@ fn parse(arguments: &[String]) -> Result<Command<'_>, ()> {
         _ => return Err(()),
     };
     let path = Path::from_str(device);
-    if !path.is_valid()
-        || !path.is_absolute()
-        || path.is_root()
-        || device.chars().any(char::is_control)
-    {
+    if !path.is_absolute() || path.is_root() || device.chars().any(char::is_control) {
         return Err(());
     }
     Ok(Command::Format { device, yes })

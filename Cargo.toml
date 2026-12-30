@@ -110,7 +110,7 @@ embedded-io-async = { version = "0.7" }
 # size, two of them the features `aes` and `debug-logs` that are off here, and two
 # corrections of the error handling. Use the original when it has them all.
 sunset-async = { git = "https://github.com/AlixANNERAUD/sunset", rev = "b8a4f384d582020aff58245842758648b638bfe7", default-features = false }
-getargs-derive = "=0.2.0"
+getargs-derive = "=0.2.1"
 zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 
 # Cargo gives debug information to a build dependency only when a normal

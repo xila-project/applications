@@ -210,7 +210,7 @@ impl Shell {
             context: standard.context,
             standard,
             task: TaskIdentifier::new(TaskIdentifier::MAXIMUM),
-            current_directory: PathOwned::new_with_capacity(0),
+            current_directory: PathOwned::default(),
             running: true,
             #[cfg(feature = "terminal-interrupt")]
             terminal_selected: None,
@@ -227,8 +227,8 @@ impl Shell {
         self.current_directory = manager
             .get_environment_variable(self.task, "Current_directory")
             .ok()
-            .and_then(|value| PathOwned::new(value.get_value().to_string()))
-            .filter(|path| path.is_absolute())
+            .map(|value| PathOwned::from(value.get_value()))
+            .filter(|path| path.is_absolute() && path.is_valid())
             .unwrap_or_else(|| Path::ROOT.to_owned());
     }
     async fn diagnostic(&mut self, error: impl core::fmt::Display) {

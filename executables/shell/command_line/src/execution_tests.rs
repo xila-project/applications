@@ -1219,6 +1219,9 @@ async fn utility_commands_compose_with_streaming_and_redirection() {
         0
     );
     assert_eq!(contents(&shell, "/false-errors").await, "");
+    let line = "mkdir '/a dir'; echo text > '/a dir/x: y?'; cd '/a dir'; cp 'x: y?' /copy";
+    assert_eq!(shell.execute_line(line).await.unwrap(), 0);
+    assert_eq!(contents(&shell, "/copy").await, "text\n");
 }
 
 #[task::test]

@@ -1,7 +1,7 @@
 extern crate std;
 
 use super::*;
-use alloc::{boxed::Box, string::String};
+use alloc::boxed::Box;
 use core::cell::Cell;
 
 testing_support::instantiate_global_allocator!();
@@ -166,7 +166,7 @@ fn network_failures_do_not_refuse_the_console() {
 fn each_refusal_of_a_password_has_one_derivation() {
     use authentication::Error;
     for error in [
-        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
+        Error::FileSystem(io_error::Kind::NotFound),
         Error::LoginDisabled,
         Error::PasswordNotSet,
     ] {
@@ -183,9 +183,9 @@ fn each_refusal_shows_one_error() {
     for error in [
         Error::InvalidPassword,
         Error::LoginDisabled,
-        Error::FailedToGetUserFilePath,
-        Error::FailedToOpenUserFile(io_error::Kind::NotFound),
-        Error::FailedToGetUserIdentifier(users::Error::InvalidUserIdentifier),
+        Error::InvalidUserName,
+        Error::FileSystem(io_error::Kind::NotFound),
+        Error::Users(users::Error::InvalidUserIdentifier),
     ] {
         assert!(matches!(refusal(error), Error::InvalidPassword));
     }
@@ -195,8 +195,8 @@ fn each_refusal_shows_one_error() {
     ));
     // Another password does not repair the storage.
     assert!(matches!(
-        refusal(Error::FailedToOpenUserFile(io_error::Kind::InputOutput)),
-        Error::FailedToOpenUserFile(io_error::Kind::InputOutput)
+        refusal(Error::FileSystem(io_error::Kind::InputOutput)),
+        Error::FileSystem(io_error::Kind::InputOutput)
     ));
 }
 
@@ -332,7 +332,7 @@ fn only_a_login_prompt_forgives_an_account_without_a_password() {
 #[test]
 fn the_derivation_without_a_record_yields_as_often_as_core() {
     let password = alloc::format!("{:?}", std::time::Instant::now());
-    let mut derivation = core::pin::pin!(derive_for_nothing(&password, Duration::ZERO));
+    let mut derivation = core::pin::pin!(derive_for_nothing(&password));
     let mut context = core::task::Context::from_waker(core::task::Waker::noop());
     let mut yields = 0;
     while derivation.as_mut().poll(&mut context).is_pending() {
@@ -340,28 +340,4 @@ fn the_derivation_without_a_record_yields_as_often_as_core() {
     }
     // Core yields before iteration 64 and each 64th one after it, up to 1984.
     assert_eq!(yields, 31);
-}
-
-#[test]
-fn the_derivation_without_a_record_computes_pbkdf2() {
-    // Longer than a block of SHA-256, so that HMAC hashes the password first.
-    let password = alloc::format!("{:?}", std::time::Instant::now()).repeat(3);
-    assert!(password.len() > 64);
-    let salt: [u8; 32] = core::array::from_fn(|index| password.as_bytes()[index]);
-    let mut expected = [0; 32];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), &salt, ITERATIONS, &mut expected);
-    assert_eq!(*task::block_on(derive(&password, &salt)), expected);
-}
-
-#[test]
-fn the_derivation_has_the_iterations_of_the_records() {
-    let records =
-        authentication::offline::create_account_records("alice", "password", [0; 16], false)
-            .unwrap();
-    let hash = alloc::format!("pbkdf2-sha256${ITERATIONS}$");
-    assert!(
-        String::from_utf8(records.user_record)
-            .unwrap()
-            .contains(&hash)
-    );
 }

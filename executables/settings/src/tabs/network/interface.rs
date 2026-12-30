@@ -106,7 +106,7 @@ impl InterfacePanel {
 
         for index in 0..file.control(GET_DNS_SERVER_COUNT, &())? {
             let server = file.control(GET_DNS_SERVER, &index)?;
-            let server = xila::network::IpAddress::try_from(server)?;
+            let server = core::net::IpAddr::try_from(server)?;
             servers.push(format!("{server}\0"));
         }
 
@@ -362,6 +362,7 @@ impl Drop for InterfacePanel {
 mod tests {
     use super::*;
     use crate::tabs::network::{NetworkTab, open_interface};
+    use core::net::{IpAddr, Ipv4Addr};
     use xila::{file_system::AccessFlags, network::InterfaceKind, task, users::UserIdentifier};
 
     /// An interface whose network stack is busy for the first probe of each set of
@@ -439,8 +440,9 @@ mod tests {
                 GET_IP_ADDRESS_COUNT::IDENTIFIER => {
                     GET_IP_ADDRESS_COUNT::cast_output(output).map(|count| *count = 1)
                 }
-                GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output)
-                    .map(|address| *address = IpCidr::new_ipv4([192, 168, 1, 10], 24).into()),
+                GET_IP_ADDRESS::IDENTIFIER => GET_IP_ADDRESS::cast_output(output).map(|address| {
+                    *address = IpCidr::new(Ipv4Addr::new(192, 168, 1, 10).into(), 24).into()
+                }),
                 GET_ROUTE_COUNT::IDENTIFIER => {
                     GET_ROUTE_COUNT::cast_output(output).map(|count| *count = 1)
                 }
@@ -450,7 +452,7 @@ mod tests {
                     GET_DNS_SERVER_COUNT::cast_output(output).map(|count| *count = 1)
                 }
                 GET_DNS_SERVER::IDENTIFIER => GET_DNS_SERVER::cast_output(output)
-                    .map(|server| *server = IpAddress::new_ipv4([8, 8, 8, 8]).into()),
+                    .map(|server| *server = IpAddr::from([8, 8, 8, 8]).into()),
                 _ => Err(xila::io_error::Kind::Unsupported),
             })
         }

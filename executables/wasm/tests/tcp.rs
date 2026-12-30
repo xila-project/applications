@@ -14,7 +14,7 @@ mod network_guest;
 use core::time::Duration;
 use xila::{
     executable::{ExecutableContext, Standard},
-    network::{Port, TcpSocket, tcp_client::TcpClientDevice},
+    network::{TcpSocket, tcp_client::TcpClientDevice},
     task::{self, TaskIdentifier},
 };
 
@@ -46,10 +46,7 @@ async fn run(
 }
 
 async fn accept(listener: &mut TcpSocket, port: u16) {
-    listener
-        .accept(Some(loopback::HOST), Port::from_inner(port))
-        .await
-        .unwrap();
+    listener.accept(Some(loopback::HOST), port).await.unwrap();
 }
 
 async fn send(server: &mut TcpSocket, bytes: &[u8]) {

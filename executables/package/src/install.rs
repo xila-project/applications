@@ -35,7 +35,7 @@ use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
     MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin,
     PackageKey, RegistryEntry, SIGNATURE_SUFFIX, STAGING_PREFIX, XilaVersion, decode_sha256,
-    target_compatible, validate_path,
+    encode_sha256, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
 use xila_package_verification::{
@@ -704,10 +704,6 @@ pub enum Source<'a> {
     },
 }
 
-fn hexadecimal(digest: &[u8; 32]) -> String {
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Verify `archive` into a staging directory, then activate it. With
 /// [`Source::Registry`], the extracted bytes and the manifest must match the
 /// entry before anything is published.
@@ -747,7 +743,7 @@ pub async fn install_verified(
                 .map_err(|_| PACKAGE_MISMATCH.to_string())?;
         }
         #[cfg(feature = "package-rollback")]
-        session.check_archive(&hexadecimal(&digest))?;
+        session.check_archive(&encode_sha256(&digest))?;
         let native = is_native(manifest.target());
         let name = manifest.name().to_string();
         let version = manifest.version().to_string();
@@ -783,7 +779,7 @@ pub async fn install_verified(
         services::prepare(
             &mut session.storage,
             &name,
-            &hexadecimal(&digest),
+            &encode_sha256(&digest),
             &services,
         )
         .await?;
@@ -809,7 +805,7 @@ pub async fn install_verified(
         version: version.clone(),
         // Format the digest here, so that no string is allocated during the
         // earlier steps, which need more memory.
-        archive_sha256: hexadecimal(&digest),
+        archive_sha256: encode_sha256(&digest),
         package_key,
         previous_version: None,
         previous_archive_sha256: None,

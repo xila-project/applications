@@ -183,8 +183,7 @@ mod tests {
         executable::GET_MAIN_FUNCTION,
         file_system::{
             AccessFlags, ControlCommand, ControlCommandIdentifier, ControlDirectionFlags,
-            DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Path, PathOwned,
-            Size,
+            DirectBaseOperations, DirectCharacterDevice, Flags, MountOperations, Path, Size,
         },
         shared::AnyByLayout,
         virtual_file_system::{SynchronousDirectory, SynchronousFile},
@@ -356,7 +355,7 @@ mod tests {
             5,
             FileSystemItem::Directory(crate::host::wasi::context::DirectoryVariant {
                 confinement_root: None,
-                path: PathOwned::root(),
+                path: "/".into(),
                 directory,
                 cursor_cookie: 0,
                 partial_entry: None,
@@ -762,7 +761,7 @@ mod tests {
             7,
             FileSystemItem::Directory(crate::host::wasi::context::DirectoryVariant {
                 confinement_root: None,
-                path: PathOwned::root(),
+                path: "/".into(),
                 directory,
                 cursor_cookie: 0,
                 partial_entry: None,

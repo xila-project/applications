@@ -208,7 +208,8 @@ computer. The sizes on a board must still be measured:
 
 ## Limits
 
-No physical board has run the server.
+The server ran on the WT32-SC01 Plus. See the
+[result of the test](https://github.com/xila-project/platforms/pull/924#issuecomment-8229553777).
 
 The dependency is a fork of `sunset` with eight pull requests of the original,
 which `Cargo.toml` names. One of them is merged. The fork also has four changes for

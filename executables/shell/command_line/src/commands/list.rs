@@ -49,7 +49,7 @@ async fn write_long_entry(
     path: &Path,
     entry: &impl AsRef<str>,
 ) -> Result<()> {
-    let entry_path = path.append(entry.as_ref()).ok_or(Error::FailedToJoinPath)?;
+    let entry_path = path.join(entry.as_ref()).ok_or(Error::FailedToJoinPath)?;
     let statistics = context
         .executable_context()
         .virtual_file_system

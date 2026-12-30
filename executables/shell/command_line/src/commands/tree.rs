@@ -74,19 +74,19 @@ async fn walk(
         return root.close(vfs).await.map_err(Error::FailedToOpenDirectory);
     }
     let mut stack = Vec::with_capacity(max_depth);
-    stack.push((root, path.as_str().len()));
-    while let Some((directory, _)) = stack.last_mut() {
+    stack.push(root);
+    while let Some(directory) = stack.last_mut() {
         let entry = directory
             .read()
             .await
             .map_err(Error::FailedToReadDirectoryEntry)?;
         let Some(entry) = entry else {
-            let (directory, parent_length) = stack.pop().unwrap();
+            let directory = stack.pop().unwrap();
             directory
                 .close(vfs)
                 .await
                 .map_err(Error::FailedToOpenDirectory)?;
-            path.truncate(parent_length);
+            path.pop();
             continue;
         };
         if entry.name == "." || entry.name == ".." {
@@ -95,15 +95,14 @@ async fn walk(
         let depth = stack.len();
         write_entry(depth, &entry.name).await?;
         if entry.kind == Kind::Directory && depth < max_depth {
-            let parent_length = path.as_str().len();
-            if parent_length + entry.name.len() + 1 > MAX_PATH_BYTES {
+            if path.get_length() + entry.name.len() + 1 > MAX_PATH_BYTES {
                 return Err(Error::InvalidPath);
             }
-            path = path.append(&entry.name).ok_or(Error::FailedToJoinPath)?;
+            path = path.join(&entry.name).ok_or(Error::FailedToJoinPath)?;
             let child = Directory::open(vfs, task, &path)
                 .await
                 .map_err(Error::FailedToOpenDirectory)?;
-            stack.push((child, parent_length));
+            stack.push(child);
         }
     }
     Ok(())

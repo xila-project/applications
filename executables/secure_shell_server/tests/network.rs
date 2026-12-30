@@ -12,7 +12,10 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 use secure_shell_server::{PORT, SecureShellExecutable, run};
-use std::time::{Duration, Instant};
+use std::{
+    net::Ipv4Addr,
+    time::{Duration, Instant},
+};
 use xila::{
     executable::{ExecutableContext, ExecutableTrait, Standard},
     file_system::{AccessFlags, Permissions, StateFlags},
@@ -95,7 +98,7 @@ impl Device {
     async fn change_address(&mut self) {
         let mut interface = self.open_interface().await;
         interface.control(REMOVE_IP_ADDRESS, &0).await.unwrap();
-        let address = IpCidrAbi::from(IpCidr::new_ipv4(OTHER_HOST, 8));
+        let address = IpCidrAbi::from(IpCidr::new(Ipv4Addr::from(OTHER_HOST).into(), 8));
         interface.control(ADD_IP_ADDRESS, &address).await.unwrap();
         let files = self.context.virtual_file_system;
         interface.close(files).await.unwrap();

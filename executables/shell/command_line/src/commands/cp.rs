@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use getargs_derive::GetArgs;
 use xila::{
-    file_system::{AccessFlags, CreateFlags, Flags, Kind, Path},
+    file_system::{AccessFlags, CreateFlags, Flags, Kind},
     virtual_file_system::File,
 };
 
@@ -38,9 +38,8 @@ pub(super) async fn execute<'a>(
     if let Ok(statistics) = virtual_file_system.get_statistics(&destination).await
         && statistics.kind == Kind::Directory
     {
-        destination = destination
-            .join(Path::from_str(source.get_file_name()))
-            .ok_or(Error::FailedToJoinPath)?;
+        let name = source.get_file_name().ok_or(Error::InvalidArgument)?;
+        destination = destination.join(name).ok_or(Error::FailedToJoinPath)?;
     }
 
     if source == destination {

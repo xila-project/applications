@@ -1,8 +1,10 @@
+use core::{net::IpAddr, time::Duration};
+
 use getargs_derive::GetArgs;
 use xila::{
     internationalization::t,
     io_error::ResolveError,
-    network::{self, DnsQueryKind, Duration, IcmpEndpoint},
+    network::{self, DnsQueryKind, IcmpEndpoint},
 };
 
 use crate::Error;
@@ -26,7 +28,7 @@ pub(super) struct PingArguments<'a> {
 async fn write_ping_line(
     context: &mut CommandContext<'_>,
     target: &str,
-    resolved_target: &xila::network::IpAddress,
+    resolved_target: IpAddr,
     payload_size: usize,
 ) -> crate::Result<()> {
     let unit =
@@ -42,7 +44,7 @@ async fn write_ping_line(
 async fn ping_loop(
     context: &mut CommandContext<'_>,
     network_manager: &network::Manager,
-    resolved_target: &xila::network::IpAddress,
+    resolved_target: IpAddr,
     count: u16,
     timeout_seconds: u64,
     payload_size: usize,
@@ -53,7 +55,7 @@ async fn ping_loop(
         .map_err(Error::FailedToCreateSocket)?;
 
     socket
-        .bind(IcmpEndpoint::Identifier(ICMP_IDENTIFIER))
+        .bind(IcmpEndpoint::Ident(ICMP_IDENTIFIER))
         .await
         .map_err(Error::FailedToCreateSocket)?;
 
@@ -63,7 +65,7 @@ async fn ping_loop(
                 resolved_target,
                 i,
                 ICMP_IDENTIFIER,
-                Duration::from_seconds(timeout_seconds),
+                Duration::from_secs(timeout_seconds),
                 payload_size,
             )
             .await
@@ -79,7 +81,7 @@ async fn ping_loop(
                         resolved_target,
                         i,
                         t!("ping.reply.time_label"),
-                        duration.as_milliseconds()
+                        duration.as_millis() as u64
                     ))
                     .await?;
             }
@@ -166,11 +168,11 @@ pub(super) async fn execute<'a>(
         }
     };
 
-    write_ping_line(context, target, &resolved_target, payload_size).await?;
+    write_ping_line(context, target, resolved_target, payload_size).await?;
     ping_loop(
         context,
         manager,
-        &resolved_target,
+        resolved_target,
         count,
         timeout_seconds,
         payload_size,

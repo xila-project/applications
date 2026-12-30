@@ -26,7 +26,7 @@ use std::{
 };
 use xila::{
     executable::{ExecutableContext, Standard},
-    network::{Port, TcpSocket, tcp_client::TcpClientDevice},
+    network::{TcpSocket, tcp_client::TcpClientDevice},
     task::{self, TaskIdentifier},
     virtual_file_system::File,
 };
@@ -49,7 +49,7 @@ impl Meter {
     }
 
     async fn accept(&mut self) {
-        let port = Port::from_inner(self.port);
+        let port = self.port;
         let accepted = self.socket.accept(Some(loopback::HOST), port);
         accepted.await.unwrap();
     }

@@ -1,7 +1,7 @@
 //! The listener, the connections and the settings.
 
 use alloc::{boxed::Box, rc::Rc, vec::Vec};
-use core::{cell::RefCell, future::pending, hint::black_box, time::Duration};
+use core::{cell::RefCell, future::pending, hint::black_box, net::IpAddr, time::Duration};
 use embassy_futures::select::{Either, Either3, select, select_array, select3};
 use embassy_sync::signal::Signal;
 use portable_atomic::{AtomicBool, Ordering};
@@ -11,7 +11,7 @@ use xila::{
     file_system::Permissions,
     io_error::{Kind, Result},
     log,
-    network::{IpAddress, IpListenEndpoint, Port, TcpSocket},
+    network::TcpSocket,
     task::{Manager, TaskIdentifier},
     virtual_file_system::ItemStatic,
 };
@@ -197,10 +197,7 @@ async fn listen(
 
 async fn accept(listener: &mut Option<TcpSocket>) -> Result<()> {
     match listener {
-        Some(socket) => {
-            let port = Port::from_inner(PORT);
-            socket.accept(None::<IpAddress>, port).await
-        }
+        Some(socket) => socket.accept(None::<IpAddr>, PORT).await,
         None => pending().await,
     }
 }
@@ -210,8 +207,7 @@ async fn open_listener(context: &'static ExecutableContext) -> Result<TcpSocket>
     let mut socket = network
         .new_tcp_socket(SOCKET_CAPACITY, SOCKET_CAPACITY, None)
         .await?;
-    let endpoint = IpListenEndpoint::new(None, Port::from_inner(PORT));
-    if let Err(error) = socket.listen(endpoint).await {
+    if let Err(error) = socket.listen(PORT.into()).await {
         close(Some(socket)).await;
         return Err(error);
     }
@@ -291,8 +287,8 @@ async fn admit(server: &Rc<Server>, mut socket: TcpSocket) {
             "Secure shell connection",
             None,
             move |task| async move {
-                socket.set_timeout(Some(PEER_LIMIT.into())).await;
-                socket.set_keep_alive(Some(KEEP_ALIVE.into())).await;
+                socket.set_timeout(Some(PEER_LIMIT)).await;
+                socket.set_keep_alive(Some(KEEP_ALIVE)).await;
                 connection::serve(&server, task, &socket, &SLOTS[index], index).await;
                 let signed_in = server.connections.places.borrow().is_signed_in(index);
                 if signed_in {

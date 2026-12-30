@@ -26,7 +26,7 @@ pub(super) fn join_canonical_path(base: &Path, path: &str) -> PathOwned {
     }
 }
 
-/// `join_canonical_path` for a path without characters that Xila refuses.
+/// `join_canonical_path` for a valid path.
 pub(super) fn resolve_path(base: &Path, path: &str) -> Result<PathOwned> {
     if !Path::from_str(path).is_valid() {
         return Err(Error::InvalidPath);
@@ -79,15 +79,18 @@ mod tests {
     }
 
     #[test]
-    fn only_resolve_path_refuses_a_character() {
+    fn only_resolve_path_refuses_nul() {
+        for (path, resolved) in [("a b:?", Ok("/home/user/a b:?")), ("a\0b", Err(()))] {
+            let result = resolve_path(BASE, path);
+            assert_eq!(
+                result.as_ref().map(|path| path.as_str()).map_err(|_| ()),
+                resolved
+            );
+        }
         assert_eq!(
-            join_canonical_path(BASE, "bad path").as_str(),
-            "/home/user/bad path"
+            join_canonical_path(BASE, "a\0b").as_str(),
+            "/home/user/a\0b"
         );
-        assert!(matches!(
-            resolve_path(BASE, "bad path"),
-            Err(Error::InvalidPath)
-        ));
     }
 
     #[cfg(feature = "file-utilities")]
@@ -103,7 +106,7 @@ mod tests {
         }
         let longest = alloc::format!("/{}", "x".repeat(MAX_PATH_BYTES - 1));
         assert!(resolve_bounded_path(BASE, &longest).is_ok());
-        for path in ["bad?name", &longest[1..], &alloc::format!("{longest}x")] {
+        for path in ["bad\0name", &longest[1..], &alloc::format!("{longest}x")] {
             assert!(matches!(
                 resolve_bounded_path(BASE, path),
                 Err(Error::InvalidPath)
