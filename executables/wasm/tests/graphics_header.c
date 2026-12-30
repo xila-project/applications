@@ -1,4 +1,5 @@
-#include "xila_graphics.h"
+#include <xila/graphics.h>
+#include <xila/task_metrics.h>
 
 _Static_assert(XilaGraphicsEVENT_CLOSE_REQUESTED == 82, "window close event ABI");
 _Static_assert(sizeof(XilaGraphicsAbiInformation) == 16, "graphics ABI information size");

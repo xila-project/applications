@@ -3683,7 +3683,6 @@ dependencies = [
  "portable-atomic-util",
  "quote",
  "serde_json",
- "syn 3.0.9",
  "wamr-rust-sdk",
  "wasmi",
  "wasmparser 0.228.0",

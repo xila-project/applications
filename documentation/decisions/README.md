@@ -108,3 +108,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0107](0107-give-package-fixed-exit-statuses.md) | Give `package` fixed exit statuses | Accepted | 2026-12-28 |
 | [0108](0108-describe-each-shell-command-in-one-table-entry.md) | Describe each shell command in one table entry | Accepted | 2026-12-29 |
 | [0109](0109-run-the-localization-tools-of-core.md) | Run the localization tools of the locked Core revision | Accepted | 2026-12-29 |
+| [0111](0111-give-c-guests-a-header-with-inline-functions.md) | Give C guests a header with inline functions | Accepted | 2026-12-30 |
