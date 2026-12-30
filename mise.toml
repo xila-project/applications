@@ -9,6 +9,7 @@ actionlint_version = "1.7.7"
 shellcheck_version = "0.11.0"
 binaryen_version = "133"
 wasmtime_version = "48.0.11"
+zig_version = "0.17.1"
 cargo_cyclonedx_version = "0.5.10"
 
 [tasks."check:guest"]
