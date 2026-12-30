@@ -19,7 +19,7 @@ use console_protocol::{
     MAXIMUM_LINE, MAXIMUM_TEXT, Message, Services, SessionState, VERSION, debugging::Request,
     encode_frame, property,
 };
-use drivers_shared::devices::TerminalInputDevice;
+use drivers_core::terminal::TerminalInputDevice;
 use executable::{
     ExecutableContext, ExecutableTrait, Launch, MainFuture, Standard, execute, execute_with,
     is_execute_allowed, mount_executables,

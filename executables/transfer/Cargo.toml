@@ -70,7 +70,7 @@ zeroize = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 authentication = { workspace = true }
-drivers_shared = { package = "xila-drivers-shared", git = "https://github.com/xila-project/platforms", branch = "main", default-features = false }
+drivers_core = { workspace = true, features = ["terminal"] }
 console_protocol = { workspace = true, features = ["debugging"] }
 little_fs = { workspace = true }
 graphics = { workspace = true, features = ["headless_screen"] }
