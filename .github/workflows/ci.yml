@@ -79,9 +79,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # Keep source locations in test backtraces while shrinking build artifacts.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
       XILA_MBX: "1"
     steps:
       - name: "Setup | Checkout sources"
@@ -114,9 +111,6 @@ jobs:
     name: "Build & Test / WAMR host"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - name: "Setup | Checkout sources"
         uses: actions/checkout@v7
