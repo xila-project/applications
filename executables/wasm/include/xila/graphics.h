@@ -716,7 +716,7 @@ static inline int32_t xila_graphics_file_picker_get_status(XilaGraphicsObjectHan
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_GET_STATUS, arguments, 1, __result_pointer);
 }
 
-static inline int32_t xila_graphics_file_picker_get_path(XilaGraphicsObjectHandle picker, int8_t * buffer, uint32_t capacity, uint32_t * required) {
+static inline int32_t xila_graphics_file_picker_get_path(XilaGraphicsObjectHandle picker, char * buffer, uint32_t capacity, uint32_t * required) {
     size_t arguments[] = {(size_t)picker, (size_t)buffer, (size_t)capacity, (size_t)required};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_FILE_PICKER_GET_PATH, arguments, 4, NULL);
 }
@@ -881,7 +881,7 @@ static inline int32_t xila_graphics_tabview_get_tab_active(XilaGraphicsObjectHan
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_TABVIEW_GET_TAB_ACTIVE, arguments, 1, __result_pointer);
 }
 
-static inline int32_t xila_graphics_object_add_flag(XilaGraphicsObjectHandle obj, XilaGraphicsObjectFlag f) {
+static inline int32_t xila_graphics_object_add_flag(XilaGraphicsObjectHandle obj, uint32_t f) {
     size_t arguments[] = {(size_t)obj, (size_t)f};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_OBJECT_ADD_FLAG, arguments, 2, NULL);
 }
@@ -1091,7 +1091,7 @@ static inline int32_t xila_graphics_tileview_create(XilaGraphicsObjectHandle par
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_TILEVIEW_CREATE, arguments, 1, __result_pointer);
 }
 
-static inline int32_t xila_graphics_tileview_add_tile(XilaGraphicsObjectHandle tv, uint8_t col_id, uint8_t row_id, XilaGraphicsDir dir, XilaGraphicsObjectHandle *__result_pointer) {
+static inline int32_t xila_graphics_tileview_add_tile(XilaGraphicsObjectHandle tv, uint8_t col_id, uint8_t row_id, uint32_t dir, XilaGraphicsObjectHandle *__result_pointer) {
     size_t arguments[] = {(size_t)tv, (size_t)col_id, (size_t)row_id, (size_t)dir};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_TILEVIEW_ADD_TILE, arguments, 4, __result_pointer);
 }
@@ -1141,7 +1141,7 @@ static inline int32_t xila_graphics_textarea_set_max_length(XilaGraphicsObjectHa
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_SET_MAX_LENGTH, arguments, 2, NULL);
 }
 
-static inline int32_t xila_graphics_textarea_get_text(XilaGraphicsObjectHandle textarea, int8_t * buffer, uint32_t capacity, uint32_t * required) {
+static inline int32_t xila_graphics_textarea_get_text(XilaGraphicsObjectHandle textarea, char * buffer, uint32_t capacity, uint32_t * required) {
     size_t arguments[] = {(size_t)textarea, (size_t)buffer, (size_t)capacity, (size_t)required};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_TEXTAREA_GET_TEXT, arguments, 4, NULL);
 }
@@ -1176,7 +1176,7 @@ static inline int32_t xila_graphics_keyboard_set_textarea(XilaGraphicsObjectHand
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_KEYBOARD_SET_TEXTAREA, arguments, 2, NULL);
 }
 
-static inline int32_t xila_graphics_object_remove_flag(XilaGraphicsObjectHandle obj, XilaGraphicsObjectFlag f) {
+static inline int32_t xila_graphics_object_remove_flag(XilaGraphicsObjectHandle obj, uint32_t f) {
     size_t arguments[] = {(size_t)obj, (size_t)f};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_OBJECT_REMOVE_FLAG, arguments, 2, NULL);
 }
@@ -1306,12 +1306,12 @@ static inline int32_t xila_graphics_spinner_get_arc_sweep(XilaGraphicsObjectHand
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_SPINNER_GET_ARC_SWEEP, arguments, 1, __result_pointer);
 }
 
-static inline int32_t xila_graphics_dropdown_get_selected_string(XilaGraphicsObjectHandle object, int8_t * output, uint32_t capacity, uint32_t * required) {
+static inline int32_t xila_graphics_dropdown_get_selected_string(XilaGraphicsObjectHandle object, char * output, uint32_t capacity, uint32_t * required) {
     size_t arguments[] = {(size_t)object, (size_t)output, (size_t)capacity, (size_t)required};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_DROPDOWN_GET_SELECTED_STRING, arguments, 4, NULL);
 }
 
-static inline int32_t xila_graphics_roller_get_selected_string(XilaGraphicsObjectHandle object, int8_t * output, uint32_t capacity, uint32_t * required) {
+static inline int32_t xila_graphics_roller_get_selected_string(XilaGraphicsObjectHandle object, char * output, uint32_t capacity, uint32_t * required) {
     size_t arguments[] = {(size_t)object, (size_t)output, (size_t)capacity, (size_t)required};
     return (int32_t)xila_graphics_call(NULL, XILA_GRAPHICS_FUNCTION_CALL_ROLLER_GET_SELECTED_STRING, arguments, 4, NULL);
 }
