@@ -54,10 +54,10 @@ A copy of the storage contains the host key. After you copy the storage of one d
 
 - The client needs the cipher `chacha20-poly1305@openssh.com`. OpenSSH, PuTTY and Dropbear have it. A client without it, for example Paramiko, cannot connect. The other ciphers are absent because of their size.
 - Two connections at the same time, one session for each connection.
-- Before the sign-in: 8 KB of input, one key exchange, 12 keys that a client shows, six refusals, 5 seconds to the key exchange and 30 seconds in total.
-- One connection without a sign-in for each address. After a connection without a sign-in, the address waits one second.
+- Before the sign-in: 8 KB of input, one key exchange, 12 keys that a client shows, six refusals, 15 seconds to the key exchange and 60 seconds in total.
+- One connection without a sign-in for each address. After a connection without a sign-in, the address waits one second. After a loss of the link during a sign-in, a new connection from the same address can thus need 60 seconds.
 - One new client with an unknown address each 500 ms. The server knows the addresses of the last two sign-ins until it restarts.
-- A new client replaces the oldest connection without a sign-in, but not one of a known address. A session never gives way.
+- A new client replaces the oldest connection without a sign-in, but not one of a known address. Two such connections can thus refuse new clients for 60 seconds. A session never gives way.
 - After the sign-in, a client has 30 seconds to ask for a shell or a command. `ssh -N` thus ends after 30 seconds.
 - The name of an account has at most 31 bytes, and a command about 1950 bytes. A longer one ends the connection. Send a long text as the input of the command.
 - In a terminal, a program that does not read has 256 bytes of input that wait. After one second, the server discards the bytes that follow. Control+C interrupts the program and also discards the bytes that wait.

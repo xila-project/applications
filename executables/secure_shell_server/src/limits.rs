@@ -11,13 +11,17 @@ use xila::network::IpAddress;
 /// open. The programs of the shell use more.
 pub const MAXIMUM_CONNECTIONS: usize = 2;
 
-/// Seconds from the connection to the key proposal of the client.
+/// Seconds from the connection to the key proposal of the client. The device
+/// sends a lost packet again after 1, 2 and 4 seconds, so three losses in turn
+/// take 7 seconds.
 ///
 /// It does not include the answer of the client. OpenSSH asks its user about an
 /// unknown host key before it answers.
-pub(crate) const KEY_EXCHANGE_LIMIT: u8 = 5;
-/// Seconds from the connection to the sign-in.
-pub(crate) const SIGN_IN_LIMIT: u8 = 30;
+pub(crate) const KEY_EXCHANGE_LIMIT: u8 = 15;
+/// Seconds from the connection to the sign-in. In this time, a person compares
+/// the fingerprint and types the password. An owner who lost the link waits for
+/// it, because the address stays occupied.
+pub(crate) const SIGN_IN_LIMIT: u8 = 60;
 /// Time from the sign-in to the request of a shell or a command.
 pub(crate) const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 
@@ -385,10 +389,12 @@ mod tests {
         assert_eq!(connect(&mut places, 1, seconds(0)), Some(0));
         assert_eq!(connect(&mut places, 2, seconds(1)), Some(1));
         assert!(!places.is_full());
-        // The oldest one gives way, and stays out for one second.
-        assert_eq!(connect(&mut places, 3, seconds(2)), Some(0));
-        assert_eq!(connect(&mut places, 1, seconds(2)), None);
-        assert_eq!(connect(&mut places, 1, seconds(3)), Some(1));
+        // The oldest one gives way at each time before its limit, and stays out
+        // for one second.
+        let last = u64::from(SIGN_IN_LIMIT) - 1;
+        assert_eq!(connect(&mut places, 3, seconds(last)), Some(0));
+        assert_eq!(connect(&mut places, 1, seconds(last)), None);
+        assert_eq!(connect(&mut places, 1, seconds(last + 1)), Some(1));
     }
 
     #[test]
