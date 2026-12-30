@@ -3385,8 +3385,6 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "fnv",
- "pbkdf2",
- "sha2",
  "xila-authentication",
  "xila-file-system",
  "xila-io-error",
@@ -3396,7 +3394,6 @@ dependencies = [
  "xila-time",
  "xila-users",
  "xila-virtual-file-system",
- "zeroize",
 ]
 
 [[package]]
