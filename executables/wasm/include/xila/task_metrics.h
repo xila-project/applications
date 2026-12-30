@@ -9,60 +9,60 @@
 /**
  * The load of an executor or a task that is busy for the whole window.
  */
-#define XilaTaskMetricsFULL_LOAD 1000
+#define XILA_TASK_METRICS_FULL_LOAD 1000
 
 /**
  * [`ExecutorRecord::idle_nanoseconds`] of an executor whose platform does not
  * measure idle time.
  */
-#define XilaTaskMetricsIDLE_UNMEASURED UINT64_MAX
+#define XILA_TASK_METRICS_IDLE_UNMEASURED UINT64_MAX
 
 /**
  * [`TaskRecord::executor`] of a task with no executor identifier in the sample.
  */
-#define XilaTaskMetricsNO_EXECUTOR UINT64_MAX
+#define XILA_TASK_METRICS_NO_EXECUTOR UINT64_MAX
 
 /**
  * Host call status: the host wrote the records.
  */
-#define XilaTaskMetricsSTATUS_SUCCESS 0
+#define XILA_TASK_METRICS_STATUS_SUCCESS 0
 
 /**
  * Host call status: an output range is invalid or overlaps another one.
  */
-#define XilaTaskMetricsSTATUS_INVALID_MEMORY 2
+#define XILA_TASK_METRICS_STATUS_INVALID_MEMORY 2
 
 /**
  * Host call status: this system does not collect task metrics.
  */
-#define XilaTaskMetricsSTATUS_UNAVAILABLE 3
+#define XILA_TASK_METRICS_STATUS_UNAVAILABLE 3
 
 /**
  * Host call status: a rate limit, contention or a full heap prevented a sample.
  * No output changed.
  */
-#define XilaTaskMetricsSTATUS_BUSY 4
+#define XILA_TASK_METRICS_STATUS_BUSY 4
 
 /**
  * Host call status: the host does not write the record version that the guest
  * asks for. No output changed.
  */
-#define XilaTaskMetricsSTATUS_UNSUPPORTED_VERSION 5
+#define XILA_TASK_METRICS_STATUS_UNSUPPORTED_VERSION 5
 
 /**
  * Maximum number of executor records the host writes per call.
  */
-#define XilaTaskMetricsEXECUTOR_RECORD_LIMIT 4
+#define XILA_TASK_METRICS_EXECUTOR_RECORD_LIMIT 4
 
 /**
  * Maximum number of task records the host writes per call.
  */
-#define XilaTaskMetricsTASK_RECORD_LIMIT 32
+#define XILA_TASK_METRICS_TASK_RECORD_LIMIT 32
 
 /**
  * Version of the snapshot header and record layouts.
  */
-#define XilaTaskMetricsRECORD_VERSION 1
+#define XILA_TASK_METRICS_RECORD_VERSION 1
 
 /**
  * Description of one sample.
@@ -143,7 +143,7 @@ typedef struct XilaTaskMetricsTaskRecord {
  * The header gives the record version. Without a trusted per-task grant, the
  * task count is zero and the task buffer is unchanged. The default minimum
  * interval is one second per guest. The board limits sampling attempts across
- * guests. A rate limit or contention returns STATUS_BUSY.
+ * guests. A rate limit or contention returns XILA_TASK_METRICS_STATUS_BUSY.
  */
 #ifdef __cplusplus
 #define XILA_STATIC_ASSERT static_assert
@@ -170,10 +170,8 @@ XILA_STATIC_ASSERT(offsetof(XilaTaskMetricsTaskRecord, generation) == 16, "task 
 XILA_STATIC_ASSERT(offsetof(XilaTaskMetricsTaskRecord, executor) == 24, "task executor offset");
 #undef XILA_STATIC_ASSERT
 
-/* The record version of this header. Pass it to the call. A host that cannot
- * write this version returns STATUS_UNSUPPORTED_VERSION (5). */
-#define XILA_TASK_METRICS_RECORD_VERSION 1
-
+/* Pass XILA_TASK_METRICS_RECORD_VERSION to the call. A host that cannot write
+ * this version returns XILA_TASK_METRICS_STATUS_UNSUPPORTED_VERSION. */
 #if defined(__wasm__)
 __attribute__((import_module("xila_v1"), import_name("task_metrics")))
 #endif

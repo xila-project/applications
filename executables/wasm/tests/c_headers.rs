@@ -13,6 +13,7 @@ fn header(
     name: &str,
     sources: &[&str],
     prefix: &str,
+    constant_prefix: &str,
     include: Vec<String>,
     declarations: String,
 ) -> String {
@@ -29,6 +30,8 @@ fn header(
         usize_is_size_t: true,
         export: cbindgen::ExportConfig {
             prefix: Some(prefix.into()),
+            rename: guest::c_constant_names(constant_prefix, sources),
+            renaming_overrides_prefixing: true,
             include,
             exclude: vec!["xila_graphics_call".into()],
             ..Default::default()
@@ -79,6 +82,7 @@ fn graphics() -> String {
             include_str!("../src/guest/graphics/prelude.rs"),
         ],
         guest::C_PREFIX,
+        guest::C_CONSTANT_PREFIX,
         include,
         include_str!("c_headers/graphics.h").to_string()
             + &guest::c_definitions(&calls, "NULL")
@@ -91,6 +95,7 @@ fn task_metrics() -> String {
         "task_metrics",
         &[xila_task_metrics::C_BINDINGS_SOURCE],
         "XilaTaskMetrics",
+        "XILA_TASK_METRICS_",
         ["SnapshotHeader", "ExecutorRecord", "TaskRecord"]
             .map(String::from)
             .into(),
