@@ -270,6 +270,22 @@ class ApplicationPolicy(unittest.TestCase):
         for check in ('validate_manifests.py', 'unittest discover', 'localization:lint'):
             self.assertIn(check, extra)
 
+    def test_localization_command_matches_the_locked_embedded_i18n_crate(self):
+        pinned = manifest('mise.toml')['vars']['embedded_i18n_version']
+        locked = {package['version'] for package in manifest('Cargo.lock')['package']
+                  if package['name'] == 'embedded-i18n'}
+        self.assertEqual({pinned}, locked, 'update `embedded_i18n_version` in mise.toml with Cargo.lock')
+
+    def test_each_locales_directory_has_the_same_catalogs(self):
+        listed = subprocess.check_output(['git', 'ls-files', '*/locales/*.json'], cwd=ROOT, text=True)
+        catalogs = {}
+        for path in map(Path, listed.splitlines()):
+            catalogs.setdefault(path.parent.as_posix(), set()).add(path.name)
+        self.assertTrue(catalogs)
+        every = set().union(*catalogs.values())
+        missing = {directory: sorted(every - names) for directory, names in catalogs.items() if every - names}
+        self.assertEqual(missing, {}, 'add the missing catalogs')
+
     def test_japanese_uses_the_same_pinned_core_and_wasi_task_as_other_locales(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
         localization = ci.split('  localization:', 1)[1].split('  package:', 1)[0]

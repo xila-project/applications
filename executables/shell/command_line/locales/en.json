@@ -3,11 +3,11 @@
     "password_changed": "Password changed.",
     "prompts": {
       "confirm_password": "Confirm the new password: ",
+      "create_account": "No account exists. Create an account.",
       "current_password": "Current password: ",
       "new_password": "New password: ",
       "password": "Password: ",
-      "username": "User name: ",
-      "create_account": "No account exists. Create an account."
+      "username": "User name: "
     }
   },
   "completion": {
@@ -38,10 +38,9 @@
   "errors": {
     "account_name_required": "Give the name of the account: passwd NAME.",
     "account_root_required": "{arg0} requires root. Use sudo {arg0}.",
-    "authentication_wait": "Wait before trying again.",
     "argument_parsing_error": "Argument parsing error: {arg0}",
     "authentication_failed": "Authentication failed: {arg0}",
-    "wrong_name_or_password": "Wrong name or password",
+    "authentication_wait": "Wait before trying again.",
     "before_build_date": "The time is earlier than the firmware build date.",
     "crash_reports": "Cannot access crash reports: {arg0}",
     "failed_to_control_device": "Failed to send the control command: {arg0}",
@@ -93,12 +92,13 @@
     "not_root": "This command is reserved to the root user.",
     "option_does_not_require_a_value": "Option does not require a value",
     "option_requires_a_value": "Option requires a value",
-    "permission_denied": "Permission denied",
     "passwords_do_not_match": "The passwords do not match",
+    "permission_denied": "Permission denied",
     "real_time_clock_not_valid": "The real-time clock holds no valid time.",
     "syntax_error_at_byte": "Syntax error at byte {arg0}: {arg1}",
     "too_many_background_jobs": "Too many background jobs",
-    "with_details": "Error: {arg0}"
+    "with_details": "Error: {arg0}",
+    "wrong_name_or_password": "Wrong name or password"
   },
   "execution": {
     "errors": {
@@ -107,12 +107,33 @@
       "missing_command": "Missing command"
     }
   },
+  "factory_reset": {
+    "cancelled": "Reset cancelled.",
+    "confirm": "Type yes and press Enter to confirm: ",
+    "failed": "Reset stopped. Run it again to finish.",
+    "restart_manually": "Data erased. Restart the device manually.",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "terminal_required": "Factory reset requires a terminal for confirmation.",
+    "usage": "Usage: reset --factory",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts."
+  },
   "help": {
     "available_executables_title": "Executables in PATH:",
     "built_in_commands_title": "Built-in commands:",
     "execute_command_usage": "Usage: shell -c COMMAND",
     "external_executable_description": "external executable; usage is provided by the executable.",
     "run_script_usage": "Usage: shell -s PATH"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "Cannot apply the values. The interface returns to DHCP. A restart restores the start configuration.",
+      "gateway_outside": "The gateway is not in the network of the address.",
+      "invalid_address": "Enter an address and a prefix, for example 192.168.1.10/24.",
+      "invalid_gateway": "The gateway is not valid.",
+      "invalid_server": "The DNS server is not valid.",
+      "not_saved": "These values are not saved. A restart restores the start configuration.",
+      "save_failed": "The values are active, but the save failed. A restart restores the old configuration."
+    }
   },
   "listing": {
     "columns": {
@@ -127,6 +148,15 @@
       "size": "Size",
       "status": "Status",
       "user": "User"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "The MQTT device does not open: {arg0}",
+      "password_file": "Cannot read the password file: {arg0}",
+      "session": "The MQTT session failed: {arg0}",
+      "subscription": "The broker refused the subscription. Check the rights of the user.",
+      "usage": "Usage: mqtt publish HOST TOPIC [MESSAGE] or mqtt subscribe HOST FILTER. The quality is 0 to 2."
     }
   },
   "ping": {
@@ -146,6 +176,10 @@
         "other": "data bytes"
       }
     }
+  },
+  "processes": {
+    "exited": "Task {arg0} exited.",
+    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
   },
   "sleep": {
     "errors": {
@@ -171,48 +205,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "TZ string",
-      "local": "Local time"
-    },
-    "unsynchronized": "not set (the clock is not synchronized)",
-    "no_names": "This build has no zone names; give a POSIX TZ string.",
-    "saved": "Time zone saved. Programs started from now on use it.",
     "errors": {
+      "failed_to_set": "Cannot save the time zone: {arg0}",
       "invalid": "Invalid time zone: give a POSIX TZ string, for example CET-1CEST,M3.5.0,M10.5.0/3, or a zone name listed by time_zone -l.",
       "root_required": "Changing the system time zone requires root. Use sudo time_zone.",
-      "target_not_root": "The target user is not root, and only root can change the system time zone. Use sudo -u root time_zone VALUE.",
-      "failed_to_set": "Cannot save the time zone: {arg0}"
-    }
+      "target_not_root": "The target user is not root, and only root can change the system time zone. Use sudo -u root time_zone VALUE."
+    },
+    "labels": {
+      "local": "Local time",
+      "string": "TZ string"
+    },
+    "no_names": "This build has no zone names; give a POSIX TZ string.",
+    "saved": "Time zone saved. Programs started from now on use it.",
+    "unsynchronized": "not set (the clock is not synchronized)"
   },
   "which": {
     "built_in": "{arg0}: shell built-in"
-  },
-  "factory_reset": {
-    "usage": "Usage: reset --factory",
-    "confirm": "Type yes and press Enter to confirm: ",
-    "cancelled": "Reset cancelled.",
-    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
-    "terminal_required": "Factory reset requires a terminal for confirmation.",
-    "restart_unavailable": "Restart is unavailable. Reset did not start.",
-    "failed": "Reset stopped. Run it again to finish.",
-    "restart_manually": "Data erased. Restart the device manually."
-  },
-  "mqtt": {
-    "errors": {
-      "device": "The MQTT device does not open: {arg0}",
-      "password_file": "Cannot read the password file: {arg0}",
-      "session": "The MQTT session failed: {arg0}",
-      "subscription": "The broker refused the subscription. Check the rights of the user.",
-      "usage": "Usage: mqtt publish HOST TOPIC [MESSAGE] or mqtt subscribe HOST FILTER. The quality is 0 to 2."
-    }
   },
   "wifi": {
     "channel": "channel",
     "connected": "Connected to {arg0}.",
     "connecting_to": "Connecting to {arg0}...",
-    "forgotten": "Removed the saved network {arg0}.",
-    "no_networks": "No network found.",
     "errors": {
       "connection_failed": "Cannot connect to {arg0}: {arg1}.",
       "control": "The Wi-Fi control failed: {arg0}",
@@ -228,6 +241,8 @@
       "unsupported_security": "This radio does not support the security of the network.",
       "usage": "Usage: wifi scan, wifi status, wifi connect NAME or wifi forget NAME."
     },
+    "forgotten": "Removed the saved network {arg0}.",
+    "no_networks": "No network found.",
     "prompts": {
       "password": "Password for {arg0}: "
     },
@@ -250,21 +265,6 @@
       "disconnecting": "Disconnecting.",
       "last_error": "Last error: {arg0}.",
       "radio_off": "Wi-Fi is off."
-    }
-  },
-  "processes": {
-    "exited": "Task {arg0} exited.",
-    "kill_requested": "Kill sent to task {arg0}. Exit is unconfirmed. A task that does not check for signals stops only when it exits."
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "Enter an address and a prefix, for example 192.168.1.10/24.",
-      "invalid_gateway": "The gateway is not valid.",
-      "gateway_outside": "The gateway is not in the network of the address.",
-      "invalid_server": "The DNS server is not valid.",
-      "not_saved": "These values are not saved. A restart restores the start configuration.",
-      "apply_failed": "Cannot apply the values. The interface returns to DHCP. A restart restores the start configuration.",
-      "save_failed": "The values are active, but the save failed. A restart restores the old configuration."
     }
   }
 }

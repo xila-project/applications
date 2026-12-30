@@ -15,6 +15,10 @@ Treat Xila as an optimization problem. The goal is to give the most features. Ev
 
 When two constraints conflict, the higher one wins. When a change trades RAM for flash memory or flash memory for RAM, compare the measured bytes: the change is acceptable when the total decreases, unless a supported board then has too little of the resource that grows. A refactor that removes code but adds RAM or flash memory needs a measured reason before merge. Do not remove a security or stability check to save lines. Measure RAM and flash memory on a 32-bit target when a change adds shared, generic or async code.
 
+## Localization catalogs
+
+`mise run localization:lint` checks the catalogs. After a conflict in a catalog, keep the messages of both sides, then run `mise run localization:lint -- --fix` to sort the keys again.
+
 ## Releases
 
 Applications version independently and release signed `.xpk` bundles under

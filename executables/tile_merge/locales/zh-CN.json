@@ -1,14 +1,14 @@
 {
-  "scores": {
-    "current": "得分",
-    "best": "最高分"
-  },
   "controls": {
     "restart": "重新开始"
   },
+  "scores": {
+    "best": "最高分",
+    "current": "得分"
+  },
   "status": {
-    "ready": "滑动或使用方向键。",
     "confirm_restart": "再按一次重新开始以确认。",
-    "game_over": "无法移动。请重新开始。"
+    "game_over": "无法移动。请重新开始。",
+    "ready": "滑动或使用方向键。"
   }
 }

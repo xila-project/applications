@@ -1,26 +1,26 @@
 {
   "controls": {
-    "undo": "Cofnij",
+    "brush": "Pędzel",
     "clear": "Wyczyść",
-    "save_as": "Zapisz jako",
+    "file": "Plik",
     "open": "Otwórz",
     "paint": "Maluj",
+    "save_as": "Zapisz jako",
     "tools": "Narzędzia",
-    "file": "Plik",
-    "brush": "Pędzel"
-  },
-  "status": {
-    "ready_white_erases": "Gotowe - biały kolor wymazuje",
-    "opened": "Otwarto",
-    "saved": "Zapisano"
-  },
-  "warnings": {
-    "unsaved_close_again": "Niezapisany rysunek - zamknij ponownie, aby odrzucić",
-    "unsaved_open_again": "Niezapisany rysunek - wybierz ponownie Otwórz, aby odrzucić"
+    "undo": "Cofnij"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Nieprawidłowy plik Edytora pikseli - rysunek zachowano",
     "open_failed": "Nie udało się otworzyć - sprawdź ścieżkę i pamięć",
     "save_failed_drawing_preserved": "Nie udało się zapisać - rysunek zachowano; sprawdź ścieżkę i pamięć"
+  },
+  "status": {
+    "opened": "Otwarto",
+    "ready_white_erases": "Gotowe - biały kolor wymazuje",
+    "saved": "Zapisano"
+  },
+  "warnings": {
+    "unsaved_close_again": "Niezapisany rysunek - zamknij ponownie, aby odrzucić",
+    "unsaved_open_again": "Niezapisany rysunek - wybierz ponownie Otwórz, aby odrzucić"
   }
 }

@@ -1,12 +1,8 @@
 {
   "alarm": {
     "controls": {
-      "decrement_hour": "時 −",
-      "decrement_minute": "分 −",
       "delete": "削除",
       "disable": "無効にする",
-      "increment_hour": "時 ＋",
-      "increment_minute": "分 ＋",
       "save_and_enable": "保存して有効にする"
     },
     "instructions": {
@@ -73,10 +69,6 @@
   "timer": {
     "controls": {
       "cancel": "キャンセル",
-      "decrement_minute": "分 −",
-      "decrement_second": "秒 −",
-      "increment_minute": "分 ＋",
-      "increment_second": "秒 ＋",
       "restart": "再開",
       "start": "開始",
       "toggle_pause": "一時停止 / 再開"

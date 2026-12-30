@@ -1,6 +1,6 @@
 {
   "errors": {
-    "root_required": "パッケージやリポジトリを変更できるのは root だけです。sudo package を使用してください。",
-    "no_network_time": "デバイスにはまだネットワーク時刻がありません。1 分後にもう一度お試しください。"
+    "no_network_time": "デバイスにはまだネットワーク時刻がありません。1 分後にもう一度お試しください。",
+    "root_required": "パッケージやリポジトリを変更できるのは root だけです。sudo package を使用してください。"
   }
 }

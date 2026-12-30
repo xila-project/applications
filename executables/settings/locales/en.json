@@ -1,100 +1,4 @@
 {
-  "tabs": {
-    "about": "About",
-    "appearance": "Appearance",
-    "general": "General",
-    "network": "Network"
-  },
-  "network": {
-    "fields": {
-      "address": "Address",
-      "dns_servers": "DNS Servers",
-      "mac_address": "MAC Address",
-      "routes": "Routes",
-      "gateway": "Gateway",
-      "dns_server": "DNS server"
-    },
-    "status": {
-      "no_interfaces": "No network interface",
-      "read_only": "Only an administrator can change this interface."
-    },
-    "address": {
-      "mode_dhcp": "Address from DHCP",
-      "mode_static": "Static address",
-      "use_dhcp": "Use DHCP",
-      "not_saved": "These values are not saved. A restart restores the start configuration.",
-      "applied": "Applied until the next restart.",
-      "saved": "Applied and saved.",
-      "save_failed": "The values are active, but the save failed. A restart restores the old configuration.",
-      "failed": "Cannot apply the values.",
-      "failed_dhcp": "Cannot apply the values. DHCP is used.",
-      "invalid_address": "Enter an address and a prefix, for example 192.168.1.10/24.",
-      "invalid_gateway": "The gateway is not valid.",
-      "gateway_outside": "The gateway is not in the network of the address.",
-      "invalid_server": "The DNS server is not valid."
-    }
-  },
-  "appearance": {
-    "status": {
-      "applied_not_saved": "Appearance applied, but could not be saved.",
-      "lock_needs_password": "Set a password for this account first.",
-      "lock_not_saved": "Could not save the session lock.",
-      "saved": "Appearance saved."
-    },
-    "colors": {
-      "blue": "Blue",
-      "green": "Green",
-      "orange": "Orange",
-      "rose": "Rose",
-      "violet": "Violet",
-      "zinc_auto": "Zinc (automatic)"
-    },
-    "fields": {
-      "brightness": "Brightness",
-      "dark_mode": "Dark mode",
-      "high_contrast": "High contrast",
-      "keyboard_layout": "Keyboard layout",
-      "primary_color": "Primary color",
-      "screen_dim": "Dim screen after",
-      "screen_off": "Turn screen off after",
-      "secondary_color": "Secondary color",
-      "session_lock": "Lock when the screen turns off"
-    },
-    "keyboard": {
-      "automatic": "Automatic"
-    },
-    "idle": {
-      "minutes_1": "1 minute",
-      "minutes_10": "10 minutes",
-      "minutes_2": "2 minutes",
-      "minutes_30": "30 minutes",
-      "minutes_5": "5 minutes",
-      "never": "Never",
-      "seconds_30": "30 seconds"
-    }
-  },
-  "actions": {
-    "apply": "Apply",
-    "cancel": "Cancel"
-  },
-  "errors": {
-    "authentication_failed": "Authentication failed: {arg0}",
-    "could_not_apply_appearance": "Could not apply appearance.",
-    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Could not load appearance. Choose settings to save a replacement.",
-    "failed_to_create_ui_element": "Failed to create UI element",
-    "failed_to_create_object": "Failed to create object",
-    "failed_to_get_child_object": "Failed to get child object",
-    "failed_to_get_current_task_identifier": "Failed to get current task identifier: {arg0}",
-    "failed_to_open_standard_file": "Failed to open standard file: {arg0}",
-    "failed_to_read_directory": "Failed to read directory: {arg0}",
-    "failed_to_set_environment_variable": "Failed to set environment variable: {arg0}",
-    "failed_to_set_task_user": "Failed to set task user: {arg0}",
-    "formatting_error": "Formatting error",
-    "graphics_error": "Graphics error : {arg0}",
-    "invalid_utf_8_string": "Invalid UTF-8 string: {arg0}",
-    "null_character_in_string": "Null character in string: {arg0}",
-    "virtual_file_system_error": "Virtual file system error: {arg0}"
-  },
   "about": {
     "fields": {
       "build_date": "Build date:",
@@ -115,111 +19,204 @@
       "none": "None"
     }
   },
+  "actions": {
+    "apply": "Apply",
+    "cancel": "Cancel"
+  },
+  "appearance": {
+    "colors": {
+      "blue": "Blue",
+      "green": "Green",
+      "orange": "Orange",
+      "rose": "Rose",
+      "violet": "Violet",
+      "zinc_auto": "Zinc (automatic)"
+    },
+    "fields": {
+      "brightness": "Brightness",
+      "dark_mode": "Dark mode",
+      "high_contrast": "High contrast",
+      "keyboard_layout": "Keyboard layout",
+      "primary_color": "Primary color",
+      "screen_dim": "Dim screen after",
+      "screen_off": "Turn screen off after",
+      "secondary_color": "Secondary color",
+      "session_lock": "Lock when the screen turns off"
+    },
+    "idle": {
+      "minutes_1": "1 minute",
+      "minutes_10": "10 minutes",
+      "minutes_2": "2 minutes",
+      "minutes_30": "30 minutes",
+      "minutes_5": "5 minutes",
+      "never": "Never",
+      "seconds_30": "30 seconds"
+    },
+    "keyboard": {
+      "automatic": "Automatic"
+    },
+    "status": {
+      "applied_not_saved": "Appearance applied, but could not be saved.",
+      "lock_needs_password": "Set a password for this account first.",
+      "lock_not_saved": "Could not save the session lock.",
+      "saved": "Appearance saved."
+    }
+  },
+  "common": {
+    "unknown": "unknown"
+  },
+  "errors": {
+    "authentication_failed": "Authentication failed: {arg0}",
+    "could_not_apply_appearance": "Could not apply appearance.",
+    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Could not load appearance. Choose settings to save a replacement.",
+    "failed_to_create_object": "Failed to create object",
+    "failed_to_create_ui_element": "Failed to create UI element",
+    "failed_to_get_child_object": "Failed to get child object",
+    "failed_to_get_current_task_identifier": "Failed to get current task identifier: {arg0}",
+    "failed_to_open_standard_file": "Failed to open standard file: {arg0}",
+    "failed_to_read_directory": "Failed to read directory: {arg0}",
+    "failed_to_set_environment_variable": "Failed to set environment variable: {arg0}",
+    "failed_to_set_task_user": "Failed to set task user: {arg0}",
+    "formatting_error": "Formatting error",
+    "graphics_error": "Graphics error : {arg0}",
+    "invalid_utf_8_string": "Invalid UTF-8 string: {arg0}",
+    "null_character_in_string": "Null character in string: {arg0}",
+    "virtual_file_system_error": "Virtual file system error: {arg0}"
+  },
+  "factory_reset": {
+    "cancel": "Cancel",
+    "confirm": "Erase and restart",
+    "failed": "Reset stopped. Run it again to finish.",
+    "progress": "Erasing data…",
+    "restart_manually": "Data erased. Restart the device manually.",
+    "restart_unavailable": "Restart is unavailable. Reset did not start.",
+    "title": "Factory reset",
+    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts."
+  },
+  "first_boot": {
+    "finish": "Finish",
+    "next": "Next",
+    "skip": "Skip",
+    "title": "Set up your device"
+  },
+  "general": {
+    "fields": {
+      "language": "Language",
+      "locale": "Locale:"
+    },
+    "time_zone": {
+      "apply_custom": "Use this TZ string",
+      "apply_zone": "Use this zone",
+      "custom": "Custom TZ string",
+      "custom_hint": "POSIX TZ format, for example CET-1CEST,M3.5.0,M10.5.0/3 for Paris.",
+      "custom_name": "Custom",
+      "editor": "Choose by",
+      "editors": {
+        "offset": "UTC offset",
+        "string": "TZ string (advanced)",
+        "zone": "Zone name"
+      },
+      "errors": {
+        "invalid": "This is not a valid POSIX TZ string.",
+        "save_failed": "The time zone could not be saved.",
+        "too_long": "This TZ string is too long."
+      },
+      "form": {
+        "apply": "Use this offset",
+        "daylight_saving": "Daylight saving time",
+        "generated": "Generated TZ string",
+        "minutes": "Minutes",
+        "offset": "UTC offset",
+        "presets": {
+          "european_union": "European Union",
+          "united_states": "United States"
+        },
+        "rules": "Rules"
+      },
+      "other_region": "Other",
+      "preview": "Local time",
+      "region": "Region",
+      "root_required": "Only root can change the system time zone. Use sudo time_zone in the Shell.",
+      "saved": "Time zone saved. Applications started from now on use it.",
+      "title": "Time zone",
+      "unsynchronized": "The clock is not set.",
+      "zone": "Zone"
+    }
+  },
+  "network": {
+    "address": {
+      "applied": "Applied until the next restart.",
+      "failed": "Cannot apply the values.",
+      "failed_dhcp": "Cannot apply the values. DHCP is used.",
+      "gateway_outside": "The gateway is not in the network of the address.",
+      "invalid_address": "Enter an address and a prefix, for example 192.168.1.10/24.",
+      "invalid_gateway": "The gateway is not valid.",
+      "invalid_server": "The DNS server is not valid.",
+      "mode_dhcp": "Address from DHCP",
+      "mode_static": "Static address",
+      "not_saved": "These values are not saved. A restart restores the start configuration.",
+      "save_failed": "The values are active, but the save failed. A restart restores the old configuration.",
+      "saved": "Applied and saved.",
+      "use_dhcp": "Use DHCP"
+    },
+    "fields": {
+      "address": "Address",
+      "dns_server": "DNS server",
+      "dns_servers": "DNS Servers",
+      "gateway": "Gateway",
+      "mac_address": "MAC Address",
+      "routes": "Routes"
+    },
+    "status": {
+      "no_interfaces": "No network interface",
+      "read_only": "Only an administrator can change this interface."
+    }
+  },
   "password": {
     "actions": {
       "change": "Change Password"
+    },
+    "errors": {
+      "incorrect": "The current password is incorrect.",
+      "system": "System error: the password was not changed.",
+      "wait": "Wait before trying again."
     },
     "fields": {
       "confirm": "Confirm Password",
       "current": "Current Password",
       "new": "New Password",
       "password": "Password"
-    },
-    "errors": {
-      "incorrect": "The current password is incorrect.",
-      "system": "System error: the password was not changed.",
-      "wait": "Wait before trying again."
     }
   },
-  "general": {
-    "fields": {
-      "locale": "Locale:",
-      "language": "Language"
-    },
-    "time_zone": {
-      "title": "Time zone",
-      "preview": "Local time",
-      "custom": "Custom TZ string",
-      "custom_hint": "POSIX TZ format, for example CET-1CEST,M3.5.0,M10.5.0/3 for Paris.",
-      "custom_name": "Custom",
-      "apply_custom": "Use this TZ string",
-      "apply_zone": "Use this zone",
-      "region": "Region",
-      "zone": "Zone",
-      "other_region": "Other",
-      "saved": "Time zone saved. Applications started from now on use it.",
-      "unsynchronized": "The clock is not set.",
-      "root_required": "Only root can change the system time zone. Use sudo time_zone in the Shell.",
-      "errors": {
-        "invalid": "This is not a valid POSIX TZ string.",
-        "too_long": "This TZ string is too long.",
-        "save_failed": "The time zone could not be saved."
-      },
-      "editor": "Choose by",
-      "editors": {
-        "zone": "Zone name",
-        "offset": "UTC offset",
-        "string": "TZ string (advanced)"
-      },
-      "form": {
-        "offset": "UTC offset",
-        "minutes": "Minutes",
-        "daylight_saving": "Daylight saving time",
-        "rules": "Rules",
-        "presets": {
-          "european_union": "European Union",
-          "united_states": "United States"
-        },
-        "generated": "Generated TZ string",
-        "apply": "Use this offset"
-      }
-    }
-  },
-  "common": {
-    "unknown": "unknown"
-  },
-  "app": {
-    "title": "Settings"
+  "tabs": {
+    "about": "About",
+    "appearance": "Appearance",
+    "general": "General",
+    "network": "Network"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "Wi-Fi radio",
-    "scan": "Scan",
+    "authentication_failed": "Authentication failed. Check the password.",
+    "busy": "Wi-Fi is busy. Try again shortly.",
+    "channel": "Channel",
+    "command_failed": "Could not start operation. Check selection and password.",
+    "connect": "Connect",
+    "connected": "Connected",
+    "connecting": "Connecting…",
+    "connection_failed": "Connection failed",
+    "disconnect": "Disconnect",
     "disconnected": "Disconnected",
+    "disconnecting": "Disconnecting…",
     "networks": "Available networks",
     "no_networks": "No networks. Select Scan to search.",
-    "connect": "Connect",
-    "disconnect": "Disconnect",
-    "unavailable": "Wi-Fi temporarily unavailable",
-    "radio_off": "Wi-Fi is off",
-    "scanning": "Scanning…",
-    "connecting": "Connecting…",
-    "disconnecting": "Disconnecting…",
-    "connected": "Connected",
-    "channel": "Channel",
-    "busy": "Wi-Fi is busy. Try again shortly.",
-    "command_failed": "Could not start operation. Check selection and password.",
-    "open": "Open",
-    "unsupported": "Unsupported security",
-    "authentication_failed": "Authentication failed. Check the password.",
     "not_found": "Network not found",
+    "open": "Open",
+    "radio": "Wi-Fi radio",
+    "radio_off": "Wi-Fi is off",
+    "scan": "Scan",
+    "scanning": "Scanning…",
     "timeout": "Connection timed out",
-    "connection_failed": "Connection failed"
-  },
-  "factory_reset": {
-    "title": "Factory reset",
-    "cancel": "Cancel",
-    "confirm": "Erase and restart",
-    "warning": "Erase accounts, personal data, saved crash reports and Wi-Fi settings. Mounted file systems and installed applications are kept. The device restarts.",
-    "progress": "Erasing data…",
-    "restart_unavailable": "Restart is unavailable. Reset did not start.",
-    "failed": "Reset stopped. Run it again to finish.",
-    "restart_manually": "Data erased. Restart the device manually."
-  },
-  "first_boot": {
-    "title": "Set up your device",
-    "skip": "Skip",
-    "next": "Next",
-    "finish": "Finish"
+    "title": "Wi-Fi",
+    "unavailable": "Wi-Fi temporarily unavailable",
+    "unsupported": "Unsupported security"
   }
 }

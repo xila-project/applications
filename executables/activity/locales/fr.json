@@ -2,32 +2,32 @@
   "app": {
     "sources": "Horloge, registre des tâches, périphériques et allocateur de Xila"
   },
+  "cards": {
+    "busiest_tasks": "Tâches les plus actives",
+    "devices": "Périphériques : {arg0}",
+    "history": "Historique de la mémoire",
+    "memory": "Mémoire",
+    "memory_share": "{arg0} % de {arg1}",
+    "processor_executor": "Exécuteur {arg0} : {arg1}",
+    "processor_load": "Charge CPU",
+    "tasks": "Tâches",
+    "tasks_idle": "Aucune tâche n’utilise le processeur",
+    "uptime": "Durée de fonctionnement"
+  },
+  "heap": {
+    "region": "Région {arg0} : {arg1} octets libres, plus grand bloc libre {arg2} octets, blocs libres {arg3}",
+    "regions": "Régions du tas"
+  },
   "metrics": {
     "capacity_unavailable": "Capacité de l’allocateur : indisponible",
     "unsupported": "Indisponible"
   },
-  "cards": {
-    "uptime": "Durée de fonctionnement",
-    "processor_load": "Charge CPU",
-    "processor_executor": "Exécuteur {arg0} : {arg1}",
-    "tasks": "Tâches",
-    "busiest_tasks": "Tâches les plus actives",
-    "tasks_idle": "Aucune tâche n’utilise le processeur",
-    "devices": "Périphériques : {arg0}",
-    "memory": "Mémoire",
-    "memory_share": "{arg0} % de {arg1}",
-    "history": "Historique de la mémoire"
-  },
-  "heap": {
-    "regions": "Régions du tas",
-    "region": "Région {arg0} : {arg1} octets libres, plus grand bloc libre {arg2} octets, blocs libres {arg3}"
-  },
   "task_control": {
-    "select": "Sélectionnez une tâche",
-    "next": "Tâche suivante",
-    "stop": "Arrêter",
-    "stopping": "Arrêt de la tâche {arg0}",
     "exited": "La tâche {arg0} s’est terminée",
-    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine."
+    "kill_requested": "Signal Kill envoyé à la tâche {arg0}. Arrêt non confirmé. Une tâche qui ne vérifie pas les signaux ne s’arrête que lorsqu’elle se termine.",
+    "next": "Tâche suivante",
+    "select": "Sélectionnez une tâche",
+    "stop": "Arrêter",
+    "stopping": "Arrêt de la tâche {arg0}"
   }
 }

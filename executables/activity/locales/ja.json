@@ -2,32 +2,32 @@
   "app": {
     "sources": "Xilaの時刻、タスク一覧、デバイス、アロケーター"
   },
+  "cards": {
+    "busiest_tasks": "負荷の高いタスク",
+    "devices": "デバイス: {arg0}",
+    "history": "メモリ履歴",
+    "memory": "メモリ",
+    "memory_share": "{arg1} の {arg0} %",
+    "processor_executor": "実行器 {arg0}: {arg1}",
+    "processor_load": "CPU負荷",
+    "tasks": "タスク",
+    "tasks_idle": "プロセッサーを使用しているタスクはありません",
+    "uptime": "稼働時間"
+  },
+  "heap": {
+    "region": "領域 {arg0}: 空き {arg1} バイト、最大空きブロック {arg2} バイト、空きブロック数 {arg3}",
+    "regions": "メモリ領域"
+  },
   "metrics": {
     "capacity_unavailable": "メモリ容量: 利用不可",
     "unsupported": "利用不可"
   },
-  "cards": {
-    "uptime": "稼働時間",
-    "processor_load": "CPU負荷",
-    "processor_executor": "実行器 {arg0}: {arg1}",
-    "tasks": "タスク",
-    "busiest_tasks": "負荷の高いタスク",
-    "tasks_idle": "プロセッサーを使用しているタスクはありません",
-    "devices": "デバイス: {arg0}",
-    "memory": "メモリ",
-    "memory_share": "{arg1} の {arg0} %",
-    "history": "メモリ履歴"
-  },
-  "heap": {
-    "regions": "メモリ領域",
-    "region": "領域 {arg0}: 空き {arg1} バイト、最大空きブロック {arg2} バイト、空きブロック数 {arg3}"
-  },
   "task_control": {
-    "select": "タスクを選択",
-    "next": "次のタスク",
-    "stop": "停止",
-    "stopping": "タスク {arg0} を停止中",
     "exited": "タスク {arg0} は終了しました",
-    "kill_requested": "タスク {arg0} に Kill を送信しました。終了は未確認です。シグナルを確認しないタスクは、終了したときにだけ停止します。"
+    "kill_requested": "タスク {arg0} に Kill を送信しました。終了は未確認です。シグナルを確認しないタスクは、終了したときにだけ停止します。",
+    "next": "次のタスク",
+    "select": "タスクを選択",
+    "stop": "停止",
+    "stopping": "タスク {arg0} を停止中"
   }
 }

@@ -1,100 +1,4 @@
 {
-  "tabs": {
-    "about": "À propos",
-    "appearance": "Apparence",
-    "general": "Général",
-    "network": "Réseau"
-  },
-  "network": {
-    "fields": {
-      "address": "Adresse",
-      "dns_servers": "Serveurs DNS",
-      "mac_address": "Adresse MAC",
-      "routes": "Routes",
-      "gateway": "Passerelle",
-      "dns_server": "Serveur DNS"
-    },
-    "status": {
-      "no_interfaces": "Aucune interface réseau",
-      "read_only": "Seul un administrateur peut modifier cette interface."
-    },
-    "address": {
-      "mode_dhcp": "Adresse par DHCP",
-      "mode_static": "Adresse statique",
-      "use_dhcp": "Utiliser DHCP",
-      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
-      "applied": "Appliqué jusqu’au prochain redémarrage.",
-      "saved": "Appliqué et enregistré.",
-      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration.",
-      "failed": "Impossible d’appliquer les valeurs.",
-      "failed_dhcp": "Impossible d’appliquer les valeurs. DHCP est utilisé.",
-      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
-      "invalid_gateway": "La passerelle n’est pas valide.",
-      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
-      "invalid_server": "Le serveur DNS n’est pas valide."
-    }
-  },
-  "appearance": {
-    "status": {
-      "applied_not_saved": "Apparence appliquée, mais impossible à enregistrer.",
-      "lock_needs_password": "Définissez d’abord un mot de passe pour ce compte.",
-      "lock_not_saved": "Impossible d’enregistrer le verrouillage de la session.",
-      "saved": "Apparence enregistrée."
-    },
-    "colors": {
-      "blue": "Bleu",
-      "green": "Vert",
-      "orange": "Orange",
-      "rose": "Rose",
-      "violet": "Violet",
-      "zinc_auto": "Zinc (automatique)"
-    },
-    "fields": {
-      "brightness": "Luminosité",
-      "dark_mode": "Mode sombre",
-      "high_contrast": "Contraste élevé",
-      "keyboard_layout": "Disposition du clavier",
-      "primary_color": "Couleur principale",
-      "screen_dim": "Atténuer l’écran après",
-      "screen_off": "Éteindre l’écran après",
-      "secondary_color": "Couleur secondaire",
-      "session_lock": "Verrouiller quand l’écran s’éteint"
-    },
-    "keyboard": {
-      "automatic": "Automatique"
-    },
-    "idle": {
-      "minutes_1": "1 minute",
-      "minutes_10": "10 minutes",
-      "minutes_2": "2 minutes",
-      "minutes_30": "30 minutes",
-      "minutes_5": "5 minutes",
-      "never": "Jamais",
-      "seconds_30": "30 secondes"
-    }
-  },
-  "actions": {
-    "apply": "Appliquer",
-    "cancel": "Annuler"
-  },
-  "errors": {
-    "authentication_failed": "Échec de l’authentification : {arg0}",
-    "could_not_apply_appearance": "Impossible d’appliquer l’apparence.",
-    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Impossible de charger l’apparence. Choisissez des réglages pour la remplacer.",
-    "failed_to_create_ui_element": "Échec de la création de l’élément d’interface utilisateur",
-    "failed_to_create_object": "Échec de la création de l’objet",
-    "failed_to_get_child_object": "Échec de l’obtention de l’objet enfant",
-    "failed_to_get_current_task_identifier": "Échec de l’obtention de l’identifiant de la tâche en cours : {arg0}",
-    "failed_to_open_standard_file": "Échec de l’ouverture du fichier standard : {arg0}",
-    "failed_to_read_directory": "Échec de la lecture du répertoire : {arg0}",
-    "failed_to_set_environment_variable": "Échec de la définition de la variable d’environnement : {arg0}",
-    "failed_to_set_task_user": "Échec de la définition de l’utilisateur de la tâche : {arg0}",
-    "formatting_error": "Erreur de formatage",
-    "graphics_error": "Erreur graphique : {arg0}",
-    "invalid_utf_8_string": "Chaîne UTF-8 invalide : {arg0}",
-    "null_character_in_string": "Caractère nul dans la chaîne : {arg0}",
-    "virtual_file_system_error": "Erreur du système de fichiers virtuel : {arg0}"
-  },
   "about": {
     "fields": {
       "build_date": "Date de compilation :",
@@ -115,111 +19,204 @@
       "none": "Aucune"
     }
   },
+  "actions": {
+    "apply": "Appliquer",
+    "cancel": "Annuler"
+  },
+  "appearance": {
+    "colors": {
+      "blue": "Bleu",
+      "green": "Vert",
+      "orange": "Orange",
+      "rose": "Rose",
+      "violet": "Violet",
+      "zinc_auto": "Zinc (automatique)"
+    },
+    "fields": {
+      "brightness": "Luminosité",
+      "dark_mode": "Mode sombre",
+      "high_contrast": "Contraste élevé",
+      "keyboard_layout": "Disposition du clavier",
+      "primary_color": "Couleur principale",
+      "screen_dim": "Atténuer l’écran après",
+      "screen_off": "Éteindre l’écran après",
+      "secondary_color": "Couleur secondaire",
+      "session_lock": "Verrouiller quand l’écran s’éteint"
+    },
+    "idle": {
+      "minutes_1": "1 minute",
+      "minutes_10": "10 minutes",
+      "minutes_2": "2 minutes",
+      "minutes_30": "30 minutes",
+      "minutes_5": "5 minutes",
+      "never": "Jamais",
+      "seconds_30": "30 secondes"
+    },
+    "keyboard": {
+      "automatic": "Automatique"
+    },
+    "status": {
+      "applied_not_saved": "Apparence appliquée, mais impossible à enregistrer.",
+      "lock_needs_password": "Définissez d’abord un mot de passe pour ce compte.",
+      "lock_not_saved": "Impossible d’enregistrer le verrouillage de la session.",
+      "saved": "Apparence enregistrée."
+    }
+  },
+  "common": {
+    "unknown": "inconnu"
+  },
+  "errors": {
+    "authentication_failed": "Échec de l’authentification : {arg0}",
+    "could_not_apply_appearance": "Impossible d’appliquer l’apparence.",
+    "could_not_load_appearance_choose_settings_to_save_a_replacement": "Impossible de charger l’apparence. Choisissez des réglages pour la remplacer.",
+    "failed_to_create_object": "Échec de la création de l’objet",
+    "failed_to_create_ui_element": "Échec de la création de l’élément d’interface utilisateur",
+    "failed_to_get_child_object": "Échec de l’obtention de l’objet enfant",
+    "failed_to_get_current_task_identifier": "Échec de l’obtention de l’identifiant de la tâche en cours : {arg0}",
+    "failed_to_open_standard_file": "Échec de l’ouverture du fichier standard : {arg0}",
+    "failed_to_read_directory": "Échec de la lecture du répertoire : {arg0}",
+    "failed_to_set_environment_variable": "Échec de la définition de la variable d’environnement : {arg0}",
+    "failed_to_set_task_user": "Échec de la définition de l’utilisateur de la tâche : {arg0}",
+    "formatting_error": "Erreur de formatage",
+    "graphics_error": "Erreur graphique : {arg0}",
+    "invalid_utf_8_string": "Chaîne UTF-8 invalide : {arg0}",
+    "null_character_in_string": "Caractère nul dans la chaîne : {arg0}",
+    "virtual_file_system_error": "Erreur du système de fichiers virtuel : {arg0}"
+  },
+  "factory_reset": {
+    "cancel": "Annuler",
+    "confirm": "Effacer et redémarrer",
+    "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
+    "progress": "Effacement des données…",
+    "restart_manually": "Données effacées. Redémarrez l’appareil manuellement.",
+    "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
+    "title": "Réinitialisation d’usine",
+    "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera."
+  },
+  "first_boot": {
+    "finish": "Terminer",
+    "next": "Suivant",
+    "skip": "Ignorer",
+    "title": "Configurez votre appareil"
+  },
+  "general": {
+    "fields": {
+      "language": "Langue",
+      "locale": "Langue :"
+    },
+    "time_zone": {
+      "apply_custom": "Utiliser cette chaîne TZ",
+      "apply_zone": "Utiliser ce fuseau",
+      "custom": "Chaîne TZ personnalisée",
+      "custom_hint": "Format TZ POSIX, par exemple CET-1CEST,M3.5.0,M10.5.0/3 pour Paris.",
+      "custom_name": "Personnalisé",
+      "editor": "Choisir par",
+      "editors": {
+        "offset": "Décalage UTC",
+        "string": "Chaîne TZ (avancé)",
+        "zone": "Nom du fuseau"
+      },
+      "errors": {
+        "invalid": "Ce n’est pas une chaîne TZ POSIX valide.",
+        "save_failed": "Le fuseau horaire n’a pas pu être enregistré.",
+        "too_long": "Cette chaîne TZ est trop longue."
+      },
+      "form": {
+        "apply": "Utiliser ce décalage",
+        "daylight_saving": "Heure d’été",
+        "generated": "Chaîne TZ générée",
+        "minutes": "Minutes",
+        "offset": "Décalage UTC",
+        "presets": {
+          "european_union": "Union européenne",
+          "united_states": "États-Unis"
+        },
+        "rules": "Règles"
+      },
+      "other_region": "Autres",
+      "preview": "Heure locale",
+      "region": "Région",
+      "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone dans le shell.",
+      "saved": "Fuseau horaire enregistré. Les applications lancées à partir de maintenant l’utilisent.",
+      "title": "Fuseau horaire",
+      "unsynchronized": "L’horloge n’est pas réglée.",
+      "zone": "Fuseau"
+    }
+  },
+  "network": {
+    "address": {
+      "applied": "Appliqué jusqu’au prochain redémarrage.",
+      "failed": "Impossible d’appliquer les valeurs.",
+      "failed_dhcp": "Impossible d’appliquer les valeurs. DHCP est utilisé.",
+      "gateway_outside": "La passerelle n’est pas dans le réseau de l’adresse.",
+      "invalid_address": "Saisissez une adresse et un préfixe, par exemple 192.168.1.10/24.",
+      "invalid_gateway": "La passerelle n’est pas valide.",
+      "invalid_server": "Le serveur DNS n’est pas valide.",
+      "mode_dhcp": "Adresse par DHCP",
+      "mode_static": "Adresse statique",
+      "not_saved": "Ces valeurs ne sont pas enregistrées. Un redémarrage rétablit la configuration de démarrage.",
+      "save_failed": "Les valeurs sont actives, mais l’enregistrement a échoué. Un redémarrage rétablit l’ancienne configuration.",
+      "saved": "Appliqué et enregistré.",
+      "use_dhcp": "Utiliser DHCP"
+    },
+    "fields": {
+      "address": "Adresse",
+      "dns_server": "Serveur DNS",
+      "dns_servers": "Serveurs DNS",
+      "gateway": "Passerelle",
+      "mac_address": "Adresse MAC",
+      "routes": "Routes"
+    },
+    "status": {
+      "no_interfaces": "Aucune interface réseau",
+      "read_only": "Seul un administrateur peut modifier cette interface."
+    }
+  },
   "password": {
     "actions": {
       "change": "Changer le mot de passe"
+    },
+    "errors": {
+      "incorrect": "Le mot de passe actuel est incorrect.",
+      "system": "Erreur système : le mot de passe n’a pas été modifié.",
+      "wait": "Attendez avant de réessayer."
     },
     "fields": {
       "confirm": "Confirmer le mot de passe",
       "current": "Mot de passe actuel",
       "new": "Nouveau mot de passe",
       "password": "Mot de passe"
-    },
-    "errors": {
-      "incorrect": "Le mot de passe actuel est incorrect.",
-      "system": "Erreur système : le mot de passe n’a pas été modifié.",
-      "wait": "Attendez avant de réessayer."
     }
   },
-  "general": {
-    "fields": {
-      "locale": "Langue :",
-      "language": "Langue"
-    },
-    "time_zone": {
-      "title": "Fuseau horaire",
-      "preview": "Heure locale",
-      "custom": "Chaîne TZ personnalisée",
-      "custom_hint": "Format TZ POSIX, par exemple CET-1CEST,M3.5.0,M10.5.0/3 pour Paris.",
-      "custom_name": "Personnalisé",
-      "apply_custom": "Utiliser cette chaîne TZ",
-      "apply_zone": "Utiliser ce fuseau",
-      "region": "Région",
-      "zone": "Fuseau",
-      "other_region": "Autres",
-      "saved": "Fuseau horaire enregistré. Les applications lancées à partir de maintenant l’utilisent.",
-      "unsynchronized": "L’horloge n’est pas réglée.",
-      "root_required": "Seul root peut modifier le fuseau horaire du système. Utilisez sudo time_zone dans le shell.",
-      "errors": {
-        "invalid": "Ce n’est pas une chaîne TZ POSIX valide.",
-        "too_long": "Cette chaîne TZ est trop longue.",
-        "save_failed": "Le fuseau horaire n’a pas pu être enregistré."
-      },
-      "editor": "Choisir par",
-      "editors": {
-        "zone": "Nom du fuseau",
-        "offset": "Décalage UTC",
-        "string": "Chaîne TZ (avancé)"
-      },
-      "form": {
-        "offset": "Décalage UTC",
-        "minutes": "Minutes",
-        "daylight_saving": "Heure d’été",
-        "rules": "Règles",
-        "presets": {
-          "european_union": "Union européenne",
-          "united_states": "États-Unis"
-        },
-        "generated": "Chaîne TZ générée",
-        "apply": "Utiliser ce décalage"
-      }
-    }
-  },
-  "common": {
-    "unknown": "inconnu"
-  },
-  "app": {
-    "title": "Réglages"
+  "tabs": {
+    "about": "À propos",
+    "appearance": "Apparence",
+    "general": "Général",
+    "network": "Réseau"
   },
   "wifi": {
-    "title": "Wi-Fi",
-    "radio": "Radio Wi-Fi",
-    "scan": "Rechercher",
+    "authentication_failed": "Échec de l’authentification. Vérifiez le mot de passe.",
+    "busy": "Wi-Fi occupé. Réessayez dans un instant.",
+    "channel": "Canal",
+    "command_failed": "Impossible de lancer l’opération. Vérifiez le réseau et le mot de passe.",
+    "connect": "Connecter",
+    "connected": "Connecté",
+    "connecting": "Connexion…",
+    "connection_failed": "Échec de connexion",
+    "disconnect": "Déconnecter",
     "disconnected": "Déconnecté",
+    "disconnecting": "Déconnexion…",
     "networks": "Réseaux disponibles",
     "no_networks": "Aucun réseau. Lancez une recherche.",
-    "connect": "Connecter",
-    "disconnect": "Déconnecter",
-    "unavailable": "Wi-Fi temporairement indisponible",
-    "radio_off": "Wi-Fi désactivé",
-    "scanning": "Recherche…",
-    "connecting": "Connexion…",
-    "disconnecting": "Déconnexion…",
-    "connected": "Connecté",
-    "channel": "Canal",
-    "busy": "Wi-Fi occupé. Réessayez dans un instant.",
-    "command_failed": "Impossible de lancer l’opération. Vérifiez le réseau et le mot de passe.",
-    "open": "Ouvert",
-    "unsupported": "Sécurité non prise en charge",
-    "authentication_failed": "Échec de l’authentification. Vérifiez le mot de passe.",
     "not_found": "Réseau introuvable",
+    "open": "Ouvert",
+    "radio": "Radio Wi-Fi",
+    "radio_off": "Wi-Fi désactivé",
+    "scan": "Rechercher",
+    "scanning": "Recherche…",
     "timeout": "Délai de connexion dépassé",
-    "connection_failed": "Échec de connexion"
-  },
-  "factory_reset": {
-    "title": "Réinitialisation d’usine",
-    "cancel": "Annuler",
-    "confirm": "Effacer et redémarrer",
-    "warning": "Les comptes, les données personnelles, les rapports de plantage enregistrés et les paramètres Wi-Fi seront effacés. Les systèmes de fichiers montés et les applications installées seront conservés. L’appareil redémarrera.",
-    "progress": "Effacement des données…",
-    "restart_unavailable": "Impossible de redémarrer l’appareil. La réinitialisation n’a pas commencé.",
-    "failed": "La réinitialisation s’est interrompue. Relancez-la pour la terminer.",
-    "restart_manually": "Données effacées. Redémarrez l’appareil manuellement."
-  },
-  "first_boot": {
-    "title": "Configurez votre appareil",
-    "skip": "Ignorer",
-    "next": "Suivant",
-    "finish": "Terminer"
+    "title": "Wi-Fi",
+    "unavailable": "Wi-Fi temporairement indisponible",
+    "unsupported": "Sécurité non prise en charge"
   }
 }

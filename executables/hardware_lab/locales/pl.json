@@ -1,46 +1,46 @@
 {
   "actions": {
-    "refresh": "Odśwież",
     "apply": "Zastosuj",
-    "release": "Zwolnij",
-    "toggle": "Przełącz",
     "blink": "Migaj",
-    "stop": "Zatrzymaj"
+    "refresh": "Odśwież",
+    "release": "Zwolnij",
+    "stop": "Zatrzymaj",
+    "toggle": "Przełącz"
   },
   "capabilities": {
-    "title": "Obsługuje",
-    "output": "Wyjście"
-  },
-  "mode": {
-    "input": "Wejście",
-    "output_low": "Wyjście, niski",
-    "output_high": "Wyjście, wysoki"
-  },
-  "pull": {
-    "none": "Bez podciągania",
-    "up": "Podciąganie w górę",
-    "down": "Podciąganie w dół"
+    "output": "Wyjście",
+    "title": "Obsługuje"
   },
   "drive": {
-    "push_pull": "Push-pull",
-    "open_drain": "Otwarty dren"
+    "open_drain": "Otwarty dren",
+    "push_pull": "Push-pull"
   },
   "level": {
     "free": "Nieskonfigurowana. Wybór linii jej nie zmienia.",
-    "input_low": "Wejście odczytuje niski",
     "input_high": "Wejście odczytuje wysoki",
-    "output_low": "Wyjście ustawione na niski",
-    "output_high": "Wyjście ustawione na wysoki"
+    "input_low": "Wejście odczytuje niski",
+    "output_high": "Wyjście ustawione na wysoki",
+    "output_low": "Wyjście ustawione na niski"
+  },
+  "mode": {
+    "input": "Wejście",
+    "output_high": "Wyjście, wysoki",
+    "output_low": "Wyjście, niski"
+  },
+  "pull": {
+    "down": "Podciąganie w dół",
+    "none": "Bez podciągania",
+    "up": "Podciąganie w górę"
   },
   "status": {
-    "ready": "Wybierz linię, a następnie naciśnij Zastosuj, aby ją skonfigurować.",
-    "no_lines": "Brak linii GPIO w /devices/gpio.",
-    "confirm_output": "To steruje pinem. Naciśnij ponownie Zastosuj, aby potwierdzić.",
-    "configured": "Linia skonfigurowana.",
     "busy": "Inny program używa tej linii.",
-    "permission": "Odmowa dostępu do tej linii.",
-    "refused": "Linia odrzuca tę konfigurację.",
+    "configured": "Linia skonfigurowana.",
+    "confirm_output": "To steruje pinem. Naciśnij ponownie Zastosuj, aby potwierdzić.",
+    "failed": "Urządzenie zgłosiło błąd.",
     "missing": "Linia już nie istnieje. Naciśnij Odśwież.",
-    "failed": "Urządzenie zgłosiło błąd."
+    "no_lines": "Brak linii GPIO w /devices/gpio.",
+    "permission": "Odmowa dostępu do tej linii.",
+    "ready": "Wybierz linię, a następnie naciśnij Zastosuj, aby ją skonfigurować.",
+    "refused": "Linia odrzuca tę konfigurację."
   }
 }

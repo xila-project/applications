@@ -1,13 +1,13 @@
 {
   "controls": {
+    "brush": "画笔",
     "clear": "清空",
-    "open": "打开",
-    "save_as": "另存为",
-    "undo": "撤销",
-    "paint": "绘画",
-    "tools": "工具",
     "file": "文件",
-    "brush": "画笔"
+    "open": "打开",
+    "paint": "绘画",
+    "save_as": "另存为",
+    "tools": "工具",
+    "undo": "撤销"
   },
   "errors": {
     "invalid_file_drawing_preserved": "无效的像素画板文件 - 已保留当前画作",

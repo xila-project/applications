@@ -1,5 +1,7 @@
 [vars]
 rust_version = "1.100.0"
+# Must match the `embedded-i18n` crate version in Cargo.lock (checked by `tools/ci/test_workspace.py`).
+embedded_i18n_version = "0.2.2"
 # The version of Core, for the native programs only. `tools/build_native.sh` compares them.
 nightly_version = "nightly-2026-10-12"
 node_version = "24.22.0"
@@ -75,7 +77,7 @@ run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]
 description = "Validate application translation keys and catalogs"
-run = "node tools/localization/check.mjs && node --test translation.extractor.test.mjs tools/localization/catalog.test.mjs && npm exec prettier -- --check \"**/*.json\""
+run = "npm exec prettier -- --check \"**/*.json\" && cargo i18n check --deny warnings --enable key-style --enable french-typography"
 
 [tasks."docs:guest"]
 description = "Build WebAssembly guest API documentation"

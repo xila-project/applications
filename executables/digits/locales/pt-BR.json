@@ -1,21 +1,21 @@
 {
   "controls": {
+    "clear": "Limpar",
     "recognize": "Reconhecer",
-    "undo": "Desfazer",
-    "clear": "Limpar"
-  },
-  "status": {
-    "ready": "Desenhe um dígito para executar a rede neural neste dispositivo.",
-    "drawing": "Desenhando..."
+    "undo": "Desfazer"
   },
   "errors": {
-    "unavailable": "O reconhecimento de dígitos não está disponível neste ambiente",
     "inference": "Falha no reconhecimento - tente novamente",
+    "load_failed": "Falha ao carregar o modelo de reconhecimento de dígitos",
     "loader_missing": "O nó do carregador de rede neural está ausente",
-    "load_failed": "Falha ao carregar o modelo de reconhecimento de dígitos"
+    "unavailable": "O reconhecimento de dígitos não está disponível neste ambiente"
   },
   "results": {
-    "inference": "Inferência no dispositivo",
-    "backend": "Backend"
+    "backend": "Backend",
+    "inference": "Inferência no dispositivo"
+  },
+  "status": {
+    "drawing": "Desenhando...",
+    "ready": "Desenhe um dígito para executar a rede neural neste dispositivo."
   }
 }

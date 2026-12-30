@@ -1,21 +1,21 @@
 {
   "controls": {
+    "clear": "Wyczyść",
     "recognize": "Rozpoznaj",
-    "undo": "Cofnij",
-    "clear": "Wyczyść"
-  },
-  "status": {
-    "ready": "Narysuj cyfrę, aby uruchomić sieć neuronową na tym urządzeniu.",
-    "drawing": "Rysowanie..."
+    "undo": "Cofnij"
   },
   "errors": {
-    "unavailable": "Rozpoznawanie cyfr jest niedostępne w tym środowisku",
     "inference": "Rozpoznawanie nie powiodło się - spróbuj ponownie",
+    "load_failed": "Nie udało się załadować modelu rozpoznawania cyfr",
     "loader_missing": "Brak węzła ładowarki sieci neuronowej",
-    "load_failed": "Nie udało się załadować modelu rozpoznawania cyfr"
+    "unavailable": "Rozpoznawanie cyfr jest niedostępne w tym środowisku"
   },
   "results": {
-    "inference": "Wnioskowanie na urządzeniu",
-    "backend": "Backend"
+    "backend": "Backend",
+    "inference": "Wnioskowanie na urządzeniu"
+  },
+  "status": {
+    "drawing": "Rysowanie...",
+    "ready": "Narysuj cyfrę, aby uruchomić sieć neuronową na tym urządzeniu."
   }
 }

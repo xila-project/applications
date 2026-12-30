@@ -1,26 +1,26 @@
 {
   "controls": {
-    "undo": "Undo",
+    "brush": "Brush",
     "clear": "Clear",
-    "save_as": "Save as",
+    "file": "File",
     "open": "Open",
     "paint": "Paint",
+    "save_as": "Save as",
     "tools": "Tools",
-    "file": "File",
-    "brush": "Brush"
-  },
-  "status": {
-    "ready_white_erases": "Ready - white erases",
-    "opened": "Opened",
-    "saved": "Saved"
-  },
-  "warnings": {
-    "unsaved_close_again": "Unsaved drawing - close again to discard",
-    "unsaved_open_again": "Unsaved drawing - Open again to discard"
+    "undo": "Undo"
   },
   "errors": {
     "invalid_file_drawing_preserved": "Invalid Pixel Painter file - drawing kept",
     "open_failed": "Open failed - check path and storage",
     "save_failed_drawing_preserved": "Save failed - drawing kept; check path and storage"
+  },
+  "status": {
+    "opened": "Opened",
+    "ready_white_erases": "Ready - white erases",
+    "saved": "Saved"
+  },
+  "warnings": {
+    "unsaved_close_again": "Unsaved drawing - close again to discard",
+    "unsaved_open_again": "Unsaved drawing - Open again to discard"
   }
 }

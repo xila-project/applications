@@ -2,9 +2,6 @@
   "actions": {
     "stop": "Interrompi"
   },
-  "input": {
-    "command_placeholder": "Inserisci un comando..."
-  },
   "errors": {
     "failed_to_create_object": "Impossibile creare l'oggetto",
     "failed_to_execute": "Esecuzione non riuscita: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "Grafica: {arg0}",
     "resource_busy": "Risorsa occupata",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "Inserisci un comando..."
   }
 }

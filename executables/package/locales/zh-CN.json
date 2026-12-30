@@ -1,6 +1,6 @@
 {
   "errors": {
-    "root_required": "只有 root 可以更改软件包或软件源。请使用 sudo package。",
-    "no_network_time": "设备尚未获得网络时间。请在一分钟后重试。"
+    "no_network_time": "设备尚未获得网络时间。请在一分钟后重试。",
+    "root_required": "只有 root 可以更改软件包或软件源。请使用 sudo package。"
   }
 }

@@ -3,11 +3,11 @@
     "password_changed": "Passwort geändert.",
     "prompts": {
       "confirm_password": "Neues Passwort bestätigen: ",
+      "create_account": "Kein Konto vorhanden. Konto erstellen.",
       "current_password": "Aktuelles Passwort: ",
       "new_password": "Neues Passwort: ",
       "password": "Passwort: ",
-      "username": "Benutzername: ",
-      "create_account": "Kein Konto vorhanden. Konto erstellen."
+      "username": "Benutzername: "
     }
   },
   "completion": {
@@ -38,10 +38,9 @@
   "errors": {
     "account_name_required": "Geben Sie den Namen des Kontos an: passwd NAME.",
     "account_root_required": "{arg0} erfordert Root-Rechte. Verwenden Sie sudo {arg0}.",
-    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "argument_parsing_error": "Fehler beim Verarbeiten der Argumente: {arg0}",
     "authentication_failed": "Authentifizierung fehlgeschlagen: {arg0}",
-    "wrong_name_or_password": "Falscher Name oder falsches Passwort",
+    "authentication_wait": "Warten Sie, bevor Sie es erneut versuchen.",
     "before_build_date": "Die Zeit liegt vor dem Erstellungsdatum der Firmware.",
     "crash_reports": "Zugriff auf Absturzberichte fehlgeschlagen: {arg0}",
     "failed_to_control_device": "Steuerbefehl konnte nicht gesendet werden: {arg0}",
@@ -93,12 +92,13 @@
     "not_root": "Dieser Befehl ist dem root-Benutzer vorbehalten.",
     "option_does_not_require_a_value": "Option benötigt keinen Wert",
     "option_requires_a_value": "Option benötigt einen Wert",
-    "permission_denied": "Zugriff verweigert",
     "passwords_do_not_match": "Die Passwörter stimmen nicht überein",
+    "permission_denied": "Zugriff verweigert",
     "real_time_clock_not_valid": "Die Echtzeituhr enthält keine gültige Zeit.",
     "syntax_error_at_byte": "Syntaxfehler bei Byte {arg0}: {arg1}",
     "too_many_background_jobs": "Zu viele Hintergrundaufgaben",
-    "with_details": "Fehler: {arg0}"
+    "with_details": "Fehler: {arg0}",
+    "wrong_name_or_password": "Falscher Name oder falsches Passwort"
   },
   "execution": {
     "errors": {
@@ -107,12 +107,33 @@
       "missing_command": "Befehl fehlt"
     }
   },
+  "factory_reset": {
+    "cancelled": "Zurücksetzen abgebrochen.",
+    "confirm": "Geben Sie yes ein und drücken Sie zur Bestätigung die Eingabetaste: ",
+    "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
+    "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu.",
+    "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
+    "terminal_required": "Zum Bestätigen der Werkseinstellungen ist ein Terminal erforderlich.",
+    "usage": "Verwendung: reset --factory",
+    "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu."
+  },
   "help": {
     "available_executables_title": "Programme in Suchpfaden:",
     "built_in_commands_title": "Integrierte Befehle:",
     "execute_command_usage": "Aufruf: shell -c COMMAND",
     "external_executable_description": "Externes Programm; die Hilfe wird vom Programm selbst bereitgestellt.",
     "run_script_usage": "Verwendung: shell -s PFAD"
+  },
+  "ip": {
+    "address": {
+      "apply_failed": "Die Werte können nicht angewendet werden. Die Schnittstelle kehrt zu DHCP zurück. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
+      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
+      "invalid_gateway": "Das Gateway ist ungültig.",
+      "invalid_server": "Der DNS-Server ist ungültig.",
+      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
+      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her."
+    }
   },
   "listing": {
     "columns": {
@@ -127,6 +148,15 @@
       "size": "Größe",
       "status": "Status",
       "user": "Benutzer"
+    }
+  },
+  "mqtt": {
+    "errors": {
+      "device": "Das MQTT-Gerät lässt sich nicht öffnen: {arg0}",
+      "password_file": "Die Passwortdatei kann nicht gelesen werden: {arg0}",
+      "session": "Die MQTT-Sitzung ist fehlgeschlagen: {arg0}",
+      "subscription": "Der Broker hat das Abonnement abgelehnt. Prüfen Sie die Rechte des Benutzers.",
+      "usage": "Verwendung: mqtt publish HOST THEMA [NACHRICHT] oder mqtt subscribe HOST FILTER. Die Qualität ist 0 bis 2."
     }
   },
   "ping": {
@@ -146,6 +176,10 @@
         "other": "Datenbytes"
       }
     }
+  },
+  "processes": {
+    "exited": "Aufgabe {arg0} wurde beendet.",
+    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt. Eine Aufgabe, die keine Signale prüft, stoppt erst, wenn sie beendet wird."
   },
   "sleep": {
     "errors": {
@@ -171,48 +205,27 @@
     }
   },
   "time_zone": {
-    "labels": {
-      "string": "TZ-Zeichenkette",
-      "local": "Ortszeit"
-    },
-    "unsynchronized": "nicht gestellt (die Uhr ist nicht synchronisiert)",
-    "no_names": "Diese Version hat keine Zonennamen; geben Sie eine POSIX-TZ-Zeichenkette an.",
-    "saved": "Zeitzone gespeichert. Ab jetzt gestartete Programme verwenden sie.",
     "errors": {
+      "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}",
       "invalid": "Ungültige Zeitzone: Geben Sie eine POSIX-TZ-Zeichenkette an, zum Beispiel CET-1CEST,M3.5.0,M10.5.0/3, oder einen Zonennamen aus time_zone -l.",
       "root_required": "Nur root kann die Systemzeitzone ändern. Verwenden Sie sudo time_zone.",
-      "target_not_root": "Der Zielbenutzer ist nicht root, und nur root kann die Systemzeitzone ändern. Verwenden Sie sudo -u root time_zone WERT.",
-      "failed_to_set": "Die Zeitzone kann nicht gespeichert werden: {arg0}"
-    }
+      "target_not_root": "Der Zielbenutzer ist nicht root, und nur root kann die Systemzeitzone ändern. Verwenden Sie sudo -u root time_zone WERT."
+    },
+    "labels": {
+      "local": "Ortszeit",
+      "string": "TZ-Zeichenkette"
+    },
+    "no_names": "Diese Version hat keine Zonennamen; geben Sie eine POSIX-TZ-Zeichenkette an.",
+    "saved": "Zeitzone gespeichert. Ab jetzt gestartete Programme verwenden sie.",
+    "unsynchronized": "nicht gestellt (die Uhr ist nicht synchronisiert)"
   },
   "which": {
     "built_in": "{arg0}: integrierter Shell-Befehl"
-  },
-  "factory_reset": {
-    "usage": "Verwendung: reset --factory",
-    "confirm": "Geben Sie yes ein und drücken Sie zur Bestätigung die Eingabetaste: ",
-    "cancelled": "Zurücksetzen abgebrochen.",
-    "warning": "Konten, persönliche Daten, gespeicherte Absturzberichte und WLAN-Einstellungen werden gelöscht. Eingehängte Dateisysteme und installierte Anwendungen bleiben erhalten. Das Gerät startet neu.",
-    "terminal_required": "Zum Bestätigen der Werkseinstellungen ist ein Terminal erforderlich.",
-    "restart_unavailable": "Ein Neustart ist nicht verfügbar. Das Zurücksetzen wurde nicht gestartet.",
-    "failed": "Das Zurücksetzen wurde unterbrochen. Starten Sie es erneut, um es abzuschließen.",
-    "restart_manually": "Daten gelöscht. Starten Sie das Gerät manuell neu."
-  },
-  "mqtt": {
-    "errors": {
-      "device": "Das MQTT-Gerät lässt sich nicht öffnen: {arg0}",
-      "password_file": "Die Passwortdatei kann nicht gelesen werden: {arg0}",
-      "session": "Die MQTT-Sitzung ist fehlgeschlagen: {arg0}",
-      "subscription": "Der Broker hat das Abonnement abgelehnt. Prüfen Sie die Rechte des Benutzers.",
-      "usage": "Verwendung: mqtt publish HOST THEMA [NACHRICHT] oder mqtt subscribe HOST FILTER. Die Qualität ist 0 bis 2."
-    }
   },
   "wifi": {
     "channel": "Kanal",
     "connected": "Mit {arg0} verbunden.",
     "connecting_to": "Verbinde mit {arg0}...",
-    "forgotten": "Das gespeicherte Netzwerk {arg0} wurde entfernt.",
-    "no_networks": "Kein Netzwerk gefunden.",
     "errors": {
       "connection_failed": "Verbindung mit {arg0} nicht möglich: {arg1}.",
       "control": "Die WLAN-Steuerung ist fehlgeschlagen: {arg0}",
@@ -228,6 +241,8 @@
       "unsupported_security": "Dieses Funkmodul unterstützt die Sicherheit des Netzwerks nicht.",
       "usage": "Verwendung: wifi scan, wifi status, wifi connect NAME oder wifi forget NAME."
     },
+    "forgotten": "Das gespeicherte Netzwerk {arg0} wurde entfernt.",
+    "no_networks": "Kein Netzwerk gefunden.",
     "prompts": {
       "password": "Passwort für {arg0}: "
     },
@@ -250,21 +265,6 @@
       "disconnecting": "Verbindung wird getrennt.",
       "last_error": "Letzter Fehler: {arg0}.",
       "radio_off": "WLAN ist ausgeschaltet."
-    }
-  },
-  "processes": {
-    "exited": "Aufgabe {arg0} wurde beendet.",
-    "kill_requested": "Kill an Aufgabe {arg0} gesendet. Beendigung nicht bestätigt. Eine Aufgabe, die keine Signale prüft, stoppt erst, wenn sie beendet wird."
-  },
-  "ip": {
-    "address": {
-      "invalid_address": "Geben Sie Adresse und Präfix ein, zum Beispiel 192.168.1.10/24.",
-      "invalid_gateway": "Das Gateway ist ungültig.",
-      "gateway_outside": "Das Gateway liegt nicht im Netzwerk der Adresse.",
-      "invalid_server": "Der DNS-Server ist ungültig.",
-      "not_saved": "Diese Werte werden nicht gespeichert. Ein Neustart stellt die Startkonfiguration wieder her.",
-      "apply_failed": "Die Werte können nicht angewendet werden. Die Schnittstelle kehrt zu DHCP zurück. Ein Neustart stellt die Startkonfiguration wieder her.",
-      "save_failed": "Die Werte sind aktiv, aber das Speichern ist fehlgeschlagen. Ein Neustart stellt die alte Konfiguration wieder her."
     }
   }
 }

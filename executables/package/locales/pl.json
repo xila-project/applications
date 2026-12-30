@@ -1,6 +1,6 @@
 {
   "errors": {
-    "root_required": "Tylko root może zmieniać pakiety lub repozytoria. Użyj sudo package.",
-    "no_network_time": "Urządzenie nie ma jeszcze czasu z sieci. Spróbuj ponownie za minutę."
+    "no_network_time": "Urządzenie nie ma jeszcze czasu z sieci. Spróbuj ponownie za minutę.",
+    "root_required": "Tylko root może zmieniać pakiety lub repozytoria. Użyj sudo package."
   }
 }

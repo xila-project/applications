@@ -2,9 +2,6 @@
   "actions": {
     "stop": "Stop"
   },
-  "input": {
-    "command_placeholder": "Enter your command ..."
-  },
   "errors": {
     "failed_to_create_object": "Failed to create object",
     "failed_to_execute": "Failed to execute: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "Graphics: {arg0}",
     "resource_busy": "Resource busy",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "Enter your command ..."
   }
 }

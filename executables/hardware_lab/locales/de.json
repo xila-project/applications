@@ -1,46 +1,46 @@
 {
   "actions": {
-    "refresh": "Aktualisieren",
     "apply": "Anwenden",
-    "release": "Freigeben",
-    "toggle": "Umschalten",
     "blink": "Blinken",
-    "stop": "Stopp"
+    "refresh": "Aktualisieren",
+    "release": "Freigeben",
+    "stop": "Stopp",
+    "toggle": "Umschalten"
   },
   "capabilities": {
-    "title": "Unterstützt",
-    "output": "Ausgang"
-  },
-  "mode": {
-    "input": "Eingang",
-    "output_low": "Ausgang, low",
-    "output_high": "Ausgang, high"
-  },
-  "pull": {
-    "none": "Kein Pull",
-    "up": "Pull-up",
-    "down": "Pull-down"
+    "output": "Ausgang",
+    "title": "Unterstützt"
   },
   "drive": {
-    "push_pull": "Push-Pull",
-    "open_drain": "Open Drain"
+    "open_drain": "Open Drain",
+    "push_pull": "Push-Pull"
   },
   "level": {
     "free": "Nicht konfiguriert. Die Auswahl ändert die Leitung nicht.",
-    "input_low": "Eingang liest low",
     "input_high": "Eingang liest high",
-    "output_low": "Ausgang auf low",
-    "output_high": "Ausgang auf high"
+    "input_low": "Eingang liest low",
+    "output_high": "Ausgang auf high",
+    "output_low": "Ausgang auf low"
+  },
+  "mode": {
+    "input": "Eingang",
+    "output_high": "Ausgang, high",
+    "output_low": "Ausgang, low"
+  },
+  "pull": {
+    "down": "Pull-down",
+    "none": "Kein Pull",
+    "up": "Pull-up"
   },
   "status": {
-    "ready": "Wählen Sie eine Leitung und drücken Sie Anwenden, um sie zu konfigurieren.",
-    "no_lines": "Keine GPIO-Leitung in /devices/gpio.",
-    "confirm_output": "Dies treibt den Pin. Drücken Sie erneut Anwenden zur Bestätigung.",
-    "configured": "Leitung konfiguriert.",
     "busy": "Ein anderes Programm nutzt diese Leitung.",
-    "permission": "Zugriff auf diese Leitung verweigert.",
-    "refused": "Die Leitung lehnt diese Konfiguration ab.",
+    "configured": "Leitung konfiguriert.",
+    "confirm_output": "Dies treibt den Pin. Drücken Sie erneut Anwenden zur Bestätigung.",
+    "failed": "Das Gerät hat einen Fehler gemeldet.",
     "missing": "Die Leitung existiert nicht mehr. Drücken Sie Aktualisieren.",
-    "failed": "Das Gerät hat einen Fehler gemeldet."
+    "no_lines": "Keine GPIO-Leitung in /devices/gpio.",
+    "permission": "Zugriff auf diese Leitung verweigert.",
+    "ready": "Wählen Sie eine Leitung und drücken Sie Anwenden, um sie zu konfigurieren.",
+    "refused": "Die Leitung lehnt diese Konfiguration ab."
   }
 }

@@ -2,9 +2,6 @@
   "actions": {
     "stop": "Detener"
   },
-  "input": {
-    "command_placeholder": "Introduce un comando..."
-  },
   "errors": {
     "failed_to_create_object": "No se pudo crear el objeto",
     "failed_to_execute": "No se pudo ejecutar: {arg0}",
@@ -13,5 +10,8 @@
     "graphics": "Gráficos: {arg0}",
     "resource_busy": "Recurso ocupado",
     "utf_8": "UTF-8: {arg0}"
+  },
+  "input": {
+    "command_placeholder": "Introduce un comando..."
   }
 }

@@ -1,14 +1,14 @@
 {
-  "scores": {
-    "current": "Wynik",
-    "best": "Rekord"
-  },
   "controls": {
     "restart": "Restart"
   },
+  "scores": {
+    "best": "Rekord",
+    "current": "Wynik"
+  },
   "status": {
-    "ready": "Przesuń palcem lub użyj strzałek.",
     "confirm_restart": "Naciśnij ponownie Restart, aby potwierdzić.",
-    "game_over": "Brak ruchów. Naciśnij Restart."
+    "game_over": "Brak ruchów. Naciśnij Restart.",
+    "ready": "Przesuń palcem lub użyj strzałek."
   }
 }

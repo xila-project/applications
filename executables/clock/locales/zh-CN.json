@@ -1,12 +1,8 @@
 {
   "alarm": {
     "controls": {
-      "decrement_hour": "小时 -",
-      "decrement_minute": "分钟 -",
       "delete": "删除",
       "disable": "停用",
-      "increment_hour": "小时 +",
-      "increment_minute": "分钟 +",
       "save_and_enable": "保存并启用"
     },
     "instructions": {
@@ -73,10 +69,6 @@
   "timer": {
     "controls": {
       "cancel": "取消",
-      "decrement_minute": "分钟 -",
-      "decrement_second": "秒 -",
-      "increment_minute": "分钟 +",
-      "increment_second": "秒 +",
       "restart": "重新开始",
       "start": "开始",
       "toggle_pause": "暂停 / 继续"

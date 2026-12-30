@@ -1,21 +1,21 @@
 {
   "controls": {
+    "clear": "Clear",
     "recognize": "Recognize",
-    "undo": "Undo",
-    "clear": "Clear"
-  },
-  "status": {
-    "ready": "Draw a digit to run the neural network on this device.",
-    "drawing": "Drawing..."
+    "undo": "Undo"
   },
   "errors": {
-    "unavailable": "Digit recognition is unavailable on this runtime",
     "inference": "Recognition failed - try again",
+    "load_failed": "Failed to load digit recognition model",
     "loader_missing": "Neural network loader node is missing",
-    "load_failed": "Failed to load digit recognition model"
+    "unavailable": "Digit recognition is unavailable on this runtime"
   },
   "results": {
-    "inference": "On-device inference",
-    "backend": "Backend"
+    "backend": "Backend",
+    "inference": "On-device inference"
+  },
+  "status": {
+    "drawing": "Drawing...",
+    "ready": "Draw a digit to run the neural network on this device."
   }
 }

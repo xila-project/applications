@@ -1,14 +1,14 @@
 {
-  "scores": {
-    "current": "Score",
-    "best": "Best score"
-  },
   "controls": {
     "restart": "Restart"
   },
+  "scores": {
+    "best": "Best score",
+    "current": "Score"
+  },
   "status": {
-    "ready": "Swipe or use arrow keys.",
     "confirm_restart": "Press Restart again to confirm.",
-    "game_over": "No moves left. Press Restart."
+    "game_over": "No moves left. Press Restart.",
+    "ready": "Swipe or use arrow keys."
   }
 }

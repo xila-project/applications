@@ -1,21 +1,21 @@
 {
   "controls": {
+    "clear": "Effacer",
     "recognize": "Reconnaître",
-    "undo": "Annuler",
-    "clear": "Effacer"
-  },
-  "status": {
-    "ready": "Dessinez un chiffre pour exécuter le réseau de neurones sur cet appareil.",
-    "drawing": "Dessin..."
+    "undo": "Annuler"
   },
   "errors": {
-    "unavailable": "Reconnaissance indisponible sur ce runtime",
     "inference": "Échec de la reconnaissance – réessayez",
+    "load_failed": "Échec du chargement du modèle de reconnaissance",
     "loader_missing": "Le nœud du chargeur de réseau neuronal est manquant",
-    "load_failed": "Échec du chargement du modèle de reconnaissance"
+    "unavailable": "Reconnaissance indisponible sur ce runtime"
   },
   "results": {
-    "inference": "Inférence sur l’appareil",
-    "backend": "Backend"
+    "backend": "Backend",
+    "inference": "Inférence sur l’appareil"
+  },
+  "status": {
+    "drawing": "Dessin...",
+    "ready": "Dessinez un chiffre pour exécuter le réseau de neurones sur cet appareil."
   }
 }
