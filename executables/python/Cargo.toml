@@ -1,0 +1,49 @@
+[package]
+name = "xila-python"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Runs a Python script with MicroPython"
+
+[lints]
+workspace = true
+
+[lib]
+name = "python"
+
+[features]
+default = ["extended-language"]
+# Slices, f-strings, `%` for texts, `bytearray`, `async` and `:=`.
+extended-language = ["micropython/extended-language"]
+# Integers of more than 31 bits. `time.time()` needs them on a 32-bit processor.
+big-integers = ["micropython/big-integers"]
+# Not with Clang on Cortex-M or on RISC-V with floating-point registers: see README.md.
+float = ["micropython/float"]
+# The module `math`. It enables `float`.
+math = ["micropython/math", "float"]
+# The module `json`.
+json = ["micropython/json"]
+# More methods, for example `str.partition` and `str.splitlines`.
+extended-methods = ["micropython/extended-methods"]
+
+[dependencies]
+micropython = { workspace = true, features = [
+  "import",
+  "input",
+  "sys",
+  "time",
+] }
+embedded-io-async = { workspace = true }
+executable = { workspace = true }
+file_system = { workspace = true }
+io_error = { workspace = true }
+stackful = { workspace = true }
+task = { workspace = true }
+users = { workspace = true }
+virtual_file_system = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+task = { workspace = true, features = ["test_harness"] }
+testing = { workspace = true }
+testing_support = { workspace = true }
