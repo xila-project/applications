@@ -7,6 +7,21 @@ use crate::{Error, Result, commands::check_no_more_options};
 
 use super::{CommandContext, Options, paths::join_path};
 
+/// Copy the rest of `file` to the output of the command.
+pub(super) async fn copy_file(
+    context: &mut CommandContext<'_>,
+    file: &mut File<'_>,
+    buffer: &mut [u8],
+) -> Result<()> {
+    loop {
+        let count = file.read(buffer).await.map_err(Error::FailedToReadFile)?;
+        if count == 0 {
+            return Ok(());
+        }
+        context.write_out(&buffer[..count]).await?;
+    }
+}
+
 async fn read_file_and_write(context: &mut CommandContext<'_>, path: &Path) -> Result<()> {
     let virtual_file_system = &context.executable_context().virtual_file_system;
 
@@ -19,19 +34,7 @@ async fn read_file_and_write(context: &mut CommandContext<'_>, path: &Path) -> R
     .await
     .map_err(Error::FailedToOpenFile)?;
 
-    let mut buffer = [0; 256];
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .await
-            .map_err(Error::FailedToReadFile)?;
-        if count == 0 {
-            break;
-        }
-        context.write_out(&buffer[..count]).await?;
-    }
-
-    Ok(())
+    copy_file(context, &mut file, &mut [0; 256]).await
 }
 
 pub(super) async fn execute<'a>(
