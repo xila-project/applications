@@ -16,7 +16,7 @@ wasm_guest_build = { workspace = true }
 device = { workspace = true }
 embedded-i18n = { workspace = true }
 wasm = { workspace = true, default-features = false, features = [
-  "guest",
+  "control",
   "graphics",
   "memory_32",
 ] }

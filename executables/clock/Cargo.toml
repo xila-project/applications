@@ -26,7 +26,7 @@ republican_calendar = ["dep:calendrier"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm = { workspace = true, default-features = false, features = [
-  "guest",
+  "control",
   "graphics",
   "memory_32",
 ] }
