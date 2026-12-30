@@ -21,7 +21,7 @@ jobs:
   # GitHub counts a skipped job as passed: do not add `if:` to these jobs.
   quality:
     name: "Quality / Rust"
-    uses: xila-project/workspace/.github/workflows/quality.yml@2f2b246e4e8ab4a06c83d989418d038904986dce
+    uses: xila-project/workspace/.github/workflows/quality.yml@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
     with:
       extra-task: ci:quality-extra
   guest:
@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-mode: target
           cache-generation: v1-apps-wasi
@@ -89,7 +89,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-mode: target
           cache-generation: v1-apps-host-line-tables
@@ -121,7 +121,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-enabled: "false"
       - name: "Setup | Locked npm dependencies"
@@ -159,7 +159,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-enabled: "false"
       - name: "Setup | Clang and linker dependencies"
@@ -188,7 +188,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Setup | Rust toolchain and build cache"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-mode: objects
           cache-generation: v1-apps-localization
@@ -271,7 +271,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-enabled: "false"
       # Tags created here with GITHUB_TOKEN start no workflow, so the bundles
@@ -349,7 +349,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
       - name: "Setup | Rust toolchain"
-        uses: xila-project/workspace/.github/actions/setup-rust@2f2b246e4e8ab4a06c83d989418d038904986dce
+        uses: xila-project/workspace/.github/actions/setup-rust@c74a2903794b3ba96bb74ba25eef3c7b6e19dec8
         with:
           cache-enabled: "false"
       - name: "Publish | Version pull request"
