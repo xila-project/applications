@@ -7,7 +7,7 @@ use xila::{
 };
 use xila_http::{HttpRequestBuilder, Url};
 
-use super::{CommandContext, Options};
+use super::{CommandContext, Options, concatenate::copy_file};
 
 fn select_client_device_path(url: &Url<'_>) -> Option<&'static str> {
     match url.scheme {
@@ -164,21 +164,10 @@ pub(super) async fn execute<'a>(
         .await
         .map_err(crate::error::Error::FailedToOpenFile)?;
 
+    // The request can contain a password.
     buffer.fill(0);
-    let header_bytes = file
-        .read(&mut buffer)
-        .await
-        .map_err(crate::error::Error::FailedToOpenFile)?;
-    context.write_out(&buffer[..header_bytes]).await?;
-
-    buffer.fill(0);
-    let body_bytes = file
-        .read(&mut buffer)
-        .await
-        .map_err(crate::error::Error::FailedToOpenFile)?;
-    context
-        .write_out_line(&buffer[..body_bytes.min(128)])
-        .await?;
+    copy_file(context, &mut file, &mut buffer).await?;
+    context.write_out_line(b"").await?;
 
     file.close(virtual_file_system)
         .await
