@@ -542,6 +542,13 @@ it in guest members:
 wasm = { workspace = true, default-features = false, features = ["guest", "graphics", "memory_32"] }
 ```
 
+The guest build reads the LVGL headers, which need an LVGL configuration. Set
+`DEP_LV_CONFIG_PATH` to the directory of your `lv_conf.h`, or enable the feature
+`vendored_lvgl_configuration` to use the configuration that `lvgl-rust-sys`
+ships. `DEP_LV_CONFIG_PATH` takes precedence. A guest outside this repository
+that has no configuration of its own needs the feature, and no dependency on
+`lvgl-rust-sys`.
+
 `default_guest` enables C wrappers and emits `xila_graphics.h` and
 `xila_task_metrics.h` in the build output directory. Include
 `xila_task_metrics.h` for the C metrics import, record limits and layouts.

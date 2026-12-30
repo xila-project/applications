@@ -99,6 +99,9 @@ graphics = [
   "dep:lvgl_rust_sys",
   "dep:quote",
 ]
+# The LVGL configuration that `lvgl-rust-sys` ships, for a guest that has none
+# of its own. `DEP_LV_CONFIG_PATH` takes precedence.
+vendored_lvgl_configuration = ["graphics", "lvgl_rust_sys/use-vendored-config"]
 
 [build-dependencies]
 xila_task_metrics = { workspace = true, optional = true, features = [
