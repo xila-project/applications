@@ -582,7 +582,18 @@ mod tests {
             let names = [
                 "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
             ];
-            with_desk(320, 244, &names, |views| unsafe {
+            // The height of a tile follows the line height of the font.
+            let mut height = 0;
+            with_desk(320, 480, &names, |views| unsafe {
+                let page = lvgl::lv_obj_get_child(views.panels.pages, 0);
+                let row = lvgl::lv_obj_get_height(lvgl::lv_obj_get_child(page, 0));
+                // The strip and two rows with no free space: without icons,
+                // the rows spread and the last one covers the strip.
+                let pixels = crate::home::Metrics::pixels;
+                height = pixels(56) + 2 * (row + pixels(4));
+            })
+            .await;
+            with_desk(320, height, &names, |views| unsafe {
                 let page = lvgl::lv_obj_get_child(views.panels.pages, 0);
                 let tile = lvgl::lv_obj_get_child(page, -1);
                 let strip = area(views.panels.strip);
