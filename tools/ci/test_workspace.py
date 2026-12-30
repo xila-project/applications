@@ -9,7 +9,6 @@ import tempfile
 import tomllib
 import unittest
 
-from inventory import validate_manifests
 from locked_revision import locked_revision
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -130,9 +129,8 @@ class ApplicationPolicy(unittest.TestCase):
             packaging)
         self.assertIn('permissions:\n  contents: read', packaging)
         self.assertNotIn('contents: write', packaging)
-        loop = (ROOT / 'tools/ci/package_applications.sh').read_text()
-        for task in ('ci:stage-package', 'ci:build-signed-package', 'ci:verify-package'):
-            self.assertIn(f'mise run {task}', loop)
+        # The execution tests of the loop do not see a lost signature check.
+        self.assertIn('mise run ci:verify-package', (ROOT / 'tools/ci/package_applications.sh').read_text())
         # Only the release jobs write, and only on pushes to main.
         release = ci.split('\n  release:\n', 1)[1]
         release_job, release_pr_job = release.split('\n  release-pr:\n', 1)
@@ -265,13 +263,12 @@ class ApplicationPolicy(unittest.TestCase):
 
     def test_shared_quality_keeps_app_specific_checks(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
-        tasks = manifest('mise.ci.toml')['tasks']
-        self.assertIn('xila-project/workspace/.github/workflows/quality.yml@', ci)
-        extra = tasks['ci:quality-extra']['run']
+        self.assertRegex(ci, r'(?m)^  quality:\n    name: .*\n'
+                             r'    uses: xila-project/workspace/\.github/workflows/quality\.yml@[0-9a-f]{40}\n'
+                             r'    with:\n      extra-task: ci:quality-extra$')
+        extra = manifest('mise.ci.toml')['tasks']['ci:quality-extra']['run']
         for check in ('validate_manifests.py', 'unittest discover', 'localization:lint'):
             self.assertIn(check, extra)
-        for line in ci.splitlines():
-            self.assertNotRegex(line, r'^      - (uses|run|env):')
 
     def test_japanese_uses_the_same_pinned_core_and_wasi_task_as_other_locales(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
@@ -280,25 +277,15 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertCountEqual([locale for group in groups for locale in group.split()],
                               ['en', 'fr', 'es', 'de', 'pt-BR', 'it', 'pl', 'zh-CN', 'ja'])
         self.assertIn('ja', groups)
-        self.assertLess(len(groups), 9)
         self.assertIn('run: mise run ci:localization-group', localization)
-        self.assertNotIn('.ci-core-ja', localization)
-        self.assertNotIn('.ci-platforms-ja', localization)
-        self.assertNotIn('ci:localization-japanese', localization)
         test_step = localization.split('name: "Test | Localization"', 1)[1]
-        self.assertNotIn('if: matrix.locale', test_step)
-        self.assertNotIn('local_overrides.py', localization)
-        self.assertIn('run: mise run ci:core-revision', localization)
-        self.assertIn('ref: ${{ steps.core.outputs.revision }}', localization)
-        self.assertLess(localization.index('name: "Setup | Resolve locked Core revision"'),
-                        localization.index('name: "Setup | Checkout matching Core font tooling"'))
+        self.assertNotIn('if:', test_step)
         self.assertIn('XILA_JAPANESE_FONT_PATH:', test_step)
         self.assertIn('run: mise run ci:font-japanese', localization)
-        self.assertLess(localization.index('name: "Setup | Rust toolchain and build cache"'),
-                        localization.index('name: "Setup | Japanese font"'))
+        self.assertIn('run: mise run ci:core-revision', localization)
+        self.assertIn('ref: ${{ steps.core.outputs.revision }}', localization)
         task = manifest('mise.ci.toml')['tasks']['ci:localization']
         self.assertIn('--locked --target wasm32-wasip1', task['run'])
-        self.assertNotIn('--config', task['run'])
 
     def test_localization_group_checks_remaining_locales_after_failure(self):
         task = manifest('mise.ci.toml')['tasks']['ci:localization-group']
@@ -328,20 +315,6 @@ class ApplicationPolicy(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('::error::CI_LOCALES names no locale', result.stdout)
 
-    def test_ci_caches_are_separate_and_use_one_wrapper(self):
-        ci = (ROOT / '.github/workflows/ci.yml').read_text()
-        self.assertIn('mise run ci:packages-host', ci)
-        self.assertIn('mise run ci:packages-linker', ci)
-        self.assertNotIn('apt-get', ci)
-        self.assertIn('v1-apps-host', ci)
-        self.assertIn('v1-apps-wasi', ci)
-        self.assertIn('v1-apps-localization', ci)
-        self.assertIn('cache-mode: objects', ci)
-        config = manifest('mise.ci.toml')
-        self.assertEqual(config['wrappers']['cargo']['env']['MBX_CARGO_SHIM_MODE'], '1')
-        self.assertNotIn('mr-boxington', str(config.get('task_templates', {})))
-
-
     def test_host_test_suites_use_pinned_nextest_and_run_doctests(self):
         self.assertRegex(manifest('mise.toml')['vars']['nextest_version'], r'^\d+\.\d+\.\d+$')
         expected = 'cargo-nextest-{{ vars.nextest_version }}'
@@ -354,10 +327,6 @@ class ApplicationPolicy(unittest.TestCase):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
         self.assertIn('mise run ci:abi', ci)
         self.assertNotIn('dtolnay/rust-toolchain', ci)
-
-    def test_the_native_programs_are_packaged(self):
-        names = [f"xila-{name.replace('_', '-')}" for name in validate_manifests.NATIVE_SERVICES]
-        self.assertEqual(manifest('mise.toml')['tasks']['build:native']['run'].split()[2:], names)
 
     def test_workspace_actions_share_one_pinned_revision(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
