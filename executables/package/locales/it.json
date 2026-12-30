@@ -1,5 +1,6 @@
 {
   "errors": {
-    "root_required": "Solo root può modificare i pacchetti o i repository. Usa sudo package."
+    "root_required": "Solo root può modificare i pacchetti o i repository. Usa sudo package.",
+    "no_network_time": "Il dispositivo non ha ancora l'ora di rete. Riprova tra un minuto."
   }
 }

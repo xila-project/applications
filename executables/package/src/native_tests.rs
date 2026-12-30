@@ -589,6 +589,8 @@ struct Pages {
     head: Option<&'static [u8]>,
     body: Vec<u8>,
     offset: usize,
+    /// The error of each read, as the device reports a failed connection.
+    failure: Option<xila::io_error::Kind>,
     /// The number of requests of any kind.
     requests: usize,
     archive_requests: usize,
@@ -637,6 +639,9 @@ impl DirectBaseOperations for Client {
         _: Size,
     ) -> Poll<xila::io_error::Result<usize>> {
         let mut pages = self.0.lock().unwrap();
+        if let Some(failure) = pages.failure {
+            return Poll::Ready(Err(failure));
+        }
         #[cfg(feature = "fleet-report")]
         if let Some(waits) = pages.waits {
             if matches!(waits, Unfinished::Continue) {
@@ -1003,6 +1008,7 @@ mod downgrade;
 mod exit_statuses;
 #[cfg(feature = "fleet")]
 mod fleet;
+mod network_time;
 mod recovery;
 mod registry_files;
 #[cfg(feature = "package-rollback")]
