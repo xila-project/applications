@@ -38,7 +38,10 @@ pub use fleet::schedule::start as start_fleet;
 #[cfg(feature = "package-updates")]
 pub use repository::updates::{CheckError, count_upgrades};
 use xila::executable::Standard;
+use xila::internationalization::t;
+use xila::io_error::Kind;
 use xila::task::TaskIdentifier;
+use xila::time::ClockSource;
 use xila_package_manager::installation::{self, Activated, Mode, Storage};
 use xila_package_manifest::{Origin, SemanticVersion};
 
@@ -71,6 +74,18 @@ async fn write_line(standard: &mut Standard<'static>, line: &str) -> Result<(), 
 
 /// Write one line to standard error. A failure does not stop the command.
 async fn write_error_line(standard: &mut Standard<'static>, line: &str) {
+    // Without the network time, TLS refuses each certificate. The HTTPS device
+    // then returns only `InvalidState`, so say why.
+    let network_time = standard
+        .context
+        .time_manager
+        .synchronization()
+        .is_some_and(|synchronization| synchronization.source == ClockSource::Network);
+    let explained = line
+        .strip_suffix(&Kind::InvalidState.to_string())
+        .filter(|start| !network_time && start.contains(http::CONNECTION))
+        .map(|start| format!("{start}{}", t!("errors.no_network_time")));
+    let line = explained.as_deref().unwrap_or(line);
     let _ = standard.error().write_line(line.as_bytes()).await;
 }
 
@@ -588,6 +603,8 @@ async fn search_command(
         .get_current_task_identifier()
         .await;
     let mut found = false;
+    // Whether an index was read. Without one, nothing is known about the packages.
+    let mut read = false;
     for searched in
         repository::search(standard.context, task, options.query, options.repository).await?
     {
@@ -605,6 +622,7 @@ async fn search_command(
                 continue;
             }
         };
+        read = true;
         for package in packages {
             found = true;
             let installed = match described_origin(standard, task, &package.name).await {
@@ -621,7 +639,7 @@ async fn search_command(
             .await?;
         }
     }
-    if !found {
+    if read && !found {
         write_line(standard, "No package found.").await?;
     }
     Ok(())
