@@ -9,6 +9,12 @@ XILA_LV_FONT_CONV_DIR = { value = "node_modules/lv_font_conv", relative = true }
 # Core's font build includes the selected workspace's translated glyphs.
 XILA_FONT_CATALOG_ROOTS = { value = ".", relative = true }
 
+# Debug information holds file names and line numbers only, for backtraces. The
+# value is here because this file also applies to the nested workspaces. To see
+# variables in a debugger, set CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
 [registry]
 # Dependency cooldown (xila-project/workspace#61): Cargo does not select a
 # crates.io version that is younger than this. Versions in Cargo.lock stay
