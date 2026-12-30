@@ -48,7 +48,7 @@ pub(super) async fn execute<'a>(
     let vfs = context.executable_context().virtual_file_system;
     let task = context.task_id();
     walk(vfs, task, path, name, kind, max_depth, async |path| {
-        context.write_out_fmt(format_args!("{path}\n")).await
+        context.write_out_name(format_args!("{path}")).await
     })
     .await
 }

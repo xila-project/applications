@@ -13,7 +13,7 @@ use alloc::{
 use core::num::NonZeroUsize;
 use xila::{
     executable::{self, ExecutableTrait, Standard},
-    file_system::{AccessFlags, Path, PathOwned},
+    file_system::{AccessFlags, Path, PathOwned, character_device::IS_A_TERMINAL},
     task::TaskIdentifier,
     virtual_file_system::File,
 };
@@ -153,6 +153,16 @@ impl<'a> CommandContext<'a> {
         self.output
             .write(self.shell.standard.out(), arguments)
             .await
+    }
+    /// Write a line that contains the name of an entry. A terminal gets a question
+    /// mark for each control character, as `ls -q` does. Another output, such as a
+    /// file or a pipe, gets the name as it is, so that a script can use it.
+    async fn write_out_name(&mut self, line: core::fmt::Arguments<'_>) -> Result<()> {
+        let mut line = alloc::format!("{line}");
+        if self.standard().out().control(IS_A_TERMINAL, &()).await == Ok(1) {
+            line = line.replace(char::is_control, "?");
+        }
+        self.write_out_line(line.as_bytes()).await
     }
     async fn write_out(&mut self, buffer: &[u8]) -> Result<()> {
         execution::write_all(self.shell.standard.out(), buffer).await

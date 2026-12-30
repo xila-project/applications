@@ -44,12 +44,6 @@ fn kind_as_str(kind: Kind) -> &'static str {
     }
 }
 
-async fn write_short_entry(context: &mut CommandContext<'_>, entry_name: &str) -> Result<()> {
-    context
-        .write_out_fmt(format_args!("{}\n", entry_name))
-        .await
-}
-
 async fn write_long_entry(
     context: &mut CommandContext<'_>,
     path: &Path,
@@ -72,8 +66,8 @@ async fn write_long_entry(
         .unwrap_or_else(|_| statistics.group.as_u16().to_string());
 
     context
-        .write_out_fmt(format_args!(
-            "{} {} {} {} {} {} {} {}\n",
+        .write_out_name(format_args!(
+            "{} {} {} {} {} {} {} {}",
             kind_as_str(statistics.kind),
             statistics.permissions,
             statistics.links,
@@ -106,7 +100,9 @@ pub(super) async fn execute<'a>(
         if long {
             write_long_entry(context, &path, &entry.name).await?;
         } else {
-            write_short_entry(context, &entry.name).await?;
+            context
+                .write_out_name(format_args!("{}", entry.name))
+                .await?;
         }
     }
 
