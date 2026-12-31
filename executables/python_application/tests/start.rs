@@ -37,7 +37,9 @@ impl Fixture {
         let fixture = Self { context, task };
         fixture.set_user(UserIdentifier::ROOT);
         let files = context.virtual_file_system;
-        python::mount(context, task, PYTHON).await.unwrap();
+        python::mount(context, task, PYTHON, 128 * 1024)
+            .await
+            .unwrap();
         executable::mount_executables!(
             context,
             files,

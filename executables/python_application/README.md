@@ -7,7 +7,7 @@ python_application /applications/bundles/example.xila.temperature/executables/te
 ```
 
 - `import` finds the libraries of the package, which are in directories next to the program. Relative import paths resolve in the directory of the package.
-- The arguments, the exit status, Control+C and the limits are those of `python`. One script runs at a time, also when two accounts start one.
+- The arguments, the exit status, Control+C, the size of the heap and the limits are those of `python`. One script runs at a time, also when two accounts start one.
 - The crate selects no feature of the interpreter. The firmware selects them on `xila-python`.
 
 ## Access

@@ -43,6 +43,7 @@ embedded-io-async = { workspace = true }
 executable = { workspace = true }
 file_system = { workspace = true }
 io_error = { workspace = true }
+portable-atomic = { workspace = true }
 stackful = { workspace = true }
 task = { workspace = true }
 users = { workspace = true }

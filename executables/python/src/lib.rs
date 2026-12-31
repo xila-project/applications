@@ -24,6 +24,7 @@ use core::{
     fmt::{self, Write as _},
     mem::MaybeUninit,
     num::NonZeroUsize,
+    sync::atomic::Ordering::Relaxed,
 };
 use embedded_io_async::Write as _;
 use executable::{
@@ -33,13 +34,15 @@ use executable::{
 use file_system::{Path, PathOwned, Permissions};
 use host::{ScriptHost, Stop};
 use micropython::{Error, Interpreter, Limits, Python, SetupError};
+use portable_atomic::AtomicUsize;
 use stackful::{Coroutine, Stack, suspend_on_cancellable};
 use task::TaskIdentifier;
 use users::names::SUDO_GROUP_IDENTIFIER;
 use virtual_file_system::File;
 
-/// The heap of the script.
-const HEAP_SIZE: usize = if usize::BITS == 32 { 32 } else { 128 } * 1024;
+/// The size of the heap of a script. The firmware has one interpreter, so also one size: `mount`
+/// sets it.
+static HEAP_SIZE: AtomicUsize = AtomicUsize::new(0);
 /// The part of the stack for the file system, the terminal and the interrupts. The interpreter has
 /// its own part.
 const HOST_STACK: usize = if usize::BITS == 32 { 4 } else { 64 } * 1024;
@@ -66,11 +69,16 @@ impl ExecutableTrait for PythonExecutable {
 ///
 /// The interpreter is C code in the firmware, so a script can have the rights of the firmware if
 /// it finds a fault there.
+///
+/// `heap_size` is the number of bytes for the objects of a script. The program reserves them only
+/// while a script runs. The README has the sizes for the boards.
 pub async fn mount(
     context: &'static ExecutableContext,
     task: TaskIdentifier,
     path: impl AsRef<Path>,
+    heap_size: usize,
 ) -> io_error::Result<()> {
+    HEAP_SIZE.store(heap_size, Relaxed);
     mount_executable_with_access(
         context.virtual_file_system,
         task,
@@ -83,7 +91,7 @@ pub async fn mount(
 }
 
 /// Run the script `arguments[0]`. `directory` is the base of its relative import paths. The default
-/// is the current directory.
+/// is the current directory. Mount `python` first: the size of the heap comes from there.
 pub async fn run(
     standard: Standard<'static>,
     arguments: Vec<String>,
@@ -142,8 +150,9 @@ async fn interpret(
     let stack = Stack::try_with_min_size(limits.stack + HOST_STACK, stackful::MIN_STACK_SIZE)
         .ok_or(NO_MEMORY)?;
     let mut heap = Vec::new();
-    heap.try_reserve_exact(HEAP_SIZE).map_err(|_| NO_MEMORY)?;
-    heap.resize(HEAP_SIZE, MaybeUninit::uninit());
+    let heap_size = HEAP_SIZE.load(Relaxed);
+    heap.try_reserve_exact(heap_size).map_err(|_| NO_MEMORY)?;
+    heap.resize(heap_size, MaybeUninit::uninit());
     let mut state = State {
         script,
         arguments,

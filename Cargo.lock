@@ -3284,6 +3284,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-io-async",
  "micropython",
+ "portable-atomic",
  "xila-executable",
  "xila-file-system",
  "xila-io-error",

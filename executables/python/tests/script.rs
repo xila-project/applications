@@ -15,6 +15,8 @@ use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 use virtual_file_system::File;
 
 const EXECUTABLE: &str = "/applications/executables/python";
+/// The size for a board with external RAM.
+const HEAP_SIZE: usize = 128 * 1024;
 
 struct Fixture {
     context: &'static ExecutableContext,
@@ -25,8 +27,15 @@ impl Fixture {
     async fn new() -> Self {
         let context = testing::initialize(false, false).await.context;
         let task = context.task_manager.get_current_task_identifier().await;
-        python::mount(context, task, EXECUTABLE).await.unwrap();
-        Self { context, task }
+        let fixture = Self { context, task };
+        fixture.mount(HEAP_SIZE).await;
+        fixture
+    }
+
+    async fn mount(&self, heap_size: usize) {
+        python::mount(self.context, self.task, EXECUTABLE, heap_size)
+            .await
+            .unwrap();
     }
 
     async fn open(&self, path: &str) -> File<'static> {
@@ -151,6 +160,7 @@ async fn scripts() {
     interrupted(&fixture).await;
     closed_output(&fixture).await;
     output_before_traceback(&fixture).await;
+    heap_sizes(&fixture).await;
 }
 
 async fn errors(fixture: &Fixture) {
@@ -294,6 +304,53 @@ async fn output_before_traceback(fixture: &Fixture) {
     let mut text = Vec::new();
     reader.read_to_end(&mut text, 256).await.unwrap();
     assert!(text.starts_with(b"before Traceback"), "{text:?}");
+}
+
+/// Each round of the two programs leaves garbage: an array of 10,000 bytes, or many small texts.
+const SIEVE: &str = "
+def work():
+    composite = bytearray(10000)
+    count = 0
+    for number in range(2, 10000):
+        if not composite[number]:
+            count += 1
+            for multiple in range(number * number, 10000, number):
+                composite[multiple] = 1
+    return count
+for _ in range(40):
+    assert work() == 1229
+";
+const TEXT: &str = "
+def work():
+    words = []
+    for index in range(200):
+        words.append(f'word{index * 75 % 60} ')
+    counts = {}
+    for word in ''.join(words).split():
+        counts[word] = counts.get(word, 0) + 1
+    return len(counts)
+for _ in range(100):
+    assert work() == 4
+";
+
+/// The size of the heap comes from the mount, and a script can use the memory of its garbage again.
+async fn heap_sizes(fixture: &Fixture) {
+    let large = "bytearray(40000)\n";
+    let huge = isize::MAX as usize;
+    for (label, heap_size, text, error) in [
+        ("sieve", HEAP_SIZE, SIEVE, None),
+        ("text", HEAP_SIZE, TEXT, None),
+        ("large", HEAP_SIZE, large, None),
+        ("small", 32 * 1024, large, Some("MemoryError")),
+        ("huge", huge, large, Some("not enough memory")),
+    ] {
+        fixture.mount(heap_size).await;
+        let script = format!("/{label}.py");
+        fixture.write(&script, text).await;
+        let (status, errors) = fixture.run(label, &[&script]).await;
+        assert_eq!(status, usize::from(error.is_some()), "{label}: {errors}");
+        assert!(errors.contains(error.unwrap_or("")), "{label}: {errors}");
+    }
 }
 
 #[task::test]
