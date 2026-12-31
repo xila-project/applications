@@ -32,6 +32,8 @@ A `--public-key` installation pins the developer key. A developer who lost that 
 
 The installed package has no pinned key until the next `--public-key` upgrade, which needs a newer version. The approval of package services does not stay, because it needs a pinned key. No data format changes.
 
+The option applies only to a WebAssembly package, because the installer refuses `--allow-untrusted` for each other package ([record 0043](0043-install-native-packages-like-webassembly-packages.md)). For a native or a Python package, remove the package and install it with `--public-key`.
+
 ## References
 
 - [package_manager issue 143](https://github.com/xila-project/package_manager/issues/143)

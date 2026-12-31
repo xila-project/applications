@@ -45,6 +45,7 @@ The installer takes the target of native packages from the target of its own bui
 - Launching still needs a platform that registers the native loader (`native-dev` of Core).
 - A native package that requests capabilities is refused like a Wasm package.
 - Changed on 2026-12-26: a build that writes native programs to the code store refuses `--allow-untrusted` for a native package. [Record 0090](0090-install-native-programs-in-the-code-store.md) gives the reason.
+- Changed on 2026-12-31: each build refuses `--allow-untrusted` for a package that is not WebAssembly, native or Python. A developer installs with `--public-key`. The rule uses 120 bytes of flash memory on `thumbv7em-none-eabihf`.
 
 ## References
 

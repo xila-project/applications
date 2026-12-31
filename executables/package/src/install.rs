@@ -440,18 +440,16 @@ async fn extract(
                         .manifest()
                         .ok_or_else(|| DAMAGED.to_string())?;
                     check_compatibility(manifest, RUNNING_TARGET)?;
+                    // The programs of each other package have all the rights of the firmware (Core #689).
+                    if checks.key.is_none() && !is_webassembly(manifest.target()) {
+                        return Err("only a WebAssembly package can omit its developer key: \
+                             use --public-key"
+                            .into());
+                    }
+                    // The interpreter reads a Python program from its file.
                     #[cfg(feature = "stored-native-programs")]
-                    if ProgramKind::of(manifest.target()) != ProgramKind::WebAssembly {
-                        // Its programs have all the rights of the firmware (Core #689).
-                        if checks.key.is_none() {
-                            return Err("only a WebAssembly package can omit its developer key: \
-                                 use --public-key"
-                                .into());
-                        }
-                        // The interpreter reads a Python program from its file.
-                        if ProgramKind::of(manifest.target()) == ProgramKind::Native {
-                            programs = Some(Programs::new(vfs, task, checks.index, manifest)?);
-                        }
+                    if ProgramKind::of(manifest.target()) == ProgramKind::Native {
+                        programs = Some(Programs::new(vfs, task, checks.index, manifest)?);
                     }
                     let output =
                         active.insert(open_target(vfs, task, staging, MANIFEST_PATH).await?);
