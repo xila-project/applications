@@ -1,6 +1,6 @@
 # Python
 
-`python SCRIPT [ARGUMENTS]` runs a Python script with [MicroPython](https://micropython.org/) 1.29.0, through the crate [`micropython`](https://crates.io/crates/micropython). Mount it with `python::mount`. The firmware must be able to run coroutines (`xila-stackful`).
+`python SCRIPT [ARGUMENTS]` runs a Python script with [MicroPython](https://micropython.org/) 1.29.0, through the crate [`micropython`](https://crates.io/crates/micropython). Mount it with `python::mount`, which also takes the [size of the heap](#memory). The firmware must be able to run coroutines (`xila-stackful`).
 
 ```sh
 python /users/alix/measure.py 10
@@ -25,9 +25,19 @@ A script opens the files of its modules with the rights of the account that runs
 - Other tasks run between the steps of the script. One long operation in C, for example `sum(range(10000000))` or a sort of a large list, blocks all of them, also Control+C.
 - The path of an imported file has at most 127 bytes.
 - Without `big-integers`, an integer has 31 bits on a 32-bit processor. `time.time()` then does not exist.
-- The heap of the script has 32 KiB, and the stack 12 KiB, on a 32-bit processor. The program reserves both only while a script runs.
 
 [What Python a script can use](https://github.com/AlixANNERAUD/micropython_rust/blob/v0.3.0%2Bmicropython.1.29.0/documentation/reference/language.md) lists the parts of the language that are missing.
+
+## Memory
+
+The last argument of `python::mount` is the size of the heap in bytes, also for `python_application`. The program reserves the heap and a stack of 12 KiB (on a 32-bit processor) only while a script runs. If the board does not have this memory, the script does not start: `python: not enough memory`, with status 1.
+
+| Board | Size of the heap |
+|---|---:|
+| With external RAM | 128 KiB |
+| Without external RAM | 32 KiB |
+
+The garbage collector is conservative: an old address on the stack can keep an object that the script does not use any more. A script that needs nearly the whole heap can thus stop with `MemoryError`, also if it ran before. With 32 KiB, this can happen to a script that makes a new array of 10,000 bytes again and again. Make such an array one time, and use it again.
 
 ## Cargo features
 
