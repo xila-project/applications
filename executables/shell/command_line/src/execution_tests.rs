@@ -1721,8 +1721,12 @@ async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalSt
         .unwrap();
     // Without its home too: a new account does not get the identifier of a home owner,
     // and the file system knows only the users of the first manager.
+    let administrator = old_context
+        .users_manager
+        .get_user_identifier("administrator")
+        .unwrap();
     for path in [
-        "/system/accounts/users/administrator",
+        &xila::authentication::user::get_user_file_path(administrator)[..],
         "/users/administrator",
     ] {
         old_context
@@ -1738,13 +1742,6 @@ async fn shell_without_account(input: &[u8]) -> (Shell, &'static LoginTerminalSt
         old_context.virtual_file_system,
         old_context.time_manager,
     )));
-    users
-        .add_group(
-            xila::users::names::SUDO_GROUP_IDENTIFIER,
-            xila::users::names::SUDO_GROUP_NAME,
-            &[],
-        )
-        .unwrap();
     shell.context = context;
     (shell, state)
 }
@@ -2252,18 +2249,19 @@ async fn login_reports_a_restore_that_fails_twice() {
 /// Remove the password of the test `administrator` account, as the seed
 /// writes it: an empty hash and an empty salt.
 async fn remove_administrator_password(shell: &Shell) {
-    let users_manager = shell.context.users_manager;
-    let user = users_manager.get_user_identifier("administrator").unwrap();
-    let group = users_manager.get_user_primary_group(user).unwrap();
+    let user = shell
+        .context
+        .users_manager
+        .get_user_identifier("administrator")
+        .unwrap();
     let record = format!(
-        r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
-        user.as_u16(),
-        group.as_u16()
+        r#"{{"version":2,"identifier":{},"name":"administrator","sudo":true,"home":"/users/administrator","hash":"","salt":""}}"#,
+        user.as_u16()
     );
     File::write_to_path(
         shell.context.virtual_file_system,
         shell.task,
-        "/system/accounts/users/administrator",
+        &xila::authentication::user::get_user_file_path(user)[..],
         record.as_bytes(),
     )
     .await
