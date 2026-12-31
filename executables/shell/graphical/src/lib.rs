@@ -1593,8 +1593,12 @@ mod tests {
                 .unwrap();
             // Without its home too: a new account does not get the identifier of a home
             // owner, and the file system knows only the users of the first manager.
+            let administrator = old_context
+                .users_manager
+                .get_user_identifier("administrator")
+                .unwrap();
             for path in [
-                "/system/accounts/users/administrator",
+                &xila::authentication::user::get_user_file_path(administrator)[..],
                 "/users/administrator",
             ] {
                 old_context
@@ -1604,13 +1608,6 @@ mod tests {
                     .unwrap();
             }
             let users = Box::leak(Box::new(xila::users::Manager::new()));
-            users
-                .add_group(
-                    xila::users::names::SUDO_GROUP_IDENTIFIER,
-                    xila::users::names::SUDO_GROUP_NAME,
-                    &[],
-                )
-                .unwrap();
             let mut context = xila::executable::ExecutableContext::new(
                 old_context.task_manager,
                 users,
@@ -1986,17 +1983,15 @@ mod tests {
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
             let administrator = users_manager.get_user_identifier("administrator").unwrap();
-            let group = users_manager.get_user_primary_group(administrator).unwrap();
             // The record that the seed writes: an empty hash and salt.
             let record = alloc::format!(
-                r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
-                administrator.as_u16(),
-                group.as_u16()
+                r#"{{"version":2,"identifier":{},"name":"administrator","sudo":true,"home":"/users/administrator","hash":"","salt":""}}"#,
+                administrator.as_u16()
             );
             xila::virtual_file_system::File::write_to_path(
                 context.virtual_file_system,
                 task,
-                "/system/accounts/users/administrator",
+                &xila::authentication::user::get_user_file_path(administrator)[..],
                 record.as_bytes(),
             )
             .await
@@ -2070,16 +2065,14 @@ mod tests {
             let task = context.task_manager.get_current_task_identifier().await;
             let users_manager = context.users_manager;
             let administrator = users_manager.get_user_identifier("administrator").unwrap();
-            let group = users_manager.get_user_primary_group(administrator).unwrap();
             let record = alloc::format!(
-                r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
-                administrator.as_u16(),
-                group.as_u16()
+                r#"{{"version":2,"identifier":{},"name":"administrator","sudo":true,"home":"/users/administrator","hash":"","salt":""}}"#,
+                administrator.as_u16()
             );
             xila::virtual_file_system::File::write_to_path(
                 context.virtual_file_system,
                 task,
-                "/system/accounts/users/administrator",
+                &xila::authentication::user::get_user_file_path(administrator)[..],
                 record.as_bytes(),
             )
             .await
@@ -2328,17 +2321,15 @@ mod tests {
                 let context = shell.context;
                 let task = context.task_manager.get_current_task_identifier().await;
                 let user = locked_user().unwrap();
-                let group = context.users_manager.get_user_primary_group(user).unwrap();
                 // The record that the seed writes: an empty hash and salt.
                 let record = alloc::format!(
-                    r#"{{"version":1,"identifier":{},"name":"administrator","primary_group":{},"home":"/users/administrator","hash":"","salt":""}}"#,
-                    user.as_u16(),
-                    group.as_u16()
+                    r#"{{"version":2,"identifier":{},"name":"administrator","sudo":true,"home":"/users/administrator","hash":"","salt":""}}"#,
+                    user.as_u16()
                 );
                 xila::virtual_file_system::File::write_to_path(
                     context.virtual_file_system,
                     task,
-                    "/system/accounts/users/administrator",
+                    &xila::authentication::user::get_user_file_path(user)[..],
                     record.as_bytes(),
                 )
                 .await
@@ -2654,7 +2645,11 @@ mod tests {
             let mut login = Login::new(context).await.unwrap();
             login.set_fields(c"administrator", c"password", c"").await;
             login.click_submit().await;
-            let record = "/system/accounts/users/administrator";
+            let administrator = context
+                .users_manager
+                .get_user_identifier("administrator")
+                .unwrap();
+            let record = &xila::authentication::user::get_user_file_path(administrator)[..];
             let backup = "/system/accounts/administrator-test-backup";
             let file_system = context.virtual_file_system;
             file_system.rename(task, &record, &backup).await.unwrap();

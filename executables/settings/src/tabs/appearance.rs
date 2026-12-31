@@ -967,16 +967,14 @@ pub(crate) mod tests {
                 // The last choice is refused: the account has no password then.
                 for (selected, stored) in [(true, true), (false, false), (true, false)] {
                     if selected && !stored {
-                        let group = context.users_manager.get_user_primary_group(user).unwrap();
                         let record = alloc::format!(
-                            r#"{{"version":1,"identifier":{},"name":"lock-test","primary_group":{},"home":"/users/lock-test","hash":"","salt":""}}"#,
-                            user.as_u16(),
-                            group.as_u16()
+                            r#"{{"version":2,"identifier":{},"name":"lock-test","home":"/users/lock-test","hash":"","salt":""}}"#,
+                            user.as_u16()
                         );
                         xila::virtual_file_system::File::write_to_path(
                             file_system,
                             task,
-                            "/system/accounts/users/lock-test",
+                            &xila::authentication::user::get_user_file_path(user)[..],
                             record.as_bytes(),
                         )
                         .await

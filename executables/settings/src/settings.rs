@@ -391,7 +391,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        xila::authentication::user::create_user(
+        let other = xila::authentication::user::create_user(
             &authentication_context,
             "password-other",
             "other-password",
@@ -399,7 +399,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let other_record = "/system/accounts/users/password-other";
+        let other_record = &xila::authentication::user::get_user_file_path(other)[..];
         let mut other_before = alloc::vec::Vec::new();
         xila::virtual_file_system::File::read_from_path(
             context.virtual_file_system,
@@ -464,7 +464,7 @@ pub(crate) mod tests {
         // The changed record still belongs to root.
         let changed = context
             .virtual_file_system
-            .get_statistics(&"/system/accounts/users/password-test")
+            .get_statistics(&xila::authentication::user::get_user_file_path(user))
             .await
             .unwrap();
         assert_eq!(changed.user, UserIdentifier::ROOT);
@@ -495,7 +495,7 @@ pub(crate) mod tests {
         .await
         .unwrap();
         // The password change reads the account record of the user.
-        let record = "/system/accounts/users/password-suspended";
+        let record = &xila::authentication::user::get_user_file_path(user)[..];
         let backup = "/system/accounts/password-test-backup";
         file_system.rename(task, &record, &backup).await.unwrap();
         file_system

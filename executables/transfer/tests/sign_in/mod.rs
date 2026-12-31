@@ -1,6 +1,7 @@
 //! A session that the login shell starts for the `Hello` of a host.
 
 use super::*;
+use authentication::user::get_user_file_path;
 use console_protocol::{NO_REQUEST, Password};
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,6 @@ const UNPRIVILEGED: Response = Response::Welcome {
     privileged: false,
     debugging: false,
 };
-const RECORDS: &str = "/system/accounts/users";
 
 /// A host with an open console.
 struct Host {
@@ -188,8 +188,9 @@ async fn initialize_accounts() -> (&'static ExecutableContext, TaskIdentifier) {
 async fn initialize_without_account() -> (&'static ExecutableContext, TaskIdentifier) {
     let context = testing::initialize(false, false).await.context;
     let task = context.task_manager.get_current_task_identifier().await;
+    let administrator = context.users_manager.get_user_identifier("administrator");
     for path in [
-        "/system/accounts/users/administrator",
+        &get_user_file_path(administrator.unwrap())[..],
         "/users/administrator",
     ] {
         context
@@ -199,13 +200,6 @@ async fn initialize_without_account() -> (&'static ExecutableContext, TaskIdenti
             .unwrap();
     }
     let users = Box::leak(Box::new(users::Manager::new()));
-    users
-        .add_group(
-            users::names::SUDO_GROUP_IDENTIFIER,
-            users::names::SUDO_GROUP_NAME,
-            &[],
-        )
-        .unwrap();
     let context = Box::leak(Box::new(ExecutableContext::new(
         context.task_manager,
         users,
@@ -393,7 +387,8 @@ async fn another_user_reads_with_their_own_identity_and_cannot_write() {
         host.request(read(public)).await,
         Response::DataEnd(_)
     ));
-    let record = "/system/accounts/users/administrator";
+    let administrator = users.get_user_identifier("administrator").unwrap();
+    let record = &get_user_file_path(administrator)[..];
     for request in [
         read(private),
         read(record),
@@ -475,16 +470,14 @@ async fn four_attempts_have_the_same_answers_for_each_account() {
         )
         .await
         .unwrap();
-        let group = context.users_manager.get_user_primary_group(user).unwrap();
         let record = format!(
-            r#"{{"version":1,"identifier":{},"name":"{name}","primary_group":{},"home":"/users/{name}","hash":"{hash}","salt":""}}"#,
-            user.as_u16(),
-            group.as_u16()
+            r#"{{"version":2,"identifier":{},"name":"{name}","home":"/users/{name}","hash":"{hash}","salt":""}}"#,
+            user.as_u16()
         );
         File::write_to_path(
             context.virtual_file_system,
             task,
-            format!("{RECORDS}/{name}").as_str(),
+            &get_user_file_path(user)[..],
             record.as_bytes(),
         )
         .await
