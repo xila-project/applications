@@ -36,7 +36,7 @@ slh-dsa-sha2-128s = [
 ]
 
 [dependencies]
-wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "xila-integration-2026-12-25-read-only-binary", optional = true, features = [
+wamr-rust-sdk = { git = "https://github.com/AlixANNERAUD/wamr-rust-sdk", tag = "integration-2026-12-31", optional = true, features = [
   "read_only_binary",
 ] }
 miniserde = { workspace = true }

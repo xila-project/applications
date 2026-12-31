@@ -96,6 +96,33 @@ fn recursive_guest_traps_when_reentry_runs_out_of_native_stack() {
         .unwrap();
 }
 
+/// The loader accepts each length of the memory index 0.
+#[test]
+fn memory_fill_reads_the_complete_memory_index() {
+    for index in [&[0x00][..], &[0x80, 0x00], &[0x80, 0x80, 0x80, 0x80, 0x00]] {
+        // memory.fill(0, 7, 4)
+        let mut body = std::vec![0x00, 0x41, 0x00, 0x41, 0x07, 0x41, 0x04, 0xfc, 0x0b];
+        body.extend_from_slice(index);
+        // if (i32.load(0) != 0x07070707) unreachable
+        body.extend([0x41, 0x00, 0x28, 0x02, 0x00, 0x41, 0x87, 0x8e, 0x9c, 0x38]);
+        body.extend([0x47, 0x04, 0x40, 0x00, 0x0b, 0x0b]);
+        let mut module = b"\0asm\x01\0\0\0".to_vec();
+        // The type () -> (), one function, one page of memory, and the export.
+        module.extend(b"\x01\x04\x01\x60\x00\x00\x03\x02\x01\x00\x05\x03\x01\x00\x01");
+        module.extend(b"\x07\x0a\x01\x06_start\x00\x00");
+        module.extend([0x0a, body.len() as u8 + 2, 0x01, body.len() as u8]);
+        module.extend(body);
+
+        let runtime = Runtime::<()>::new(&[]).unwrap();
+        let module = runtime.load(module).unwrap();
+        let mut instance = module
+            .instantiate((), NonZeroU32::new(64 * 1024).unwrap(), 1)
+            .unwrap();
+        let result = instance.call(c"_start", NonZeroU32::new(1_000).unwrap());
+        assert_eq!(result.unwrap(), Call::Complete, "{index:x?}");
+    }
+}
+
 #[test]
 fn native_stack_margin_is_capped_at_half_the_stack() {
     let end = 0x1000;
