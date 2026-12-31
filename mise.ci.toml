@@ -101,6 +101,7 @@ cargo clippy --locked --all-targets \
   -p xila-key-names \
   -p xila-network-control \
   -p xila-package-application \
+  -p xila-python \
   -p xila-secure-shell-server \
   -p xila-settings \
   -p xila-shell-shortcut \

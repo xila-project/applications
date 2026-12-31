@@ -1,0 +1,50 @@
+# 0112. Run Python scripts with MicroPython as a program for administrators
+
+- Status: Accepted
+- Date: 2026-12-30
+- Source: Recorded ([Applications issue 534](https://github.com/xila-project/applications/issues/534))
+- Crates: xila-python
+- Review trigger: MicroPython corrects its known memory faults, a script must use files or devices, or a board gets more than one interpreter at a time.
+
+## Context
+
+A user cannot write and run a program on the device without a compiler on a computer. Issue 534 compares the interpreters and selects MicroPython as native code in the firmware. The crate `micropython` 0.1.1 gives it a safe Rust interface.
+
+The interpreter has one global state in C. Its public issue list has faults that let a script write to other memory. A native program has no sandbox.
+
+## Decision
+
+`xila-python` is the program `python SCRIPT [ARGUMENTS]`. A board enables it with a Cargo feature that is off by default.
+
+- **Access:** `python::mount` gives the program the owner `root:sudo` and the mode `0750`, with `mount_executable_with_access` of Core. The mount of the other programs does not change. The kernel refuses each other account before the start.
+- **Tasks:** the script runs in a coroutine of `xila-stackful`, in the task of the program. The other tasks run at each `poll`, file access, output and `sleep`.
+- **Cancellation:** the interpreter, its heap, the files and the streams are outside the coroutine. Each operation that waits uses `suspend_on_cancellable`. A cancelled program thus gives back all that it holds, and the drop of the interpreter lets the next script start.
+- **Stop:** Control+C ends each wait for the input or for a reader of the output, with status 130. A closed output ends the script with status 1.
+- **One script:** a second start ends with status 16 and a message, before the program reserves the stack and the heap.
+- **Features:** `import`, `sys`, `time` and `input()` are always there. `extended-language` is on by default, because most scripts use slices, f-strings or `%`. `big-integers`, `float`, `math`, `json` and `extended-methods` are separate features. The README has their sizes.
+
+## Impact on the design priorities
+
+- RAM: 492 bytes of static RAM. While a script runs, 32 KiB of heap and 12 KiB of stack on a 32-bit processor.
+- Flash memory: 108,624 bytes in the image of the WT32-SC01 Plus with the default features, and 137,760 bytes with all features. An image without the program does not change, apart from the noise of the link-time optimization (less than 2 KB).
+- CPU time: none without a script. The program collects the output of a line before it writes, because each write can switch tasks.
+- Security and stability: only an administrator can start a script. One long operation in C blocks the other tasks, and a fault of the interpreter can stop the board.
+- Maintainability: 404 lines of Rust. The C code stays in the crate.
+
+## Alternatives that were rejected
+
+- A program for all accounts. A script could then use a fault of the interpreter to get the rights of the firmware.
+- A sandbox in WebAssembly. The interpreter then needs the WebAssembly engine and more RAM.
+- A queue for the second script. The user would see a program that does nothing.
+- All features by default. They cost 29,136 bytes more, and `float` is not safe with Clang on Cortex-M or on RISC-V with floating-point registers.
+
+## Consequences
+
+- A script is not for services, and it cannot read data files.
+- `esp-rtos` stops a board with Wi-Fi when a coroutine runs during a task switch ([Platforms issue 946](https://github.com/xila-project/platforms/issues/946)). Platforms must handle this for an image with `python`.
+
+## References
+
+- `executables/python/`
+- [Core decision 0212](https://github.com/xila-project/core/blob/main/documentation/decisions/0212-own-native-resources-outside-call-frames.md)
+- [Limits of the crate](https://github.com/AlixANNERAUD/micropython_rust/blob/v0.1.1/documentation/reference/limits.md)
