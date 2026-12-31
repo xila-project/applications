@@ -702,6 +702,33 @@ They launch the installed file through the launcher with a recording stand-in
 for the loader. A test with the real loader needs the SDK toolchain and stays
 in Core.
 
+## Python packages
+
+A package with the target `micropython` holds one Python program,
+`executables/<name>.py`, and its libraries in directories next to it. The
+`python-packages` Cargo feature installs these packages. It is off by default. The
+firmware must then mount [`python`](../python/README.md) and
+[`python_application`](../python_application/README.md). Without the feature, the
+installer refuses the target, from a repository before the download.
+
+**A Python program has the rights of native code.** Xila has no boundary between the
+interpreter and the kernel, so capabilities do not protect the device against the
+program. The trust rules of [native packages](#native-packages) apply: a signed
+registry entry with this target is the authorization to install the archive. With
+`stored-native-programs`, the installer refuses `--allow-untrusted` here too. The
+program stays a file, because the code store holds native code only.
+
+- The installer gives the program the mode `0555` and the libraries `0444`. The
+  execute permission lets `python_application` start the program for each account.
+- The installer refuses a Python package with a service: a device runs one Python
+  script at a time, so a service would block each other script.
+- It also refuses a Python package that requests a capability.
+- The package does not name the features of the interpreter that it needs. On a
+  firmware without `math`, for example, `import math` stops the program with an
+  `ImportError`.
+
+See [decision 0113](../../documentation/decisions/0113-install-python-applications.md).
+
 ## Move installed packages from format 2 or 3 to format 4
 
 The installer reads only package format 4. It also refuses the repository
@@ -845,3 +872,4 @@ The application must be explicitly registered in each native platform's
 - [0083. Roll back a package from its previous origin](../../documentation/decisions/0083-roll-back-a-package-from-its-previous-origin.md)
 - [0084. Install a local archive with local registry files](../../documentation/decisions/0084-install-a-local-archive-with-local-registry-files.md)
 - [0107. Give `package` fixed exit statuses](../../documentation/decisions/0107-give-package-fixed-exit-statuses.md)
+- [0113. Install Python applications and start them from each account](../../documentation/decisions/0113-install-python-applications.md)

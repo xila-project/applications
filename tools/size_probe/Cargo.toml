@@ -16,6 +16,8 @@ embassy-time-driver = "0.2"
 file_manager = { package = "xila-file-manager", path = "../../executables/file_manager", optional = true }
 graphical_shell = { package = "xila-graphical-shell", path = "../../executables/shell/graphical", optional = true }
 installer = { package = "xila-package-application", path = "../../executables/package", optional = true }
+python = { package = "xila-python", path = "../../executables/python", optional = true }
+python_application = { package = "xila-python-application", path = "../../executables/python_application", optional = true }
 settings = { package = "xila-settings", path = "../../executables/settings", optional = true }
 shell = { package = "xila-command-line-shell", path = "../../executables/shell/command_line", default-features = false, optional = true }
 transfer = { package = "xila-transfer-application", path = "../../executables/transfer", optional = true }
@@ -33,12 +35,15 @@ graphical_shell = ["dep:graphical_shell", "graphics"]
 installer = ["dep:installer"]
 installer_updates = ["installer", "installer/package-updates"]
 installer_rollback = ["installer", "installer/package-rollback"]
+installer_python = ["installer", "installer/python-packages"]
 installer_services = ["installer", "installer/package-services"]
 installer_fleet = ["installer", "installer/fleet"]
 installer_fleet_report = ["installer", "installer/fleet-report"]
 file_manager = ["dep:file_manager", "graphics"]
 file_manager_actions = ["file_manager", "file_manager/file-actions"]
 file_manager_open = ["file_manager", "file_manager/open-file"]
+python = ["dep:python"]
+python_application = ["dep:python_application", "python"]
 settings = ["dep:settings", "graphics"]
 shell = ["dep:shell"]
 shell_full = ["shell", "shell/default"]

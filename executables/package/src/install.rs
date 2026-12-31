@@ -35,7 +35,7 @@ use xila_package_manifest::{
     Archive, DOWNLOAD_PREFIX, EXECUTABLES_DIRECTORY, IndexedManifest, MANIFEST_PATH,
     MAX_MANIFEST_BYTES, MAX_ROTATION_BYTES, ORIGIN_FORMAT_VERSION, ORIGIN_SCHEMA_URL, Origin,
     PackageKey, RegistryEntry, SIGNATURE_SUFFIX, STAGING_PREFIX, XilaVersion, decode_sha256,
-    encode_sha256, target_compatible, validate_path,
+    encode_sha256, is_webassembly, target_compatible, validate_path,
 };
 use xila_package_reader::StreamingVerifier;
 use xila_package_verification::{
@@ -43,7 +43,7 @@ use xila_package_verification::{
 };
 
 #[cfg(feature = "stored-native-programs")]
-use crate::code_store::{Programs, is_program};
+use crate::code_store::Programs;
 #[cfg(feature = "package-services")]
 use crate::services;
 use crate::{
@@ -226,15 +226,50 @@ pub(crate) const fn running_xila_version() -> XilaVersion {
 /// The target of WebAssembly packages. The Wasm runtime runs them on every device.
 pub(crate) const WASM_TARGET: &str = "wasm32-wasip1";
 
+/// The targets that do not depend on the processor, for a message.
+#[cfg(not(feature = "python-packages"))]
+pub(crate) const PORTABLE_TARGETS: &str = WASM_TARGET;
+#[cfg(feature = "python-packages")]
+pub(crate) const PORTABLE_TARGETS: &str = "wasm32-wasip1, micropython";
+
 /// The Rust target triple of this build. A native package runs here when its
 /// target is compatible with it (`xila_package_manifest::target_compatible`).
 pub(crate) const RUNNING_TARGET: &str = env!("XILA_PACKAGE_RUNNING_TARGET");
 
-/// Whether a package of `target` is native code instead of WebAssembly. Every
-/// `wasm32-*` target is WebAssembly (xila-project/package_manager#140), also
-/// the ones that the installer does not run.
-pub(crate) fn is_native(target: &str) -> bool {
-    !target.starts_with("wasm32-")
+/// What the programs of a package are.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ProgramKind {
+    WebAssembly,
+    Native,
+    /// Without the feature, `micropython` is one more native target that this device is not.
+    #[cfg(feature = "python-packages")]
+    Python,
+}
+
+impl ProgramKind {
+    pub(crate) fn of(target: &str) -> Self {
+        #[cfg(feature = "python-packages")]
+        if target == xila_package_manifest::PYTHON_TARGET {
+            return Self::Python;
+        }
+        if is_webassembly(target) {
+            Self::WebAssembly
+        } else {
+            Self::Native
+        }
+    }
+
+    /// Whether `path` is a program of this kind. A native executable has no extension
+    /// convention.
+    pub(crate) fn matches(self, path: &str) -> bool {
+        xila_package_manifest::is_bundle_executable(path)
+            && match self {
+                Self::WebAssembly => path.ends_with(".wasm"),
+                Self::Native => !path.ends_with(".wasm"),
+                #[cfg(feature = "python-packages")]
+                Self::Python => path.ends_with(".py"),
+            }
+    }
 }
 
 /// Check a manifest against this device. It reads the inventory one entry at
@@ -243,17 +278,17 @@ pub(crate) fn is_native(target: &str) -> bool {
 ///
 /// `device` is the target that native packages run on.
 fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), String> {
-    let native_package = is_native(manifest.target());
-    if !native_package {
+    let kind = ProgramKind::of(manifest.target());
+    if kind == ProgramKind::WebAssembly {
         if manifest.target() != WASM_TARGET {
             return Err(NOT_WASI.into());
         }
-    } else if !target_compatible(manifest.target(), device) {
+    } else if kind == ProgramKind::Native && !target_compatible(manifest.target(), device) {
         return Err(format!(
             concat!(text!(targets), "{}, this device runs {} and {}"),
             manifest.target(),
-            device,
-            WASM_TARGET
+            PORTABLE_TARGETS,
+            device
         ));
     }
     let running = running_xila_version();
@@ -267,14 +302,20 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     let mut has_program = false;
     for file in manifest.files() {
         let file = file.map_err(refused)?;
+        #[cfg(feature = "python-packages")]
+        if kind == ProgramKind::Python && file.path.starts_with("services/") {
+            return Err(concat!(
+                text!(not_supported),
+                "is a Python package with a service, but a device runs one Python script at a time"
+            )
+            .into());
+        }
         // Without its services, the package installs but does not work.
         #[cfg(not(feature = "package-services"))]
         if file.path.starts_with("services/") && file.path.ends_with(".json") {
             return Err(HAS_SERVICES.into());
         }
-        // A native executable has no extension convention; `.wasm` marks WebAssembly.
-        has_program |= xila_package_manifest::is_bundle_executable(&file.path)
-            && file.path.ends_with(".wasm") != native_package;
+        has_program |= kind.matches(&file.path);
     }
     // Until capability consent and sandbox policy are implemented, do not
     // silently grant declared capabilities to newly installed code.
@@ -292,10 +333,11 @@ fn check_compatibility(manifest: &IndexedManifest, device: &str) -> Result<(), S
     if has_program {
         return Ok(());
     }
-    Err(if native_package {
-        "package contains no bundled native executable"
-    } else {
-        "package contains no bundled WASI executable"
+    Err(match kind {
+        ProgramKind::WebAssembly => "package contains no bundled WASI executable",
+        ProgramKind::Native => "package contains no bundled native executable",
+        #[cfg(feature = "python-packages")]
+        ProgramKind::Python => "package contains no bundled Python program",
     }
     .into())
 }
@@ -399,9 +441,17 @@ async fn extract(
                         .ok_or_else(|| DAMAGED.to_string())?;
                     check_compatibility(manifest, RUNNING_TARGET)?;
                     #[cfg(feature = "stored-native-programs")]
-                    if is_native(manifest.target()) {
-                        let (index, is_signed) = (checks.index, checks.key.is_some());
-                        programs = Some(Programs::new(vfs, task, index, is_signed, manifest)?);
+                    if ProgramKind::of(manifest.target()) != ProgramKind::WebAssembly {
+                        // Its programs have all the rights of the firmware (Core #689).
+                        if checks.key.is_none() {
+                            return Err("only a WebAssembly package can omit its developer key: \
+                                 use --public-key"
+                                .into());
+                        }
+                        // The interpreter reads a Python program from its file.
+                        if ProgramKind::of(manifest.target()) == ProgramKind::Native {
+                            programs = Some(Programs::new(vfs, task, checks.index, manifest)?);
+                        }
                     }
                     let output =
                         active.insert(open_target(vfs, task, staging, MANIFEST_PATH).await?);
@@ -425,7 +475,7 @@ async fn extract(
                         .ok_or_else(|| DAMAGED.to_string())?;
                     #[cfg(feature = "stored-native-programs")]
                     if let Some(programs) = &mut programs
-                        && is_program(&file.path)
+                        && ProgramKind::Native.matches(&file.path)
                     {
                         let file = file.clone();
                         let record = programs
@@ -543,8 +593,8 @@ pub(crate) async fn remove_tree(
 
 /// Make the staged tree read-only. With `native`, the files of the
 /// `executables` directory also get the execute permission, which the launcher
-/// requires for a native program. A WebAssembly module is data for the
-/// runtime, so it stays non-executable.
+/// requires for a native program, and the runner for a Python program. A
+/// WebAssembly module is data for the runtime, so it stays non-executable.
 async fn seal_tree(
     vfs: &VirtualFileSystem,
     task: TaskIdentifier,
@@ -744,7 +794,7 @@ pub async fn install_verified(
         }
         #[cfg(feature = "package-rollback")]
         session.check_archive(&encode_sha256(&digest))?;
-        let native = is_native(manifest.target());
+        let native = !is_webassembly(manifest.target());
         let name = manifest.name().to_string();
         let version = manifest.version().to_string();
         // Only the named package can lose its pin, whatever the archive holds
@@ -1106,13 +1156,12 @@ mod tests {
     }
 
     #[test]
-    fn every_wasm32_target_is_webassembly_and_only_wasip1_is_run() {
+    fn wasip1_is_the_only_webassembly_target_that_runs() {
         for target in [
             "wasm32-wasip2",
             "wasm32-unknown-unknown",
             "wasm32-wasip1-threads",
         ] {
-            assert!(!is_native(target), "{target}");
             let mut manifest = test_manifest();
             manifest.target = target.into();
             let problem = check_compatibility(&indexed(&manifest), RUNNING_TARGET).unwrap_err();
@@ -1120,14 +1169,6 @@ mod tests {
                 problem.contains("not a WASI Preview 1"),
                 "{target}: {problem}"
             );
-        }
-        assert!(!is_native(WASM_TARGET));
-        for target in [
-            "riscv32imac-unknown-none-elf",
-            "thumbv7em-none-eabihf",
-            "xtensa-esp32-none-elf",
-        ] {
-            assert!(is_native(target), "{target}");
         }
     }
 

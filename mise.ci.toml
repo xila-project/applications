@@ -102,6 +102,7 @@ cargo clippy --locked --all-targets \
   -p xila-network-control \
   -p xila-package-application \
   -p xila-python \
+  -p xila-python-application \
   -p xila-secure-shell-server \
   -p xila-settings \
   -p xila-shell-shortcut \
@@ -142,7 +143,7 @@ cargo clippy --locked -p xila-network-control -p xila-command-line-shell --all-t
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
 # The workspace command builds the package command without its options. This one enables them.
-cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet-report,package-rollback -- -D warnings
+cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,python-packages,discard-developer-key,fleet-report,package-rollback -- -D warnings
 cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,fleet -- -D warnings
 """
 
@@ -160,7 +161,7 @@ cargo clippy --locked -p xila-package-application -p xila-feature-unification --
 # A board without a WebAssembly runner does not link WAMR.
 packages=$(cargo tree --locked -p xila-package-application -e normal,build --prefix none --features stored-native-programs)
 case "$packages" in *wamr*) echo "stored-native-programs links WAMR"; exit 1 ;; esac
-cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,stored-native-programs,fleet-report -- -D warnings
+cargo clippy --locked -p xila-package-application -p xila-feature-unification --all-targets --features xila/graphics_rendering_xrgb8888,stored-native-programs,python-packages,fleet-report -- -D warnings
 """
 
 [tasks."ci:test-wamr"]
@@ -179,7 +180,7 @@ cargo nextest run --locked -p xila-wasm -p xila-feature-unification --lib --no-d
 cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,package-rollback native_tests::code_store
 cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,prepare-webassembly-with-wamr,stored-native-programs,fleet native_tests::code_store
 # The other tests install native packages without a store, so this feature must be off.
-cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs,fleet-report native_tests::code_store
+cargo nextest run --locked -p xila-package-application -p xila-feature-unification --lib --features xila/graphics_rendering_xrgb8888,stored-native-programs,python-packages,fleet-report native_tests::code_store
 # The task metrics import is optional. Run it on both interpreters.
 cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr,graphics,task_metrics --test wamr_task_metrics
 cargo nextest run --locked -p xila-wasm -p xila-feature-unification --no-default-features --features engine_wamr_fast_interpreter,graphics,task_metrics --test wamr_task_metrics

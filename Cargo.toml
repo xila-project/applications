@@ -127,6 +127,7 @@ members = [
   "executables/c_demo",
   "executables/hexdump",
   "executables/python",
+  "executables/python_application",
   "executables/format",
   "executables/wasm",
   "executables/wasm/tests/mqtt_guest",

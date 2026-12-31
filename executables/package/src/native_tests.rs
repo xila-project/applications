@@ -67,7 +67,7 @@ pub(crate) struct Fixture<'a> {
     signer: Option<&'a SigningKey>,
     /// Extra data files, to make a large inventory.
     resources: usize,
-    /// Service files: the path in the archive and the contents.
+    /// Service files, or other text files: the path in the archive and the contents.
     services: &'a [(&'a str, &'a str)],
     capabilities: &'a [&'a str],
     /// Add a member that this version does not know to the manifest.
@@ -1009,6 +1009,7 @@ mod exit_statuses;
 #[cfg(feature = "fleet")]
 mod fleet;
 mod network_time;
+mod python;
 mod recovery;
 mod registry_files;
 #[cfg(feature = "package-rollback")]

@@ -14,17 +14,10 @@ use xila::{
     virtual_file_system::VirtualFileSystem,
 };
 use xila_package_manager::installation::Storage;
-use xila_package_manifest::{
-    EXECUTABLES_DIRECTORY, IndexedManifest, ManifestFile, is_bundle_executable,
-};
+use xila_package_manifest::{EXECUTABLES_DIRECTORY, IndexedManifest, ManifestFile};
 
 /// The generation and the stored digest that the record of a native program names.
 type Record = (u32, Digest);
-
-/// Whether the file of a native package is a program. `.wasm` marks WebAssembly.
-pub(crate) fn is_program(path: &str) -> bool {
-    is_bundle_executable(path) && !path.ends_with(".wasm")
-}
 
 /// Writes the programs of one native package to the store while the installer reads the
 /// archive. A dropped installation leaves active images without a record. The next
@@ -45,19 +38,14 @@ impl Programs {
         vfs: &'static VirtualFileSystem,
         task: TaskIdentifier,
         index: Option<&'static dyn ImageIndex>,
-        is_authenticated: bool,
         manifest: &IndexedManifest,
     ) -> Result<Self, String> {
-        // A native program has all the rights of the firmware (Core #689).
-        if !is_authenticated {
-            return Err("a native package needs its developer key: use --public-key".into());
-        }
         let store = index.and_then(|index| Some((index, index.store()?)));
         let (index, store) = store.ok_or("the code store for native programs did not open")?;
         let mut needed = 0u64;
         for file in manifest.files() {
             let file = file.map_err(crate::install::refused)?;
-            if is_program(&file.path) {
+            if install::ProgramKind::Native.matches(&file.path) {
                 let extent = file.size.checked_next_multiple_of(BLOCK as u64);
                 needed = needed.saturating_add(extent.unwrap_or(u64::MAX));
             }

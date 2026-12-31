@@ -44,11 +44,12 @@ tools."github:nextest-rs/nextest" = "cargo-nextest-{{ vars.nextest_version }}"
 run = """
 set -eu
 cargo nextest run --locked --workspace --features xila/graphics_rendering_xrgb8888,xila-format/storage-format,xila-wasm/task_metrics,xila-transfer-application/development_debugging,xila-settings/high-contrast,xila-settings/screen_idle,xila-graphical-shell/first-boot-assistant,xila-graphical-shell/notifications,xila-graphical-shell/session-lock,xila-shell-shortcut/file-types,xila-file-manager/file-actions,xila-file-manager/open-file,xila-terminal/terminal-interrupt
-# The development dependencies of xila-wasm enable `package-services` in the workspace run.
-# These runs test the package command with all its options, then the refusal of an
-# installer without `package-services`.
-cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,discard-developer-key,fleet-report,package-rollback
-cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused
+# The development dependencies of xila-wasm enable `package-services` in the workspace run,
+# and those of xila-python-application enable `python-packages`.
+# These runs test the package command with all its options, then the refusals of an
+# installer without these two features.
+cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888,package-updates,package-services,python-packages,discard-developer-key,fleet-report,package-rollback
+cargo nextest run --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 a_package_with_services_is_refused a_device_without_python
 # The workspace run enables debugging. This run covers file transfer without it, and Control+C
 # during a program, and the size of the system volume. The variables are the identity of the
 # firmware, which a board build sets.
@@ -72,7 +73,7 @@ description = "Measure the peak heap of a package installation on the host"
 run = "cargo test --locked -p xila-package-application --features xila/graphics_rendering_xrgb8888 --lib measure_installation_heap -- --ignored --nocapture"
 
 [tasks."size:probe"]
-description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_rollback, installer_services, installer_updates, settings, shell, shell_full, transfer or wasm"
+description = "Measure the flash and static RAM of an executable: activity, file_manager, file_manager_actions, graphical_shell, installer, installer_python, installer_rollback, installer_services, installer_updates, python, python_application, settings, shell, shell_full, transfer or wasm"
 run = "tools/size_probe/measure.sh"
 
 [tasks."localization:lint"]
