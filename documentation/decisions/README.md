@@ -112,3 +112,4 @@ This folder holds the decision records of this repository. Each record is one Ma
 | [0111](0111-give-c-guests-a-header-with-inline-functions.md) | Give C guests a header with inline functions | Accepted | 2026-12-30 |
 | [0112](0112-run-python-scripts-for-administrators.md) | Run Python scripts with MicroPython as a program for administrators | Accepted | 2026-12-30 |
 | [0113](0113-install-python-applications.md) | Install Python applications and start them from each account | Accepted | 2026-12-31 |
+| [0114](0114-let-python-scripts-open-files.md) | Let Python scripts open files and devices | Accepted | 2026-12-31 |

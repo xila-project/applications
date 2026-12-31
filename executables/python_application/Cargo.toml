@@ -21,7 +21,7 @@ python = { package = "xila-python", path = "../python", default-features = false
 virtual_file_system = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-python = { package = "xila-python", path = "../python" }
+python = { package = "xila-python", path = "../python", features = ["files"] }
 ed25519-dalek = { version = "3.0", default-features = false }
 installer = { workspace = true, features = ["python-packages"] }
 task = { workspace = true, features = ["test_harness"] }
