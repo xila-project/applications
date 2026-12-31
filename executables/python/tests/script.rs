@@ -208,7 +208,8 @@ async fn cancelled(fixture: &Fixture) {
     }
 }
 
-/// Control+C ends each wait: for the input, and for a reader of the output or of the error.
+/// Control+C ends each wait: for the input, for a reader of the output or of the error, in a sleep,
+/// and for the text of a module or of the script.
 async fn interrupted(fixture: &Fixture) {
     let scripts = [
         "input()\n",
@@ -216,21 +217,41 @@ async fn interrupted(fixture: &Fixture) {
         "while True:\n    print('text')\n",
         "print('x' * 100, end='')\n",
         "raise ValueError('text')\n",
+        "import time\ntime.sleep(3600)\n",
+        "import slow\n",
     ];
+    // Nothing comes from this pipe, and it has a writer.
+    let files = fixture.context.virtual_file_system;
+    files
+        .create_named_pipe(&"/slow.py", 16, fixture.task)
+        .await
+        .unwrap();
+    let _writer = fixture.open("/slow.py").await;
     for (index, text) in scripts.iter().enumerate() {
         let script = format!("/wait{index}.py");
         fixture.write(&script, text).await;
-        let ((input, _writer), (_output_reader, output), (_error_reader, error)) =
-            (fixture.pipe(16), fixture.pipe(16), fixture.pipe(16));
-        let standard = Standard::new(fixture.context, input, output, error);
-        let program = fixture.start_with(standard, &[&script]).await.unwrap();
-        let mut end = pin!(program.join());
-        task::sleep(Duration::from_millis(50)).await;
-        let ended = poll_fn(|context| Poll::Ready(end.as_mut().poll(context).is_ready())).await;
-        assert!(!ended, "{text}");
-        fixture.interrupt();
-        assert_eq!(end.await.unsigned_abs(), 130, "{text}");
+        interrupt(fixture, &script, text).await;
     }
+    interrupt(fixture, "/slow.py", "the script").await;
+}
+
+async fn interrupt(fixture: &Fixture, script: &str, text: &str) {
+    let ((input, writer), (_output_reader, output), (mut error_reader, error)) =
+        (fixture.pipe(16), fixture.pipe(16), fixture.pipe(16));
+    let standard = Standard::new(fixture.context, input, output, error);
+    let program = fixture.start_with(standard, &[script]).await.unwrap();
+    let mut end = pin!(program.join());
+    task::sleep(Duration::from_millis(50)).await;
+    let ended = poll_fn(|context| Poll::Ready(end.as_mut().poll(context).is_ready())).await;
+    assert!(!ended, "{text}");
+    fixture.interrupt();
+    // The terminal also ends its read at Control+C.
+    let files = fixture.context.virtual_file_system;
+    writer.close(files).await.unwrap();
+    assert_eq!(end.await.unsigned_abs(), 130, "{text}");
+    let mut errors = Vec::new();
+    error_reader.read_to_end(&mut errors, 256).await.unwrap();
+    assert!(errors.is_empty() || text.starts_with("raise"), "{text}");
 }
 
 /// A script stops when the reader of its output is gone. A short script ends with the same status.
@@ -239,6 +260,7 @@ async fn closed_output(fixture: &Fixture) {
     for text in [
         "while True:\n    print('text')\n",
         "import time\ntime.sleep(1)\nprint('x')\n",
+        "import time\nfor _ in range(4):\n    print('text')\ntime.sleep(3600)\n",
     ] {
         fixture.write("/print.py", text).await;
         let (reader, output) = fixture.pipe(16);

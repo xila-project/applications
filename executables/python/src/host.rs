@@ -3,7 +3,6 @@
 use alloc::{borrow::ToOwned, vec::Vec};
 use core::{
     future::{Future, poll_fn},
-    ops::ControlFlow,
     pin::pin,
     task::Poll,
     time::Duration,
@@ -11,7 +10,9 @@ use core::{
 use embedded_io_async::Write;
 use executable::ExecutableContext;
 use file_system::{AccessFlags, Kind, Path, PathOwned};
-use micropython::{ErrorNumber, Host, PathKind};
+use micropython::{
+    Control, ErrorNumber, FileNumber, Files, Host, Input, OpenMode, PathKind, Status,
+};
 use stackful::suspend_on_cancellable;
 use task::TaskIdentifier;
 use virtual_file_system::File;
@@ -31,14 +32,18 @@ impl Stop {
         self.manager.termination_requested(self.task)
     }
 
-    /// Wait for `future`. The result is `None` if a stop request comes first.
+    /// Wait for `future`. The result is `None` after a stop request, also if `future` is ready: the
+    /// terminal ends its read at Control+C, and this is not the end of the input.
     pub(crate) async fn or<T>(self, future: impl Future<Output = T>) -> Option<T> {
         let mut future = pin!(future);
         // A stop signal wakes the task.
-        poll_fn(|context| match future.as_mut().poll(context) {
-            Poll::Ready(value) => Poll::Ready(Some(value)),
-            Poll::Pending if self.requested() => Poll::Ready(None),
-            Poll::Pending => Poll::Pending,
+        poll_fn(|context| {
+            let result = future.as_mut().poll(context);
+            if self.requested() {
+                Poll::Ready(None)
+            } else {
+                result.map(Some)
+            }
         })
         .await
     }
@@ -54,6 +59,7 @@ pub(crate) struct ScriptHost {
     pending: Vec<u8>,
     /// The output gave an error, for example because its reader is gone.
     pub(crate) closed: bool,
+    /// The file that `import` reads. The interpreter opens one file at a time.
     source: Option<File<'static>>,
 }
 
@@ -121,48 +127,20 @@ impl Host for ScriptHost {
         }
     }
 
-    fn read_input(&mut self) -> Option<u8> {
+    fn read_input(&mut self) -> Input {
         self.flush();
         let mut byte = [0];
         let read = self.stop.or(self.input.read(&mut byte));
-        let count = suspend_on_cancellable(read)?.unwrap_or(0);
-        (count != 0).then_some(byte[0])
-    }
-
-    fn path_kind(&mut self, path: &str) -> PathKind {
-        let Some(path) = self.resolve(path) else {
-            return PathKind::Missing;
-        };
-        let (files, task) = (self.context.virtual_file_system, self.stop.task);
-        match suspend_on_cancellable(
-            async move { files.get_statistics_for_task(task, &path).await },
-        ) {
-            Ok(statistics) if statistics.kind == Kind::Directory => PathKind::Directory,
-            Ok(_) => PathKind::File,
-            Err(_) => PathKind::Missing,
+        match suspend_on_cancellable(read) {
+            // The interpreter calls `poll`, which stops the script.
+            None => Input::NotReady,
+            Some(Ok(1)) => Input::Byte(byte[0]),
+            Some(_) => Input::End,
         }
     }
 
-    fn open(&mut self, path: &str) -> Result<(), ErrorNumber> {
-        let path = self.resolve(path).ok_or(ErrorNumber::NOT_FOUND)?;
-        let (files, task) = (self.context.virtual_file_system, self.stop.task);
-        let file = suspend_on_cancellable(async move {
-            files.open(&path, AccessFlags::Read.into(), task).await
-        });
-        self.source = Some(file.map_err(number)?);
-        Ok(())
-    }
-
-    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ErrorNumber> {
-        let file = self.source.as_mut().ok_or(ErrorNumber::INPUT_OUTPUT)?;
-        suspend_on_cancellable(self.stop.or(file.read(buffer)))
-            .map_or(Err(ErrorNumber::INPUT_OUTPUT), |read| read.map_err(number))
-    }
-
-    fn close(&mut self) {
-        if let Some(file) = self.source.take() {
-            let _ = suspend_on_cancellable(file.close(self.context.virtual_file_system));
-        }
+    fn files(&mut self) -> Option<&mut dyn Files> {
+        Some(self)
     }
 
     fn monotonic(&mut self) -> u64 {
@@ -176,15 +154,58 @@ impl Host for ScriptHost {
 
     fn sleep(&mut self, microseconds: u32) {
         self.flush();
-        suspend_on_cancellable(task::sleep(Duration::from_micros(microseconds.into())));
+        // `poll` comes after this function. It stops the script if the output is closed.
+        if !self.closed {
+            let sleep = task::sleep(Duration::from_micros(microseconds.into()));
+            suspend_on_cancellable(self.stop.or(sleep));
+        }
     }
 
-    fn poll(&mut self) -> ControlFlow<()> {
+    fn poll(&mut self) -> Control {
         suspend_on_cancellable(task::yield_now());
         if self.closed || self.stop.requested() {
-            ControlFlow::Break(())
+            Control::Stop
         } else {
-            ControlFlow::Continue(())
+            Control::Continue
         }
+    }
+}
+
+impl Files for ScriptHost {
+    fn status(&mut self, path: &str) -> Result<Status, ErrorNumber> {
+        let path = self.resolve(path).ok_or(ErrorNumber::NOT_FOUND)?;
+        let (files, task) = (self.context.virtual_file_system, self.stop.task);
+        let statistics =
+            suspend_on_cancellable(async move { files.get_statistics_for_task(task, &path).await })
+                .map_err(number)?;
+        Ok(Status {
+            kind: match statistics.kind {
+                Kind::Directory => PathKind::Directory,
+                _ => PathKind::File,
+            },
+            size: statistics.size,
+            modified: None,
+        })
+    }
+
+    fn open(&mut self, path: &str, _: OpenMode) -> Result<FileNumber, ErrorNumber> {
+        let path = self.resolve(path).ok_or(ErrorNumber::NOT_FOUND)?;
+        let (files, task) = (self.context.virtual_file_system, self.stop.task);
+        let file = suspend_on_cancellable(async move {
+            files.open(&path, AccessFlags::Read.into(), task).await
+        });
+        self.source = Some(file.map_err(number)?);
+        Ok(FileNumber(0))
+    }
+
+    fn read(&mut self, _: FileNumber, buffer: &mut [u8]) -> Result<usize, ErrorNumber> {
+        let file = self.source.as_mut().ok_or(ErrorNumber::INPUT_OUTPUT)?;
+        let read = suspend_on_cancellable(self.stop.or(file.read(buffer)));
+        read.ok_or(ErrorNumber::NOT_READY)?.map_err(number)
+    }
+
+    fn close(&mut self, _: FileNumber) -> Result<(), ErrorNumber> {
+        let file = self.source.take().ok_or(ErrorNumber::INPUT_OUTPUT)?;
+        suspend_on_cancellable(file.close(self.context.virtual_file_system)).map_err(number)
     }
 }

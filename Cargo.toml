@@ -89,7 +89,7 @@ wasm_response = { package = "xila-wasm-response", path = "libraries/wasm_respons
 wasm_guest_build = { package = "xila-wasm-guest-build", path = "tools/wasm_guest_build" }
 
 # - External crates
-micropython = "0.1"
+micropython = "0.3"
 miniserde = { version = "0.1", default-features = false }
 cbindgen = { version = "0.29" }
 quote = { version = "1.0" }

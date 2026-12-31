@@ -124,7 +124,11 @@ async fn interpret(
     let [script, arguments @ ..] = &arguments[..] else {
         return Err(Refusal("Usage: python SCRIPT [ARGUMENTS]\n", USAGE_STATUS));
     };
-    let limits = Limits::default();
+    let limits = Limits {
+        // A stop request ends a sleep, so the script does not wake to look for one.
+        sleep_interval: u32::MAX,
+        ..Limits::default()
+    };
     // An empty heap is too small. This only finds another script before the large reservations.
     if let Err(error @ SetupError::AlreadyActive) = Interpreter::new(&mut [], limits) {
         return Err(error.into());
@@ -168,11 +172,9 @@ impl State<'_> {
         let status = self.interpreter.run(&mut self.host, |python| {
             match python.run_file(self.script, self.arguments) {
                 Ok(()) => 0,
-                Err(error) if !matches!(error, Error::Abort) && !self.stop.requested() => {
-                    report(python, &error, &mut self.error)
-                }
-                // The output is closed, or the script stops.
-                Err(_) => FAILURE_STATUS,
+                // The output is closed, or the program must stop.
+                Err(Error::Abort) => FAILURE_STATUS,
+                Err(error) => report(python, &error, &mut self.error),
             }
         });
         self.host.flush();
