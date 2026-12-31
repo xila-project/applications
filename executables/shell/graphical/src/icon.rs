@@ -14,11 +14,11 @@ pub(crate) unsafe fn create_icon(
     size: i32,
 ) -> Result<()> {
     let text = CString::new(text).map_err(Error::NullCharacterInString)?;
-    // The largest font whose line fills at most five eighths of the icon, so
+    // The largest font whose line fills at most two thirds of the icon, so
     // that two wide letters fit. A small icon uses the medium font.
     let font = [get_font_extra_large(), get_font_large()]
         .into_iter()
-        .find(|font| font.line_height * 8 <= size * 5)
+        .find(|font| font.line_height * 3 <= size * 2)
         .unwrap_or_else(get_font_medium);
     // SAFETY: the caller holds the graphics lock and keeps the parent live.
     unsafe {

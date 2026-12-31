@@ -12,7 +12,7 @@ use core::{ffi::CStr, ptr::null_mut};
 use xila::{
     executable::ExecutableContext,
     file_system::AccessFlags,
-    graphics::{Event, EventKind, lvgl},
+    graphics::{self, Event, EventKind, lvgl},
     internationalization::t,
     log,
     virtual_file_system::File,
@@ -90,6 +90,9 @@ impl AddressPanel {
         let configuration = present.configuration;
         unsafe {
             lvgl::lv_obj_set_flex_flow(page, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN);
+            // A low window has no space for the margin of the theme below a
+            // result of three lines.
+            lvgl::lv_obj_set_style_pad_bottom(page, graphics::page::pixels(4), 0);
             let mode = check_object(lvgl::lv_label_create(page))?;
             if present.can_change && !present.can_save {
                 // Above the fields, so that a user sees it before **Apply**.
