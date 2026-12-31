@@ -1206,18 +1206,18 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "micropython"
-version = "0.1.1"
+version = "0.3.0+micropython.1.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82d70ee9d4e6c792fb82d8345fc623b9cfdeebd32e858a40b00241c611b4262b"
+checksum = "854f98a03e72a841d73b58d0c6e5df9ac47eca2d89ad2894fcc6621332ee9d7c"
 dependencies = [
  "micropython-sys",
 ]
 
 [[package]]
 name = "micropython-sys"
-version = "0.1.1+micropython.1.29.0"
+version = "0.3.0+micropython.1.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c48db125a34de2b8b80ba6c99c193fef6470621b0a773f6324abec057382218"
+checksum = "0be87555d85d00bc0601911459088ea99e90fa7684c2b3e86514dba1b3cd5985"
 dependencies = [
  "cc",
 ]

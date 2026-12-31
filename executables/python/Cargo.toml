@@ -26,6 +26,11 @@ math = ["micropython/math", "float"]
 json = ["micropython/json"]
 # More methods, for example `str.partition` and `str.splitlines`.
 extended-methods = ["micropython/extended-methods"]
+# The modules with these names. `array` also adds `memoryview`.
+struct = ["micropython/struct"]
+collections = ["micropython/collections"]
+binascii = ["micropython/binascii"]
+array = ["micropython/array"]
 
 [dependencies]
 micropython = { workspace = true, features = [

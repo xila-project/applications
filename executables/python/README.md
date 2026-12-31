@@ -8,12 +8,12 @@ python /users/alix/measure.py 10
 
 - `import` finds the files in the directory of the script.
 - `sys.argv` has the path of the script and the arguments. The exit status is the value of `sys.exit`. An error of the script gives status 1, and the traceback goes to the standard error.
-- Control+C stops the script with status 130, also during `input()` or while nothing reads the output. The `finally` blocks do not run.
+- Control+C stops the script with status 130, also during `input()` or `sleep`, or while nothing reads the output. The `finally` blocks do not run.
 - If the output is closed, for example because the SSH session ended, the script stops with status 1.
 
 ## Access
 
-Run trusted scripts only. The interpreter is C code in the firmware, and its known faults let a script crash the board or write to other memory. For this reason, the program has the mode `0750` and the owner `root:sudo`. Root and each member of the group `sudo` can start it, and the kernel refuses the other accounts.
+Run trusted scripts only. The interpreter is C code in the firmware, and there is no sandbox: a script that finds a fault can crash the board or write to other memory. For this reason, the program has the mode `0750` and the owner `root:sudo`. Root and each member of the group `sudo` can start it, and the kernel refuses the other accounts.
 
 A script opens the files of its modules with the rights of the account that runs it. Members of `sudo` do not need the command `sudo`.
 
@@ -27,20 +27,24 @@ A script opens the files of its modules with the rights of the account that runs
 - Without `big-integers`, an integer has 31 bits on a 32-bit processor. `time.time()` then does not exist.
 - The heap of the script has 32 KiB, and the stack 12 KiB, on a 32-bit processor. The program reserves both only while a script runs.
 
-[What Python a script can use](https://github.com/AlixANNERAUD/micropython_rust/blob/v0.1.1/documentation/reference/language.md) lists the parts of the language that are missing.
+[What Python a script can use](https://github.com/AlixANNERAUD/micropython_rust/blob/v0.3.0%2Bmicropython.1.29.0/documentation/reference/language.md) lists the parts of the language that are missing.
 
 ## Cargo features
 
-`import`, `sys`, `time` and `input()` are always there. The sizes are from the application image of the WT32-SC01 Plus (ESP32-S3), and vary by up to 2 KB between builds. The program with the default features adds 108,624 bytes.
+`import`, `sys`, `time` and `input()` are always there. The sizes are the code and the constants in the firmware of the WT32-SC01 Plus (ESP32-S3). They vary by up to 2 KB between builds. The program with the default features adds 111,048 bytes, and with all features 147,304 bytes.
 
 | Feature | Adds | Flash memory |
 |---|---|---:|
-| `extended-language` (default) | Slices, f-strings, `%` for texts, `bytearray`, `async` and `:=` | 7,808 bytes |
-| `big-integers` | Integers of each size, and `time.time()` | 6,096 bytes |
-| `float` | Floating-point numbers with single precision | 7,648 bytes |
-| `math` | The module `math`. It enables `float` | 15,600 bytes, with `float` |
-| `json` | The modules `json` and `io` | 4,384 bytes |
-| `extended-methods` | More methods, for example `str.splitlines` and `str.partition` | 2,960 bytes |
+| `extended-language` (default) | Slices, f-strings, `%` for texts, `bytearray`, `async` and `:=` | 8,100 bytes |
+| `big-integers` | Integers of each size, and `time.time()` | 6,004 bytes |
+| `float` | Floating-point numbers with single precision | 7,556 bytes |
+| `math` | The module `math`. It enables `float` | 15,444 bytes, with `float` |
+| `json` | The modules `json` and `io` | 4,300 bytes |
+| `extended-methods` | More methods, for example `str.splitlines` and `str.partition` | 2,956 bytes |
+| `struct` | The module `struct`: binary data from and to `bytes` | 1,888 bytes |
+| `collections` | The module `collections`: `namedtuple`, `deque` and `OrderedDict` | 2,116 bytes |
+| `binascii` | The module `binascii`: hexadecimal, base 64 and CRC-32 | 1,356 bytes |
+| `array` | The module `array`, and `memoryview` | 1,364 bytes, with `extended-language` |
 
 `float` is not available on Cortex-M, and on RISC-V with floating-point registers (the target feature `f`, for example the ESP32-P4). The boards compile C code with Clang there, and a floating-point value can then be wrong after a Python exception ([micropython_rust#8](https://github.com/AlixANNERAUD/micropython_rust/issues/8)).
 
