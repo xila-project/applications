@@ -31,6 +31,18 @@ fn fixture<'a>(
     }
 }
 
+/// Only a package for WebAssembly installs with `--allow-untrusted`.
+fn webassembly_fixture<'a>(
+    version: &'a str,
+    signer: &'a SigningKey,
+    services: &'a [(&'a str, &'a str)],
+) -> Fixture<'a> {
+    Fixture {
+        services,
+        ..Fixture::webassembly(version, signer)
+    }
+}
+
 /// The entries of the directory of the services, with their contents.
 async fn installed(device: &Device) -> Vec<(String, String)> {
     let mut storage = transaction::VirtualStorage::new(device.vfs, device.task);
@@ -279,10 +291,10 @@ async fn an_upgrade_to_a_native_service_needs_an_approval() {
 async fn an_unauthenticated_package_needs_the_approval_each_time() {
     let device = Device::new().await;
     let developer = signer(1);
-    let first = fixture("1.0.0", &developer, &[LOGGER]).archive();
+    let first = webassembly_fixture("1.0.0", &developer, &[LOGGER]).archive();
     let install = ["install", ARCHIVE, "--allow-untrusted", ALLOWED];
     run(&device, &first, &install).await.unwrap();
-    let second = fixture("2.0.0", &developer, &[NEW_LOGGER]).archive();
+    let second = webassembly_fixture("2.0.0", &developer, &[NEW_LOGGER]).archive();
     // Without a pinned key, nothing ties the new version to the first one.
     let untrusted = ["upgrade", ARCHIVE, "--allow-untrusted"];
     for upgrade in [&untrusted[..], &UPGRADE] {
@@ -311,7 +323,7 @@ async fn a_failed_change_enables_no_service() {
     let (developer, other) = (signer(1), signer(2));
     let first = fixture("1.0.0", &developer, &[SENSOR, LOGGER]).archive();
     let second = fixture("2.0.0", &developer, &[SENSOR, CLEANER]).archive();
-    let foreign = fixture("2.0.0", &other, &[CLEANER]).archive();
+    let foreign = webassembly_fixture("2.0.0", &other, &[CLEANER]).archive();
     let untrusted = ["install", ARCHIVE, "--allow-untrusted", ALLOWED];
     run(&device, &first, &allowed(INSTALL)).await.unwrap();
     disable_services(&device).await;

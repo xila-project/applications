@@ -93,6 +93,28 @@ async fn a_python_package_that_cannot_work_is_refused() {
 
 #[cfg(feature = "python-packages")]
 #[task::test]
+async fn a_python_package_needs_the_signature_of_its_developer() {
+    let mut device = Device::new().await;
+    let developer = signer(1);
+    let signed = python("1.0.0", &developer);
+    let unsigned = Fixture {
+        signer: None,
+        ..python("1.0.0", &developer)
+    };
+    for package_file in [&signed, &unsigned] {
+        write(device.vfs, device.task, ARCHIVE, &package_file.archive()).await;
+        let words = ["install", ARCHIVE, "--allow-untrusted"];
+        let error = package(&mut device.standard, &words).await.unwrap_err();
+        assert!(error.contains("use --public-key"), "{error}");
+        assert_eq!(device.installed_version().await, None);
+        assert!(device.is_clean().await);
+    }
+    let installed = device.install("install", &signed.archive(), KEY_PATH).await;
+    installed.unwrap();
+}
+
+#[cfg(feature = "python-packages")]
+#[task::test]
 async fn a_python_file_of_a_webassembly_package_is_not_a_program() {
     let mut device = Device::new().await;
     let developer = signer(1);

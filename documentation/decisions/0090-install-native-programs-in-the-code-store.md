@@ -37,7 +37,7 @@ The installer refuses a program with writable static data, and each other progra
 
 This changes the rule of record 0043 for `--allow-untrusted`. A build with this feature refuses the option for
 a native package, because the code executes in place with all the rights of the firmware. A developer can
-install with `--public-key`. Without the feature, the rule of 0043 stays.
+install with `--public-key`. Each other build also refuses the option (record 0043).
 
 ### Power cuts
 

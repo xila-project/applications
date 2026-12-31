@@ -60,7 +60,8 @@ the offered generation. One upgrade accepts at most 32 rotations.
   trusted suite-tagged public key file for offline sideloading. The key does
   not become trusted for other packages. The installed origin pins it.
 - `--allow-untrusted` is an explicit temporary override that accepts an
-  unsigned or unknown publisher. It still verifies the complete manifest,
+  unsigned or unknown publisher of a WebAssembly package. The installer refuses
+  it for a native or a Python package. It still verifies the complete manifest,
   SHA-256 inventory, file order, TAR headers, end marker, compatibility and
   sizes. It must not be used for unattended deployment.
 
@@ -82,7 +83,7 @@ transaction. It is off by default. Use it when the developer lost the key.
 sudo package upgrade /temporary/clock-0.4.0.xpk --allow-untrusted --discard-developer-key dev.xila.clock
 ```
 
-The option names the package that loses its pin. The command refuses an archive
+The new archive must be a WebAssembly package. The option names the package that loses its pin. The command refuses an archive
 of another package. It does not authenticate the publisher of the new archive,
 and the new installation pins no key. The command shows the fingerprint of the
 old key only after the replacement, as a record. Nothing ties the new archive to
@@ -283,8 +284,7 @@ of a native package to the code store. The bundle gets a record of 42 bytes (`St
 place of the ELF file. A board that enables `native-stored-executables` of Core must also enable this
 feature. If it does not, the build stops with a message.
 
-With this feature, the installer refuses `--allow-untrusted` for a native package: use `--public-key`. It
-also refuses a program with writable static data. An upgrade needs space for both versions
+With this feature, the installer refuses a program with writable static data. An upgrade needs space for both versions
 ([decision 0090](../../documentation/decisions/0090-install-native-programs-in-the-code-store.md)).
 
 The two features do not need each other. With `stored-native-programs` only, the installer does not link
@@ -670,11 +670,9 @@ for the target that the installer was built for. For example,
 build, and the reverse does not. The Xila version of the package is its native
 binary interface version and follows the rule of the other packages.
 
-A native package follows the same trust rules as a WebAssembly package. It
-installs from a repository, from a local archive that a repository vouches for,
-with `--public-key` and with `--allow-untrusted`. The last option skips the
-signature check. A build with `stored-native-programs` refuses this option for
-a native package ([decision 0090](../../documentation/decisions/0090-install-native-programs-in-the-code-store.md)).
+A native package installs from a repository, from a local archive that a
+repository vouches for, and with `--public-key`. The installer refuses
+`--allow-untrusted`, which skips the signature check.
 The repository key signs each
 registry entry, which names the target of the archive. In the Xila registry,
 the maintainer reviews each native archive that a Xila device can run. A signed
@@ -714,9 +712,8 @@ installer refuses the target, from a repository before the download.
 **A Python program has the rights of native code.** Xila has no boundary between the
 interpreter and the kernel, so capabilities do not protect the device against the
 program. The trust rules of [native packages](#native-packages) apply: a signed
-registry entry with this target is the authorization to install the archive. With
-`stored-native-programs`, the installer refuses `--allow-untrusted` here too. The
-program stays a file, because the code store holds native code only.
+registry entry with this target is the authorization to install the archive, and the
+installer refuses `--allow-untrusted`. With `stored-native-programs`, the program stays a file, because the code store holds native code only.
 
 - The installer gives the program the mode `0555` and the libraries `0444`. The
   execute permission lets `python_application` start the program for each account.

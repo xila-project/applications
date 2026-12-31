@@ -18,7 +18,7 @@ Record 0112 gives the program `python` to root and the group `sudo` only, becaus
   - the file has the execute permission.
 - **Execute permission.** The installer already gives the mode `0555` to the programs of each package that is not WebAssembly, and `0444` to the files of a WebAssembly package. So a `.py` file that a WebAssembly package hides does not start, although root owns it.
 - **Import path.** The libraries are in directories next to the program, where `import` looks. Relative import paths resolve in the directory of the package.
-- **Installer.** The Cargo feature `python-packages` accepts the target. It is off by default. The rules of native packages apply, because the target is not WebAssembly (`is_webassembly` of `xila-package-manifest`). The installer refuses a service and each capability.
+- **Installer.** The Cargo feature `python-packages` accepts the target. It is off by default. The rules of native packages apply, because the target is not WebAssembly (`is_webassembly` of `xila-package-manifest`). The installer refuses `--allow-untrusted`, a service and each capability.
 - **Shortcut.** A shortcut of a package can also start `python_application` with a program of its bundle as the first argument. `python` is not permitted there.
 
 ## Impact on the design priorities

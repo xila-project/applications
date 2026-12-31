@@ -525,7 +525,7 @@ async fn refuses_a_native_package_that_does_not_fit_the_device() {
 }
 
 #[task::test]
-async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
+async fn a_native_package_needs_the_signature_of_its_developer() {
     let mut device = Device::new().await;
     let developer = signer(1);
 
@@ -552,7 +552,7 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
     assert_eq!(device.installed_version().await, None);
     assert!(device.is_clean().await);
 
-    // No signature: rejected with a key, installed with the explicit override.
+    // No signature: rejected, also with the option for an unknown publisher.
     let mut unsigned = Fixture::native("1.0.0", &developer);
     unsigned.signer = None;
     let archive = unsigned.archive();
@@ -565,15 +565,20 @@ async fn native_packages_follow_the_signature_rules_of_webassembly_packages() {
     assert!(device.is_clean().await);
 
     let path = format!("/temporary/{NAME}.xpk");
+    let untrusted = ["install", &path, "--allow-untrusted"];
     write(device.vfs, device.task, &path, &archive).await;
-    package(
-        &mut device.standard,
-        &["install", &path, "--allow-untrusted"],
-    )
-    .await
-    .unwrap();
+    let error = package(&mut device.standard, &untrusted).await.unwrap_err();
+    assert!(error.contains("--public-key"), "{error}");
+    assert_eq!(device.installed_version().await, None);
+    assert!(device.is_clean().await);
+
+    // A WebAssembly package installs with this option.
+    let mut unsigned = Fixture::webassembly("1.0.0", &developer);
+    unsigned.signer = None;
+    let archive = unsigned.archive();
+    write(device.vfs, device.task, &path, &archive).await;
+    package(&mut device.standard, &untrusted).await.unwrap();
     assert_eq!(device.installed_version().await.as_deref(), Some("1.0.0"));
-    assert_eq!(device.mode("executables/hello").await, PROGRAM_MODE);
     let origin = repository::origin(device.vfs, device.task, NAME)
         .await
         .unwrap()
@@ -1777,13 +1782,13 @@ async fn a_developer_key_is_discarded_only_for_the_named_package() {
     device
         .install(
             "install",
-            &Fixture::native("1.0.0", &first).archive(),
+            &Fixture::webassembly("1.0.0", &first).archive(),
             KEY_PATH,
         )
         .await
         .unwrap();
     let path = format!("/temporary/{NAME}.xpk");
-    let other = Fixture::native("2.0.0", &second).archive();
+    let other = Fixture::webassembly("2.0.0", &second).archive();
     write(device.vfs, device.task, &path, &other).await;
     let upgrade = [
         "upgrade",
@@ -1825,14 +1830,14 @@ async fn a_developer_key_stays_pinned_across_local_upgrades() {
     device
         .install(
             "install",
-            &Fixture::native("1.0.0", &first).archive(),
+            &Fixture::webassembly("1.0.0", &first).archive(),
             KEY_PATH,
         )
         .await
         .unwrap();
 
     // Another developer key, or no key at all, does not replace the package.
-    let other = Fixture::native("2.0.0", &second).archive();
+    let other = Fixture::webassembly("2.0.0", &second).archive();
     let error = device
         .install("upgrade", &other, OTHER_KEY_PATH)
         .await
@@ -1871,7 +1876,7 @@ async fn a_developer_key_stays_pinned_across_local_upgrades() {
     assert_eq!(origin.package_key, Some(pin(2, &second)));
 
     // The new pin needs no record again, and the old key is no longer enough.
-    let newer = Fixture::native("3.0.0", &second).archive();
+    let newer = Fixture::webassembly("3.0.0", &second).archive();
     device
         .install("upgrade", &newer, OTHER_KEY_PATH)
         .await
@@ -1879,7 +1884,7 @@ async fn a_developer_key_stays_pinned_across_local_upgrades() {
     let error = device
         .install(
             "upgrade",
-            &Fixture::native("4.0.0", &first).archive(),
+            &Fixture::webassembly("4.0.0", &first).archive(),
             KEY_PATH,
         )
         .await

@@ -20,7 +20,9 @@ Each account can start this program. `python` stays a program for root and the g
 
 For each other file, it writes `python_application: not a Python program of an installed package` and ends with status 1.
 
-An account controls the arguments and the input of the program. A program that gives them to `exec` or `eval` gives the rights of the firmware to each account.
+### Arguments and input
+
+**Do not give the arguments or the input of the program to `exec` or `eval`.** The account that starts the program selects them, and a Python program has the rights of the firmware. A program that runs them as code gives these rights to each account. Convert them to the expected type, for example with `int`, and refuse each other value.
 
 ## Design decisions
 
