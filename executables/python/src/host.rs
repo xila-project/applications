@@ -32,14 +32,18 @@ impl Stop {
         self.manager.termination_requested(self.task)
     }
 
-    /// Wait for `future`. The result is `None` if a stop request comes first.
+    /// Wait for `future`. The result is `None` after a stop request, also if `future` is ready: the
+    /// terminal ends its read at Control+C, and this is not the end of the input.
     pub(crate) async fn or<T>(self, future: impl Future<Output = T>) -> Option<T> {
         let mut future = pin!(future);
         // A stop signal wakes the task.
-        poll_fn(|context| match future.as_mut().poll(context) {
-            Poll::Ready(value) => Poll::Ready(Some(value)),
-            Poll::Pending if self.requested() => Poll::Ready(None),
-            Poll::Pending => Poll::Pending,
+        poll_fn(|context| {
+            let result = future.as_mut().poll(context);
+            if self.requested() {
+                Poll::Ready(None)
+            } else {
+                result.map(Some)
+            }
         })
         .await
     }

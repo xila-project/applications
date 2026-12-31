@@ -236,7 +236,7 @@ async fn interrupted(fixture: &Fixture) {
 }
 
 async fn interrupt(fixture: &Fixture, script: &str, text: &str) {
-    let ((input, _writer), (_output_reader, output), (_error_reader, error)) =
+    let ((input, writer), (_output_reader, output), (mut error_reader, error)) =
         (fixture.pipe(16), fixture.pipe(16), fixture.pipe(16));
     let standard = Standard::new(fixture.context, input, output, error);
     let program = fixture.start_with(standard, &[script]).await.unwrap();
@@ -245,7 +245,13 @@ async fn interrupt(fixture: &Fixture, script: &str, text: &str) {
     let ended = poll_fn(|context| Poll::Ready(end.as_mut().poll(context).is_ready())).await;
     assert!(!ended, "{text}");
     fixture.interrupt();
+    // The terminal also ends its read at Control+C.
+    let files = fixture.context.virtual_file_system;
+    writer.close(files).await.unwrap();
     assert_eq!(end.await.unsigned_abs(), 130, "{text}");
+    let mut errors = Vec::new();
+    error_reader.read_to_end(&mut errors, 256).await.unwrap();
+    assert!(errors.is_empty() || text.starts_with("raise"), "{text}");
 }
 
 /// A script stops when the reader of its output is gone. A short script ends with the same status.
