@@ -4,7 +4,7 @@
 - Date: 2026-12-30
 - Source: Recorded ([Applications issue 534](https://github.com/xila-project/applications/issues/534))
 - Crates: xila-python
-- Review trigger: a script must use files or devices, or a board gets more than one interpreter at a time.
+- Review trigger: a board gets more than one interpreter at a time.
 
 ## Context
 
@@ -42,7 +42,7 @@ The interpreter has one global state in C. Its public issue list has faults that
 ## Consequences
 
 - The collector is conservative, so an old address on the stack can keep a dead object. In the emulator of the ESP32-S3, a sieve with an array of 10,000 bytes in each round stopped with `MemoryError` in 16 of 16 runs with 32 KiB. With 64 KiB and with 128 KiB, it ended in 30 of 30 runs each, with 15 layouts of the stack. The larger size has a reserve for scripts with more data.
-- A script is not for services, and it cannot read data files.
+- A script is not for services. It can open files only with the feature `files` ([record 0114](0114-let-python-scripts-open-files.md)).
 - `esp-rtos` stops a board with Wi-Fi when a coroutine runs during a task switch ([Platforms issue 946](https://github.com/xila-project/platforms/issues/946)). Platforms must handle this for an image with `python`.
 
 ## References

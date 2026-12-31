@@ -1,6 +1,10 @@
 #![cfg(target_os = "linux")]
 testing_support::instantiate_global_allocator!();
 
+#[cfg(feature = "files")]
+#[path = "script/files.rs"]
+mod files;
+
 use core::{
     future::{Future, poll_fn},
     pin::pin,
@@ -160,6 +164,9 @@ async fn scripts() {
     interrupted(&fixture).await;
     closed_output(&fixture).await;
     output_before_traceback(&fixture).await;
+    #[cfg(feature = "files")]
+    files::files(&fixture).await;
+    // The last one: it leaves another size of the heap.
     heap_sizes(&fixture).await;
 }
 

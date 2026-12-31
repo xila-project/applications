@@ -142,6 +142,8 @@ cargo clippy --locked -p xila-settings --all-targets --features xila/graphics_re
 cargo clippy --locked -p xila-network-control -p xila-command-line-shell --all-targets --features xila-command-line-shell/static-address,xila/network_persistent_configuration -- -D warnings
 # The workspace command enables the file actions. This one builds without them.
 cargo clippy --locked -p xila-file-manager --all-targets --features xila/graphics_rendering_xrgb8888 -- -D warnings
+# The development dependencies of xila-python-application enable `files`. This one builds without it.
+cargo clippy --locked -p xila-python --all-targets -- -D warnings
 # The workspace command builds the package command without its options. This one enables them.
 cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,package-updates,package-services,python-packages,discard-developer-key,fleet-report,package-rollback -- -D warnings
 cargo clippy --locked -p xila-package-application --all-targets --features xila/graphics_rendering_xrgb8888,fleet -- -D warnings

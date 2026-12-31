@@ -31,6 +31,8 @@ struct = ["micropython/struct"]
 collections = ["micropython/collections"]
 binascii = ["micropython/binascii"]
 array = ["micropython/array"]
+# The function `open` and the functions of the module `os` for files and directories.
+files = ["micropython/files"]
 
 [dependencies]
 micropython = { workspace = true, features = [

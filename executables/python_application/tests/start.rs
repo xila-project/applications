@@ -181,6 +181,32 @@ async fn a_normal_account_starts_only_an_installed_program() {
     let text = "Temperature: 20 C = 68 F\n";
     assert_eq!(started.unwrap(), (0, text.into(), String::new()));
 
+    // A program has the rights of its account for files, and `/devices` works.
+    fixture.set_user(UserIdentifier::ROOT);
+    fixture.write("/temporary/secret", b"secret").await;
+    let mode = Permissions::from_octal(0o600).unwrap();
+    files
+        .set_permissions(task, "/temporary/secret", mode)
+        .await
+        .unwrap();
+    let program = b"import os\nfrom units import data\nwith open('/temporary/record', 'w') as file:\n    file.write('20 C')\nwith open('/devices/random/source', 'rb') as source:\n    print(len(source.read(4)))\nprint(open('/temporary/record').read(), sorted(os.listdir('units')))\nfor path, mode in ('/temporary/secret', 'r'), ('recorder.py', 'a'), ('new', 'w'):\n    try:\n        open(path, mode)\n    except OSError as error:\n        print(error.args[0])\n";
+    fixture
+        .install(
+            "example.xila.recorder",
+            "micropython",
+            &[
+                ("executables/recorder.py", program),
+                ("executables/units/data.py", b""),
+            ],
+        )
+        .await;
+    let recorder = "/applications/bundles/example.xila.recorder/executables/recorder.py";
+    let started = fixture.run(NORMAL, RUNNER, &[recorder]).await;
+    let text = "4\n20 C ['data.py']\n13\n13\n13\n";
+    assert_eq!(started.unwrap(), (0, text.into(), String::new()));
+    let record = files.get_statistics_for_task(task, &"/temporary/record");
+    assert_eq!(record.await.unwrap().user, NORMAL);
+
     // `python` stays a program for administrators.
     let refused = fixture.run(NORMAL, PYTHON, &[PROGRAM, "20"]).await;
     assert!(matches!(refused, Err(Error::PermissionDenied)));
