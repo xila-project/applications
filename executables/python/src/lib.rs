@@ -30,7 +30,7 @@ use executable::{
     ExecutableContext, ExecutableTrait, ExecutableWrapper, MainFuture, Standard,
     mount_executable_with_access,
 };
-use file_system::{Path, Permissions};
+use file_system::{Path, PathOwned, Permissions};
 use host::{ScriptHost, Stop};
 use micropython::{Error, Interpreter, Limits, Python, SetupError};
 use stackful::{Coroutine, Stack, suspend_on_cancellable};
@@ -58,7 +58,7 @@ pub struct PythonExecutable;
 
 impl ExecutableTrait for PythonExecutable {
     fn main(standard: Standard<'static>, arguments: Vec<String>) -> MainFuture {
-        Box::pin(run(standard, arguments))
+        Box::pin(run(standard, arguments, None))
     }
 }
 
@@ -82,14 +82,20 @@ pub async fn mount(
     .await
 }
 
-async fn run(standard: Standard<'static>, arguments: Vec<String>) -> Result<(), NonZeroUsize> {
+/// Run the script `arguments[0]`. `directory` is the base of its relative import paths. The default
+/// is the current directory.
+pub async fn run(
+    standard: Standard<'static>,
+    arguments: Vec<String>,
+    directory: Option<PathOwned>,
+) -> Result<(), NonZeroUsize> {
     let context = standard.context;
     let stop = Stop {
         manager: context.task_manager,
         task: context.task_manager.get_current_task_identifier().await,
     };
     let (input, output, mut error) = standard.split();
-    let host = ScriptHost::new(context, stop, input, output);
+    let host = ScriptHost::new(context, stop, input, output, directory);
     let status = match interpret(host, &mut error, stop, &arguments).await {
         Ok(status) => status,
         Err(Refusal(message, status)) => {

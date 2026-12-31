@@ -17,8 +17,11 @@ mise run size:probe graphical_shell
 mise run size:probe graphical_shell,graphical_shell/application-failures
 mise run size:probe installer   # the `package` command
 mise run size:probe installer_services  # with the services of packages
+mise run size:probe installer_python    # with Python packages
 mise run size:probe installer_fleet     # with the list of a fleet
 mise run size:probe installer_fleet_report  # with the report to the owner too
+mise run size:probe python              # the `python` command
+mise run size:probe python_application  # the same, with the start of installed programs
 mise run size:probe shell       # the shell without its default features
 mise run size:probe shell_full  # the shell with its default features
 mise run size:probe settings    # the `settings` command

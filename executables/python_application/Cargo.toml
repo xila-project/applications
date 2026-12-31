@@ -1,0 +1,32 @@
+[package]
+name = "xila-python-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Starts the Python program of an installed package"
+
+[lints]
+workspace = true
+
+[lib]
+name = "python_application"
+
+[dependencies]
+embedded-io-async = { workspace = true }
+executable = { workspace = true }
+file_system = { workspace = true }
+manifest = { workspace = true }
+python = { package = "xila-python", path = "../python", default-features = false }
+virtual_file_system = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+python = { package = "xila-python", path = "../python" }
+ed25519-dalek = { version = "3.0", default-features = false }
+installer = { workspace = true, features = ["python-packages"] }
+task = { workspace = true, features = ["test_harness"] }
+testing = { workspace = true }
+testing_support = { workspace = true }
+users = { workspace = true }
+verification = { workspace = true, features = ["sha256"] }
+xila-package-writer = { git = "https://github.com/xila-project/package_manager", branch = "main" }

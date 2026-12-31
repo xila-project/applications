@@ -23,6 +23,8 @@ use xila::io_error;
 use xila::virtual_file_system::File;
 
 const WEBASSEMBLY_RUNNER: &str = "/applications/executables/wasm";
+/// Starts only the Python program of an installed package, which is its first argument.
+const PYTHON_RUNNER: &str = "/applications/executables/python_application";
 const MAXIMUM_SHORTCUT_BYTES: usize = 2048;
 
 /// The directory of the shortcuts that no package owns.
@@ -147,13 +149,12 @@ impl Shortcut {
     /// bundle root.
     ///
     /// A package starts its own programs only, directly or as the first argument
-    /// of the WebAssembly runner. Another program, or an option of the runner,
-    /// could do more than the manifest of the package permits.
+    /// of the WebAssembly or the Python runner. Another program, or an option of a
+    /// runner, could do more than the manifest of the package permits.
     pub fn resolve_bundle_paths(&mut self, bundle: &Path) -> Result<()> {
         let owns = |value: &String| value.starts_with("@bundle/");
-        if !owns(&self.command)
-            && !(self.command == WEBASSEMBLY_RUNNER && self.arguments.first().is_some_and(owns))
-        {
+        let is_runner = [WEBASSEMBLY_RUNNER, PYTHON_RUNNER].contains(&self.command.as_str());
+        if !owns(&self.command) && !(is_runner && self.arguments.first().is_some_and(owns)) {
             return Err(Error::Path);
         }
         fn resolve(value: &str, bundle: &Path) -> Result<String> {
@@ -398,6 +399,10 @@ mod tests {
             (false, WEBASSEMBLY_RUNNER, &[]),
             (false, WEBASSEMBLY_RUNNER, &["--developer-mode", program]),
             (false, WEBASSEMBLY_RUNNER, &["/temporary/a.wasm", program]),
+            (true, PYTHON_RUNNER, &["@bundle/executables/a.py", "/any"]),
+            (false, PYTHON_RUNNER, &[]),
+            (false, PYTHON_RUNNER, &["/temporary/a.py", program]),
+            (false, "/applications/executables/python", &[program]),
             (
                 false,
                 "/applications/executables/command_line_shell",

@@ -868,7 +868,13 @@ async fn find(
             return Err(rejected(&repository.name, &path, trust::Error::NotListed));
         }
         let running = install::running_xila_version();
-        if [install::WASM_TARGET, install::RUNNING_TARGET]
+        let targets = [
+            install::WASM_TARGET,
+            install::RUNNING_TARGET,
+            #[cfg(feature = "python-packages")]
+            xila_package_manifest::PYTHON_TARGET,
+        ];
+        if targets
             .into_iter()
             .any(|target| trust::compatible(&entry, target, running))
         {
@@ -1195,7 +1201,7 @@ async fn resolve(
             ),
             name,
             version.map(|v| format!(" {v}")).unwrap_or_default(),
-            install::WASM_TARGET,
+            install::PORTABLE_TARGETS,
             install::RUNNING_TARGET,
         )),
         1 => Ok(matches.pop().expect("one match")),

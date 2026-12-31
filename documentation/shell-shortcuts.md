@@ -37,6 +37,11 @@ The package builder includes the descriptor as an ordinary payload file. Its
 SHA-256 appears in the signed package inventory. The Shell reads the
 descriptor directly and skips hidden staging directories.
 
+A shortcut of a package starts a program of its own bundle: directly, or as the
+first argument of `/applications/executables/wasm` or
+`/applications/executables/python_application`. The second one runs the program
+of a [Python package](../executables/package/README.md#python-packages).
+
 The desk scans for shortcuts when it opens. The next scan includes newly
 installed bundles. Platforms supplies native application shortcuts in
 `/configuration/shared/applications/shortcuts/`.

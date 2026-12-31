@@ -27,6 +27,10 @@ use file_manager::FileManagerExecutable as Executable;
 use graphical_shell::ShellExecutable as Executable;
 #[cfg(feature = "installer")]
 use installer::PackageExecutable as Executable;
+#[cfg(all(feature = "python", not(feature = "python_application")))]
+use python::PythonExecutable as Executable;
+#[cfg(feature = "python_application")]
+use python_application::PythonApplicationExecutable as Executable;
 #[cfg(feature = "settings")]
 use settings::SettingsExecutable as Executable;
 #[cfg(all(feature = "shell", not(feature = "transfer")))]

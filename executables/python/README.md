@@ -13,7 +13,7 @@ python /users/alix/measure.py 10
 
 ## Access
 
-Run trusted scripts only. The interpreter is C code in the firmware, and there is no sandbox: a script that finds a fault can crash the board or write to other memory. For this reason, the program has the mode `0750` and the owner `root:sudo`. Root and each member of the group `sudo` can start it, and the kernel refuses the other accounts.
+Run trusted scripts only. The interpreter is C code in the firmware, and there is no sandbox: a script that finds a fault can crash the board or write to other memory. For this reason, the program has the mode `0750` and the owner `root:sudo`. Root and each member of the group `sudo` can start it, and the kernel refuses the other accounts. [`python_application`](../python_application/README.md) starts the Python programs of installed packages for each account.
 
 A script opens the files of its modules with the rights of the account that runs it. Members of `sudo` do not need the command `sudo`.
 

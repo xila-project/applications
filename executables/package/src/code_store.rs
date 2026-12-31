@@ -11,10 +11,10 @@ mod webassembly;
 
 use crate::transaction::{self, JOURNAL, VirtualStorage};
 use alloc::{format, string::String};
+#[cfg(feature = "stored-native-programs")]
+pub(crate) use native::Programs;
 #[cfg(all(test, feature = "stored-native-programs"))]
 pub use native::STEPS_TO_FAILURE;
-#[cfg(feature = "stored-native-programs")]
-pub(crate) use native::{Programs, is_program};
 #[cfg(feature = "prepare-webassembly-with-wamr")]
 pub use webassembly::{Image, Limits};
 use xila::{

@@ -366,3 +366,23 @@ async fn the_task_of_a_fleet_reports_an_installed_program() {
         assert_eq!(report.list.unwrap().version, list);
     }
 }
+
+/// The interpreter reads the program from its file, so the store has no image of it.
+#[cfg(feature = "python-packages")]
+#[task::test]
+async fn a_python_program_stays_a_file() {
+    let mut device = Device::new().await;
+    let index = Index::open(None, &erased(1));
+    let key = signer(1);
+    let mut fixture = Fixture::native("1.0.0", &key);
+    (fixture.target, fixture.program) = ("micropython", "executables/main.py");
+    write(device.vfs, device.task, ARCHIVE, &fixture.archive()).await;
+    let untrusted = &["install", ARCHIVE, "--allow-untrusted"];
+    let error = refuse(index, &mut device, untrusted).await;
+    assert!(error.contains("--public-key"), "{error}");
+    index.run(&mut device, INSTALL).await;
+    let path = format!("{}/executables/main.py", LAYOUT.bundle(NAME));
+    assert_eq!(read(&device, &path).await, fixture.program_bytes);
+    assert_eq!(device.mode("executables/main.py").await, PROGRAM_MODE);
+    assert!(active(index).is_empty());
+}

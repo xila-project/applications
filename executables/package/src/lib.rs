@@ -232,17 +232,25 @@ async fn repository_command(
 pub(crate) const WEBASSEMBLY_RUNTIME: &str = "/applications/executables/wasm";
 
 /// The command that starts `file` in the bundle `name`, if it is a program of
-/// a native or WebAssembly package.
-fn program_command(name: &str, native: bool, file: &str) -> Option<String> {
-    if !xila_package_manifest::is_bundle_executable(file) || file.ends_with(".wasm") == native {
+/// `kind`.
+fn program_command(name: &str, kind: install::ProgramKind, file: &str) -> Option<String> {
+    if !kind.matches(file) {
         return None;
     }
     let root = install::INSTALLED_ROOT;
-    if native {
-        Some(format!("{root}/{name}/{file}"))
-    } else {
-        Some(format!("{WEBASSEMBLY_RUNTIME} {root}/{name}/{file}"))
-    }
+    Some(match kind {
+        install::ProgramKind::Native => format!("{root}/{name}/{file}"),
+        install::ProgramKind::WebAssembly => {
+            format!("{WEBASSEMBLY_RUNTIME} {root}/{name}/{file}")
+        }
+        #[cfg(feature = "python-packages")]
+        install::ProgramKind::Python => {
+            format!(
+                "{} {root}/{name}/{file}",
+                xila_package_manifest::PYTHON_RUNNER
+            )
+        }
+    })
 }
 
 /// Write the command for each program of `manifest`, after one line that says
@@ -252,11 +260,11 @@ async fn write_manifest_programs(
     name: &str,
     manifest: &xila_package_manifest::IndexedManifest,
 ) -> Result<(), String> {
-    let native = install::is_native(manifest.target());
+    let kind = install::ProgramKind::of(manifest.target());
     let mut heading = Some("Start it with:");
     for file in manifest.files() {
         let file = file.map_err(|error| format!("invalid package manifest: {error:?}"))?;
-        if let Some(command) = program_command(name, native, &file.path) {
+        if let Some(command) = program_command(name, kind, &file.path) {
             if let Some(heading) = heading.take() {
                 write_line(standard, heading).await?;
             }

@@ -52,7 +52,7 @@ impl Stop {
 pub(crate) struct ScriptHost {
     context: &'static ExecutableContext,
     stop: Stop,
-    /// The current directory of the program.
+    /// The base of relative paths.
     directory: Option<PathOwned>,
     input: File<'static>,
     output: File<'static>,
@@ -69,12 +69,15 @@ impl ScriptHost {
         stop: Stop,
         input: File<'static>,
         output: File<'static>,
+        directory: Option<PathOwned>,
     ) -> Self {
-        let directory = context
-            .task_manager
-            .get_environment_variable(stop.task, "Current_directory")
-            .ok()
-            .map(|variable| Path::from_str(variable.get_value()).to_owned());
+        let directory = directory.or_else(|| {
+            context
+                .task_manager
+                .get_environment_variable(stop.task, "Current_directory")
+                .ok()
+                .map(|variable| Path::from_str(variable.get_value()).to_owned())
+        });
         Self {
             context,
             stop,
